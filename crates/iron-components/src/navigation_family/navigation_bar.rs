@@ -1,0 +1,484 @@
+//! # Material 3 Expressive navigation bar
+//!
+//! `Md3NavigationBar` shows three to five destinations. Measurements from the
+//! Compose tokens (`NavigationBarTokens`, `NavigationBarVerticalItemTokens`,
+//! `NavigationBarHorizontalItemTokens`), read from
+//! `ComponentMetrics::navigation`: short bar of 64 dp (tall: 80 dp),
+//! 56 x 32 dp indicator with the label 4 dp below, or, with the icon beside
+//! the label, an indicator 40 dp tall. `surface_container` container,
+//! `secondary_container` indicator that grows from the center by spring,
+//! active icon `on_secondary_container`, active label `secondary`, inactive ones
+//! `on_surface_variant`.
+//!
+//! One focus stop: arrows move focus between enabled destinations, Home and
+//! End go to the ends, Enter/Space select. `Navigation` role with
+//! `Button` destinations (`selected`); the badge goes into the destination's description.
+
+use iron_core::layout::NodeId;
+
+use iron_core::core::accessibility::AccessibleNode;
+use iron_core::core::dirty::{Dirty, Retained};
+use iron_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
+use iron_core::core::theme::ThemeManager;
+use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_core::css::flexbox::FlexDivStyle;
+use iron_core::css::values::{CssContext, CssValue};
+use iron_core::js::events::DomEvent;
+use iron_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_core::scene::instance::GpuPrimitiveInstance;
+
+use crate::navigation_family::navigation_support::{ItemGeometry, NavCore, NavDestination};
+use iron_controls::badge::BadgeContent;
+use iron_controls::widget_kit::expressive_support::{
+    centered, shape, styled_text_width, KEY_LEFT, KEY_RIGHT,
+};
+
+/// Arrangement of the icon and label of each destination.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NavigationBarStyle {
+    /// Icon above the label; destinations of equal width.
+    #[default]
+    IconTop,
+    /// Icon beside the label; destinations sized to the content, centered.
+    IconStart,
+}
+
+/// Bottom navigation bar.
+pub struct Md3NavigationBar {
+    metrics: UiMetrics,
+    /// Widget identifier.
+    pub id: WidgetId,
+    core: NavCore,
+    style: NavigationBarStyle,
+    tall: bool,
+    /// Retained layout (the bar is a single node; the animation marks TICK/PAINT).
+    retained: Retained,
+    /// Last reduced motion received from the layout engine.
+    reduced_seen: Option<bool>,
+    /// Text direction of the last layout; in RTL the destinations are
+    /// mirrored (the first on the right) and the arrows swap direction.
+    rtl: bool,
+    /// Glass on the navigation layer, read from the layout context.
+    glass: bool,
+}
+
+impl std::fmt::Debug for Md3NavigationBar {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Md3NavigationBar")
+            .field("id", &self.id)
+            .field("name", &self.core.name)
+            .field("selected", &self.core.selected)
+            .field("style", &self.style)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Md3NavigationBar {
+    /// `name` is the accessible name of the navigation region.
+    pub fn new(name: impl Into<String>, destinations: Vec<NavDestination>) -> Self {
+        Self {
+            metrics: UiMetrics::default(),
+            id: WidgetId::next(),
+            core: NavCore::new(name, destinations),
+            style: NavigationBarStyle::default(),
+            tall: false,
+            retained: Retained::new(),
+            reduced_seen: None,
+            rtl: false,
+            glass: false,
+        }
+    }
+
+    with_id_builder!();
+
+    /// Sets the initially selected destination, without a callback.
+    pub fn with_selected(mut self, index: usize) -> Self {
+        self.core.set_selected(index);
+        self
+    }
+
+    /// Sets the visual style of the bar.
+    pub fn with_style(mut self, style: NavigationBarStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    /// Tall bar (80 dp) instead of the short one (64 dp).
+    pub fn with_tall(mut self, tall: bool) -> Self {
+        self.tall = tall;
+        self
+    }
+
+    with_disabled_builder!(
+                /// Disables (or enables) the whole bar.
+        field core.disabled
+    );
+
+    /// Largest count shown in full in the badge (default 999).
+    pub fn with_max_badge_count(mut self, max: u32) -> Self {
+        self.core.max_badge = max.max(1);
+        self
+    }
+
+    /// Called once per destination change made by the user.
+    pub fn with_on_selected(mut self, callback: impl Fn(usize) + 'static) -> Self {
+        self.core.on_selected = Some(std::rc::Rc::new(callback));
+        self
+    }
+
+    /// Alias of [`with_on_selected`](Self::with_on_selected) (naming convention).
+    pub fn with_on_change(self, callback: impl Fn(usize) + 'static) -> Self {
+        self.with_on_selected(callback)
+    }
+
+    /// Destinations of the bar, in order.
+    pub fn destinations(&self) -> &[NavDestination] {
+        &self.core.destinations
+    }
+
+    /// Semantic ids of the destinations, in the same order.
+    pub fn destination_ids(&self) -> &[WidgetId] {
+        &self.core.ids
+    }
+
+    /// Index of the selected destination.
+    pub fn selected(&self) -> usize {
+        self.core.selected
+    }
+
+    /// Index of the destination with keyboard focus.
+    pub fn focus_index(&self) -> usize {
+        self.core.focus
+    }
+
+    /// Programmatic selection: animates the indicator and does not call the callback.
+    pub fn select(&mut self, index: usize) {
+        self.core.select(index);
+        self.retained.mark(Dirty::ALL);
+    }
+
+    /// Replaces the badge of a destination; `None` removes it. Silent.
+    pub fn set_badge(&mut self, index: usize, badge: Option<BadgeContent>) {
+        if let Some(d) = self.core.destinations.get_mut(index) {
+            d.badge = badge;
+            self.retained.mark(Dirty::ALL);
+        }
+    }
+
+    /// Progress (0 to 1) of the destination's indicator.
+    pub fn indicator_progress(&self, index: usize) -> f32 {
+        self.core.reveal(index)
+    }
+
+    fn sizes(&self) -> &md3_design::NavigationMetrics {
+        &self.metrics.components().navigation
+    }
+
+    fn label_line(&self) -> f32 {
+        self.metrics.type_style(TypeRole::LabelMedium).line_height
+    }
+
+    /// Height of the bar: the token or, with enlarged text, the content.
+    pub fn bar_height(&self) -> f32 {
+        let token = if self.tall {
+            self.sizes().bar_tall_height
+        } else {
+            self.sizes().bar_height
+        };
+        let content = match self.style {
+            NavigationBarStyle::IconTop => {
+                self.sizes().bar_indicator_height
+                    + self.sizes().bar_icon_label_space
+                    + self.label_line()
+            }
+            NavigationBarStyle::IconStart => self.sizes().bar_horizontal_indicator_height,
+        };
+        token.max(content + 2.0 * self.metrics.padding(6.0))
+    }
+
+    fn label_style(&self) -> TypeStyle {
+        self.metrics.type_style(TypeRole::LabelMedium)
+    }
+
+    /// Geometry of the destinations for the box `rect`.
+    pub(crate) fn geometry(&self, rect: LayoutRect) -> Vec<ItemGeometry> {
+        let n = self.core.destinations.len();
+        if n == 0 {
+            return Vec::new();
+        }
+        let sizes = *self.sizes();
+        let icon = sizes.icon_size;
+        match self.style {
+            NavigationBarStyle::IconTop => {
+                let w = rect.width / n as f32;
+                let total =
+                    sizes.bar_indicator_height + sizes.bar_icon_label_space + self.label_line();
+                let top = rect.y + (rect.height - total) * 0.5;
+                (0..n)
+                    .filter_map(|i| {
+                        // In RTL the first destination sits on the right.
+                        let slot = if self.rtl { n - 1 - i } else { i };
+                        let item =
+                            LayoutRect::new(rect.x + w * slot as f32, rect.y, w, rect.height);
+                        let indicator = LayoutRect::new(
+                            item.x + (w - sizes.bar_indicator_width) * 0.5,
+                            top,
+                            sizes.bar_indicator_width,
+                            sizes.bar_indicator_height,
+                        );
+                        let row = LayoutRect::new(
+                            item.x,
+                            top + sizes.bar_indicator_height + sizes.bar_icon_label_space,
+                            w,
+                            self.label_line(),
+                        );
+                        let label = &self.core.destinations.get(i)?.label;
+                        let lw = styled_text_width(label, &self.label_style()).min(w);
+                        Some(ItemGeometry {
+                            item,
+                            indicator,
+                            icon: centered(indicator, icon, icon),
+                            label: Some((item.x + (w - lw) * 0.5, row)),
+                        })
+                    })
+                    .collect()
+            }
+            NavigationBarStyle::IconStart => {
+                let pad = sizes.bar_horizontal_indicator_padding;
+                let widths: Vec<f32> = self
+                    .core
+                    .destinations
+                    .iter()
+                    .map(|d| {
+                        pad * 2.0
+                            + icon
+                            + sizes.icon_label_space
+                            + styled_text_width(&d.label, &self.label_style())
+                    })
+                    .collect();
+                let gap = sizes.icon_label_space;
+                let total: f32 = widths.iter().sum::<f32>() + gap * (n - 1) as f32;
+                let scale = if total > rect.width {
+                    rect.width / total
+                } else {
+                    1.0
+                };
+                let mut x = rect.x + (rect.width - total * scale) * 0.5;
+                let xs: Vec<f32> = widths
+                    .iter()
+                    .map(|w| {
+                        let at = x;
+                        x += w * scale + gap * scale;
+                        at
+                    })
+                    .collect();
+                let rtl = self.rtl;
+                (0..n)
+                    .filter_map(|i| {
+                        let w = *widths.get(i)? * scale;
+                        let x_at = *xs.get(i)?;
+                        // RTL mirrors the item's position on the axis of `rect`.
+                        let item_x = if rtl {
+                            2.0 * rect.x + rect.width - x_at - w
+                        } else {
+                            x_at
+                        };
+                        let item = LayoutRect::new(item_x, rect.y, w, rect.height);
+                        let indicator = centered(item, w, sizes.bar_horizontal_indicator_height);
+                        let icon_y = indicator.y + (indicator.height - icon) * 0.5;
+                        let (icon_box, label_x) = if rtl {
+                            // Icon on the right, label to its left.
+                            let icon_box = LayoutRect::new(
+                                indicator.x + indicator.width - pad - icon,
+                                icon_y,
+                                icon,
+                                icon,
+                            );
+                            let lw = styled_text_width(
+                                &self.core.destinations.get(i)?.label,
+                                &self.label_style(),
+                            );
+                            let label_x = icon_box.x - sizes.icon_label_space - lw;
+                            (icon_box, label_x)
+                        } else {
+                            let icon_box = LayoutRect::new(indicator.x + pad, icon_y, icon, icon);
+                            (icon_box, icon_box.x + icon + sizes.icon_label_space)
+                        };
+                        Some(ItemGeometry {
+                            item,
+                            indicator,
+                            icon: icon_box,
+                            label: Some((label_x, indicator)),
+                        })
+                    })
+                    .collect()
+            }
+        }
+    }
+
+    /// Hit areas of the destinations.
+    pub fn item_rects(&self, rect: LayoutRect) -> Vec<LayoutRect> {
+        self.geometry(rect).into_iter().map(|g| g.item).collect()
+    }
+
+    /// Indicator (at full size) of a destination.
+    pub fn indicator_rect(&self, rect: LayoutRect, index: usize) -> Option<LayoutRect> {
+        self.geometry(rect).get(index).map(|g| g.indicator)
+    }
+}
+
+impl Widget for Md3NavigationBar {
+    fn requires_ordered_paint(&self) -> bool {
+        self.glass
+    }
+
+    fn ordered_paint(
+        &self,
+        _rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        primitives: &[GpuPrimitiveInstance],
+        text: &[iron_core::core::widget::TextDrawCommand],
+        overlay: bool,
+        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+    ) {
+        if self.glass && !overlay {
+            iron_controls::widget_kit::glass_chrome::paint_glass_chrome(
+                &[0],
+                clip,
+                theme,
+                primitives,
+                text,
+                out,
+            );
+        } else {
+            iron_core::scene::paint::append_paint(out, primitives, text);
+        }
+    }
+    fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    iron_core::retained_leaf!(retained);
+
+    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.metrics = ctx.ui_metrics;
+        self.core.strings = ctx.strings();
+        let rtl = ctx.is_rtl();
+        if rtl != self.rtl {
+            self.rtl = rtl;
+            self.retained.mark(Dirty::ALL);
+        }
+        if ctx.glass_chrome() != self.glass {
+            self.glass = ctx.glass_chrome();
+            self.retained.mark(Dirty::ALL);
+        }
+        if let Some(reduced) = engine.reduced_motion {
+            if self.reduced_seen != Some(reduced) {
+                self.reduced_seen = Some(reduced);
+                self.set_reduced_motion(reduced);
+            }
+        }
+        let height = self.bar_height();
+        let mut style = FlexDivStyle::row()
+            .with_width(CssValue::Percent(100.0))
+            .with_height(CssValue::Dp(height));
+        style.min_height = CssValue::Dp(height);
+        style.flex_shrink = 0.0;
+        let key = 0;
+        if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
+            return node;
+        }
+        let start = engine.slot_cursor();
+        let node = engine
+            .create_flex_node(&style, ctx)
+            .unwrap_or_else(|_| engine.fallback_leaf_node());
+        self.retained.record(engine, start, node, ctx, &style, key)
+    }
+
+    fn render(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        out.push(shape(
+            rect,
+            clip,
+            [0.0; 4],
+            theme.scheme().surface_container,
+            md3_design::color::Argb::TRANSPARENT,
+            0.0,
+        ));
+        self.core.paint(
+            &self.geometry(rect),
+            clip.intersect(rect),
+            theme,
+            self.metrics,
+            out,
+        );
+    }
+
+    fn render_text(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<TextDrawCommand>,
+    ) {
+        self.core.paint_text(
+            &self.geometry(rect),
+            clip.intersect(rect),
+            theme,
+            self.metrics,
+            theme.scheme().secondary,
+            self.sizes().icon_size,
+            self.label_style(),
+            out,
+        );
+    }
+
+    fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        let rects = self.item_rects(rect);
+        let response = self
+            .core
+            .handle_mirrored(event, &rects, KEY_LEFT, KEY_RIGHT, self.rtl)
+            .unwrap_or(EventResponse::Ignored);
+        if response != EventResponse::Ignored {
+            self.retained.mark(Dirty::ALL);
+        }
+        response
+    }
+
+    fn is_focusable(&self) -> bool {
+        self.core.is_focusable()
+    }
+
+    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+        match self.core.focus_indicator(&self.geometry(rect)) {
+            Some((shape, radii)) => {
+                iron_core::core::widget::FocusRing::Shape { rect: shape, radii }
+            }
+            None => iron_core::core::widget::FocusRing::Own,
+        }
+    }
+
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.core.set_reduced_motion(reduced);
+        self.retained.mark(Dirty::ALL);
+    }
+
+    fn tick(&mut self, dt: f32) -> bool {
+        self.core.tick(dt)
+    }
+
+    fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
+        Some(self.core.node(self.id, rect))
+    }
+
+    fn virtual_accessibility_nodes(&self, rect: LayoutRect) -> Vec<AccessibleNode> {
+        self.core
+            .virtual_nodes_in(&self.geometry(rect), rect, self.core.strings)
+    }
+}

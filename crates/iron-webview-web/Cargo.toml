@@ -1,0 +1,37 @@
+[package]
+name = "iron-webview-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "<iframe> backend of the Iron Engine UI WebView (wasm32 only; empty elsewhere)"
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+iron-webview-core = { version = "0.1.0", path = "../iron-webview-core" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.129"
+js-sys = "=0.3.106"
+web-sys = { version = "=0.3.106", features = [
+    "CssStyleDeclaration",
+    "Document",
+    "DomRect",
+    "Element",
+    "EventTarget",
+    "HtmlElement",
+    "HtmlIFrameElement",
+    "Location",
+    "MessageEvent",
+    "Node",
+    "Window",
+] }
+
+# Wasm tests (tools/test-wasm.sh): the iframe tests run on a real page in
+# headless Chrome; on Node, with no page, they return early.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"

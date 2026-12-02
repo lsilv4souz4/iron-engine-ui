@@ -1,0 +1,15 @@
+# Material Symbols subset of the web gallery (the desktop build embeds the
+# full fonts). `iron icons -p iron-gallery` regenerates assets/icons; the test
+# toolbar_symbols_are_in_the_web_subset checks that no toolbar icon is missing.
+styles = ["outlined"]
+include = [
+  # Md3MarkdownEditor::TOOLBAR_SYMBOLS
+  "undo", "redo", "format_h1", "format_bold", "format_italic", "format_strikethrough",
+  "code", "format_list_bulleted", "format_list_numbered", "checklist", "format_quote",
+  "link", "table", "horizontal_rule",
+  # Document editor toolbar (demos/documents/document_editor.rs)
+  "format_paragraph", "format_h2", "format_h3", "ink_highlighter", "subscript",
+  "superscript", "data_object", "add_row_below", "add_column_right",
+  # Copy button of the Md3Markdown code blocks
+  "content_copy", "check",
+]

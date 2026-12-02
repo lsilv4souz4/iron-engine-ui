@@ -1,0 +1,27 @@
+name: Suggestion
+description: An idea for a new feature or an improvement to an existing one.
+labels: ["suggestion"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Suggestions are read and weighed, but there is no promise that one will be implemented, nor of when. This project does not accept code contributions; see CONTRIBUTING.md.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do, and what is missing or hard today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How you imagine it working, from the point of view of someone using the library or an app built with it.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and references
+      description: Workarounds you use today, or how other libraries handle it.

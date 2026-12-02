@@ -1,0 +1,138 @@
+{
+  "name": "Smaller window, larger window and back on the grid page: the screen comes back identical",
+  "page": "data_r9",
+  "platforms": [
+    "desktop"
+  ],
+  "steps": [
+    {
+      "tool": "set_environment",
+      "arguments": {
+        "reduced_motion": true
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "capture_screenshot",
+      "arguments": {
+        "baseline": "grid-1280"
+      }
+    },
+    {
+      "tool": "resize_window",
+      "arguments": {
+        "width": 700,
+        "height": 500
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -500
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 500
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "resize_window",
+      "arguments": {
+        "width": 1700,
+        "height": 1000
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -900
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 900
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "resize_window",
+      "arguments": {
+        "width": 1280,
+        "height": 800
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "capture_compare",
+      "arguments": {
+        "baseline": "grid-1280",
+        "tolerance": 0,
+        "max_ratio": 0
+      }
+    },
+    {
+      "tool": "set_environment",
+      "arguments": {
+        "reduced_motion": false
+      }
+    },
+    {
+      "tool": "read_faults",
+      "arguments": {
+        "expect_none": true
+      }
+    }
+  ]
+}

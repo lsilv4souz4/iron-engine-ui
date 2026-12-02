@@ -1,0 +1,47 @@
+[package]
+name = "iron-webview-macos"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "WKWebView backend of the Iron Engine UI WebView (macOS only; empty elsewhere)"
+readme = "README.md"
+
+# `unsafe` (FFI with AppKit/WebKit) and the objc2 bindings are allowed here.
+# Any `unsafe` stays inside `src/wk/`.
+[lints]
+workspace = true
+
+[dependencies]
+iron-webview-core = { version = "0.1.0", path = "../iron-webview-core" }
+
+# WKWebView ships with macOS: no new run-time dependency.
+[target.'cfg(target_os = "macos")'.dependencies]
+# Without the default features (which pull in CloudKit, CoreData, CoreImage...): only the
+# classes the backend uses.
+objc2 = "0.6.3"
+block2 = "0.6.2"
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std", "block2", "NSArray", "NSDate", "NSDictionary", "NSError", "NSGeometry",
+    "NSKeyValueObserving", "NSNotification", "NSObject", "NSRunLoop", "NSString",
+    "NSURL", "NSURLRequest", "NSURLResponse", "NSUUID", "NSValue",
+] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std", "objc2-core-foundation", "NSApplication", "NSGraphics", "NSResponder",
+    "NSRunningApplication", "NSView", "NSWindow",
+] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = [
+    "std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKContentWorld", "WKDownload",
+    "WKDownloadDelegate", "WKFrameInfo", "WKNavigation", "WKNavigationAction",
+    "WKNavigationDelegate", "WKNavigationResponse", "WKPreferences",
+    "WKScriptMessage", "WKScriptMessageHandler", "WKSecurityOrigin",
+    "WKUIDelegate", "WKUserContentController", "WKUserScript", "WKWebView",
+    "WKWebViewConfiguration", "WKWebsiteDataStore", "WKWindowFeatures",
+] }
+
+# Live WKWebView test: AppKit needs the main thread, which the libtest
+# harness does not give. Runs only with `-- --ignored` (see the test).
+[[test]]
+name = "live"
+harness = false

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iron Engine UI: tela montada por JavaScript (iron-web)</title>
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; display: grid; grid-template-rows: auto 1fr; height: 100vh; }
+  header { padding: 8px 12px; display: flex; gap: 8px; align-items: center; border-bottom: 1px solid #ccc; }
+  /* The page owns the canvas: it decides the size, the engine follows it. */
+  canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+  #log { font: 12px ui-monospace, monospace; white-space: pre; max-height: 6em; overflow: auto; flex: 1; }
+</style>
+</head>
+<body>
+<header>
+  <button id="greet">setText("nome", "Bia")</button>
+  <button id="page">navigate("sobre")</button>
+  <button id="unmount">unmount()</button>
+  <div id="log"></div>
+</header>
+<canvas id="ui" width="960" height="600"></canvas>
+<script type="module">
+  // Build the package first: tools/build-iron-web.sh (or .ps1) writes ./pkg-web.
+  import init, { mountScreen } from "./pkg-web/iron_web.js";
+
+  const screen = {
+    version: 1,
+    title: "Olá",
+    state: { nome: "Ana", aceito: false },
+    pages: [
+      { id: "home", root: { type: "column", children: [
+        { type: "text", text: "Olá, {nome}!" },
+        { type: "button", id: "salvar", text: "Salvar", on_click: "salvar" },
+        { type: "checkbox", bind: "aceito", text: "Aceito os termos" },
+        { type: "button", id: "ir", text: "Sobre", navigate: "sobre" },
+      ] } },
+      { id: "sobre", root: { type: "text", text: "Tela montada pelo iron-web." } },
+    ],
+  };
+
+  const log = document.getElementById("log");
+  const say = (line) => { log.textContent = `${line}\n${log.textContent}`.slice(0, 4000); };
+
+  await init();
+  const session = mountScreen(
+    document.getElementById("ui"),
+    JSON.stringify(screen),
+    (event) => say(`event ${event}`),
+  );
+  document.getElementById("greet").onclick = () => { session.setText("nome", "Bia"); say(`nome = ${session.getText("nome")}`); };
+  document.getElementById("page").onclick = () => { session.navigate("sobre"); say(`page = ${session.currentPage()}`); };
+  document.getElementById("unmount").onclick = () => { session.unmount(); say("unmounted"); };
+</script>
+</body>
+</html>

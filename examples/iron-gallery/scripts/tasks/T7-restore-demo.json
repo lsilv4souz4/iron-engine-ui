@@ -1,0 +1,54 @@
+{
+  "name": "T7: edit a field and restore the demo",
+  "page": "inputs",
+  "steps": [
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "focus",
+      "arguments": {
+        "tag": "fields.outlined.name"
+      }
+    },
+    {
+      "tool": "type_keys",
+      "arguments": {
+        "text": "Ana"
+      }
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "tag": "fields.outlined.name",
+        "value_equals": "Ana"
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Restore demo",
+        "realistic": true
+      },
+      "expect_effect": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "tag": "fields.outlined.name",
+        "value_equals": ""
+      }
+    },
+    {
+      "tool": "read_faults",
+      "arguments": {
+        "expect_none": true
+      }
+    }
+  ]
+}

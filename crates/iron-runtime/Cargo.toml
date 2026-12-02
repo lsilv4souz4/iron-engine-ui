@@ -1,0 +1,25 @@
+[package]
+name = "iron-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+description = "Runtime of Iron Engine UI without a window: orchestrated concurrency (conductors, replies, timers, executor), debug and telemetry observer, cleanup guardian and small shared helpers; no third-party dependencies"
+
+[features]
+# Distributed conductors (`conductor::distributed`): nodes, remote handles and
+# the in-memory transport. Off by default; only the benchmarks use it.
+distributed = []
+
+[lints]
+workspace = true
+
+[dependencies]
+
+# Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
+# wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"
+iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }

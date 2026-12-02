@@ -1,0 +1,12 @@
+---
+source: crates/iron-engine-ui/tests/structure_snapshots.rs
+expression: text
+---
+== campo
+#0 TextField label="Nome" value="Ana" focusable
+== caixa
+#0 CheckBox label="Aceito os termos" focusable checked=true
+== botao
+#0 Button label="Salvar" disabled
+== menu
+#0 Button label="Ações" value="collapsed" focusable expanded=false has_popup=Menu

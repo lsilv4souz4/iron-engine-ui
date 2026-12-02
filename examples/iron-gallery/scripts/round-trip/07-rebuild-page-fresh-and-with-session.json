@@ -1,0 +1,126 @@
+{
+  "name": "Rebuild the page from scratch, with the session state and with given values",
+  "page": "inputs",
+  "page_state": "fresh",
+  "platforms": [
+    "desktop"
+  ],
+  "steps": [
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "label": "Tax ID (CPF)",
+        "value_equals": ""
+      }
+    },
+    {
+      "tool": "type",
+      "arguments": {
+        "label": "Tax ID (CPF)",
+        "text": "123",
+        "replace": true
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "label": "Tax ID (CPF)",
+        "value": "123"
+      }
+    },
+    {
+      "tool": "navigate",
+      "arguments": {
+        "page": "inputs",
+        "state": "session"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "label": "Tax ID (CPF)",
+        "value": "123"
+      }
+    },
+    {
+      "tool": "navigate",
+      "arguments": {
+        "page": "inputs",
+        "state": "fresh"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "label": "Tax ID (CPF)",
+        "value_equals": ""
+      }
+    },
+    {
+      "tool": "navigate",
+      "arguments": {
+        "page": "inputs",
+        "state": "fresh",
+        "caches": "keep",
+        "values": {
+          "gallery/inputs/cpf": "98765432100"
+        }
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "label": "Tax ID (CPF)",
+        "value": "987"
+      }
+    },
+    {
+      "tool": "read_faults",
+      "arguments": {
+        "expect_none": true
+      }
+    },
+    {
+      "tool": "navigate",
+      "arguments": {
+        "page": "buttons"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    }
+  ]
+}

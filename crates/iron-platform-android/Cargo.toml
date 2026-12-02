@@ -1,0 +1,27 @@
+[package]
+name = "iron-platform-android"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Android implementation of the iron-platform contracts (preferences, safe areas, clipboard, URLs, storage, process metrics) through JNI"
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+iron-platform = { version = "0.1.0", path = "../iron-platform" }
+
+# JNI over the activity that android-activity (winit's NativeActivity) publishes
+# in `ndk-context`. The `unsafe` stays in `src/native.rs`, `src/a11y/android.rs` and `src/overlay.rs`.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21.1"
+ndk-context = "0.1.1"
+# Already pulled in by winit (same version): the current activity for calls that only
+# the Activity has (getWindow); ndk-context publishes the Application.
+android-activity = { version = "0.6.1", features = ["native-activity"] }
+# (`a11y`): the AccessKit tree to TalkBack and UI tests.
+accesskit = "0.25.2"
+accesskit_android = { version = "0.9.1", features = ["embedded-dex"] }

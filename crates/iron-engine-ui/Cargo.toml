@@ -1,0 +1,315 @@
+[package]
+name = "iron-engine-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Facade of Iron Engine UI: re-exports iron-core, md3-design, iron-components, iron-gpu-wgpu and iron-host-winit at the original public paths, plus the prelude"
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[features]
+# Material Symbols fonts are opt-in: enable the symbols-* features for the
+# styles your app renders.
+default = ["native-host", "native-accessibility", "font-geist", "font-roboto", "image-png", "docking", "components-data", "components-media"]
+# Minimal build: `--no-default-features` is the minimal set (no docking,
+# no data grid/tree/paginator/virtual widgets, no carousel). `minimal` is an
+# empty alias that names that set explicitly.
+minimal = []
+# The native window host, the wgpu renderer and
+# the video frames (`window`, `render`, `video`, `log`, the window parts of
+# the prelude). On by default; a build that only needs the widgets and the
+# declarative screens (iron-js, a wasm module without its own host) leaves it
+# out and builds no winit, wgpu or Vulkan bridge.
+native-host = ["dep:iron-host-winit", "dep:iron-gpu-wgpu", "dep:iron-video"]
+# Docking UI (`iron_engine_ui::docking`, docking prelude items). Adds file persistence.
+docking = ["iron-components/docking", "iron-components/persistence-fs"]
+# Data widgets: data grid and model, paginator, tree view, treegrid, virtual list/grid.
+components-data = ["iron-components/components-data"]
+# Media widgets: carousel.
+components-media = ["iron-components/components-media"]
+# Screen readers through the system (AccessKit). In the browser the
+# system adapter is not built (the page mirrors the tree into the DOM), so
+# the default costs the web nothing (55 KB less in a minimal app).
+native-accessibility = ["native-host", "iron-host-winit/native-accessibility"]
+# Runtime inspector prototype (iron-inspector via iron-host-winit). Off by default.
+inspector = ["native-host", "iron-host-winit/inspector"]
+# Embedded text families: Geist Sans is the default family,
+# Roboto the first fallback. 169 KB + 489 KB. Without them the system faces
+# are used as before.
+font-geist = ["iron-core/font-geist"]
+font-roboto = ["iron-core/font-roboto"]
+# In-house PNG and BMP decoding for `Md3Image`.
+image-png = ["iron-core/image-png", "iron-components/image-png", "md3-charts?/image-png"]
+# Charts: `iron_engine_ui::charts`, crate md3-charts. Off by default.
+charts = ["dep:md3-charts"]
+# 3D scenes (`iron_engine_ui::scene3d`, crate iron-scene3d): scene graph, PBR,
+# orbit view widget `Md3Scene3D` drawn on the window's GPU. Off by default.
+scene3d = ["dep:iron-scene3d", "native-host"]
+# Embedded/own-window web pages (`iron_engine_ui::webview`, crate
+# iron-webview: WebView2 on Windows, <iframe> on the web). Off by default; the
+# only part of the library with `unsafe` FFI and third-party bindings.
+webview = ["dep:iron-webview"]
+# Security policies (`iron_engine_ui::security`). Off by default.
+security = ["iron-components/security", "iron-webview?/security"]
+# MCP server (`iron_engine_ui::mcp`, crate iron-mcp). Off by default.
+mcp = ["dep:iron-mcp", "security", "native-host"]
+# Runtime inspector overlay (F12 / Ctrl+Shift+I) and theme export
+# (`iron_engine_ui::devtools`). Off by default; zero work while closed.
+devtools = ["iron-components/devtools"]
+# Declarative screens from JSON/TOML (`iron_engine_ui::declarative`). Off by default.
+declarative = []
+symbols-outlined = ["md3-icons/symbols-outlined"]
+symbols-rounded = ["md3-icons/symbols-rounded"]
+symbols-sharp = ["md3-icons/symbols-sharp"]
+
+[dependencies]
+md3-design = { version = "0.1.0", path = "../md3-design" }
+md3-charts = { version = "0.1.0", path = "../md3-charts", optional = true }
+iron-scene3d = { version = "0.1.0", path = "../iron-scene3d", optional = true }
+md3-icons = { version = "0.1.0", path = "../md3-icons", default-features = false }
+iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-core = { version = "0.1.0", path = "../iron-core" }
+iron-platform = { version = "0.1.0", path = "../iron-platform" }
+iron-video = { version = "0.1.0", path = "../iron-video", optional = true }
+iron-platform-detect = { version = "0.1.0", path = "../iron-platform-detect" }
+iron-gpu-wgpu = { version = "0.1.0", path = "../iron-gpu-wgpu", optional = true }
+iron-host-winit = { version = "0.1.0", path = "../iron-host-winit", default-features = false, optional = true }
+iron-components = { version = "0.1.0", path = "../iron-components", default-features = false }
+iron-webview = { version = "0.1.0", path = "../iron-webview", optional = true }
+iron-mcp = { version = "0.1.0", path = "../iron-mcp", optional = true }
+
+# Native hosts scan the OS font directories; the browser has none.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+iron-core = { version = "0.1.0", path = "../iron-core", features = ["system-fonts"] }
+
+[dev-dependencies]
+insta = "1"
+# The contrast audit over real component frames (a11y/scene_contrast.rs).
+iron-core = { path = "../iron-core", features = ["inspector"] }
+swash = "0.2.10"
+fontdb = "0.24.0"
+# The accessibility tests inspect AccessKit nodes (the bridge itself lives in iron-host-winit).
+accesskit = "0.25.1"
+wgpu = "30.0.1"
+
+# Property tests run on native only (proptest does not build for wasm32).
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+proptest = "1"
+
+[[example]]
+name = "canvas_bitmap"
+required-features = ["image-png", "native-host"]
+
+[[example]]
+name = "canvas_vector"
+required-features = ["image-png", "native-host"]
+
+[[example]]
+name = "canvas_text"
+required-features = ["image-png", "native-host"]
+
+[[example]]
+name = "docking_layout_toolbox"
+required-features = ["docking", "native-host"]
+
+[[example]]
+name = "native_docking_toolbox"
+required-features = ["docking", "native-host"]
+
+[[example]]
+name = "native_timing"
+required-features = ["components-media", "native-host"]
+
+[[example]]
+name = "guide_data"
+required-features = ["components-data", "native-host"]
+
+[[example]]
+name = "readme_docking"
+required-features = ["docking", "native-host"]
+
+[[example]]
+name = "hot_reload_declarative"
+required-features = ["declarative", "native-host"]
+
+[[test]]
+name = "alloc_per_frame"
+required-features = ["components-data"]
+
+# Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
+# wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"
+iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }
+
+[[example]]
+name = "canvas_bench"
+required-features = ["native-host"]
+
+[[example]]
+name = "composition_profile"
+required-features = ["native-host"]
+
+[[example]]
+name = "file_dialogs"
+required-features = ["native-host"]
+
+[[example]]
+name = "file_drop"
+required-features = ["native-host"]
+
+[[example]]
+name = "fullscreen_view"
+required-features = ["native-host"]
+
+[[example]]
+name = "gpu_admission_profile"
+required-features = ["native-host"]
+
+[[example]]
+name = "gpu_memory_profile"
+required-features = ["native-host"]
+
+[[example]]
+name = "grid_catalog"
+required-features = ["native-host"]
+
+[[example]]
+name = "guide_buttons"
+required-features = ["native-host"]
+
+[[example]]
+name = "guide_fields"
+required-features = ["native-host"]
+
+[[example]]
+name = "guide_feedback"
+required-features = ["native-host"]
+
+[[example]]
+name = "guide_layout"
+required-features = ["native-host"]
+
+[[example]]
+name = "guide_lists"
+required-features = ["native-host"]
+
+[[example]]
+name = "guide_navigation"
+required-features = ["native-host"]
+
+[[example]]
+name = "guide_surfaces"
+required-features = ["native-host"]
+
+[[example]]
+name = "guide_theme"
+required-features = ["native-host"]
+
+[[example]]
+name = "guide_text"
+required-features = ["native-host"]
+
+[[example]]
+name = "layout_toolbox"
+required-features = ["native-host"]
+
+[[example]]
+name = "menu_progress_toolbox"
+required-features = ["native-host"]
+
+[[example]]
+name = "motion_layout_toolbox"
+required-features = ["native-host"]
+
+[[example]]
+name = "ordinary_scene_profile"
+required-features = ["native-host"]
+
+[[example]]
+name = "picker_toolbox"
+required-features = ["native-host"]
+
+[[example]]
+name = "readme_quickstart"
+required-features = ["native-host"]
+
+[[example]]
+name = "revision_6_form"
+required-features = ["native-host"]
+
+[[example]]
+name = "timeline_needle"
+required-features = ["native-host"]
+
+[[example]]
+name = "ui_metrics_toolbox"
+required-features = ["native-host"]
+
+[[example]]
+name = "video_texture"
+required-features = ["native-host"]
+
+[[example]]
+name = "vu_meter_layers"
+required-features = ["native-host"]
+
+[[example]]
+name = "windows_budget_profile"
+required-features = ["native-host"]
+
+[[test]]
+name = "a11y"
+required-features = ["native-host"]
+
+[[test]]
+name = "api_contract"
+required-features = ["native-host"]
+
+[[test]]
+name = "app"
+required-features = ["native-host"]
+
+[[test]]
+name = "buttons"
+required-features = ["native-host"]
+
+[[test]]
+name = "components"
+required-features = ["native-host"]
+
+[[test]]
+name = "facade_exports"
+required-features = ["native-host"]
+
+[[test]]
+name = "gpu"
+required-features = ["native-host"]
+
+[[test]]
+name = "inputs"
+required-features = ["native-host"]
+
+[[test]]
+name = "layout"
+required-features = ["native-host"]
+
+[[test]]
+name = "navigation"
+required-features = ["native-host"]
+
+[[test]]
+name = "overlays"
+required-features = ["native-host"]
+
+[[test]]
+name = "perf"
+required-features = ["native-host"]
+
+[[test]]
+name = "text"
+required-features = ["native-host"]

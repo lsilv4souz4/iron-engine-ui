@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Iron Gallery
+Comment=Component gallery of Iron Engine UI
+Exec=iron-gallery
+Icon=iron-gallery
+Terminal=false
+Categories=Development;GUI;
+StartupWMClass=iron-gallery

@@ -1,0 +1,601 @@
+//! # Material Design 3 Progress Indicators and Extras
+//!
+//! Md3LinearProgress, Md3CircularProgress and Md3FileDropZone.
+
+use crate::widget_kit::expressive_support::baseline_offset;
+use iron_core::layout::NodeId;
+use md3_design::motion::MorphPathEngine;
+
+use iron_core::core::dirty::{Dirty, Retained};
+use iron_core::core::theme::ThemeManager;
+use iron_core::core::widget::{Widget, WidgetId};
+use iron_core::css::flexbox::FlexDivStyle;
+use iron_core::css::values::{CssContext, CssValue};
+use iron_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_core::locale::UiStrings;
+use iron_core::scene::instance::GpuPrimitiveInstance;
+
+use crate::widget_kit::progress_support::{advance_phase, progress_bar, progress_dot};
+
+/// Linear progress bar supporting determinate and indeterminate progress.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Md3LinearProgress {
+    /// Widget identifier.
+    pub id: WidgetId,
+    // The progress is private and changed through `set_progress`,
+    // which marks: the paint is retained by marks alone (it was compared
+    // through a paint key on every query of `layout_clean`).
+    progress: Option<f32>,
+    reduced_motion: bool,
+    phase: f32, // None = indeterminate
+    retained: Retained,
+}
+
+impl Default for Md3LinearProgress {
+    fn default() -> Self {
+        Self {
+            id: WidgetId::next(),
+            progress: None,
+            reduced_motion: false,
+            phase: 0.0,
+            retained: Retained::new(),
+        }
+    }
+}
+
+impl Md3LinearProgress {
+    /// Creates the bar in indeterminate mode.
+    pub fn indeterminate() -> Self {
+        Self::default()
+    }
+
+    /// Creates the bar with determinate progress `val`.
+    pub fn determined(val: f32) -> Self {
+        Self {
+            id: WidgetId::next(),
+            progress: Some(val.clamp(0.0, 1.0)),
+            reduced_motion: false,
+            phase: 0.0,
+            retained: Retained::new(),
+        }
+    }
+
+    /// Progress from 0.0 to 1.0; `None` for indeterminate.
+    pub fn progress(&self) -> Option<f32> {
+        self.progress
+    }
+
+    /// Sets the progress (builder; `None` for indeterminate). It does not
+    /// mark: a copy shares the marks of the original, so a copy painted with
+    /// another value leaves the original alone.
+    pub fn with_progress(mut self, progress: Option<f32>) -> Self {
+        self.progress = progress;
+        self
+    }
+
+    /// A new progress (`None` for indeterminate); repaints the bar.
+    pub fn set_progress(&mut self, progress: Option<f32>) {
+        if self.progress.map(f32::to_bits) != progress.map(f32::to_bits) {
+            self.progress = progress;
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+    }
+
+    /// Widget layout style.
+    pub fn flex_style(&self) -> FlexDivStyle {
+        FlexDivStyle::row()
+            .with_height(CssValue::Dp(4.0))
+            .with_flex_grow(1.0)
+    }
+}
+
+impl Widget for Md3LinearProgress {
+    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+        Some(self.retained.flags())
+    }
+    fn retained_layout(&self) -> bool {
+        true
+    }
+    fn layout_clean(&self) -> bool {
+        self.retained.is_clean()
+    }
+    /// Idle only when nothing animates: determinate, or reduced motion.
+    fn tick_idle(&self) -> bool {
+        !self.retained.flags().needs_tick() && (self.progress.is_some() || self.reduced_motion)
+    }
+    fn is_hit_testable(&self) -> bool {
+        false
+    }
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        if self.reduced_motion != reduced {
+            self.reduced_motion = reduced;
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+    }
+    fn tick(&mut self, dt: f32) -> bool {
+        let determinate = self.progress.is_some();
+        advance_phase(&mut self.phase, dt, 1.5, self.reduced_motion, determinate)
+    }
+
+    fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        if let Some(reduced) = engine.reduced_motion {
+            self.set_reduced_motion(reduced);
+        }
+        // The whole layout is in the style (`size` included).
+        let style = self.flex_style();
+        if let Some(node) = self.retained.recall(engine, ctx, &style, 0) {
+            return node;
+        }
+        let start = engine.slot_cursor();
+        let node = engine
+            .create_flex_node(&style, ctx)
+            .unwrap_or_else(|_| engine.fallback_leaf_node());
+        self.retained.record(engine, start, node, ctx, &style, 0)
+    }
+
+    fn render(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        instances: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        let s = theme.scheme();
+        // Background track
+        instances.push(progress_bar(rect, clip, 2.0, s.surface_container_highest));
+
+        // Active progress indicator
+        let p = self.progress.unwrap_or(0.3).clamp(0.0, 1.0);
+        let active_width = rect.width * p;
+        let active_x = rect.x
+            + if self.progress.is_none() {
+                (rect.width - active_width) * self.phase
+            } else {
+                0.0
+            };
+        instances.push(progress_bar(
+            LayoutRect::new(active_x, rect.y, active_width, rect.height),
+            clip,
+            2.0,
+            s.primary,
+        ));
+    }
+}
+
+/// Elastic circular progress indicator.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Md3CircularProgress {
+    /// Widget identifier.
+    pub id: WidgetId,
+    // Progress and diameter are private and changed through
+    // setters that mark: the paint is retained by marks alone.
+    progress: Option<f32>,
+    reduced_motion: bool,
+    phase: f32,
+    size: f32,
+    retained: Retained,
+}
+
+impl Default for Md3CircularProgress {
+    fn default() -> Self {
+        Self {
+            id: WidgetId::next(),
+            progress: None,
+            reduced_motion: false,
+            phase: 0.0,
+            size: 48.0,
+            retained: Retained::new(),
+        }
+    }
+}
+
+impl Md3CircularProgress {
+    /// Creates the indicator in indeterminate mode.
+    pub fn indeterminate() -> Self {
+        Self::default()
+    }
+
+    /// Creates the indicator with determinate progress `val`.
+    pub fn determined(val: f32) -> Self {
+        Self {
+            id: WidgetId::next(),
+            progress: Some(val.clamp(0.0, 1.0)),
+            reduced_motion: false,
+            phase: 0.0,
+            size: 48.0,
+            retained: Retained::new(),
+        }
+    }
+
+    /// Progress from 0.0 to 1.0; `None` for indeterminate.
+    pub fn progress(&self) -> Option<f32> {
+        self.progress
+    }
+
+    /// Sets the progress (builder; `None` for indeterminate). It does not
+    /// mark: a copy shares the marks of the original, so a copy painted with
+    /// another value leaves the original alone.
+    pub fn with_progress(mut self, progress: Option<f32>) -> Self {
+        self.progress = progress;
+        self
+    }
+
+    /// A new progress (`None` for indeterminate); repaints the indicator.
+    pub fn set_progress(&mut self, progress: Option<f32>) {
+        if self.progress.map(f32::to_bits) != progress.map(f32::to_bits) {
+            self.progress = progress;
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+    }
+
+    /// Indicator diameter, in dp.
+    pub fn size(&self) -> f32 {
+        self.size
+    }
+
+    /// A new diameter, in dp (lays the indicator out again).
+    pub fn set_size(&mut self, size: f32) {
+        if self.size.to_bits() != size.to_bits() {
+            self.size = size;
+            self.retained
+                .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
+        }
+    }
+
+    /// Sets the diameter, in dp (builder).
+    pub fn with_size(mut self, size: f32) -> Self {
+        self.set_size(size);
+        self
+    }
+
+    /// Widget layout style.
+    pub fn flex_style(&self) -> FlexDivStyle {
+        FlexDivStyle::center()
+            .with_width(CssValue::Dp(self.size))
+            .with_height(CssValue::Dp(self.size))
+    }
+
+    /// SVG path of the arc with the given start angle and sweep.
+    pub fn get_arc_path(&self, start_angle: f32, sweep_angle: f32) -> String {
+        let half = self.size / 2.0;
+        let radius = half - 4.0;
+        MorphPathEngine::circular_arc(half, half, radius, start_angle, sweep_angle)
+    }
+}
+
+impl Widget for Md3CircularProgress {
+    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+        Some(self.retained.flags())
+    }
+    fn retained_layout(&self) -> bool {
+        true
+    }
+    fn layout_clean(&self) -> bool {
+        self.retained.is_clean()
+    }
+    /// Idle only when nothing animates: determinate, or reduced motion.
+    fn tick_idle(&self) -> bool {
+        !self.retained.flags().needs_tick() && (self.progress.is_some() || self.reduced_motion)
+    }
+    fn is_hit_testable(&self) -> bool {
+        false
+    }
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        if self.reduced_motion != reduced {
+            self.reduced_motion = reduced;
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+    }
+    fn tick(&mut self, dt: f32) -> bool {
+        let determinate = self.progress.is_some();
+        advance_phase(&mut self.phase, dt, 1.5, self.reduced_motion, determinate)
+    }
+
+    fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        if let Some(reduced) = engine.reduced_motion {
+            self.set_reduced_motion(reduced);
+        }
+        // The whole layout is in the style (`size` included).
+        let style = self.flex_style();
+        if let Some(node) = self.retained.recall(engine, ctx, &style, 0) {
+            return node;
+        }
+        let start = engine.slot_cursor();
+        let node = engine
+            .create_flex_node(&style, ctx)
+            .unwrap_or_else(|_| engine.fallback_leaf_node());
+        self.retained.record(engine, start, node, ctx, &style, 0)
+    }
+
+    fn render(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        instances: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        let color = theme.scheme().primary;
+        let diameter = rect.width.min(rect.height);
+        let radius = (diameter * 0.5 - 2.0).max(0.0);
+        let center_x = rect.x + rect.width * 0.5;
+        let center_y = rect.y + rect.height * 0.5;
+        let progress = self.progress.unwrap_or(0.28).clamp(0.0, 1.0);
+        let start = if self.progress.is_none() {
+            self.phase * std::f32::consts::TAU
+        } else {
+            0.0
+        };
+        let steps = (progress * 96.0).ceil() as usize;
+        for i in 0..steps {
+            let a = start - std::f32::consts::FRAC_PI_2 + i as f32 / 96.0 * std::f32::consts::TAU;
+            instances.push(progress_dot(
+                center_x + radius * a.cos(),
+                center_y + radius * a.sin(),
+                4.0,
+                clip.intersect(rect),
+                color,
+            ));
+        }
+    }
+}
+
+/// File drag-and-drop zone (FileDropZone).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Md3FileDropZone {
+    metrics: iron_core::core::metrics::UiMetrics,
+    /// Widget identifier.
+    pub id: WidgetId,
+    // The drag highlight and the dropped list are private and
+    // changed through setters that mark: layout and paint are retained by
+    // marks alone (they were compared through keys on every query of
+    // `layout_clean`, the paint key hashing every dropped path).
+    is_drag_over: bool,
+    dropped_files: Vec<String>,
+    retained: Retained,
+}
+
+impl Default for Md3FileDropZone {
+    fn default() -> Self {
+        Self {
+            metrics: Default::default(),
+            id: WidgetId::next(),
+            is_drag_over: false,
+            dropped_files: Vec::new(),
+            retained: Retained::new(),
+        }
+    }
+}
+
+impl Md3FileDropZone {
+    /// Whether a file is over the drop zone (its border is highlighted).
+    pub fn is_drag_over(&self) -> bool {
+        self.is_drag_over
+    }
+
+    /// Highlights the zone as if a file were over it, or clears it (repaints).
+    pub fn set_drag_over(&mut self, over: bool) {
+        if self.is_drag_over != over {
+            self.is_drag_over = over;
+            self.retained.mark(Dirty::PAINT);
+        }
+    }
+
+    /// Highlights the zone as if a file were over it (builder).
+    pub fn with_drag_over(mut self, over: bool) -> Self {
+        self.set_drag_over(over);
+        self
+    }
+
+    /// Paths of the files dropped on the zone, oldest first.
+    pub fn dropped_files(&self) -> &[String] {
+        &self.dropped_files
+    }
+
+    /// Replaces the dropped list (the label lists it: lays the zone out again).
+    pub fn set_dropped_files(&mut self, files: Vec<String>) {
+        if self.dropped_files != files {
+            self.dropped_files = files;
+            self.retained
+                .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
+        }
+    }
+
+    /// Replaces the dropped list (builder).
+    pub fn with_dropped_files(mut self, files: Vec<String>) -> Self {
+        self.set_dropped_files(files);
+        self
+    }
+
+    /// Appends paths to the dropped list, as if they were dropped.
+    pub fn add_dropped_files(&mut self, files: impl IntoIterator<Item = String>) {
+        let before = self.dropped_files.len();
+        self.dropped_files.extend(files);
+        if self.dropped_files.len() != before {
+            self.retained
+                .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
+        }
+    }
+    fn label(&self, s: &UiStrings) -> String {
+        if self.dropped_files.is_empty() {
+            s.drop_zone_text.into()
+        } else {
+            let names: Vec<_> = self
+                .dropped_files
+                .iter()
+                .rev()
+                .take(3)
+                .map(|p| {
+                    std::path::Path::new(p)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                })
+                .collect();
+            format!("{} file(s): {}", self.dropped_files.len(), names.join(", "))
+        }
+    }
+    /// Widget layout style.
+    pub fn flex_style(&self) -> FlexDivStyle {
+        FlexDivStyle::center()
+            .with_height(CssValue::Dp(120.0))
+            .with_padding_all(24.0)
+    }
+}
+
+impl Widget for Md3FileDropZone {
+    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+        Some(self.retained.flags())
+    }
+    fn retained_layout(&self) -> bool {
+        true
+    }
+    fn layout_clean(&self) -> bool {
+        self.retained.is_clean()
+    }
+    fn tick_idle(&self) -> bool {
+        !self.retained.flags().needs_tick()
+    }
+
+    fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    fn handle_event(
+        &mut self,
+        event: &iron_core::js::events::DomEvent,
+        rect: LayoutRect,
+    ) -> iron_core::core::widget::EventResponse {
+        use iron_core::{core::widget::EventResponse, js::events::DomEventKind};
+        // Drag state and the dropped list (the label wraps) change the look.
+        if matches!(
+            event.kind,
+            DomEventKind::FileDragEnter | DomEventKind::FileDragLeave | DomEventKind::FileDrop(_)
+        ) {
+            self.retained
+                .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
+        }
+        match &event.kind {
+            DomEventKind::FileDragEnter if rect.contains_point(event.client_x, event.client_y) => {
+                self.is_drag_over = true;
+                EventResponse::Handled
+            }
+            DomEventKind::FileDragLeave => {
+                let had = self.is_drag_over;
+                self.is_drag_over = false;
+                if had {
+                    EventResponse::Handled
+                } else {
+                    EventResponse::Ignored
+                }
+            }
+            DomEventKind::FileDrop(path) if rect.contains_point(event.client_x, event.client_y) => {
+                self.is_drag_over = false;
+                self.dropped_files.push(path.clone());
+                EventResponse::Consumed
+            }
+            _ => EventResponse::Ignored,
+        }
+    }
+    fn render_text(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+    ) {
+        let body = self
+            .metrics
+            .type_style(iron_core::core::metrics::TypeRole::BodyMedium);
+        let lines = iron_core::text::layout::wrap_lines_weighted(
+            &self.label(UiStrings::of_theme(theme)),
+            body.size,
+            body.weight,
+            (rect.width - 48.0).max(1.0),
+        );
+        let lh = body.line_height;
+        let top = rect.y + (rect.height - lines.len() as f32 * lh) * 0.5;
+        for (i, line) in lines.iter().enumerate() {
+            out.push(iron_core::core::widget::TextDrawCommand::styled(
+                line,
+                rect.x + 24.0,
+                top + (i as f32 + 0.5) * lh + baseline_offset(body.size),
+                &body,
+                theme.scheme().on_surface.to_linear_f32_rgba(),
+                clip.intersect(rect).to_array(),
+            ));
+        }
+    }
+    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        // New metrics are a repaint. The strings reach the label, which is
+        // in the layout key.
+        if self.metrics != ctx.ui_metrics {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+        self.metrics = ctx.ui_metrics;
+        let label = self.label(ctx.strings());
+        let metrics = self.metrics;
+        let body = metrics.type_style(iron_core::core::metrics::TypeRole::BodyMedium);
+        let mut style = self.flex_style();
+        style.height = CssValue::Auto;
+        // Key = everything the closure captures (metrics stay with the engine).
+        let key = iron_core::layout::layout_key(&label);
+        // The label (dropped files) is the only input beside `style` and `ctx`.
+        if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
+            return node;
+        }
+        let start = engine.slot_cursor();
+        let node = engine
+            .create_keyed_height_node(&style, ctx, key, || {
+                move |width| {
+                    (iron_core::text::layout::wrap_lines_weighted(
+                        &label,
+                        body.size,
+                        body.weight,
+                        width.max(1.0),
+                    )
+                    .len() as f32
+                        * body.line_height
+                        + 2.0 * metrics.padding(24.0)
+                        - 48.0)
+                        .max(72.0)
+                }
+            })
+            .unwrap_or_else(|_| engine.fallback_leaf_node());
+        self.retained.record(engine, start, node, ctx, &style, key)
+    }
+
+    fn render(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        instances: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        let s = theme.scheme();
+        let border_col = if self.is_drag_over {
+            s.primary
+        } else {
+            s.outline_variant
+        };
+        instances.push(GpuPrimitiveInstance {
+            bounds: rect.to_array(),
+            clip_bounds: clip.to_array(),
+            corner_radii: [8.0, 8.0, 8.0, 8.0],
+            bg_color: s.surface_container_low.to_linear_f32_rgba(),
+            state_color: [0.0, 0.0, 0.0, 0.0],
+            border_color: border_col.to_linear_f32_rgba(),
+            ripple_data: [0.0, 0.0, 0.0, 0.0],
+            shadow_data: [0.0, 0.0, 0.0, 0.0],
+            shadow_key: [0.0; 4],
+            notch_data: [0.0, 0.0, 2.0, 0.0],
+        });
+    }
+}

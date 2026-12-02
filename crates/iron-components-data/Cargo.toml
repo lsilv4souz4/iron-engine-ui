@@ -1,0 +1,39 @@
+[package]
+name = "iron-components-data"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+description = "Material Design 3 data components of Iron Engine UI: data grid and its model, treegrid, tree view, paginator, virtual list and grid, keyed list, cards, data table and internal windows"
+
+[lints]
+workspace = true
+
+[features]
+default = ["components-data"]
+# Data widgets: data grid and its model, paginator,
+# tree view, treegrid, virtual list/grid. Off = those modules are not built.
+components-data = ["iron-controls/components-data"]
+# Docking UI (`docking_ui`: workspace view, tab groups, split view, registry,
+# native drag, persistence controller) over `iron_core::docking`. Off by
+# default; `iron-components` turns it on with its `docking` feature.
+docking-ui = ["iron-core/docking-persistence", "dep:iron-platform"]
+# `FileWorkspaceStorage`: the user-data directory of the platform.
+persistence-fs = ["docking-ui", "dep:iron-platform-detect"]
+
+[dependencies]
+iron-controls = { version = "0.1.0", path = "../iron-controls", default-features = false }
+iron-core = { version = "0.1.0", path = "../iron-core" }
+md3-design = { version = "0.1.0", path = "../md3-design" }
+iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-platform = { version = "0.1.0", path = "../iron-platform", optional = true }
+iron-platform-detect = { version = "0.1.0", path = "../iron-platform-detect", optional = true }
+md3-icons = { version = "0.1.0", path = "../md3-icons", default-features = false }
+
+# Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
+# wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"
+iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }

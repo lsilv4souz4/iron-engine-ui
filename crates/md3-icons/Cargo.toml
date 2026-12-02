@@ -1,0 +1,37 @@
+[package]
+name = "md3-icons"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+readme = "README.md"
+rust-version.workspace = true
+authors.workspace = true
+description = "Material Symbols catalog (names and codepoints) with optional embedded variable fonts and SVG path icons"
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+# Test-only: verifies the published SHA-256 of the bundled font assets.
+sha2 = "0.10"
+# Test-only: rasterizes the full font and the subset the way the engine
+# atlas does, to compare coverage maps byte by byte.
+swash = "0.2.10"
+
+[features]
+# Fonts are opt-in (34.8 MB together). Enable only the styles the app shows.
+default = []
+symbols-outlined = []
+symbols-rounded = []
+symbols-sharp = []
+# TrueType subsetter (`md3_icons::subset`), used by `iron icons` to build the
+# app's own font with only the symbols it uses. Not needed at runtime.
+subsetter = []
+
+# Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
+# wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"
+iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }

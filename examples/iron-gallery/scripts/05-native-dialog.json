@@ -1,0 +1,12 @@
+{
+  "name": "Native dialog answered by the test",
+  "page": "color-from-image",
+  "platforms": ["desktop"],
+  "steps": [
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "dialog_answer", "arguments": { "kind": "open", "paths": ["examples/iron-gallery/web/icon.png"] } },
+    { "tool": "click", "arguments": { "label": "Open image…" } },
+    { "tool": "wait_for", "arguments": { "role": "image", "label": "icon.png", "max_frames": 300 } },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

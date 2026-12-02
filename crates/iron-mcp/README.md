@@ -1,0 +1,5 @@
+# iron-mcp
+
+Model Context Protocol server for Iron Engine UI apps, so AI agents can read and drive an app: its own JSON-RPC 2.0, stdio and loopback-only HTTP transports, the accessibility tree as a resource, tools and prompts, all gated by the security profile. The facade enables it with the `iron-engine-ui` feature `mcp`.
+
+**Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-runtime` (conductors, telemetry, guardian, shared helpers), `iron-core` (widget and accessibility trees), `iron-components` (component catalog), `iron-host-winit` (live app host, with its `inspector` module for tree snapshots and audits), `iron-platform` (platform contracts), `iron-platform-detect` (current platform services).

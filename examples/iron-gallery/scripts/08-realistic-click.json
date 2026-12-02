@@ -1,0 +1,12 @@
+{
+  "name": "Realistic click opens the dialog (with effect)",
+  "page": "modal",
+  "steps": [
+    { "tool": "click", "arguments": { "tag": "modal.open", "realistic": true }, "expect_effect": true },
+    { "tool": "wait_for", "arguments": { "role": "dialog", "timeout_ms": 2000 } },
+    { "tool": "read_notices", "arguments": {} },
+    { "tool": "system_back", "arguments": {} },
+    { "tool": "wait_for", "arguments": { "role": "dialog", "state": "absent", "timeout_ms": 2000 } },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

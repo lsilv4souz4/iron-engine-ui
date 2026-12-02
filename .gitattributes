@@ -1,0 +1,22 @@
+* text=auto
+*.rs text eol=lf
+*.md text eol=lf
+*.toml text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.desktop text eol=lf
+tools/linux/AppRun text eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.ttf binary
+*.png binary
+*.jpg binary
+*.zip binary
+
+# Byte-exact files: their SHA-256 is published (provenance.json) or must match
+# the official text. Never convert line endings on checkout.
+crates/md3-icons/assets/** -text
+crates/md3-fonts/assets/** -text
+LICENSE-APACHE -text
+*.rgba binary
+*.ico binary

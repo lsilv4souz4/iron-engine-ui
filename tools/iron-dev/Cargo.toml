@@ -1,0 +1,12 @@
+[package]
+name = "iron-dev"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Live preview runner: watches sources, rebuilds and restarts an Iron Engine UI app restoring its state"
+publish = false
+
+[lints]
+workspace = true

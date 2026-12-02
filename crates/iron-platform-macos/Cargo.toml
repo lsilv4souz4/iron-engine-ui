@@ -1,0 +1,42 @@
+[package]
+name = "iron-platform-macos"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "macOS implementation of the iron-platform contracts (live preferences, native dialogs, clipboard with HTML, URLs, process and GPU metrics, window queries, capture protection, system menu bar)"
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+iron-platform = { version = "0.1.0", path = "../iron-platform" }
+
+# AppKit/Foundation through objc2, approved for the macOS platform crates
+# (the same ones as iron-webview-macos). The `unsafe` stays only in `src/native/`.
+[target.'cfg(target_os = "macos")'.dependencies]
+# Process CPU time (`getrusage`) shared with iOS.
+iron-platform-unix = { version = "0.1.0", path = "../iron-platform-unix" }
+# Without the default features (which pull in CloudKit, CoreData, CoreImage...).
+objc2 = "0.6.3"
+block2 = "0.6.2"
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std", "block2", "NSArray", "NSDate", "NSDistributedNotificationCenter",
+    "NSEnumerator", "NSGeometry", "NSLocale", "NSNotification", "NSObject", "NSOperation",
+    "NSRunLoop", "NSString", "NSThread", "NSURL", "NSUserDefaults",
+] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std", "block2", "objc2-core-foundation", "NSAccessibility", "NSAlert",
+    "NSApplication", "NSButton", "NSCell", "NSColor", "NSColorSpace", "NSControl",
+    "NSEvent", "NSGraphics", "NSMenu", "NSMenuItem", "NSOpenPanel", "NSPanel", "NSPasteboard",
+    "NSResponder", "NSRunningApplication", "NSSavePanel", "NSScreen", "NSView",
+    "NSWindow", "NSWorkspace",
+] }
+
+# Live test: notices and dispatch need the main thread loop, which the
+# libtest harness does not provide. Runs only with `-- --ignored`.
+[[test]]
+name = "live"
+harness = false

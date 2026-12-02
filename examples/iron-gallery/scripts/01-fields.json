@@ -1,0 +1,21 @@
+{
+  "name": "Fields: click, IME, paste and Shift+Tab",
+  "page": "inputs",
+  "steps": [
+    { "tool": "focus", "arguments": { "tag": "fields.outlined.name" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "pointer", "arguments": { "tag": "fields.outlined.name" } },
+    { "tool": "assert", "arguments": { "tag": "fields.outlined.name", "state": "focused" } },
+    { "tool": "press_keys", "arguments": { "keys": "Ctrl+A" } },
+    { "tool": "press_keys", "arguments": { "keys": "Backspace" } },
+    { "tool": "ime", "arguments": { "composition": "にほ", "commit": "日本" } },
+    { "tool": "assert", "arguments": { "tag": "fields.outlined.name", "value_equals": "日本" } },
+    { "tool": "paste", "arguments": { "text": " Silva" } },
+    { "tool": "assert", "arguments": { "tag": "fields.outlined.name", "value_equals": "日本 Silva" } },
+    { "tool": "press_keys", "arguments": { "keys": "Tab" } },
+    { "tool": "press_keys", "arguments": { "keys": "Shift+Tab" } },
+    { "tool": "assert", "arguments": { "tag": "fields.outlined.name", "state": "focused" } },
+    { "tool": "assert", "arguments": { "role": "textfield", "label": "Required e-mail", "state": "invalid", "count": 2 } },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

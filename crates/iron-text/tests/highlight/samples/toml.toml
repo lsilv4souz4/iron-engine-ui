@@ -1,0 +1,44 @@
+# Build settings for the orders service.
+title = "orders-service"
+edition = "2021"
+enabled = true
+retries = 3
+ratio = 0.75
+limit = 1_000_000
+
+[package]
+name = "orders"          # crate name
+version = "2.4.1"
+authors = ["Team Payments <payments@example.com>"]
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+tokio = { version = "1", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = true
+debug = false
+
+[[owners]]
+team = "catalog"
+oncall = false
+
+[[owners]]
+team = 'payments'  # single quotes are literal strings
+oncall = true
+
+# A multi-line basic string keeps its line breaks.
+motd = """
+Orders are closed
+on Sundays.
+Thank you"""
+
+# A literal multi-line string.
+regex = '''
+\d{3}-\d{4}
+'''
+
+[limits.per_day]
+lines = 250
+amount_cents = 9999999

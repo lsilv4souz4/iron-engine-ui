@@ -1,0 +1,49 @@
+{
+  "name": "T5: from home, open a category and reach a page",
+  "page": "home",
+  "steps": [
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "label": "View components",
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Buttons and FAB"
+      },
+      "expect_effect": true
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "label": "Restore demo",
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Components",
+        "role": "link"
+      },
+      "expect_effect": true
+    },
+    {
+      "tool": "read_faults",
+      "arguments": {
+        "expect_none": true
+      }
+    }
+  ]
+}

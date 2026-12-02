@@ -1,0 +1,20 @@
+---
+source: crates/iron-engine-ui/tests/structure_snapshots.rs
+expression: text
+---
+#0 Grid label="Clientes" focusable description="3 rows"
+  #1 ColumnHeader label="Código" row=0 col=0
+  #2 ColumnHeader label="Nome" sort=ascending row=0 col=1
+  #3 ColumnHeader label="Valor" row=0 col=2
+  #4 Row label="1, Ana, 10" row=1 col=0
+  #5 GridCell label="1" row=1 col=0
+  #6 GridCell label="Ana" row=1 col=1
+  #7 GridCell label="10" row=1 col=2
+  #8 Row label="2, Bruno, 20" row=2 col=0
+  #9 GridCell label="2" row=2 col=0
+  #10 GridCell label="Bruno" row=2 col=1
+  #11 GridCell label="20" row=2 col=2
+  #12 Row label="3, Carla, 30" row=3 col=0
+  #13 GridCell label="3" row=3 col=0
+  #14 GridCell label="Carla" row=3 col=1
+  #15 GridCell label="30" row=3 col=2

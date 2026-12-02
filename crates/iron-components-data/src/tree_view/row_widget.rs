@@ -1,0 +1,215 @@
+//! Mounted tree row (`TreeRowWidget`) and the click target (`RowPart`).
+
+use super::*;
+
+/// One mounted row: paints from the shared state by node id. In a
+/// treegrid it is the tree column's cell (no selection pill, no guides).
+pub(crate) struct TreeRowWidget {
+    pub(super) id: WidgetId,
+    pub(super) node: NodeId,
+    pub(super) shared: Rc<RefCell<TreeShared>>,
+    pub(super) in_grid: bool,
+    pub(super) style: Option<FlexDivStyle>,
+    pub(super) retained: Retained,
+}
+
+impl TreeRowWidget {
+    /// Tree cell of a treegrid row, with the column's flex style.
+    pub(crate) fn grid_cell(
+        node: NodeId,
+        shared: Rc<RefCell<TreeShared>>,
+        style: FlexDivStyle,
+    ) -> Self {
+        Self {
+            id: WidgetId::next(),
+            node,
+            shared,
+            in_grid: true,
+            style: Some(style),
+            retained: Retained::new(),
+        }
+    }
+}
+
+impl std::fmt::Debug for TreeRowWidget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TreeRowWidget")
+            .field("id", &self.id)
+            .field("node", &self.node)
+            .finish()
+    }
+}
+
+impl Widget for TreeRowWidget {
+    iron_core::retained_leaf!(retained);
+
+    /// Paints from the shared tree state (selection, chevron, spinner),
+    /// which does not mark the row: paint every frame.
+    fn retains_paint(&self) -> bool {
+        false
+    }
+    fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    fn is_hit_testable(&self) -> bool {
+        false
+    }
+
+    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+        let style = self.style.clone().unwrap_or_else(|| {
+            FlexDivStyle::col()
+                .with_width(CssValue::Percent(100.0))
+                .with_height(CssValue::Percent(100.0))
+        });
+        // The style is all the layout reads; it never changes after build.
+        if let Some(node) = self.retained.recall(engine, ctx, &style, 0) {
+            return node;
+        }
+        let start = engine.slot_cursor();
+        let node = engine
+            .create_flex_node(&style, ctx)
+            .unwrap_or_else(|_| engine.fallback_leaf_node());
+        self.retained.record(engine, start, node, ctx, &style, 0)
+    }
+
+    fn render(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        let s = self.shared.borrow();
+        let Some(row) = s.rows.position(self.node).and_then(|i| s.rows.get(i)) else {
+            return;
+        };
+        let scheme = theme.scheme();
+        let clip = clip.intersect(rect);
+        if s.selected.contains(&row.id) && !self.in_grid {
+            out.push(GpuPrimitiveInstance {
+                bounds: rect.inset(4.0, 2.0).to_array(),
+                clip_bounds: clip.to_array(),
+                corner_radii: [(rect.height - 4.0).max(0.0) * 0.5; 4],
+                bg_color: scheme.secondary_container.to_linear_f32_rgba(),
+                ..Default::default()
+            });
+        }
+        if s.guides {
+            let color = scheme.outline_variant.to_linear_f32_rgba();
+            for level in 1..row.level {
+                let x = rect.x + ROW_PAD + (level - 1) as f32 * s.indent + GLYPH * 0.5;
+                out.push(GpuPrimitiveInstance {
+                    bounds: [x - 0.5, rect.y, 1.0, rect.height],
+                    clip_bounds: clip.to_array(),
+                    bg_color: color,
+                    ..Default::default()
+                });
+            }
+        }
+    }
+
+    fn render_text(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<TextDrawCommand>,
+    ) {
+        let s = self.shared.borrow();
+        let Some(row) = s.rows.position(self.node).and_then(|i| s.rows.get(i)) else {
+            return;
+        };
+        let scheme = theme.scheme();
+        let clip = clip.intersect(rect);
+        let disabled = s.provider.is_disabled(row.id);
+        let alpha = if disabled { 97 } else { 255 };
+        let selected = s.selected.contains(&row.id);
+        let ink = if selected {
+            scheme.on_secondary_container
+        } else {
+            scheme.on_surface
+        }
+        .with_alpha(alpha)
+        .to_linear_f32_rgba();
+        let variant = scheme
+            .on_surface_variant
+            .with_alpha(alpha)
+            .to_linear_f32_rgba();
+        let glyph_y = rect.y + (rect.height - GLYPH) * 0.5;
+        let mut x = rect.x + s.content_x(&row);
+        if row.loading {
+            out.push(TextDrawCommand::vector_path(
+                spinner_path(s.spinner),
+                x,
+                glyph_y,
+                GLYPH as u32,
+                scheme.primary.to_linear_f32_rgba(),
+                clip.to_array(),
+            ));
+        } else if row.branch {
+            let angle = (s.chevron_value(row.id) - 1.0) * std::f32::consts::FRAC_PI_2;
+            out.push(TextDrawCommand::vector_path(
+                chevron_path(angle),
+                x,
+                glyph_y,
+                GLYPH as u32,
+                variant,
+                clip.to_array(),
+            ));
+        }
+        x += GLYPH + 4.0;
+        if s.checkboxes {
+            let state = s.check_state(row.id);
+            let (path, color) = match state {
+                CheckState::Checked => (Md3IconPaths::CHECK_BOX, scheme.primary),
+                CheckState::Indeterminate => {
+                    (Md3IconPaths::INDETERMINATE_CHECK_BOX, scheme.primary)
+                }
+                CheckState::Unchecked => (
+                    Md3IconPaths::CHECK_BOX_OUTLINE_BLANK,
+                    scheme.on_surface_variant,
+                ),
+            };
+            out.push(TextDrawCommand::vector_path(
+                path,
+                x,
+                glyph_y,
+                GLYPH as u32,
+                color.with_alpha(alpha).to_linear_f32_rgba(),
+                clip.to_array(),
+            ));
+            x += GLYPH + 8.0;
+        }
+        if let Some(icon) = s.provider.icon(row.id) {
+            out.push(TextDrawCommand::vector_path(
+                icon,
+                x,
+                glyph_y,
+                GLYPH as u32,
+                variant,
+                clip.to_array(),
+            ));
+            x += GLYPH + 12.0;
+        }
+        let style = s.metrics.type_style(TypeRole::BodyLarge);
+        let width = rect.x + rect.width - 12.0 - x;
+        let label = ellipsize_weighted(&s.provider.label(row.id), style.size, style.weight, width);
+        out.push(TextDrawCommand::styled(
+            label,
+            x,
+            style.centered_baseline(rect.y, rect.height),
+            &style,
+            ink,
+            clip.to_array(),
+        ));
+    }
+}
+
+/// What a click on a row hit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RowPart {
+    Chevron,
+    Checkbox,
+    Body,
+}

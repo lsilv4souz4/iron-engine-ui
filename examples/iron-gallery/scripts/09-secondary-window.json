@@ -1,0 +1,26 @@
+{
+  "name": "Page in a secondary window, drawn (GPU copy, also minimized) and clickable",
+  "page": "inputs",
+  "platforms": ["desktop"],
+  "steps": [
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "run_command", "arguments": { "id": "page.window" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "windows", "arguments": { "action": "capture", "expect_drawn": true, "from": "gpu" } },
+    { "tool": "windows", "arguments": { "action": "click", "label": "Toggle light/dark theme" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "windows", "arguments": { "action": "capture", "expect_drawn": true } },
+    { "tool": "windows", "arguments": { "action": "click", "label": "Toggle light/dark theme" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "windows", "arguments": { "action": "capture", "expect_drawn": true } },
+    { "tool": "windows", "arguments": { "action": "minimize" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "windows", "arguments": { "action": "capture", "expect_drawn": true, "from": "gpu" }, "report": true },
+    { "tool": "windows", "arguments": { "action": "restore" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "windows", "arguments": { "action": "capture", "expect_drawn": true, "from": "gpu" }, "report": true },
+    { "tool": "windows", "arguments": { "action": "close" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

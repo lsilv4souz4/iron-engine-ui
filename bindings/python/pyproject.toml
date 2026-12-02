@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "iron-py"
+version = "0.1.0"
+description = "Python (ctypes) bindings for Iron Engine UI, over the iron_ffi C ABI"
+readme = "README.md"
+requires-python = ">=3.8"
+dependencies = []
+license = { text = "MIT OR Apache-2.0" }
+
+[tool.setuptools]
+packages = ["iron_py"]

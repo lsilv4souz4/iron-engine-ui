@@ -1,0 +1,302 @@
+{
+  "name": "Read the Markdown page to the end and come back: the screen is identical",
+  "page": "markdown",
+  "platforms": [
+    "desktop"
+  ],
+  "steps": [
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "capture_screenshot",
+      "arguments": {
+        "baseline": "md-top"
+      }
+    },
+    {
+      "tool": "observe_control",
+      "arguments": {
+        "enabled": true,
+        "reset": true
+      }
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -700
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -700
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -700
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -700
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -700
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -700
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -700
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -700
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "label": "GitHub alerts",
+        "label_exact": true,
+        "role": "group"
+      }
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 700
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 700
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 700
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 700
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 700
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 700
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 700
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 700
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 700
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 700
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "capture_compare",
+      "arguments": {
+        "baseline": "md-top",
+        "tolerance": 0,
+        "max_ratio": 0
+      }
+    },
+    {
+      "tool": "assert_perf",
+      "arguments": {
+        "max_frame_ms_p95": 60
+      }
+    },
+    {
+      "tool": "observe_control",
+      "arguments": {
+        "enabled": false
+      }
+    },
+    {
+      "tool": "read_faults",
+      "arguments": {
+        "expect_none": true
+      }
+    }
+  ]
+}

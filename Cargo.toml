@@ -1,0 +1,99 @@
+[workspace]
+resolver = "3"
+exclude = ["third_party"]
+members = [
+    "crates/iron-runtime",
+    "crates/iron-security",
+    "crates/iron-semantics",
+    "crates/iron-text",
+    "crates/iron-scene3d",
+    "crates/iron-controls",
+    "crates/iron-components-data",
+    "crates/iron-components-document",
+    "crates/iron-gpu-cache",
+    "crates/iron-video",
+    "crates/iron-layout",
+    "crates/md3-charts",
+    "crates/md3-icons",
+    "crates/md3-fonts",
+    "crates/md3-design",
+    "crates/iron-core",
+    "crates/iron-wasm-test",
+    "crates/iron-gpu-wgpu",
+    "crates/iron-components",
+    "crates/iron-host-winit",
+    "crates/iron-engine-ui",
+    "crates/iron-host-web",
+    "crates/iron-platform",
+    "crates/iron-platform-windows",
+    "crates/iron-platform-macos",
+    "crates/iron-platform-linux",
+    "crates/iron-platform-unix",
+    "crates/iron-platform-android",
+    "crates/iron-platform-ios",
+    "crates/iron-platform-web",
+    "crates/iron-platform-detect",
+    "crates/iron-webview",
+    "crates/iron-webview-core",
+    "crates/iron-webview-windows",
+    "crates/iron-webview-web",
+    "crates/iron-webview-linux",
+    "crates/iron-webview-macos",
+    "crates/iron-router",
+    "crates/iron-mcp",
+    "crates/iron-ffi",
+    "crates/iron-js",
+    "crates/iron-web",
+    "crates/iron-export",
+    "examples/iron-gallery",
+    "tools/iron-guide",
+    "tools/iron-dev",
+    "tools/iron",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+license = "MIT OR Apache-2.0"
+authors = ["iron_engine_ui contributors"]
+readme = "README.md"
+description = "Material Design 3 UI library for Rust with GPU rendering, layout, motion and docking"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+undocumented_unsafe_blocks = "deny"
+indexing_slicing = "warn"
+unreachable = "warn"
+unimplemented = "deny"
+
+# Browser build of the gallery: smallest .wasm. Only used with
+# `--profile release-wasm` (tools/build-web.ps1 / .sh).
+[profile.release-wasm]
+inherits = "release"
+opt-level = "z"
+lto = true
+panic = "abort"
+codegen-units = 1
+
+# Smallest native binary (`--profile release-min`).
+[profile.release-min]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# winit 0.30.13 with the Android mouse wheel and hover delivered (upstream drops
+# them). Apps that use iron-host-winit on Android add the same two lines.
+[patch.crates-io]
+winit = { path = "third_party/winit" }

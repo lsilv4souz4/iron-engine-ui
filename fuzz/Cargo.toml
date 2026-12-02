@@ -1,0 +1,115 @@
+# cargo-fuzz targets for the in-house decoders and the SVG parser,
+# for the layout engine and for
+# every parser of outside input (the list is checked by
+# crates/iron-engine-ui/tests/fuzz_coverage.rs).
+# Standalone on purpose: the `[workspace]` table below makes this its own
+# workspace, so the repository's workspace commands never build it and
+# `libfuzzer-sys` never reaches product code. Needs nightly; see README.md.
+[package]
+name = "iron-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+iron-core = { path = "../crates/iron-core", features = ["image-png"] }
+iron-layout = { path = "../crates/iron-layout" }
+# Rich text (HTML, Markdown) and the declarative screens (JSON, TOML).
+iron-text = { path = "../crates/iron-text" }
+iron-engine-ui = { path = "../crates/iron-engine-ui", default-features = false, features = ["declarative"] }
+
+[workspace]
+
+# The same winit as the repository (its own fork, with the popup and title
+# bar attributes the window host uses).
+[patch.crates-io]
+winit = { path = "../third_party/winit" }
+
+[[bin]]
+name = "jpeg_decode"
+path = "fuzz_targets/jpeg_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "webp_decode"
+path = "fuzz_targets/webp_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "svg_parse"
+path = "fuzz_targets/svg_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "layout_tree"
+path = "fuzz_targets/layout_tree.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "png_decode"
+path = "fuzz_targets/png_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "zlib_inflate"
+path = "fuzz_targets/zlib_inflate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "zip_entries"
+path = "fuzz_targets/zip_entries.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "font_load"
+path = "fuzz_targets/font_load.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "html_import"
+path = "fuzz_targets/html_import.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "markdown"
+path = "fuzz_targets/markdown.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "json_parse"
+path = "fuzz_targets/json_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "toml_parse"
+path = "fuzz_targets/toml_parse.rs"
+test = false
+doc = false
+bench = false

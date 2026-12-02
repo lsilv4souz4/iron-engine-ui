@@ -1,0 +1,20 @@
+{
+  "repository": "https://github.com/vercel/geist-font",
+  "revision": "1d6dfdb6e58c0ddd841c1e24e59aef01ec3916e4",
+  "imported": "2026-10-22",
+  "license": "OFL-1.1",
+  "assets": [
+    {
+      "file": "Geist-Variable.ttf",
+      "url": "https://raw.githubusercontent.com/vercel/geist-font/1d6dfdb6e58c0ddd841c1e24e59aef01ec3916e4/packages/next/dist/fonts/geist-sans/Geist-Variable.ttf",
+      "bytes": 169056,
+      "sha256": "73894e0448cae90a92b6c2f8732b7bb9acb7b94c418bff559dad4a18e1de9659"
+    },
+    {
+      "file": "OFL.txt",
+      "url": "https://raw.githubusercontent.com/vercel/geist-font/1d6dfdb6e58c0ddd841c1e24e59aef01ec3916e4/LICENSE.txt",
+      "bytes": 4368,
+      "sha256": "930853ee1daa68554d9e35c8a9175affb74f699fad9a5da6ee5ebe76379d9137"
+    }
+  ]
+}

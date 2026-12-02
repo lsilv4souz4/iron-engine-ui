@@ -1,0 +1,24 @@
+{
+  "name": "Dialog with a controlled clock and Back",
+  "page": "modal",
+  "steps": [
+    { "tool": "set_system", "arguments": { "animations": true } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "clock", "arguments": { "action": "freeze" } },
+    { "tool": "click", "arguments": { "tag": "modal.open" } },
+    { "tool": "wait_for_frame", "arguments": {} },
+    { "tool": "capture_screenshot", "arguments": { "baseline": "script-dialog-frozen" } },
+    { "tool": "wait_for_frame", "arguments": {} },
+    { "tool": "wait_for_frame", "arguments": {} },
+    { "tool": "capture_compare", "arguments": { "baseline": "script-dialog-frozen" } },
+    { "tool": "assert", "arguments": { "role": "dialog", "count": 1 } },
+    { "tool": "clock", "arguments": { "action": "advance", "ms": 1000 } },
+    { "tool": "capture_screenshot", "arguments": { "baseline": "script-dialog-open" } },
+    { "tool": "system_back", "arguments": {} },
+    { "tool": "clock", "arguments": { "action": "advance", "ms": 1000 } },
+    { "tool": "assert", "arguments": { "role": "dialog", "state": "absent" } },
+    { "tool": "clock", "arguments": { "action": "resume" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

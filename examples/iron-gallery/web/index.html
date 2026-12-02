@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Iron Gallery</title>
+  <link rel="icon" type="image/png" sizes="256x256" href="icon.png">
+  <meta name="theme-color" content="#fdf7ff">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #fef7ff; color: #1d1b20; font: 16px system-ui, sans-serif; }
+    @media (prefers-color-scheme: dark) { html, body { background: #141218; color: #e6e0e9; } }
+    /* winit creates the canvas; the page decides its size (a ResizeObserver reports it). */
+    canvas { display: block; width: 100vw !important; height: 100vh !important; outline: none; touch-action: none; }
+    #status { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; pointer-events: none; }
+    #status[hidden] { display: none; }
+    #status p { max-width: 36em; margin: 0; }
+    /* Download of the run telemetry (outside the canvas). */
+    #telemetry-download { position: fixed; right: 8px; bottom: 6px; font: 11px system-ui, sans-serif; color: inherit; opacity: .55; text-decoration: none; }
+    #telemetry-download:hover, #telemetry-download:focus { opacity: 1; text-decoration: underline; }
+    #telemetry-download[hidden] { display: none; }
+  </style>
+  <script>
+    // Probe, installed before anything else. It counts calls to
+    // requestAnimationFrame without wrapping the callback (no closure per frame).
+    (function () {
+      const probe = window.__ironProbe = { raf: 0, t0: performance.now(), initStartMs: null, initEndMs: null, firstFrameMs: null };
+      const original = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = function (callback) { probe.raf += 1; return original(callback); };
+      probe.engine = function () { return window.ironProbeJson ? window.ironProbeJson() : null; };
+      probe.snapshot = function () { return { raf: probe.raf, engine: probe.engine(), now: performance.now() }; };
+    })();
+  </script>
+</head>
+<body>
+  <div id="status"><p id="status-text">Loading Iron Gallery…</p></div>
+  <a id="telemetry-download" href="#" hidden>Download telemetry</a>
+  <script type="module">
+    import init, * as wasm from './pkg/iron_gallery.js';
+    const probe = window.__ironProbe;
+    const status = document.getElementById('status');
+    const text = document.getElementById('status-text');
+    function fail(message) { status.hidden = false; text.textContent = message; }
+
+    // Run telemetry (iron-telemetry/1). The listeners are installed once;
+    // nothing runs per frame. When the page is hidden or left, the document
+    // goes to POST /__telemetry (tools/serve-web.mjs) and stays in
+    // localStorage as the last run.
+    const TELEMETRY_KEY = 'iron:telemetry:last';
+    let telemetryReady = false;
+    function telemetryJson() {
+      if (telemetryReady) return wasm.iron_telemetry_json();
+      try { return localStorage.getItem(TELEMETRY_KEY); } catch { return null; }
+    }
+    window.ironTelemetryJson = telemetryJson;
+    function sendTelemetry() {
+      if (!telemetryReady) return;
+      let json;
+      try { json = wasm.iron_telemetry_json(); } catch { return; }
+      let compact = null;
+      const small = () => (compact ??= wasm.iron_telemetry_json_compact(100));
+      try { localStorage.setItem(TELEMETRY_KEY, json); } catch { try { localStorage.setItem(TELEMETRY_KEY, small()); } catch { /* no space left */ } }
+      // text/plain: a simple type, accepted by sendBeacon in every browser.
+      const beacon = (body) => { try { return navigator.sendBeacon('/__telemetry', new Blob([body], { type: 'text/plain;charset=UTF-8' })); } catch { return false; } };
+      // sendBeacon refuses large sends (~64 KiB): fall back to the compact
+      // version, which keeps the whole evidence section. If even that does not
+      // fit (many evidence entries), try a plain POST with the full document:
+      // it arrives when the tab was only hidden (the server accepts up to 5 MiB).
+      if (!beacon(json) && !beacon(small())) {
+        try { fetch('/__telemetry', { method: 'POST', body: json, headers: { 'Content-Type': 'text/plain;charset=UTF-8' } }).catch(() => {}); } catch { /* no network */ }
+      }
+    }
+    // The telemetry records how long the tab stayed hidden (the browser
+    // throttles timers) before sending the snapshot.
+    function noteVisibility() {
+      if (!telemetryReady || typeof wasm.iron_page_visibility !== 'function') return;
+      try { wasm.iron_page_visibility(document.visibilityState === 'visible'); } catch { /* no telemetry */ }
+    }
+    document.addEventListener('visibilitychange', () => { noteVisibility(); if (document.visibilityState === 'hidden') sendTelemetry(); });
+    window.addEventListener('pagehide', sendTelemetry);
+    const download = document.getElementById('telemetry-download');
+    download.addEventListener('click', (event) => {
+      event.preventDefault();
+      const json = telemetryJson();
+      if (!json) return;
+      let name = 'iron-gallery-web.json';
+      try { name = `iron-gallery-web-${JSON.parse(json).session.id}.json`; } catch { /* default name */ }
+      const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url; link.download = name; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    try { if (localStorage.getItem(TELEMETRY_KEY)) download.hidden = false; } catch { /* no storage */ }
+
+    if (!navigator.gpu) {
+      fail('This browser does not expose WebGPU (navigator.gpu). Iron Gallery requires WebGPU; use a recent Chrome or Edge.');
+    } else {
+      try {
+        probe.initStartMs = performance.now();
+        await init();
+        probe.initEndMs = performance.now();
+        window.ironProbeJson = () => JSON.parse(wasm.iron_probe_json());
+        telemetryReady = typeof wasm.iron_telemetry_json === 'function';
+        download.hidden = !telemetryReady;
+        noteVisibility();
+        // ?timer-probe=N. The probe runs inside the wasm (2 s warm-up + N s);
+        // this single setTimeout only reads the result at the end, shows the
+        // table in the console and sends the telemetry through the beacon.
+        const probeSeconds = Number(new URLSearchParams(location.search).get('timer-probe'));
+        if (probeSeconds > 0 && typeof wasm.iron_timer_probe_json === 'function') {
+          window.ironTimerProbe = () => { const j = wasm.iron_timer_probe_json(); return j ? JSON.parse(j) : null; };
+          setTimeout(() => {
+            const result = window.ironTimerProbe();
+            if (result) {
+              console.log('[Iron Gallery] timer probe', result);
+              console.table(result.timers.map((t) => ({ kind: t.kind, period_ms: t.period_ms, fires: t.fires, coalesced: t.coalesced, p50: t.lateness_ms.p50, p95: t.lateness_ms.p95, max: t.lateness_ms.max, early: t.early })));
+            }
+            sendTelemetry();
+          }, (2 + probeSeconds) * 1000 + 1000);
+        }
+        // Poll (timers, not animation frames) until the first frame is submitted.
+        const poll = () => {
+          const engine = window.ironProbeJson();
+          if (engine.frames > 0) { probe.firstFrameMs = performance.now(); status.hidden = true; }
+          else if (performance.now() - probe.t0 > 20000) { fail('The GPU did not respond in 20 s; see the console.'); }
+          else { setTimeout(poll, 5); }
+        };
+        poll();
+      } catch (error) {
+        console.error(error);
+        fail('Failed to start Iron Gallery: ' + error);
+      }
+    }
+  </script>
+</body>
+</html>

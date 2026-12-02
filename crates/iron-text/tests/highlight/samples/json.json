@@ -1,0 +1,42 @@
+{
+  "name": "orders-service",
+  "version": "2.4.1",
+  "private": true,
+  "limits": {
+    "maxLines": 250,
+    "maxAmountCents": 9999999,
+    "ratio": -0.75,
+    "exponent": 1.5e3
+  },
+  "currencies": [
+    "BRL",
+    "USD",
+    "EUR"
+  ],
+  "features": {
+    "discounts": true,
+    "giftCards": false,
+    "legacyTax": null
+  },
+  "description": "Line one of a long text\nsecond line with an escape \"quoted\" and a tab\tend",
+  "owners": [
+    {
+      "team": "payments",
+      "contact": "payments@example.com",
+      "oncall": true
+    },
+    {
+      "team": "catalog",
+      "contact": "catalog@example.com",
+      "oncall": false
+    }
+  ],
+  "retry": {
+    "attempts": 3,
+    "backoffMs": [100, 200, 400],
+    "jitter": null
+  },
+  "unicode": "café and ção",
+  "empty": {},
+  "nothing": []
+}

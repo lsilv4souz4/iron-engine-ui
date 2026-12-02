@@ -1,0 +1,20 @@
+prim [8.0 231.0 10.0 10.0] r3.0 bg 23145fff border 00000000 w0.0 state 00000000
+prim [8.0 255.0 10.0 10.0] r3.0 bg 371800ff border 00000000 w0.0 state 00000000
+prim [8.0 511.0 10.0 10.0] r3.0 bg 23145fff border 00000000 w0.0 state 00000000
+prim [8.0 535.0 10.0 10.0] r3.0 bg 371800ff border 00000000 w0.0 state 00000000
+text "Revenue and cost" @8.0,26.9 14pt w500 030304ff
+text "2" @17.0,207.9 11pt w500 110f13ff
+text "4" @17.0,153.2 11pt w500 110f13ff
+text "6" @17.3,98.5 11pt w500 110f13ff
+text "8" @17.0,43.8 11pt w500 110f13ff
+text "0" @28.3,221.0 11pt w500 110f13ff
+text "Revenue" @24.0,239.9 11pt w500 030304ff
+text "Cost" @24.0,263.9 11pt w500 030304ff
+text "Sales" @8.0,306.9 14pt w500 030304ff
+text "0" @16.5,487.9 11pt w500 110f13ff
+text "10" @12.1,433.2 11pt w500 110f13ff
+text "20" @9.5,378.5 11pt w500 110f13ff
+text "30" @9.6,323.9 11pt w500 110f13ff
+text "Jan" @22.4,501.0 11pt w500 110f13ff
+text "2025" @24.0,519.8 11pt w500 030304ff
+text "2026" @24.0,543.8 11pt w500 030304ff

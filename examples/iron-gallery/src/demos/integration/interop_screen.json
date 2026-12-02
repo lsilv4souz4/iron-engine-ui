@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "title": "Interoperability",
+  "theme": { "seed": "#6750A4", "dark": false },
+  "state": { "name": "", "agree": false, "volume": 40 },
+  "start": "home",
+  "pages": [
+    {
+      "id": "home",
+      "title": "Home",
+      "root": {
+        "type": "column",
+        "gap": 12,
+        "padding": 16,
+        "children": [
+          { "type": "heading", "text": "Declarative screen" },
+          { "type": "text", "text": "Tip: edit interop_screen.json or interop_theme.json and save the file to see it reload at once (debug builds only)." },
+          { "type": "text", "text": "Hello, {name}!" },
+          { "type": "text_field", "id": "name", "label": "Name", "bind": "name", "on_submit": "save" },
+          { "type": "switch", "label": "I accept the terms", "bind": "agree" },
+          { "type": "slider", "label": "Volume", "bind": "volume", "min": 0, "max": 100, "steps": 10 },
+          {
+            "type": "row",
+            "gap": 8,
+            "children": [
+              { "type": "button", "id": "save", "label": "Save", "variant": "filled", "on_click": "save" },
+              { "type": "button", "label": "Details", "variant": "outlined", "on_click": "navigate:details" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "details",
+      "title": "Details",
+      "root": {
+        "type": "column",
+        "gap": 12,
+        "padding": 16,
+        "children": [
+          { "type": "heading", "text": "Details" },
+          { "type": "text", "bind": "name" },
+          { "type": "checkbox", "label": "I accept the terms", "bind": "agree" },
+          { "type": "button", "label": "Back", "variant": "outlined", "on_click": "navigate:home" }
+        ]
+      }
+    }
+  ]
+}

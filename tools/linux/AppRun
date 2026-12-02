@@ -1,0 +1,4 @@
+#!/bin/sh
+# Entry point of the AppDir (AppImage format): runs the packaged binary.
+here="$(dirname "$(readlink -f "$0")")"
+exec "$here/usr/bin/iron-gallery" "$@"

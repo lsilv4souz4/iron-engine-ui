@@ -1,0 +1,30 @@
+{
+  "name": "Timeline driven by MCP",
+  "page": "anim_timeline",
+  "steps": [
+    { "tool": "set_system", "arguments": { "animations": true } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "animation_list", "arguments": {} },
+    { "tool": "assert", "arguments": { "label": "Position: 0", "label_exact": true } },
+    { "tool": "animation_seek", "arguments": { "name": "gallery-timeline", "label": "middle" } },
+    { "tool": "wait_for", "arguments": { "label": "Position: 120", "label_exact": true } },
+    { "tool": "capture_screenshot", "arguments": { "baseline": "timeline-middle" } },
+    { "tool": "animation_seek", "arguments": { "name": "gallery-timeline", "progress": 1.0 } },
+    { "tool": "wait_for", "arguments": { "label": "Position: 240", "label_exact": true } },
+    { "tool": "animation_seek", "arguments": { "name": "gallery-timeline", "time": 0.5 } },
+    { "tool": "wait_for", "arguments": { "label": "Position: 60", "label_exact": true } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "animation_pause", "arguments": {} },
+    { "tool": "animation_pause", "arguments": { "name": "gallery-timeline", "paused": false } },
+    { "tool": "wait_for_frame", "arguments": {} },
+    { "tool": "wait_for_frame", "arguments": {} },
+    { "tool": "assert", "arguments": { "label": "Position: 60", "label_exact": true } },
+    { "tool": "animation_speed", "arguments": { "name": "gallery-timeline", "scale": 4 } },
+    { "tool": "animation_pause", "arguments": { "paused": false } },
+    { "tool": "wait_for", "arguments": { "label": "Position: 240", "label_exact": true, "max_frames": 240 } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "animation_speed", "arguments": { "scale": 1 } },
+    { "tool": "animation_speed", "arguments": { "name": "gallery-timeline", "scale": 1 } },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

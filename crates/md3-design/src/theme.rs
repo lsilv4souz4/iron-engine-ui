@@ -1,0 +1,557 @@
+//! # Theme manager
+//!
+//! Keeps the application's [`DesignConfig`], the system preferences reported
+//! by the host, and the [`DesignTokens`] resolved from both. Components read
+//! the tokens; the setters below change the configuration and re-resolve.
+//!
+//! ```
+//! use md3_design::{color::ContrastLevel, DesignConfig, SystemUiPreferences, ThemeManager};
+//!
+//! let mut theme = ThemeManager::from_config(DesignConfig::default().with_dark(true))?;
+//! assert!(theme.is_dark());
+//! // The system asks for high contrast: color roles are recomputed.
+//! theme.set_system_preferences(SystemUiPreferences {
+//!     high_contrast: Some(true),
+//!     ..Default::default()
+//! });
+//! assert_eq!(theme.contrast(), ContrastLevel::High);
+//! assert!(theme.reduced_transparency());
+//! # Ok::<(), &'static str>(())
+//! ```
+
+use crate::color::{Argb, ContrastLevel, DynamicScheme, Variant};
+use crate::motion::{MotionScheme, ReducedMotion};
+use crate::tokens::StateLayerOpacity;
+
+use crate::components::ComponentMetrics;
+use crate::config::{DesignConfig, MotionPolicy};
+use crate::design_tokens::{color_scheme, DesignTokens};
+use crate::metrics::{UiDensity, UiMetrics};
+use crate::shape::CornerGeometry;
+
+/// Unknown native preference values preserve application choices.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct SystemUiPreferences {
+    /// High contrast requested by the system.
+    pub high_contrast: Option<bool>,
+    /// Animations enabled in the system.
+    pub animations: Option<bool>,
+    /// Transparency effects enabled in the system.
+    pub transparency: Option<bool>,
+    /// Text size requested in the system, as a percentage (`100` = 100%).
+    /// Multiplies the application's text scale, without replacing it.
+    pub text_scale_percent: Option<u16>,
+}
+
+impl SystemUiPreferences {
+    /// System text factor (`1.0` when unknown).
+    pub fn text_factor(&self) -> f32 {
+        self.text_scale_percent
+            .map_or(1.0, |p| f32::from(p.clamp(50, 300)) / 100.0)
+    }
+}
+
+/// Theme of a widget tree: configuration + system preferences + tokens.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ThemeManager {
+    config: DesignConfig,
+    system: SystemUiPreferences,
+    tokens: DesignTokens,
+    /// The effective configuration (system preferences applied) the
+    /// tokens were resolved from. A rebuild that arrives at the same one
+    /// changed nothing: it resolves nothing and keeps the revision.
+    resolved: DesignConfig,
+    revision: Revision,
+    /// Text and layout direction (LTR by default).
+    direction: TextDirection,
+    /// BCP 47 tag of the interface locale (en-US by default).
+    locale_tag: LocaleTag,
+}
+
+/// Text and layout direction. `Ltr` is the default; `Rtl` mirrors arrows
+/// and horizontal positions of the widgets that read [`ThemeManager::text_direction`]
+/// (or `CssContext::direction`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum TextDirection {
+    /// Left to right.
+    #[default]
+    Ltr,
+    /// Right to left.
+    Rtl,
+}
+
+impl TextDirection {
+    /// `true` for `Rtl`.
+    pub fn is_rtl(self) -> bool {
+        self == TextDirection::Rtl
+    }
+}
+
+/// Interface locale tag. The `Locale` type lives in `iron-core`; the theme
+/// stores only the canonical tag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct LocaleTag(&'static str);
+
+impl Default for LocaleTag {
+    fn default() -> Self {
+        LocaleTag("en-US")
+    }
+}
+
+/// Identifies one resolved state of the tokens. Bookkeeping, not theme state:
+/// two managers with the same configuration compare equal.
+///
+/// Numbers come from one process-wide counter, so a revision names a
+/// single state across every manager (the window theme, the themes derived
+/// by `ThemeScope`): caches keyed on it never mix two themes. A clone keeps
+/// the revision, since it holds the same state.
+#[derive(Debug, Clone, Copy)]
+struct Revision(u64);
+
+impl Revision {
+    fn fresh() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+impl Default for Revision {
+    fn default() -> Self {
+        Self::fresh()
+    }
+}
+
+impl PartialEq for Revision {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl ThemeManager {
+    /// Changes whenever any resolved value (colors, metrics, shape, motion)
+    /// may have changed. Retained paint caches key on it. Unique in
+    /// the process: two managers share a revision only when one is a clone of
+    /// the other, unchanged since.
+    pub fn revision(&self) -> u64 {
+        self.revision.0
+    }
+
+    /// Creates a theme from a seed color, scheme and contrast level.
+    pub fn new(seed_color: Argb, is_dark: bool, contrast: ContrastLevel) -> Self {
+        let config = DesignConfig::default()
+            .with_seed(seed_color)
+            .with_dark(is_dark)
+            .with_contrast(contrast);
+        Self {
+            tokens: DesignTokens::resolve_valid(
+                &config,
+                UiMetrics::default(),
+                color_scheme(&config),
+            ),
+            resolved: config.clone(),
+            config,
+            system: SystemUiPreferences::default(),
+            revision: Revision::default(),
+            direction: TextDirection::Ltr,
+            locale_tag: LocaleTag::default(),
+        }
+    }
+
+    /// Theme resolved from a complete configuration.
+    pub fn from_config(config: DesignConfig) -> Result<Self, &'static str> {
+        let mut theme = Self::default();
+        theme.set_config(config)?;
+        Ok(theme)
+    }
+
+    /// The application's configuration (without system overrides).
+    pub fn config(&self) -> &DesignConfig {
+        &self.config
+    }
+
+    /// Replaces the whole configuration; fails only on an invalid text scale.
+    pub fn set_config(&mut self, config: DesignConfig) -> Result<(), &'static str> {
+        let metrics = UiMetrics::new(config.text_scale, config.density)?;
+        let family = config.shape_family;
+        self.config = config.with_shape_family(family);
+        self.rebuild(metrics);
+        Ok(())
+    }
+
+    /// Resolved tokens, including the system preferences.
+    pub fn tokens(&self) -> &DesignTokens {
+        &self.tokens
+    }
+
+    /// Component sizes at standard density.
+    pub fn component_metrics(&self) -> &ComponentMetrics {
+        &self.tokens.components
+    }
+
+    /// Changes the component sizes of every widget that reads the theme.
+    pub fn set_component_metrics(&mut self, components: ComponentMetrics) {
+        self.config.components = components;
+        self.rebuild(self.tokens.metrics);
+    }
+
+    /// Merges the preferences over the stored ones; true when something changed.
+    pub fn set_system_preferences(&mut self, preferences: SystemUiPreferences) -> bool {
+        let preferences = SystemUiPreferences {
+            high_contrast: preferences.high_contrast.or(self.system.high_contrast),
+            animations: preferences.animations.or(self.system.animations),
+            transparency: preferences.transparency.or(self.system.transparency),
+            text_scale_percent: preferences
+                .text_scale_percent
+                .or(self.system.text_scale_percent),
+        };
+        if self.system == preferences {
+            return false;
+        }
+        self.system = preferences;
+        self.rebuild(self.tokens.metrics);
+        true
+    }
+    /// Metrics (text scale, density, component sizes) resolved by the theme.
+    pub fn ui_metrics(&self) -> UiMetrics {
+        self.tokens.metrics
+    }
+    /// Adopts the text scale and density of `metrics`. Component sizes stay
+    /// the ones of the configuration (see [`Self::set_component_metrics`]).
+    ///
+    /// The text scale of `metrics` is the *effective* one (what `ui_metrics()`
+    /// returns, system factor included). It is adopted only when it differs
+    /// from the current effective scale, and then the system factor is divided
+    /// out to get the application's own scale: handing `ui_metrics()` back
+    /// (with another density, say) never compounds the system factor.
+    pub fn set_ui_metrics(&mut self, metrics: UiMetrics) {
+        if (metrics.text_scale() - self.tokens.metrics.text_scale()).abs() > f32::EPSILON {
+            let factor = self.system.text_factor();
+            // The application's own scale stays in its valid range
+            // (the system factor can be 0.5: 3.0 / 0.5 would store 6.0, which
+            // no configuration accepts).
+            self.config.text_scale = (metrics.text_scale() / factor).clamp(0.5, 3.0);
+        }
+        self.config.density = metrics.density();
+        self.rebuild(metrics);
+    }
+    /// Text zoom changes logical typography, not monitor DPI or icon size.
+    pub fn set_text_scale(&mut self, scale: f32) -> Result<(), &'static str> {
+        let metrics = self.tokens.metrics.with_text_scale(scale)?;
+        self.config.text_scale = scale;
+        self.rebuild(metrics);
+        Ok(())
+    }
+    /// Sets the UI density.
+    pub fn set_density(&mut self, density: UiDensity) {
+        self.config.density = density;
+        self.rebuild(self.tokens.metrics.with_density(density));
+    }
+    /// Forgets every system preference.
+    pub fn clear_system_preferences(&mut self) {
+        self.system = Default::default();
+        self.rebuild(self.tokens.metrics);
+    }
+    /// Stored system preferences.
+    pub fn system_preferences(&self) -> SystemUiPreferences {
+        self.system
+    }
+    /// Requests reduced motion (the system can also request it).
+    pub fn set_reduced_motion(&mut self, reduced: bool) {
+        self.config.reduced_motion = reduced;
+        self.rebuild(self.tokens.metrics);
+    }
+    /// Text and layout direction of the interface.
+    pub fn text_direction(&self) -> TextDirection {
+        self.direction
+    }
+    /// Changes the direction. Widgets mirror arrows and positions on the next
+    /// layout; the revision changes to invalidate the retained paint.
+    pub fn set_text_direction(&mut self, direction: TextDirection) {
+        if self.direction != direction {
+            self.direction = direction;
+            self.revision = Revision::fresh();
+        }
+    }
+    /// BCP 47 tag of the interface locale ("en-US" by default).
+    /// `iron_core::locale::Locale::of_theme` resolves it.
+    pub fn locale_tag(&self) -> &'static str {
+        self.locale_tag.0
+    }
+    /// Changes the interface locale (fixed texts of the widgets).
+    pub fn set_locale_tag(&mut self, tag: &'static str) {
+        if self.locale_tag.0 != tag {
+            self.locale_tag = LocaleTag(tag);
+            self.revision = Revision::fresh();
+        }
+    }
+    /// Effective reduced motion: the application's request or the system's,
+    /// filtered by [`Self::motion_policy`].
+    pub fn reduced_motion(&self) -> bool {
+        self.tokens.motion.reduced
+    }
+    /// Whether the system asked for less motion (Windows "Animation
+    /// effects" off, macOS "Reduce motion", `prefers-reduced-motion`), whatever
+    /// the application's policy makes of it.
+    pub fn system_requests_reduced_motion(&self) -> bool {
+        self.system.animations == Some(false)
+    }
+    /// Who decides whether motion is reduced (`FollowSystem` by default).
+    pub fn motion_policy(&self) -> MotionPolicy {
+        self.config.motion_policy
+    }
+    /// Follows the system's request, or forces motion reduced or full.
+    /// `Full` lets an application animate even when the system asks for less,
+    /// which is the right call only when the setting is not an accessibility
+    /// preference of the user (see the guide, "Animation").
+    pub fn set_motion_policy(&mut self, policy: MotionPolicy) {
+        if self.config.motion_policy == policy {
+            return;
+        }
+        self.config.motion_policy = policy;
+        self.rebuild(self.tokens.metrics);
+    }
+    /// What an animation does while motion is reduced.
+    pub fn reduced_motion_policy(&self) -> ReducedMotion {
+        self.tokens.motion.reduced_policy
+    }
+    /// A short fade (default) or a jump to the end while motion is
+    /// reduced. Components with built-in motion follow it; a tween or
+    /// `MotionProps` with its own `with_reduced_motion_policy` keeps that.
+    pub fn set_reduced_motion_policy(&mut self, policy: ReducedMotion) {
+        if self.config.reduced_motion_policy == policy {
+            return;
+        }
+        self.config.reduced_motion_policy = policy;
+        self.rebuild(self.tokens.metrics);
+    }
+    /// Spring scheme in use.
+    pub fn motion_scheme(&self) -> MotionScheme {
+        self.config.motion
+    }
+    /// Sets the spring scheme.
+    pub fn set_motion_scheme(&mut self, scheme: MotionScheme) {
+        self.config.motion = scheme;
+        self.rebuild(self.tokens.metrics);
+    }
+    /// Central state-layer opacities, the single source widgets read
+    /// unless they declare a local override.
+    pub fn state_layers(&self) -> StateLayerOpacity {
+        self.tokens.state
+    }
+    /// Changes the central state-layer opacities. Bumps the revision
+    /// (retained paint is redrawn) only when the value changed.
+    pub fn set_state_layers(&mut self, state_layers: StateLayerOpacity) {
+        let state_layers = state_layers.sanitized();
+        if self.config.state_layers != state_layers {
+            self.config.state_layers = state_layers;
+            self.rebuild(self.tokens.metrics);
+        }
+    }
+    /// The resolved color scheme.
+    pub fn scheme(&self) -> &DynamicScheme {
+        &self.tokens.color
+    }
+    /// Requests reduced transparency.
+    pub fn set_reduced_transparency(&mut self, reduced: bool) {
+        self.config.reduced_transparency = reduced;
+        self.rebuild(self.tokens.metrics);
+    }
+    /// Effective reduced transparency.
+    pub fn reduced_transparency(&self) -> bool {
+        self.tokens.reduced_transparency
+    }
+    /// Turns glass on the navigation layer on or off (off by default).
+    pub fn set_glass_chrome(&mut self, glass: bool) {
+        if self.config.glass_chrome != glass {
+            self.config.glass_chrome = glass;
+            self.rebuild(self.tokens.metrics);
+        }
+    }
+    /// Sets or clears the look of the floating surfaces. Bumps the
+    /// revision (retained paint is redrawn) only when the value changed.
+    pub fn set_popup_surface(&mut self, surface: Option<crate::config::PopupSurface>) {
+        if self.config.popup_surface != surface {
+            self.config.popup_surface = surface;
+            self.rebuild(self.tokens.metrics);
+        }
+    }
+    /// The look of the floating surfaces in force: the one the
+    /// application set, unless high contrast or forced colours are on (then
+    /// every component keeps the colours of the scheme).
+    pub fn popup_surface(&self) -> Option<crate::config::PopupSurface> {
+        self.config
+            .popup_surface
+            .filter(|_| !self.forced_colors() && self.contrast() != ContrastLevel::High)
+    }
+    /// Effective glass on the navigation layer: requested, and neither reduced
+    /// transparency nor high contrast is on (then the components keep their
+    /// opaque surfaces).
+    pub fn glass_chrome(&self) -> bool {
+        self.config.glass_chrome
+            && !self.reduced_transparency()
+            && self.contrast() != ContrastLevel::High
+    }
+    /// Text family, base weight and optical sizing.
+    pub fn font_settings(&self) -> &crate::fonts::FontSettings {
+        &self.config.font
+    }
+    /// Replaces family, weight and optical sizing; `true` (and a new revision)
+    /// when something changed.
+    pub fn set_font_settings(&mut self, settings: crate::fonts::FontSettings) -> bool {
+        let settings = settings.sanitized();
+        if self.config.font == settings {
+            return false;
+        }
+        self.config.font = settings;
+        self.rebuild(self.tokens.metrics);
+        true
+    }
+    /// Changes the primary text family; bumps the revision when it changed.
+    pub fn set_font_family(&mut self, family: crate::fonts::FontFamily) {
+        if self.config.font.family != family {
+            self.config.font.family = family;
+            self.rebuild(self.tokens.metrics);
+        }
+    }
+    /// Changes the optical sizing curves; bumps the revision when they changed.
+    pub fn set_optical_sizing(&mut self, optical: crate::fonts::OpticalSizing) {
+        if self.config.font.optical != optical {
+            self.config.font.optical = optical;
+            self.rebuild(self.tokens.metrics);
+        }
+    }
+    /// Changes the base weight (clamped to 100..=900).
+    pub fn set_font_weight(&mut self, weight: u16) {
+        let weight = weight.clamp(100, 900);
+        if self.config.font.weight != weight {
+            self.config.font.weight = weight;
+            self.rebuild(self.tokens.metrics);
+        }
+    }
+    /// Global shape policy, while individual surfaces may explicitly override it.
+    pub fn set_corner_geometry(&mut self, geometry: CornerGeometry) {
+        self.config = self.config.clone().with_shape_family(geometry);
+        self.rebuild(self.tokens.metrics);
+    }
+    /// Global corner family.
+    pub fn corner_geometry(&self) -> CornerGeometry {
+        self.config.shape_family
+    }
+
+    /// True for the dark scheme.
+    pub fn is_dark(&self) -> bool {
+        self.config.dark
+    }
+
+    /// The system forces its own high-contrast colors (Windows
+    /// "contrast themes", `forced-colors: active` on the web). Widgets then
+    /// draw opaque outlines instead of relying on tints or shadows.
+    pub fn forced_colors(&self) -> bool {
+        self.system.high_contrast == Some(true)
+    }
+
+    /// Focus ring tokens for the effective contrast level.
+    pub fn focus_indicator(&self) -> crate::design_tokens::FocusIndicator {
+        self.tokens.focus
+    }
+
+    /// Effective contrast level (the system can force high contrast).
+    pub fn contrast(&self) -> ContrastLevel {
+        if self.system.high_contrast == Some(true) {
+            ContrastLevel::High
+        } else {
+            self.config.contrast
+        }
+    }
+
+    /// Seed color of the scheme.
+    pub fn seed_color(&self) -> Argb {
+        self.config.seed
+    }
+
+    /// Sets the seed color and regenerates the scheme.
+    pub fn set_seed_color(&mut self, seed: Argb) {
+        self.config.seed = seed;
+        self.rebuild(self.tokens.metrics);
+    }
+
+    /// Dynamic color variant.
+    pub fn variant(&self) -> Variant {
+        self.config.variant
+    }
+
+    /// Sets the variant and regenerates the scheme.
+    pub fn set_variant(&mut self, variant: Variant) {
+        self.config.variant = variant;
+        self.rebuild(self.tokens.metrics);
+    }
+
+    /// Selects the dark or light scheme.
+    pub fn set_dark_mode(&mut self, is_dark: bool) {
+        self.config.dark = is_dark;
+        self.rebuild(self.tokens.metrics);
+    }
+
+    /// Flips between dark and light; returns the new state.
+    pub fn toggle_dark_mode(&mut self) -> bool {
+        self.config.dark = !self.config.dark;
+        self.rebuild(self.tokens.metrics);
+        self.config.dark
+    }
+
+    /// Sets the contrast level and regenerates the scheme.
+    pub fn set_contrast(&mut self, contrast: ContrastLevel) {
+        self.config.contrast = contrast;
+        self.rebuild(self.tokens.metrics);
+    }
+
+    /// Configuration with the system preferences applied.
+    fn effective_config(&self) -> DesignConfig {
+        DesignConfig {
+            contrast: self.contrast(),
+            reduced_motion: self
+                .config
+                .resolves_reduced_motion(self.system_requests_reduced_motion()),
+            reduced_transparency: self.config.reduced_transparency
+                || self.system.high_contrast == Some(true)
+                || self.system.transparency == Some(false),
+            ..self.config.clone()
+        }
+    }
+
+    /// `metrics` is already validated.
+    ///
+    /// The one place that decides what a change costs. The tokens
+    /// are a function of the effective configuration and the metrics, so:
+    /// - the same ones as before resolve nothing and keep the revision (a
+    ///   setter given the value it already had does not redraw the window);
+    /// - the colours are solved only when a colour input changed (seed,
+    ///   variant, dark, effective contrast), and a scheme this thread solved
+    ///   before comes from the memo of [`color_scheme`].
+    fn rebuild(&mut self, metrics: UiMetrics) {
+        // The resolved text scale is always the application's scale times the
+        // system factor, recomputed from the configuration (never compounded).
+        let scale = (self.config.text_scale * self.system.text_factor()).clamp(0.5, 3.0);
+        let metrics = metrics.with_text_scale(scale).unwrap_or(metrics);
+        let effective = self.effective_config();
+        let metrics = metrics
+            .with_components(effective.components)
+            .with_typography(effective.typography);
+        if effective == self.resolved && metrics == self.tokens.metrics {
+            return;
+        }
+        let same_colors = effective.seed == self.resolved.seed
+            && effective.variant == self.resolved.variant
+            && effective.dark == self.resolved.dark
+            && effective.contrast == self.resolved.contrast;
+        let color = if same_colors {
+            self.tokens.color
+        } else {
+            color_scheme(&effective)
+        };
+        self.tokens = DesignTokens::resolve_valid(&effective, metrics, color);
+        self.resolved = effective;
+        self.revision = Revision::fresh();
+    }
+}

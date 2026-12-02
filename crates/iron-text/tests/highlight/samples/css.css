@@ -1,0 +1,58 @@
+/* Theme for the order summary.
+   Colors come from the palette variables. */
+:root {
+  --accent: #6750a4;
+  --surface: rgb(255, 251, 254);
+  --radius: 12px;
+}
+
+body.summary {
+  font-family: "Roboto", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--accent);
+  background: var(--surface);
+}
+
+h1 > small::after {
+  content: "(draft)";
+  opacity: 0.6;
+}
+
+#orders .row:nth-child(2n) {
+  background-color: #f7f2fa;
+  margin: 0 auto 8px;
+}
+
+table tr td,
+table tr th {
+  padding: 4px 8px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+@media (max-width: 600px) {
+  body.summary {
+    font-size: 12px;
+    transform: translateX(-50%) rotate(2deg);
+  }
+}
+
+.badge[data-state="open"] {
+  display: inline-block;
+  border-radius: var(--radius);
+  width: 2.5em;
+  animation: fade 0.3s ease-in-out infinite;
+}
+
+@keyframes fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Multi-line
+   comment closed
+   here. */
+.total {
+  font-weight: 700 !important;
+  content: 'R$ 1.234,50';
+}

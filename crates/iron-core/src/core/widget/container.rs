@@ -1,0 +1,829 @@
+//! Generic Flexbox container that composes child widgets with the layout engine.
+
+use super::*;
+use crate::core::scroll_controller::{
+    chain_wheel, paint_scrollbars, NoSnap, ScrollController, ScrollWake, ScrollbarInteraction,
+    ScrollbarStyle,
+};
+use crate::js::events::DomEventKind;
+use crate::layout::Overflow;
+
+/// The scrolling state of a container whose content exceeds its box
+/// (`Overflow::Auto` or `Scroll`). Created only when something overflows and
+/// dropped again when everything fits, so a container at rest keeps no state.
+#[derive(Debug)]
+struct AutoScroll {
+    scroll: ScrollController,
+    bar: ScrollbarInteraction,
+    style: ScrollbarStyle,
+    bounds: LayoutRect,
+}
+
+impl AutoScroll {
+    fn new(horizontal: bool, vertical: bool) -> Self {
+        Self {
+            scroll: ScrollController::new()
+                .with_horizontal(horizontal)
+                .with_vertical(vertical),
+            bar: ScrollbarInteraction::default(),
+            style: ScrollbarStyle::default(),
+            bounds: LayoutRect::default(),
+        }
+    }
+}
+
+/// Generic Flexbox container that composes multiple child widgets with the layout engine.
+pub struct FlexContainer {
+    id: WidgetId,
+    /// Style of the container. After mounting, change it through `downcast_mut` (which
+    /// marks the widget) or call [`Widget::mark_dirty`].
+    pub style: FlexDivStyle,
+    /// Children. After mounting, prefer `add_child*`; changing the list directly is
+    /// noticed by the id signature, but not by the marks.
+    pub children: Vec<Box<dyn Widget>>,
+    child_node_ids: Vec<NodeId>,
+    /// Per child, the nodes it claimed in the last layout and its root,
+    /// to hand back without asking a clean child again.
+    child_spans: Vec<Option<(crate::layout::SlotSpan, NodeId)>>,
+    last_node_id: Option<NodeId>,
+    flags: DirtyFlags,
+    memo: Option<crate::core::dirty::LayoutMemo>,
+    /// (mark counter, children signature) at which the subtree was clean.
+    clean_record: crate::core::dirty::SubtreeRecord,
+    /// Likewise for "all descendants are idle for `tick`".
+    idle_record: crate::core::dirty::SubtreeRecord,
+    /// Background, border, shadows and subtree effects of the box.
+    box_style: Option<Box<crate::scene::BoxStyle>>,
+    /// Cursor over the container and what inherits it.
+    cursor: Option<crate::core::cursor::CursorIcon>,
+    /// Present while the content exceeds the box on some axis.
+    scroller: Option<Box<AutoScroll>>,
+    /// Host wake, for the scrollbar fade and the scroll springs.
+    wake: Option<ScrollWake>,
+    /// The node this container publishes (a named group, a table
+    /// row…), if any.
+    semantics: Option<Box<Semantics>>,
+}
+
+/// The role and accessible name a container publishes, and the reactive
+/// source of the name.
+#[derive(Debug)]
+struct Semantics {
+    role: crate::core::accessibility::AccessibilityRole,
+    label: Option<String>,
+    bind: Option<crate::core::prop::Bind<String>>,
+}
+
+impl FlexContainer {
+    /// Creates a flex container with the given style and no children.
+    pub fn new(style: FlexDivStyle) -> Self {
+        Self {
+            id: WidgetId::next(),
+            style,
+            children: Vec::new(),
+            child_node_ids: Vec::new(),
+            child_spans: Vec::new(),
+            last_node_id: None,
+            flags: DirtyFlags::new(),
+            memo: None,
+            clean_record: crate::core::dirty::SubtreeRecord::new(),
+            idle_record: crate::core::dirty::SubtreeRecord::new(),
+            box_style: None,
+            cursor: None,
+            scroller: None,
+            wake: None,
+            semantics: None,
+        }
+    }
+
+    /// Publishes the container as a group with this accessible name
+    /// (`role=group`), so two copies of the same form or toolbar are told
+    /// apart by the group they sit in. `label` may be a plain string or a
+    /// graph `Signal<String>`/`Computed`. Without it the container publishes
+    /// no node, as before.
+    pub fn with_group_label(mut self, label: impl Into<crate::core::prop::Prop<String>>) -> Self {
+        let (label, bind) = label.into().into_parts();
+        let bind = bind.map(|b| b.marking(self.flags.clone(), Dirty::PAINT));
+        if let (Some(bind), Some(wake)) = (&bind, &self.wake) {
+            bind.set_wake(wake.clone());
+        }
+        let role = self
+            .semantics
+            .as_deref()
+            .map_or(crate::core::accessibility::AccessibilityRole::Group, |s| {
+                s.role
+            });
+        self.semantics = Some(Box::new(Semantics {
+            role,
+            label: Some(label),
+            bind,
+        }));
+        self
+    }
+
+    /// Publishes the container with this role (`Table`, `Row`…), named
+    /// by [`with_group_label`](Self::with_group_label) when that is given too.
+    pub fn with_accessible_role(
+        mut self,
+        role: crate::core::accessibility::AccessibilityRole,
+    ) -> Self {
+        match self.semantics.as_deref_mut() {
+            Some(s) => s.role = role,
+            None => {
+                self.semantics = Some(Box::new(Semantics {
+                    role,
+                    label: None,
+                    bind: None,
+                }))
+            }
+        }
+        self
+    }
+
+    /// The accessible name of the group, when the container is one.
+    pub fn group_label(&self) -> Option<&str> {
+        self.semantics.as_deref().and_then(|s| s.label.as_deref())
+    }
+
+    /// Applies a pending group name; true when it changed.
+    fn sync_group_label(&mut self) -> bool {
+        let Some(s) = self.semantics.as_deref_mut() else {
+            return false;
+        };
+        let Some(label) = s.bind.as_ref().and_then(crate::core::prop::Bind::take) else {
+            return false;
+        };
+        if s.label.as_deref() == Some(label.as_str()) {
+            return false;
+        }
+        s.label = Some(label);
+        self.flags.mark(Dirty::PAINT);
+        true
+    }
+
+    /// How far the content is scrolled, `(x, y)` in dp; `(0, 0)`
+    /// while nothing overflows or the style does not scroll.
+    pub fn scroll_offset(&self) -> (f32, f32) {
+        self.scroller
+            .as_ref()
+            .map_or((0.0, 0.0), |s| s.scroll.offset())
+    }
+
+    /// `true` when the content currently exceeds the box on some
+    /// axis and the container scrolls it.
+    pub fn is_scrolling(&self) -> bool {
+        self.scroller
+            .as_ref()
+            .is_some_and(|s| s.scroll.can_scroll())
+    }
+
+    /// Whether the style asks the container to scroll its excess.
+    fn scrolls(&self) -> bool {
+        matches!(self.style.overflow, Overflow::Auto | Overflow::Scroll)
+    }
+
+    /// After a layout, compares the children's boxes with the
+    /// container's. Content outside the box on an axis turns scrolling on for
+    /// that axis; content that fits again drops the state. Boxes already carry
+    /// the current paint shift, so the shift is added back before measuring.
+    fn measure_overflow(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+        let Some(own) = boxes.get(&self.id).copied() else {
+            return;
+        };
+        let (shift_x, shift_y) = self
+            .scroller
+            .as_ref()
+            .map_or((0.0, 0.0), |s| s.scroll.visual_offset());
+        let (mut right, mut bottom) = (0.0_f32, 0.0_f32);
+        for child in &self.children {
+            if let Some(r) = boxes.get(&child.id()) {
+                right = right.max(r.x + r.width - own.x + shift_x);
+                bottom = bottom.max(r.y + r.height - own.y + shift_y);
+            }
+        }
+        let horizontal = right > own.width + 0.5;
+        let vertical = bottom > own.height + 0.5;
+        if !horizontal && !vertical {
+            // Everything fits: back to a plain container, unless a spring is
+            // still bringing the offset home.
+            if self
+                .scroller
+                .as_ref()
+                .is_some_and(|s| s.scroll.offset() != (0.0, 0.0) || s.scroll.is_animating())
+            {
+                if let Some(s) = &mut self.scroller {
+                    s.scroll.set_horizontal(false);
+                    s.scroll.set_vertical(false);
+                    s.scroll
+                        .set_extents((own.width, own.height), (right, bottom));
+                    s.bounds = own;
+                }
+                self.flags.mark(Dirty::PAINT);
+            } else if self.scroller.take().is_some() {
+                self.flags.mark(Dirty::PAINT);
+            }
+            return;
+        }
+        let s = self
+            .scroller
+            .get_or_insert_with(|| Box::new(AutoScroll::new(horizontal, vertical)));
+        s.scroll.set_horizontal(horizontal);
+        s.scroll.set_vertical(vertical);
+        s.bounds = own;
+        if s.scroll
+            .set_extents((own.width, own.height), (right, bottom))
+        {
+            self.flags.mark(Dirty::PAINT);
+        }
+    }
+
+    /// The offset changed: repaint and show the scrollbar.
+    fn after_scroll(&mut self) {
+        if let Some(s) = &mut self.scroller {
+            s.bar.show(&s.style, self.wake.as_ref());
+        }
+        self.flags.mark(Dirty::PAINT);
+    }
+
+    fn owns(&self, target: WidgetId) -> bool {
+        fn walk(children: &[Box<dyn Widget>], target: WidgetId) -> bool {
+            children
+                .iter()
+                .any(|c| c.id() == target || walk(c.children(), target))
+        }
+        target == self.id || walk(&self.children, target)
+    }
+
+    /// Scrollbar pointer interaction (thumb drag, track click), like the
+    /// scroll view's. `None` when the event is not for the bar.
+    fn scrollbar_pointer(&mut self, target: WidgetId, event: &DomEvent) -> Option<EventResponse> {
+        let owns = self.owns(target);
+        let wake = self.wake.clone();
+        let s = self.scroller.as_mut()?;
+        let track = s.bounds;
+        let response = match event.kind {
+            DomEventKind::PointerDown { x, y, button: 0 } => {
+                if !track.contains_point(x, y)
+                    || ScrollbarInteraction::hit(&s.scroll, track, &s.style, x, y).is_none()
+                    || !owns
+                {
+                    s.bar.take_click();
+                    return None;
+                }
+                s.bar
+                    .pointer_down(&mut s.scroll, track, &s.style, x, y, &NoSnap);
+                s.bar.show(&s.style, wake.as_ref());
+                EventResponse::Consumed
+            }
+            DomEventKind::PointerMove { x, y } if s.bar.is_dragging() => {
+                if s.bar.pointer_move(&mut s.scroll, track, &s.style, x, y) {
+                    s.bar.show(&s.style, wake.as_ref());
+                }
+                EventResponse::Consumed
+            }
+            DomEventKind::PointerUp { button: 0, .. } if s.bar.is_dragging() => {
+                s.bar.pointer_up();
+                EventResponse::Consumed
+            }
+            DomEventKind::PointerCancel if s.bar.is_dragging() => {
+                s.bar.pointer_up();
+                s.bar.take_click();
+                EventResponse::Handled
+            }
+            DomEventKind::Click if owns && s.bar.take_click() => EventResponse::Consumed,
+            _ => return None,
+        };
+        self.flags.mark(Dirty::PAINT);
+        Some(response)
+    }
+
+    /// One pass of the wheel chain: the children first, then this container.
+    fn wheel_pass(
+        &mut self,
+        target: WidgetId,
+        event: &DomEvent,
+        rect: LayoutRect,
+    ) -> EventResponse {
+        let DomEventKind::Wheel { delta_x, delta_y } = event.kind else {
+            return EventResponse::Ignored;
+        };
+        for child in &mut self.children {
+            let res = child.dispatch_event_to_target(target, event, rect);
+            if res != EventResponse::Ignored {
+                return res;
+            }
+        }
+        let scrolled = self.scroller.as_mut().is_some_and(|s| {
+            s.bounds.contains_point(event.client_x, event.client_y)
+                && s.scroll
+                    .handle_wheel(delta_x, delta_y, event.modifiers.shift)
+        });
+        if scrolled {
+            self.after_scroll();
+            return EventResponse::Consumed;
+        }
+        EventResponse::Ignored
+    }
+
+    /// The pointer cursor over the container and over the
+    /// descendants that have no cursor of their own (CSS `cursor`
+    /// inheritance). A container with a cursor also takes part in the hit
+    /// test, so its empty area shows the cursor too (like a CSS box); without
+    /// one it stays transparent to the pointer, as before.
+    pub fn with_cursor(mut self, cursor: crate::core::cursor::CursorIcon) -> Self {
+        self.cursor = Some(cursor);
+        self
+    }
+
+    /// Replaces (or with `None` removes) the container's cursor. The
+    /// next frame rebuilds the hit boxes.
+    pub fn set_cursor(&mut self, cursor: Option<crate::core::cursor::CursorIcon>) {
+        if self.cursor != cursor {
+            self.cursor = cursor;
+            self.flags.mark(Dirty::PAINT);
+        }
+    }
+
+    /// The container's own cursor, if any.
+    pub fn cursor(&self) -> Option<crate::core::cursor::CursorIcon> {
+        self.cursor
+    }
+
+    /// Paints the container's box with `style` (backgrounds,
+    /// gradients, border, shadows) and applies its subtree effects (filters,
+    /// blend mode, mask, opacity) to the container and its children. Without
+    /// a style the container paints nothing, as before.
+    pub fn with_box_style(mut self, style: crate::scene::BoxStyle) -> Self {
+        self.box_style = Some(Box::new(style));
+        self
+    }
+
+    /// Replaces (or with `None` removes) the box style and marks the
+    /// container for repaint.
+    pub fn set_box_style(&mut self, style: Option<crate::scene::BoxStyle>) {
+        self.box_style = style.map(Box::new);
+        self.flags.mark(Dirty::PAINT);
+    }
+
+    /// The box style, if any.
+    pub fn box_style(&self) -> Option<&crate::scene::BoxStyle> {
+        self.box_style.as_deref()
+    }
+
+    /// Summarizes the children's ids: changes when the list changes, even without a mark.
+    fn children_signature(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.children.len().hash(&mut hasher);
+        for child in &self.children {
+            child.id().hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
+    /// Horizontal flex container (a row).
+    pub fn row() -> Self {
+        Self::new(FlexDivStyle::row())
+    }
+
+    /// Vertical flex container (a column).
+    pub fn col() -> Self {
+        Self::new(FlexDivStyle::col())
+    }
+
+    /// Fixed id (for example `WidgetId::from_key`), so a rebuilt
+    /// container is the same piece to focus, gestures and diagnostics.
+    pub fn with_id(mut self, id: WidgetId) -> Self {
+        self.id = id;
+        self
+    }
+
+    /// Adds a child and returns the container.
+    pub fn with_child(mut self, child: impl Widget + 'static) -> Self {
+        self.children.push(Box::new(child));
+        self
+    }
+
+    /// Adds a child and marks the layout dirty.
+    pub fn add_child(&mut self, child: impl Widget + 'static) {
+        self.children.push(Box::new(child));
+        self.flags.mark(Dirty::LAYOUT);
+    }
+
+    /// Adds an already boxed child and marks the layout dirty.
+    pub fn add_child_box(&mut self, child: Box<dyn Widget>) {
+        self.children.push(child);
+        self.flags.mark(Dirty::LAYOUT);
+    }
+
+    /// Adds an already boxed child and returns the container.
+    pub fn with_child_box(mut self, child: Box<dyn Widget>) -> Self {
+        self.children.push(child);
+        self
+    }
+}
+
+impl Widget for FlexContainer {
+    fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    fn is_hit_testable(&self) -> bool {
+        // Scrolling needs no hit box of its own: a wheel with no target under
+        // it reaches the root, whose `wheel_pass` offers it to every container
+        // on the way down, and each one scrolls only when the pointer is
+        // inside its bounds. Empty areas stay transparent, as before.
+        self.cursor.is_some()
+    }
+
+    fn clips_children(&self) -> bool {
+        self.style.overflow != Overflow::Visible
+    }
+
+    fn child_paint_offset(&self) -> (f32, f32) {
+        self.scroller
+            .as_ref()
+            .map_or((0.0, 0.0), |s| s.scroll.paint_offset())
+    }
+
+    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+        for child in &mut self.children {
+            child.update_layout_boxes(boxes);
+        }
+        if self.scrolls() {
+            self.measure_overflow(boxes);
+        } else if self.scroller.take().is_some() {
+            self.flags.mark(Dirty::PAINT);
+        }
+    }
+
+    fn set_wakeup_notifier(&mut self, wakeup: ScrollWake) {
+        if let Some(s) = self.semantics.as_deref() {
+            crate::core::prop::Bind::wake(s.bind.as_ref(), &wakeup);
+        }
+        self.wake = Some(wakeup.clone());
+        for child in &mut self.children {
+            child.set_wakeup_notifier(wakeup.clone());
+        }
+    }
+
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        if let Some(s) = &mut self.scroller {
+            s.scroll.set_reduced_motion(reduced);
+        }
+        for child in &mut self.children {
+            child.set_reduced_motion(reduced);
+        }
+    }
+
+    fn active_capture_widget(&self) -> Option<WidgetId> {
+        if self.scroller.as_ref().is_some_and(|s| s.bar.is_dragging()) {
+            return Some(self.id);
+        }
+        self.children
+            .iter()
+            .find_map(|child| child.active_capture_widget())
+    }
+
+    fn render_overlay(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        instances: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        if let Some(s) = &self.scroller {
+            if s.scroll.can_scroll() {
+                paint_scrollbars(&s.scroll, rect, clip, theme, &s.style, &s.bar, instances);
+            }
+        }
+    }
+
+    fn dispatch_event_to_target(
+        &mut self,
+        target: WidgetId,
+        event: &DomEvent,
+        rect: LayoutRect,
+    ) -> EventResponse {
+        if self.scroller.is_some() {
+            if let Some(response) = self.scrollbar_pointer(target, event) {
+                return response;
+            }
+            match event.kind {
+                DomEventKind::Wheel { .. } => {
+                    return chain_wheel(|| self.wheel_pass(target, event, rect));
+                }
+                DomEventKind::ScrollEnd {
+                    velocity_x,
+                    velocity_y,
+                } => {
+                    let mut child = EventResponse::Ignored;
+                    for c in &mut self.children {
+                        child = c.dispatch_event_to_target(target, event, rect);
+                        if child != EventResponse::Ignored {
+                            break;
+                        }
+                    }
+                    let mine = self
+                        .scroller
+                        .as_mut()
+                        .is_some_and(|s| s.scroll.end_gesture(velocity_x, velocity_y, &NoSnap));
+                    if mine {
+                        self.after_scroll();
+                    }
+                    return child;
+                }
+                _ => {}
+            }
+        }
+        if self.id == target {
+            let response = self.handle_event(event, rect);
+            if response != EventResponse::Ignored {
+                self.flags.mark(Dirty::PAINT);
+            }
+            return response;
+        }
+        for child in &mut self.children {
+            let res = child.dispatch_event_to_target(target, event, rect);
+            if res != EventResponse::Ignored {
+                self.on_child_event_handled(rect);
+                return res;
+            }
+        }
+        EventResponse::Ignored
+    }
+
+    fn cursor_at(
+        &self,
+        _point: crate::core::coords::LogicalPoint,
+        _rect: LayoutRect,
+    ) -> Option<crate::core::cursor::CursorIcon> {
+        self.cursor
+    }
+
+    fn dirty_flags(&self) -> Option<&DirtyFlags> {
+        Some(&self.flags)
+    }
+
+    fn retained_layout(&self) -> bool {
+        true
+    }
+
+    fn layout_clean(&self) -> bool {
+        if self.flags.is_dirty(Dirty::LAYOUT) {
+            return false;
+        }
+        self.clean_record.holds(
+            &self.children,
+            self.children_signature(),
+            "clean",
+            |child| child.retained_layout() && child.layout_clean(),
+        )
+    }
+
+    /// The scrollbar is painted by `render_overlay`, and every change to it
+    /// (offset, fade, pointer) marks `PAINT` explicitly, so a scrolling
+    /// container without a box style stays a pure arrangement node: otherwise
+    /// the scheduler would mark it on every tick a descendant animates
+    ///, repainting the whole screen while a button hovers.
+    fn paints_self(&self) -> bool {
+        self.box_style.is_some()
+    }
+
+    fn paint_effects(&self) -> Option<&std::sync::Arc<crate::scene::GroupEffects>> {
+        self.box_style.as_ref().and_then(|s| s.group_effects())
+    }
+
+    fn paint_subtree_cacheable(&self) -> bool {
+        true
+    }
+
+    fn tick_idle(&self) -> bool {
+        if self.flags.needs_tick() {
+            return false;
+        }
+        // A new group name is applied by `tick`.
+        if self
+            .semantics
+            .as_deref()
+            .and_then(|s| s.bind.as_ref())
+            .is_some_and(crate::core::prop::Bind::has_pending)
+        {
+            return false;
+        }
+        if self
+            .scroller
+            .as_ref()
+            .is_some_and(|s| s.scroll.is_animating() || s.bar.waiting())
+        {
+            return false;
+        }
+        // The record is keyed by the mark counter, which every mark, every
+        // global invalidation and every wake advance, so a `true` here
+        // cannot outlive a change (debug builds check it).
+        self.idle_record
+            .holds(&self.children, self.children_signature(), "idle", |child| {
+                child.dirty_flags().is_some() && child.tick_idle()
+            })
+    }
+
+    fn tick(&mut self, dt: f32) -> bool {
+        let mut active = self.sync_group_label();
+        for child in &mut self.children {
+            active |= tick_child(child.as_mut(), dt);
+        }
+        if let Some(s) = &mut self.scroller {
+            let before = s.scroll.visual_offset();
+            let moving = s.scroll.tick(dt, &NoSnap);
+            let reduced = s.scroll.reduced_motion();
+            let bar = s.bar.tick(dt, &s.style, reduced);
+            if before != s.scroll.visual_offset() {
+                self.after_scroll();
+            } else if bar {
+                self.flags.mark(Dirty::PAINT);
+            }
+            active |= moving || bar;
+        }
+        if !active {
+            self.flags.settle_tick();
+        }
+        active
+    }
+
+    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.sync_group_label();
+        // A clean subtree (no mark, every descendant retained) keeps the nodes
+        // it had; neither it nor its children are asked again.
+        let key = self.children_signature();
+        if self.layout_clean() {
+            if let Some(node) =
+                crate::core::dirty::LayoutMemo::recall(&self.memo, engine, ctx, &self.style, key)
+            {
+                self.last_node_id = Some(node);
+                return node;
+            }
+        }
+        let start = engine.slot_cursor();
+        // When only some children changed (the record holds in all but
+        // cleanliness), the clean ones get their nodes back without being
+        // asked: one changed chip no longer makes its 199 siblings compare
+        // their styles. A child whose nodes moved (a sibling before it
+        // claimed more or fewer) is asked as before.
+        let partial = !self.flags.is_dirty(Dirty::LAYOUT)
+            && self.child_spans.len() == self.children.len()
+            && crate::core::dirty::LayoutMemo::holds(&self.memo, engine, ctx, &self.style, key);
+        let before = std::mem::take(&mut self.child_spans);
+        self.child_node_ids.clear();
+        for (index, child) in self.children.iter_mut().enumerate() {
+            let at = engine.slot_cursor();
+            let kept = before.get(index).copied().flatten().filter(|(span, _)| {
+                partial
+                    && child.retained_layout()
+                    && child.layout_clean()
+                    && engine.reuse_span(span)
+            });
+            let child_node = match kept {
+                Some((_, node)) => node,
+                None => child.layout(engine, ctx),
+            };
+            self.child_node_ids.push(child_node);
+            self.child_spans
+                .push(engine.span_since(at).map(|span| (span, child_node)));
+        }
+
+        let parent_node = engine
+            .create_flex_node(&self.style, ctx)
+            .unwrap_or_else(|_| engine.fallback_leaf_node());
+
+        let _ = engine.set_children(parent_node, &self.child_node_ids);
+        self.last_node_id = Some(parent_node);
+        self.memo = Some(crate::core::dirty::LayoutMemo::record(
+            engine,
+            start,
+            parent_node,
+            ctx,
+            &self.style,
+            key,
+        ));
+        self.flags.clear(Dirty::LAYOUT);
+        parent_node
+    }
+
+    fn render(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        instances: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        let _ = theme;
+        if let Some(style) = &self.box_style {
+            // A bare box: transparent, square, no border; the style fills it.
+            let base = GpuPrimitiveInstance {
+                bounds: rect.to_array(),
+                clip_bounds: clip.to_array(),
+                ..Default::default()
+            };
+            if !style.is_plain_box() {
+                style.paint(base, instances);
+            }
+        }
+    }
+
+    fn handle_event(&mut self, _event: &DomEvent, _rect: LayoutRect) -> EventResponse {
+        EventResponse::Ignored
+    }
+
+    fn accessibility_node(
+        &self,
+        rect: LayoutRect,
+    ) -> Option<crate::core::accessibility::AccessibleNode> {
+        let s = self.semantics.as_deref()?;
+        let mut node = crate::core::accessibility::AccessibleNode::new(self.id, s.role, rect);
+        node.label = s.label.clone();
+        Some(node)
+    }
+
+    fn children(&self) -> &[Box<dyn Widget>] {
+        &self.children
+    }
+    // Semantic children are exactly `children()`: visit without a Vec.
+    fn visit_semantic_children<'a>(
+        &'a self,
+        visit: &mut dyn FnMut(&'a dyn Widget) -> std::ops::ControlFlow<()>,
+    ) {
+        for child in &self.children {
+            if visit(child.as_ref()).is_break() {
+                return;
+            }
+        }
+    }
+
+    fn children_mut(&mut self) -> &mut [Box<dyn Widget>] {
+        &mut self.children
+    }
+}
+
+impl std::fmt::Debug for FlexContainer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FlexContainer")
+            .field("id", &self.id)
+            .field("style", &self.style)
+            .field("children", &self.children)
+            .field("box_style", &self.box_style)
+            .field("cursor", &self.cursor)
+            .field("scroller", &self.scroller)
+            .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod r79_group_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    use super::*;
+    use crate::core::accessibility::AccessibilityRole;
+    use crate::core::graph::Signal;
+
+    fn rect() -> LayoutRect {
+        LayoutRect::new(0.0, 0.0, 200.0, 100.0)
+    }
+
+    #[test]
+    fn a_plain_container_publishes_no_node() {
+        assert!(FlexContainer::col().accessibility_node(rect()).is_none());
+    }
+
+    #[test]
+    fn a_named_container_is_a_group_with_that_name() {
+        let node = FlexContainer::col()
+            .with_group_label("Outlined")
+            .accessibility_node(rect())
+            .expect("a group node");
+        assert_eq!(node.role, AccessibilityRole::Group);
+        assert_eq!(node.label.as_deref(), Some("Outlined"));
+        assert_eq!(node.bounds, rect());
+    }
+
+    #[test]
+    fn a_container_can_publish_a_table_row() {
+        let node = FlexContainer::row()
+            .with_accessible_role(AccessibilityRole::Row)
+            .accessibility_node(rect())
+            .expect("a row node");
+        assert_eq!(node.role, AccessibilityRole::Row);
+        assert_eq!(node.label, None);
+    }
+
+    #[test]
+    fn the_group_name_follows_its_signal() {
+        let name = Signal::new("Outlined".to_owned());
+        let mut c = FlexContainer::col().with_group_label(name);
+        assert_eq!(c.group_label(), Some("Outlined"));
+        name.set("Filled".to_owned());
+        assert!(!c.tick_idle(), "a pending name keeps the container awake");
+        c.tick(0.016);
+        assert_eq!(c.group_label(), Some("Filled"));
+        let node = c.accessibility_node(rect()).expect("node");
+        assert_eq!(node.label.as_deref(), Some("Filled"));
+    }
+}

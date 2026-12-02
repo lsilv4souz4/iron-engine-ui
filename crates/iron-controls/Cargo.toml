@@ -1,0 +1,36 @@
+[package]
+name = "iron-controls"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+description = "Basic Material Design 3 controls of Iron Engine UI: buttons, icon buttons, text fields, selection controls, lists, menus, popups, text, images, avatars, badges, alerts and loading indicators"
+
+[lints]
+workspace = true
+
+[features]
+default = ["components-data"]
+# The compact cell editor of `Md3NumberField` used by the data grid of
+# `iron-components`.
+components-data = []
+# PNG/BMP sources of `Md3Image`; raw RGBA and textures need no feature.
+image-png = ["iron-core/image-png"]
+
+[dependencies]
+iron-core = { version = "0.1.0", path = "../iron-core" }
+md3-design = { version = "0.1.0", path = "../md3-design" }
+iron-platform = { version = "0.1.0", path = "../iron-platform" }
+# `widget_kit`: platform services, async dialog replies, popup faults.
+iron-platform-detect = { version = "0.1.0", path = "../iron-platform-detect" }
+iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+raw-window-handle = "0.6.2"
+md3-icons = { version = "0.1.0", path = "../md3-icons", default-features = false }
+
+# Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
+# wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"
+iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }

@@ -1,0 +1,89 @@
+[package]
+name = "iron-host-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Browser host for Iron Engine UI: page clock, console log, panic hook, local task spawner, embedded fonts and a frame probe around the winit web backend"
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+# The key table (`vk` constants) is the one place with key numbers; the
+# text input rules read it, on every target.
+iron-core = { version = "0.1.0", path = "../iron-core", default-features = false }
+
+[features]
+default = []
+
+# The browser glue is wasm32-only: on other targets only the pure text input
+# rules (`text_input`) exist, so the workspace builds, lints and tests on
+# the desktop.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# The browser has no system fonts: the engine's embedded families
+# (Geist + Roboto) are always on here, whatever the app's own features.
+# The host uses the crates below it, never the facade above it.
+iron-core = { version = "0.1.0", path = "../iron-core", default-features = false, features = ["font-geist", "font-roboto"] }
+iron-host-winit = { version = "0.1.0", path = "../iron-host-winit", default-features = false }
+iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-platform-web = { version = "0.1.0", path = "../iron-platform-web" }
+wasm-bindgen = "=0.2.129"
+wasm-bindgen-futures = "=0.4.79"
+js-sys = "=0.3.106"
+web-sys = { version = "=0.3.106", features = [
+    "AddEventListenerOptions",
+    "ClipboardEvent",
+    "CompositionEvent",
+    "Blob",
+    "CanvasRenderingContext2d",
+    "DataTransfer",
+    "DragEvent",
+    "File",
+    "FileList",
+    "MouseEvent",
+    "Document",
+    "DomRect",
+    "Element",
+    "ErrorEvent",
+    "Event",
+    "EventTarget",
+    "FocusEvent",
+    "FocusOptions",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "HtmlInputElement",
+    "ImageData",
+    "InputEvent",
+    "KeyboardEvent",
+    "Location",
+    "Node",
+    "PromiseRejectionEvent",
+    "console",
+    "Window",
+] }
+
+# Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
+# wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"
+iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }
+# Page tests build screens with the widgets: an app above the host, so the
+# facade is a test dependency only.
+iron-engine-ui = { version = "0.1.0", path = "../iron-engine-ui", default-features = false, features = ["native-host", "font-geist", "font-roboto"] }
+# Page tests (`tests/page_*.rs`, `dom_test`): build real DOM events. The
+# same crates and versions as above; only constructors the product does not use.
+wasm-bindgen-futures = "=0.4.79"
+web-sys = { version = "=0.3.106", features = [
+    "ClipboardEventInit",
+    "CompositionEventInit",
+    "DataTransfer",
+    "DataTransferItem",
+    "DataTransferItemList",
+    "DragEventInit",
+    "EventInit",
+    "InputEventInit",
+    "KeyboardEventInit",
+] }

@@ -1,0 +1,30 @@
+[package]
+name = "md3-fonts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Embedded UI text fonts (Geist Sans and Roboto variable, SIL OFL 1.1) for Iron Engine UI"
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+# Test-only: verifies the published SHA-256 of the bundled font assets.
+sha2 = "0.10"
+
+[features]
+# Each family is opt-in here; iron-engine-ui turns both on by default.
+# Geist: 169 KB; Roboto: 489 KB.
+default = []
+geist = []
+roboto = []
+
+# Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
+# wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"
+iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }

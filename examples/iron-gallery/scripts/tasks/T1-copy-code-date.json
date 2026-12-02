@@ -1,0 +1,74 @@
+{
+  "name": "T1: find the date picker page through search and copy the code",
+  "page": "home",
+  "steps": [
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Search pages · Ctrl+K"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "label": "Command",
+        "state": "focused",
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "tool": "type_keys",
+      "arguments": {
+        "text": "data"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Enter"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "label": "Color, date and time",
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "role": "tab",
+        "label": "Code"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "label": "Copy code",
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Copy code"
+      },
+      "expect_effect": true
+    },
+    {
+      "tool": "read_faults",
+      "arguments": {
+        "expect_none": true
+      }
+    }
+  ]
+}

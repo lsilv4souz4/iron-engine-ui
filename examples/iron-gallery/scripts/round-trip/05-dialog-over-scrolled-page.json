@@ -1,0 +1,85 @@
+{
+  "name": "Open and close a dialog over the scrolled page: the screen is identical",
+  "page": "modal",
+  "platforms": [
+    "desktop"
+  ],
+  "steps": [
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -500
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "capture_screenshot",
+      "arguments": {
+        "baseline": "modal-scrolled"
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "tag": "modal.open",
+        "realistic": true
+      },
+      "expect_effect": true
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "role": "dialog",
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "system_back",
+      "arguments": {}
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "role": "dialog",
+        "state": "absent",
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "capture_compare",
+      "arguments": {
+        "baseline": "modal-scrolled",
+        "tolerance": 0,
+        "max_ratio": 0
+      }
+    },
+    {
+      "tool": "read_faults",
+      "arguments": {
+        "expect_none": true
+      }
+    }
+  ]
+}

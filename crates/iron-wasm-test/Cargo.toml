@@ -1,0 +1,23 @@
+[package]
+name = "iron-wasm-test"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+description = "Test-only shim: lets a crate's ordinary #[test] functions run under wasm-bindgen-test on wasm32 (never part of a product build)"
+
+[lints]
+workspace = true
+
+[lib]
+proc-macro = true
+
+[features]
+# Lets the `gpu_test` tests run on wasm32 (a browser with WebGPU); without
+# it they are ignored there. Turned on by `tools/test-wasm.sh --browser`.
+gpu = []
+# Lets the `dom_test` tests run on wasm32 (a browser page); without it they
+# are ignored there. Turned on by `tools/test-wasm.sh --browser`.
+dom = []

@@ -1,0 +1,3 @@
+# Examples allowed to fail: one per line, "suite:number | group | reason".
+# suite: cm (CommonMark 0.31.2) or gfm (GFM extension). number: see examples.tsv.
+gfm:652 | to-triage | disallowed raw HTML (tagfilter extension) is not implemented

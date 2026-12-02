@@ -1,0 +1,695 @@
+//! # OTP field
+//!
+//! [`Md3OtpField`]: a verification code word in boxes. A single
+//! focusable widget (one Tab stop) with one virtual node per box, labeled
+//! "Digit n of N"; `active_descendant` points to the focused box.
+
+use iron_core::core::keyboard::vk;
+use iron_core::layout::NodeId;
+
+use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_core::core::metrics::{TypeRole, UiMetrics};
+use iron_core::core::prop::{Bind, Prop};
+use iron_core::core::theme::ThemeManager;
+use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_core::css::flexbox::FlexDivStyle;
+use iron_core::css::values::{CssContext, CssValue};
+use iron_core::js::events::{DomEvent, DomEventKind};
+use iron_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_core::locale::{fill, Locale, UiStrings};
+use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_core::text::layout::TextLayout;
+
+use super::expressive_support::{
+    key_code, shape, KEY_BACKSPACE, KEY_DELETE, KEY_END, KEY_HOME, KEY_LEFT, KEY_RIGHT,
+};
+
+/// Width of a box in dp.
+const CELL_WIDTH: f32 = 48.0;
+/// Height of a box in dp (scaled by the theme text).
+const CELL_HEIGHT: f32 = 56.0;
+/// Gap between boxes in dp.
+const CELL_GAP: f32 = 8.0;
+/// Outline of the active box, in dp.
+const ACTIVE_OUTLINE: f32 = 2.0;
+/// V key (Ctrl+V) in the core key code.
+const KEY_V: u32 = vk::V;
+/// Character shown in place of the digit with `with_mask`.
+const MASK_CHAR: &str = "•";
+
+type TextCallback = std::rc::Rc<dyn Fn(&str)>;
+
+/// MD3 OTP field (verification code).
+///
+/// - Each box holds one character: a digit (default) or a letter/digit with
+///   `with_integer_only(false)`. Typing fills the current box and advances.
+/// - Backspace clears the current box; on an empty box it moves back one and clears the
+///   previous one. Delete clears the current one. Arrows and Home/End move focus.
+/// - Pasting (Ctrl+V or text at once) distributes the characters starting at the
+///   first box and replaces the whole code; characters that do not fit
+///   are discarded, as are invalid ones.
+/// - [`with_mask`](Self::with_mask) shows `•` instead of the digits (the accessible text
+///   too).
+/// - [`with_on_change`](Self::with_on_change) fires on every change by the
+///   user; [`with_on_complete`](Self::with_on_complete) fires when a
+///   change leaves all boxes filled.
+///
+/// ```
+/// use iron_components::widgets::Md3OtpField;
+/// let otp = Md3OtpField::new(6).with_mask(true);
+/// assert_eq!(otp.value(), "");
+/// assert!(!otp.is_complete());
+/// ```
+pub struct Md3OtpField {
+    id: WidgetId,
+    cell_ids: Vec<WidgetId>,
+    cells: Vec<Option<char>>,
+    focus: usize,
+    focused: bool,
+    mask: bool,
+    integer_only: bool,
+    /// `None` uses the localized default group name.
+    label: Option<String>,
+    /// The label's source when it is a signal or a computed value.
+    label_bind: Option<Bind<String>>,
+    strings: &'static UiStrings,
+    metrics: UiMetrics,
+    on_change: Option<TextCallback>,
+    on_complete: Option<TextCallback>,
+    /// Marks for the tick scheduler (see `tick_idle`) and
+    /// the retained layout (see `layout_clean`).
+    marks: Retained,
+    /// Disabled: ignores pointer, keyboard and text.
+    disabled: bool,
+    disabled_bind: Option<Bind<bool>>,
+    value_bind: Option<Bind<String>>,
+    /// Brute-force protection (`with_attempt_policy`).
+    #[cfg(feature = "security")]
+    attempt: Option<crate::security::AttemptBinding>,
+}
+
+impl std::fmt::Debug for Md3OtpField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Md3OtpField")
+            .field("length", &self.cells.len())
+            .field("value", &self.value())
+            .field("focus", &self.focus)
+            .field("mask", &self.mask)
+            .field("integer_only", &self.integer_only)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Md3OtpField {
+    /// Field with `length` boxes (minimum 1), digits only, no mask.
+    pub fn new(length: usize) -> Self {
+        let length = length.max(1);
+        Self {
+            id: WidgetId::next(),
+            cell_ids: (0..length).map(|_| WidgetId::next()).collect(),
+            cells: vec![None; length],
+            focus: 0,
+            focused: false,
+            mask: false,
+            integer_only: true,
+            label: None,
+            label_bind: None,
+            strings: UiStrings::of(Locale::default()),
+            metrics: UiMetrics::default(),
+            on_change: None,
+            on_complete: None,
+            marks: Retained::new(),
+            disabled: false,
+            disabled_bind: None,
+            value_bind: None,
+            #[cfg(feature = "security")]
+            attempt: None,
+        }
+    }
+
+    with_id_builder!();
+
+    /// Initial code, or a code source (a reactive signal replaces the
+    /// boxes). Invalid characters are dropped; no callbacks.
+    pub fn with_value(mut self, value: impl Into<Prop<String>>) -> Self {
+        let (value, bind) = value.into().into_parts();
+        self.value_bind = bind.map(|b| b.marking(self.marks.handle(), Dirty::PAINT | Dirty::TICK));
+        self.set_code(&value);
+        self
+    }
+
+    /// Disabled field: receives no pointer, keyboard or text. Accepts a fixed
+    /// value or a reactive signal.
+    pub fn with_disabled(mut self, disabled: impl Into<Prop<bool>>) -> Self {
+        let (disabled, bind) = disabled.into().into_parts();
+        self.disabled = disabled;
+        self.disabled_bind =
+            bind.map(|b| b.marking(self.marks.handle(), Dirty::PAINT | Dirty::TICK));
+        self.marks.flags().mark(Dirty::PAINT);
+        self
+    }
+
+    /// Inverse of [`with_disabled`](Self::with_disabled); accepts the same sources.
+    pub fn with_enabled(self, enabled: impl Into<Prop<bool>>) -> Self {
+        self.with_disabled(enabled.into().negate())
+    }
+
+    /// Disabled field.
+    pub fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
+    /// Shows `•` in each filled box (the accessible text too).
+    pub fn with_mask(mut self, mask: bool) -> Self {
+        self.mask = mask;
+        self.marks.flags().mark(Dirty::PAINT);
+        self
+    }
+
+    /// Digits only (default `true`). With `false`, accepts letters and digits.
+    pub fn with_integer_only(mut self, integer_only: bool) -> Self {
+        self.integer_only = integer_only;
+        self
+    }
+
+    /// Group name for assistive technology: a fixed text or a signal the
+    /// field follows.
+    pub fn with_label(mut self, label: impl Into<Prop<String>>) -> Self {
+        let (label, bind) = label.into().into_parts();
+        self.label = Some(label);
+        self.label_bind = bind.map(|b| b.marking(self.marks.handle(), Dirty::PAINT));
+        self
+    }
+
+    /// Called on every change made by the user, with the current code.
+    pub fn with_on_change(mut self, callback: impl Fn(&str) + 'static) -> Self {
+        self.on_change = Some(std::rc::Rc::new(callback));
+        self
+    }
+
+    /// Called when a change leaves all boxes filled, with the
+    /// complete code. Does not fire without a change.
+    pub fn with_on_complete(mut self, callback: impl Fn(&str) + 'static) -> Self {
+        self.on_complete = Some(std::rc::Rc::new(callback));
+        self
+    }
+
+    /// Current code: the filled characters, in order. Empty boxes in the
+    /// middle are omitted.
+    pub fn value(&self) -> String {
+        self.cells.iter().flatten().collect()
+    }
+
+    /// Number of boxes.
+    pub fn length(&self) -> usize {
+        self.cells.len()
+    }
+
+    /// All boxes filled.
+    pub fn is_complete(&self) -> bool {
+        self.cells.iter().all(Option::is_some)
+    }
+
+    /// Index of the focused box.
+    pub fn focus_index(&self) -> usize {
+        self.focus
+    }
+
+    /// Puts `text` into the boxes starting from the first (valid characters only, the
+    /// excess is dropped). Does not move focus or call the callbacks.
+    fn set_code(&mut self, text: &str) {
+        let chars: Vec<char> = text
+            .chars()
+            .filter(|c| self.accepts(*c))
+            .take(self.cells.len())
+            .collect();
+        for (i, cell) in self.cells.iter_mut().enumerate() {
+            *cell = chars.get(i).copied();
+        }
+        self.marks.flags().mark(Dirty::PAINT);
+    }
+
+    /// Empties all boxes and returns to the first. Does not call the callbacks.
+    pub fn clear(&mut self) {
+        self.cells.iter_mut().for_each(|c| *c = None);
+        self.focus = 0;
+        self.marks.flags().mark(Dirty::PAINT);
+    }
+
+    /// Id of the virtual node of box `index`.
+    pub fn cell_id(&self, index: usize) -> Option<WidgetId> {
+        self.cell_ids.get(index).copied()
+    }
+
+    /// Rectangle of box `index` within the widget rectangle.
+    pub fn cell_rect(&self, rect: LayoutRect, index: usize) -> LayoutRect {
+        let height = self.cell_height();
+        let y = rect.y + (rect.height - height).max(0.0) * 0.5;
+        LayoutRect::new(
+            rect.x + index as f32 * (CELL_WIDTH + CELL_GAP),
+            y,
+            CELL_WIDTH,
+            height,
+        )
+    }
+
+    fn cell_height(&self) -> f32 {
+        self.metrics.text_height(CELL_HEIGHT)
+    }
+
+    fn accepts(&self, c: char) -> bool {
+        if self.integer_only {
+            c.is_ascii_digit()
+        } else {
+            c.is_alphanumeric()
+        }
+    }
+
+    /// Protects the code with `guard` under `key`. A complete code
+    /// calls `verify` (after `on_complete`) only while the key is not
+    /// waiting; a wrong code clears the boxes and announces the attempts
+    /// left or the lockout, during which typing is refused.
+    #[cfg(feature = "security")]
+    pub fn with_attempt_policy(
+        mut self,
+        guard: crate::security::AttemptGuard,
+        key: impl Into<String>,
+        verify: impl Fn(&str) -> bool + 'static,
+    ) -> Self {
+        self.attempt = Some(crate::security::AttemptBinding::new(guard, key, verify));
+        self
+    }
+
+    /// The attempt binding, when the field is protected.
+    #[cfg(feature = "security")]
+    pub fn attempt_binding(&self) -> Option<&crate::security::AttemptBinding> {
+        self.attempt.as_ref()
+    }
+
+    /// Verifies a complete code and reacts to the result.
+    #[cfg(feature = "security")]
+    fn run_attempt(&mut self) {
+        let Some(binding) = self.attempt.clone() else {
+            return;
+        };
+        if !self.is_complete() {
+            return;
+        }
+        let mut code = self.value();
+        let state = binding.submit(&code);
+        crate::widgets::inputs::zeroize_string(&mut code);
+        binding.take_changed();
+        if let Some(message) = crate::security::AttemptBinding::message(state, self.strings) {
+            iron_core::core::accessibility::announce(
+                message,
+                iron_core::core::accessibility::AccessibleLive::Assertive,
+            );
+            self.clear();
+        }
+    }
+
+    /// During a lockout, typing is refused (Tab passes).
+    #[cfg(feature = "security")]
+    fn attempt_blocks(&self, event: &DomEvent) -> bool {
+        let Some(binding) = &self.attempt else {
+            return false;
+        };
+        let typing = match &event.kind {
+            DomEventKind::KeyDown { key_code, .. } => *key_code != vk::Tab,
+            DomEventKind::TextInput(_) | DomEventKind::ImePreedit(..) => true,
+            _ => false,
+        };
+        typing && binding.blocked().is_some_and(|w| w.lockout)
+    }
+
+    /// User-made change: calls `on_change` and, if it filled everything,
+    /// `on_complete`. Nothing happens without a change.
+    fn notify(&self, before: &str) {
+        let after = self.value();
+        if after == before {
+            return;
+        }
+        if let Some(callback) = &self.on_change {
+            callback(&after);
+        }
+        if self.is_complete() {
+            if let Some(callback) = &self.on_complete {
+                callback(&after);
+            }
+        }
+    }
+
+    /// Types a character into the focused box and advances.
+    fn type_char(&mut self, c: char) -> EventResponse {
+        if !self.accepts(c) {
+            return EventResponse::Ignored;
+        }
+        let before = self.value();
+        if let Some(cell) = self.cells.get_mut(self.focus) {
+            *cell = Some(c);
+        }
+        if self.focus + 1 < self.cells.len() {
+            self.focus += 1;
+        }
+        self.notify(&before);
+        EventResponse::Consumed
+    }
+
+    /// Distributes `text` across the boxes starting from the first, replacing the
+    /// whole code. Only valid characters go in.
+    fn distribute(&mut self, text: &str) -> EventResponse {
+        let chars: Vec<char> = text
+            .chars()
+            .filter(|c| self.accepts(*c))
+            .take(self.cells.len())
+            .collect();
+        if chars.is_empty() {
+            return EventResponse::Ignored;
+        }
+        let before = self.value();
+        for (i, cell) in self.cells.iter_mut().enumerate() {
+            *cell = chars.get(i).copied();
+        }
+        self.focus = (chars.len() - 1).min(self.cells.len() - 1);
+        self.notify(&before);
+        EventResponse::Consumed
+    }
+
+    /// Backspace: clears the current box; on an empty box it moves back and clears the
+    /// previous one.
+    fn backspace(&mut self) -> EventResponse {
+        let before = self.value();
+        if !matches!(self.cells.get(self.focus), Some(Some(_))) {
+            if self.focus == 0 {
+                return EventResponse::Consumed;
+            }
+            self.focus -= 1;
+        }
+        if let Some(cell) = self.cells.get_mut(self.focus) {
+            *cell = None;
+        }
+        self.notify(&before);
+        EventResponse::Consumed
+    }
+
+    /// Delete: clears the current box and stays on it.
+    fn delete(&mut self) -> EventResponse {
+        let before = self.value();
+        if let Some(cell) = self.cells.get_mut(self.focus) {
+            *cell = None;
+        }
+        self.notify(&before);
+        EventResponse::Consumed
+    }
+
+    fn move_focus(&mut self, index: usize) -> EventResponse {
+        self.focus = index.min(self.cells.len() - 1);
+        EventResponse::Consumed
+    }
+
+    fn cell_at(&self, rect: LayoutRect, x: f32, y: f32) -> Option<usize> {
+        (0..self.cells.len()).find(|&i| self.cell_rect(rect, i).contains_point(x, y))
+    }
+
+    /// Accessible text of a box: the character, or `•` with a mask.
+    fn cell_value(&self, index: usize) -> String {
+        match self.cells.get(index).copied().flatten() {
+            Some(_) if self.mask => MASK_CHAR.to_owned(),
+            Some(c) => c.to_string(),
+            None => String::new(),
+        }
+    }
+}
+
+impl Widget for Md3OtpField {
+    fn focus_ring(&self, _rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+        iron_core::core::widget::FocusRing::Own
+    }
+
+    fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    fn is_focusable(&self) -> bool {
+        true
+    }
+
+    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.metrics = ctx.ui_metrics;
+        self.strings = ctx.strings();
+        let count = self.cells.len() as f32;
+        let width = count * CELL_WIDTH + (count - 1.0) * CELL_GAP;
+        let height = self.cell_height();
+        let mut style = FlexDivStyle::row()
+            .with_width(CssValue::Dp(width))
+            .with_height(CssValue::Dp(height));
+        style.min_height = CssValue::Dp(height);
+        style.flex_shrink = 0.0;
+        // The boxes' size is the whole layout (the metrics are in
+        // the context the record compares).
+        if let Some(node) = self.marks.recall(engine, ctx, &style, 0) {
+            return node;
+        }
+        let start = engine.slot_cursor();
+        let node = engine
+            .create_flex_node(&style, ctx)
+            .unwrap_or_else(|_| engine.fallback_leaf_node());
+        self.marks.record(engine, start, node, ctx, &style, 0)
+    }
+
+    fn render(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        instances: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        let s = theme.scheme();
+        let radius = theme.tokens().shape.large;
+        for i in 0..self.cells.len() {
+            let cell = self.cell_rect(rect, i);
+            let active = self.focused && i == self.focus;
+            let (border, width) = if active {
+                (s.primary, ACTIVE_OUTLINE)
+            } else {
+                (s.primary.with_alpha(0), 0.0)
+            };
+            instances.push(shape(
+                cell,
+                clip,
+                [radius; 4],
+                s.surface_container_highest,
+                border,
+                width,
+            ));
+        }
+    }
+
+    fn render_text(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        text_commands: &mut Vec<TextDrawCommand>,
+    ) {
+        let s = theme.scheme();
+        let style = self.metrics.type_style(TypeRole::TitleLarge);
+        let color = s.on_surface.to_linear_f32_rgba();
+        for (i, cell_char) in self.cells.iter().enumerate() {
+            if cell_char.is_none() {
+                continue;
+            }
+            let text = self.cell_value(i);
+            let cell = self.cell_rect(rect, i);
+            let width = TextLayout::shape_styled(&text, &style).width;
+            let x = cell.x + (cell.width - width) * 0.5;
+            let baseline = style.centered_baseline(cell.y, cell.height);
+            text_commands.push(TextDrawCommand::styled(
+                text,
+                x,
+                baseline,
+                &style,
+                color,
+                clip.to_array(),
+            ));
+        }
+    }
+
+    fn dirty_flags(&self) -> Option<&DirtyFlags> {
+        Some(self.marks.flags())
+    }
+
+    /// Retained layout. The layout reads only the number of boxes
+    /// (fixed at construction) and the context; every change of what is
+    /// painted marks (events, `clear`, the binds).
+    fn retained_layout(&self) -> bool {
+        true
+    }
+
+    fn layout_clean(&self) -> bool {
+        self.marks.is_clean()
+    }
+
+    /// Nothing animates: `tick` only has work when a bound source changed
+    /// (the binds mark the field). Every state change still marks (`clear`,
+    /// `handle_event`), per the contract.
+    fn tick_idle(&self) -> bool {
+        !self.marks.flags().needs_tick()
+            && !self.disabled_bind.as_ref().is_some_and(Bind::has_pending)
+            && !self.value_bind.as_ref().is_some_and(Bind::has_pending)
+    }
+
+    fn tick(&mut self, _dt: f32) -> bool {
+        if let Some(label) = self.label_bind.as_ref().and_then(Bind::take) {
+            self.label = Some(label);
+        }
+        let mut changed = Bind::sync(self.disabled_bind.as_ref(), &mut self.disabled);
+        if let Some(text) = self.value_bind.as_ref().and_then(Bind::take) {
+            self.set_code(&text);
+            changed = true;
+        }
+        changed
+    }
+
+    fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        Bind::wake(self.disabled_bind.as_ref(), &wake);
+        Bind::wake(self.value_bind.as_ref(), &wake);
+        Bind::wake(self.label_bind.as_ref(), &wake);
+    }
+
+    fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        // Brute-force protection around the original handler.
+        #[cfg(feature = "security")]
+        {
+            if !self.disabled && self.attempt_blocks(event) {
+                return EventResponse::Consumed;
+            }
+            let before = self.value();
+            let response = self.handle_event_inner(event, rect);
+            if self.value() != before {
+                self.run_attempt();
+            }
+            response
+        }
+        #[cfg(not(feature = "security"))]
+        self.handle_event_inner(event, rect)
+    }
+
+    fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
+        let mut node = AccessibleNode::new(self.id, AccessibilityRole::Group, rect)
+            .with_label(
+                self.label
+                    .clone()
+                    .unwrap_or_else(|| self.strings.otp_default_label.to_owned()),
+            )
+            .with_focusable(!self.disabled)
+            .with_focused(self.focused)
+            .with_disabled(self.disabled);
+        if self.focused {
+            node.active_descendant = self.cell_ids.get(self.focus).copied();
+        }
+        Some(node)
+    }
+
+    fn virtual_accessibility_nodes(&self, rect: LayoutRect) -> Vec<AccessibleNode> {
+        let count = self.cells.len();
+        (0..count)
+            .filter_map(|i| {
+                let id = *self.cell_ids.get(i)?;
+                let mut node =
+                    AccessibleNode::new(id, AccessibilityRole::TextField, self.cell_rect(rect, i))
+                        .with_label(fill(
+                            self.strings.otp_digit_template,
+                            &[&(i + 1).to_string(), &count.to_string()],
+                        ))
+                        .with_focusable(!self.disabled)
+                        .with_focused(self.focused && i == self.focus)
+                        .with_disabled(self.disabled);
+                node.value = Some(self.cell_value(i));
+                node.is_password = self.mask;
+                Some(node)
+            })
+            .collect()
+    }
+}
+
+impl Md3OtpField {
+    fn handle_event_inner(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        if !matches!(event.kind, DomEventKind::PointerMove { .. }) {
+            self.marks.flags().mark(Dirty::PAINT);
+        }
+        if self.disabled {
+            if matches!(event.kind, DomEventKind::Blur) {
+                self.focused = false;
+            }
+            return EventResponse::Ignored;
+        }
+        match &event.kind {
+            DomEventKind::Focus => {
+                self.focused = true;
+                EventResponse::Handled
+            }
+            DomEventKind::Blur => {
+                self.focused = false;
+                EventResponse::Handled
+            }
+            DomEventKind::Click | DomEventKind::PointerDown { .. } => {
+                let (x, y) = (event.client_x, event.client_y);
+                match self.cell_at(rect, x, y) {
+                    Some(index) => {
+                        self.focused = true;
+                        self.focus = index;
+                        EventResponse::Consumed
+                    }
+                    None => EventResponse::Ignored,
+                }
+            }
+            DomEventKind::AccessibilityItem { target, activate } if *activate => {
+                match self.cell_ids.iter().position(|id| id == target) {
+                    Some(index) => self.move_focus(index),
+                    None => EventResponse::Ignored,
+                }
+            }
+            DomEventKind::AccessibilitySetValue(text) => self.distribute(text),
+            DomEventKind::TextInput(text) if self.focused => {
+                let mut chars = text.chars();
+                match (chars.next(), chars.next()) {
+                    (Some(c), None) => self.type_char(c),
+                    (Some(_), Some(_)) => self.distribute(text),
+                    _ => EventResponse::Ignored,
+                }
+            }
+            DomEventKind::KeyDown {
+                key_code: code,
+                ctrl,
+                alt,
+                ..
+            } if self.focused => {
+                let (code, ctrl, alt) = (*code, *ctrl, *alt);
+                if alt {
+                    return EventResponse::Ignored;
+                }
+                if ctrl {
+                    if code != KEY_V {
+                        return EventResponse::Ignored;
+                    }
+                    return match crate::services::widget_clipboard().get_text() {
+                        Ok(text) => self.distribute(&text),
+                        Err(_) => EventResponse::Ignored,
+                    };
+                }
+                match key_code(event) {
+                    Some(KEY_BACKSPACE) => self.backspace(),
+                    Some(KEY_DELETE) => self.delete(),
+                    Some(KEY_LEFT) => self.move_focus(self.focus.saturating_sub(1)),
+                    Some(KEY_RIGHT) => self.move_focus(self.focus + 1),
+                    Some(KEY_HOME) => self.move_focus(0),
+                    Some(KEY_END) => self.move_focus(self.cells.len() - 1),
+                    _ => EventResponse::Ignored,
+                }
+            }
+            _ => EventResponse::Ignored,
+        }
+    }
+}

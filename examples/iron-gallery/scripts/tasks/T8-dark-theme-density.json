@@ -1,0 +1,76 @@
+{
+  "name": "T8: dark theme and compact density",
+  "page": "inputs",
+  "steps": [
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Toggle light/dark theme"
+      },
+      "expect_effect": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Settings",
+        "role": "button"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "label": "Compact",
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Compact"
+      },
+      "expect_effect": true
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "label": "Compact",
+        "state": "selected"
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Settings",
+        "role": "button"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "label": "Compact",
+        "state": "absent",
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Toggle light/dark theme"
+      }
+    },
+    {
+      "tool": "read_faults",
+      "arguments": {
+        "expect_none": true
+      }
+    }
+  ]
+}

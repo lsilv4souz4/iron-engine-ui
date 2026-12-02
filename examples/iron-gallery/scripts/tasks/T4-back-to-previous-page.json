@@ -1,0 +1,79 @@
+{
+  "name": "T4: go back to the previous page (Fields → Menus → back)",
+  "page": "inputs",
+  "steps": [
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "role": "heading",
+        "label": "Text fields",
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Ctrl+K"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "label": "Command",
+        "state": "focused",
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "tool": "type_keys",
+      "arguments": {
+        "text": "Menu and tooltip"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Enter"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "label": "Open menu",
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Alt+Left"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "role": "heading",
+        "label": "Text fields",
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "tool": "read_faults",
+      "arguments": {
+        "expect_none": true
+      }
+    }
+  ]
+}

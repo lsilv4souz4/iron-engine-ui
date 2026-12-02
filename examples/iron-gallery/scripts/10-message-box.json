@@ -1,0 +1,24 @@
+{
+  "name": "Message box (Shift+Enter breaks the line, Enter sends, button at the end of the area)",
+  "page": "inputs",
+  "steps": [
+    { "tool": "pointer", "arguments": { "role": "textfield", "label": "Message", "label_exact": true } },
+    { "tool": "assert", "arguments": { "role": "textfield", "label": "Message", "label_exact": true, "state": "focused" } },
+    { "tool": "press_keys", "arguments": { "keys": "Ctrl+A" } },
+    { "tool": "press_keys", "arguments": { "keys": "Backspace" } },
+    { "tool": "paste", "arguments": { "text": "um" } },
+    { "tool": "press_keys", "arguments": { "keys": "Shift+Enter" } },
+    { "tool": "paste", "arguments": { "text": "dois" } },
+    { "tool": "assert", "arguments": { "role": "textfield", "label": "Message", "label_exact": true, "value_equals": "um\ndois" } },
+    { "tool": "press_keys", "arguments": { "keys": "Enter" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "assert", "arguments": { "label": "Message sent: 7 characters", "label_exact": true } },
+    { "tool": "assert", "arguments": { "role": "textfield", "label": "Message", "label_exact": true, "value_equals": "um\ndois" } },
+    { "tool": "click", "arguments": { "role": "button", "label": "Attach image", "label_exact": true, "realistic": true }, "expect_effect": true },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "assert", "arguments": { "label": "Attach image: button triggered", "label_exact": true } },
+    { "tool": "press_keys", "arguments": { "keys": "Ctrl+A" } },
+    { "tool": "press_keys", "arguments": { "keys": "Backspace" } },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "Performance: scroll the list within budget",
+  "page": "lists",
+  "platforms": ["desktop", "web"],
+  "steps": [
+    { "tool": "observe_control", "arguments": { "enabled": true, "reset": true } },
+    { "tool": "wheel", "arguments": { "x": 700, "y": 500, "dy": -400 } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "wheel", "arguments": { "x": 700, "y": 500, "dy": 400 } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "assert_perf", "arguments": { "max_frame_ms_p95": 50 } },
+    { "tool": "observe_control", "arguments": { "enabled": false } }
+  ]
+}

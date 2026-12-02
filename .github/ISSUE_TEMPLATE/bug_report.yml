@@ -1,0 +1,64 @@
+name: Bug report
+description: Something in the library or the gallery does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. This project does not accept code contributions, so please describe the problem rather than sending a fix; see CONTRIBUTING.md.
+        Security problems must not be reported here: use the private report described in SECURITY.md.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, including the full error message or panic text if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest sequence of steps or the smallest program that shows the problem.
+      placeholder: |
+        1. Run `cargo run --release -p iron-gallery`
+        2. Open the page ...
+        3. Click ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The crate version, or the commit you built from.
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options:
+        - Windows
+        - Android
+        - Browser (WebAssembly)
+        - macOS
+        - Linux
+        - iOS
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system version, GPU and driver, Rust version (`rustc --version`), browser if relevant.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Screenshots, logs, the telemetry report, or anything else that helps.

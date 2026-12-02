@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iron Engine UI in the browser</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 16px; background: Canvas; color: CanvasText; }
+  .swatch { display: inline-block; width: 48px; height: 32px; border-radius: 6px; margin: 2px; }
+  pre { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Iron Engine UI: browser bindings</h1>
+<p>Serve this folder (for example <code>node tools/serve-web.mjs 8772 bindings/js</code>) and open <code>example.html</code>. The checks below run the real <code>pkg/iron_js_bg.wasm</code>.</p>
+<div id="swatches"></div>
+<pre id="out">running…</pre>
+<script type="module">
+  import init, { validateScreen, themeColors, themePresets, declarativeSchemaVersion } from "./pkg/iron_js.js";
+
+  const checks = [];
+  const check = (name, ok, detail = "") => checks.push({ name, ok: Boolean(ok), detail });
+  try {
+    await init();
+    const valid = JSON.parse(validateScreen(
+      '{"version":1,"title":"Olá","pages":[{"id":"home","root":{"type":"text","text":"Olá, {nome}!"}}],"state":{"nome":"Ana"}}',
+      "json",
+    ));
+    check("valid screen", valid.ok && valid.pages[0] === "home" && valid.state.nome === "text", JSON.stringify(valid));
+    const broken = JSON.parse(validateScreen('{"version": 1,', "json"));
+    check("syntax error", !broken.ok && broken.errors[0].path === "$", JSON.stringify(broken));
+    const toml = JSON.parse(validateScreen('version = 1\n[[pages]]\nid = "a"\n[pages.root]\ntype = "text"\ntext = "x"\n', "toml"));
+    check("TOML screen", toml.ok, JSON.stringify(toml));
+    const colors = JSON.parse(themeColors("#6750A4", "vibrant", false));
+    check("theme colors", /^#[0-9A-F]{6}$/.test(colors.primary), JSON.stringify(colors));
+    // A scheme has an `error` color role too: a failure is the object without `primary`.
+    const bad = JSON.parse(themeColors("roxo", "", false));
+    check("bad seed", !("primary" in bad) && bad.error.includes("roxo"), JSON.stringify(bad));
+    const presets = JSON.parse(themePresets());
+    check("presets", presets.length >= 30, `${presets.length} presets`);
+    check("schema version", declarativeSchemaVersion() === 1);
+    const swatches = document.getElementById("swatches");
+    for (const key of ["primary", "secondary", "tertiary", "surface", "error"]) {
+      const s = document.createElement("span");
+      s.className = "swatch";
+      s.title = `${key} ${colors[key]}`;
+      s.style.background = colors[key];
+      swatches.append(s);
+    }
+  } catch (error) {
+    check("load", false, String(error));
+  }
+  window.__ironChecks = checks;
+  document.getElementById("out").textContent = checks
+    .map((c) => `${c.ok ? "PASS" : "FAIL"} ${c.name}${c.ok ? "" : ": " + c.detail}`)
+    .join("\n");
+</script>
+</body>
+</html>

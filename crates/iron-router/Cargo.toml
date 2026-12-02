@@ -1,0 +1,70 @@
+[package]
+name = "iron-router"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+description = "Typed navigation for Iron Engine UI: routes as an app enum, URL patterns and matcher, per-tab stacks, guards, navigation diffs; no UI and no platform code in the core"
+
+[lints]
+workspace = true
+
+# The core needs only the URL code of `iron-platform` (RFC 3986, `%`,
+# form-encoded queries). No third-party crate, no UI, no platform `cfg`.
+[dependencies]
+iron-platform = { version = "0.1.0", path = "../iron-platform" }
+# Only with the `ui` feature.
+iron-engine-ui = { version = "0.1.0", path = "../iron-engine-ui", default-features = false, optional = true }
+
+[features]
+default = []
+# The UI binding: `ui::Router`, `ui::RouterView`, stable widget ids,
+# transitions by cause, system back, telemetry, `observe` and saved state.
+# With the feature off the core stays free of any UI dependency
+# (tests/core_boundary.rs).
+ui = ["dep:iron-engine-ui", "web"]
+# The browser's session history: `web::WebUrls` and
+# `web::BrowserSync` over the `BrowserHistory` contract of `iron-platform`.
+# No dependency of its own; kept out of the core's size budget.
+web = []
+# `ui::Router::mcp_hooks`: the MCP server reads the URL and opens links.
+mcp = ["ui", "iron-engine-ui/mcp"]
+# Pages of the app's own site (`#[web]` routes) by `WebPolicy`:
+# embedded in an `Md3WebView`, handed to the browser, a new tab or the
+# system browser; origins from the web view policy. Kept out of the core.
+webview = ["ui", "iron-engine-ui/webview"]
+
+# Not for wasm32: the examples there only measure size.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+proptest = "1"
+
+# Wasm tests (tools/test-wasm.sh): the tests run through wasm-bindgen-test;
+# `iron-wasm-test` maps `#[test]` to its attribute.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"
+iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }
+# tests/browser_history.rs drives the real History API of the page
+# (Chrome only). The same versions as iron-platform-web.
+iron-platform-web = { version = "0.1.0", path = "../iron-platform-web" }
+wasm-bindgen-futures = "=0.4.79"
+js-sys = "=0.3.106"
+web-sys = { version = "=0.3.106", features = ["History", "Window"] }
+
+# The core plus the session history, for the size budget.
+[[example]]
+name = "wasm_size_web"
+required-features = ["web"]
+
+# The UI part of the guide.
+[[example]]
+name = "guide_ui"
+required-features = ["ui"]
+
+[dev-dependencies]
+# The guide example starts its thread through the conductor.
+iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+# The UI tests drive a WinitApp: the facade's native host, for tests only
+# (the router's own `ui` feature needs no window host).
+iron-engine-ui = { version = "0.1.0", path = "../iron-engine-ui", default-features = false, features = ["native-host"] }

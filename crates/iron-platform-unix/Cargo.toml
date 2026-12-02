@@ -1,0 +1,20 @@
+[package]
+name = "iron-platform-unix"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "What Linux and macOS share in the iron-platform contracts: the Unix socket single-instance channel and (Apple systems) process CPU time through getrusage"
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+iron-platform = { version = "0.1.0", path = "../iron-platform" }
+
+# The socket's listening thread is created by the conductor
+# (`spawn_dedicated`). Same condition as the `instance` module.
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+iron-runtime = { version = "0.1.0", path = "../iron-runtime" }

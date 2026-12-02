@@ -1,0 +1,87 @@
+{
+  "name": "Paste a 5 KB text into a field, keep typing and clear it",
+  "page": "inputs",
+  "platforms": [
+    "desktop"
+  ],
+  "steps": [
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "observe_control",
+      "arguments": {
+        "enabled": true,
+        "reset": true
+      }
+    },
+    {
+      "tool": "type",
+      "arguments": {
+        "label": "Comment",
+        "text": "INICIO-DO-TEXTO This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. This is a long paragraph for the long-text check, written with no line breaks. ",
+        "replace": true
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "label": "Comment",
+        "value": "INICIO-DO-TEXTO"
+      }
+    },
+    {
+      "tool": "type",
+      "arguments": {
+        "label": "Comment",
+        "text": " and one more sentence."
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "label": "Comment",
+        "value": "INICIO-DO-TEXTO"
+      }
+    },
+    {
+      "tool": "type",
+      "arguments": {
+        "label": "Comment",
+        "text": "",
+        "replace": true
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "assert_perf",
+      "arguments": {
+        "max_frame_ms_max": 250
+      }
+    },
+    {
+      "tool": "observe_control",
+      "arguments": {
+        "enabled": false
+      }
+    },
+    {
+      "tool": "read_faults",
+      "arguments": {
+        "expect_none": true
+      }
+    }
+  ]
+}

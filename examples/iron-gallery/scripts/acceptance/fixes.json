@@ -1,0 +1,277 @@
+{
+  "name": "Fixes from manual acceptance (desktop and web)",
+  "page": "springs",
+  "steps": [
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "set_system",
+      "arguments": {
+        "animations": false
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Target 100%"
+      },
+      "expect_effect": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "read_faults",
+      "arguments": {
+        "expect_none": true
+      }
+    },
+    {
+      "tool": "navigate",
+      "arguments": {
+        "page": "overlays_r9"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Delete draft"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "role": "dialog",
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Cancel"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "role": "dialog",
+        "state": "absent",
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Delete draft"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "role": "dialog",
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Escape"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "role": "dialog",
+        "state": "absent",
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "tool": "navigate",
+      "arguments": {
+        "page": "bottom_sheet"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 300,
+        "dy": -600
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Open modal"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "role": "dialog",
+        "label": "Item actions",
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Delete…"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "role": "dialog",
+        "label": "Delete item",
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Cancel"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "role": "dialog",
+        "label": "Delete item",
+        "state": "absent",
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "role": "dialog",
+        "label": "Item actions"
+      }
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Escape"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "role": "dialog",
+        "label": "Item actions",
+        "state": "absent",
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "tool": "navigate",
+      "arguments": {
+        "page": "docking"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Save layout"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "label": "Layout saved",
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "tool": "navigate",
+      "arguments": {
+        "page": "surfaces"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "label": "iron-engine-ui",
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "tool": "navigate",
+      "arguments": {
+        "page": "containment"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "role": "button",
+        "label": "Undo",
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "tool": "navigate",
+      "arguments": {
+        "page": "search"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Search in full screen"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "label": "Banana",
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Banana"
+      }
+    },
+    {
+      "tool": "read_faults",
+      "arguments": {
+        "expect_none": true
+      }
+    }
+  ]
+}

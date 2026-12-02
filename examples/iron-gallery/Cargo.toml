@@ -1,0 +1,85 @@
+[package]
+name = "iron-gallery"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+description = "Interactive gallery of iron-engine-ui components and animations, built only on the public API"
+
+[lib]
+# Not "iron_gallery": the bin of the same name would share iron_gallery.pdb on
+# Windows (cargo output filename collision). tools/build-web.* pass
+# `--out-name iron_gallery`, so the web bundle keeps pkg/iron_gallery.js.
+name = "iron_gallery_lib"
+# cdylib: the wasm module for the browser. rlib: the desktop binary.
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Material Symbols fonts are 34 MB together: the desktop gallery embeds them;
+# the web build (tools/build-web.*) turns this off and draws the SVG icons.
+default = ["symbol-fonts"]
+# Runtime inspector (F12 / Ctrl+Shift+I) around the gallery root. Off by
+# default; the default build does not link the devtools.
+devtools = ["iron-engine-ui/devtools"]
+# An optimized build for tests that keeps the dev state slots, so the
+# MCP `navigate` with `state: "session"` rebuilds a page with its state. Off
+# by default: the release build is the same as before.
+test-state = ["iron-core/dev-state"]
+symbol-fonts = [
+    "iron-engine-ui/symbols-outlined",
+    "iron-engine-ui/symbols-rounded",
+    "iron-engine-ui/symbols-sharp",
+    "md3-icons/symbols-outlined",
+    "md3-icons/symbols-rounded",
+    "md3-icons/symbols-sharp",
+]
+
+[lints]
+workspace = true
+
+[dependencies]
+# Only the JSON and percentile helpers of iron-runtime's `common` (probes);
+# the conductor, the design (md3-design) and the text (iron-text) are reached
+# through the iron-engine-ui facade, like an app does.
+iron-runtime = { path = "../../crates/iron-runtime" }
+iron-scene3d = { path = "../../crates/iron-scene3d" }
+# Text fonts are on in every build, desktop and web (build-web uses
+# --no-default-features, which only drops the Material Symbols fonts).
+iron-engine-ui = { path = "../../crates/iron-engine-ui", default-features = false, features = ["font-geist", "font-roboto", "image-png", "charts", "docking", "components-data", "components-media", "webview", "security", "mcp", "declarative", "scene3d"] }
+iron-core = { path = "../../crates/iron-core", features = ["docking-persistence"] }
+# Routes, history and the router's view; `mcp` gives the MCP server
+# the current URL and links.
+iron-router = { path = "../../crates/iron-router", features = ["ui", "mcp", "webview"] }
+
+md3-icons = { path = "../../crates/md3-icons" }
+
+# Desktop gets the native accessibility bridge (accesskit); the browser build
+# uses the DOM mirror of iron-platform-web instead.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+iron-engine-ui = { path = "../../crates/iron-engine-ui", features = ["native-accessibility", "inspector"] }
+# Frame policy of the latency probe experiments (--frames-in-flight).
+iron-gpu-wgpu = { path = "../../crates/iron-gpu-wgpu" }
+# YUV conversion of the video page: the same wgpu as the interface.
+wgpu = "30.0.1"
+
+[dev-dependencies]
+# Web icon subset test: reads the glyphs of the generated font.
+md3-icons = { path = "../../crates/md3-icons", features = ["subsetter"] }
+# Inventory of the accessibility auditor on each page.
+iron-core = { path = "../../crates/iron-core", features = ["inspector"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+iron-host-web = { path = "../../crates/iron-host-web" }
+wasm-bindgen = "=0.2.129"
+js-sys = "=0.3.106"
+# The History API moved to iron-platform-web (the router owns the address).
+web-sys = { version = "=0.3.106", features = ["Window", "Location", "Navigator"] }
+
+[package.metadata.iron]
+name = "Iron Gallery"
+publisher = "Iron Engine UI"
+icon = "assets/iron-gallery.ico"
+description = "Component gallery of Iron Engine UI"
+shortcut = true

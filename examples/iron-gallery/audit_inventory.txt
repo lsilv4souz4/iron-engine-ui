@@ -1,0 +1,119 @@
+app_parts	Warning	small-target	Button	"UTF-8"	51x20@1157,1303
+button_groups	Warning	small-target	Button	"Add to favorites"	40x40@502,668
+button_groups	Warning	small-target	Button	"Edit"	40x40@460,668
+button_groups	Warning	small-target	Button	"Share"	40x40@544,668
+carousel	Warning	small-target	Button	"First page"	113x40@460,876
+carousel	Warning	small-target	Button	"Next"	88x40@564,476
+carousel	Warning	small-target	Button	"Page 100,000"	140x40@573,876
+carousel	Warning	small-target	Button	"Previous"	104x40@460,476
+containment	Warning	focus-order	Button	"Continue"	107x40@544,2568
+data_r9	Warning	small-target	GridCell	"0"	150x36@1066,3964
+data_r9	Warning	small-target	GridCell	"1"	110x36@460,3964
+data_r9	Warning	small-target	GridCell	"1.7"	36x52@1180,3556
+data_r9	Warning	small-target	GridCell	"2.7"	36x52@1180,3608
+data_r9	Warning	small-target	GridCell	"3"	110x36@460,4072
+data_r9	Warning	small-target	GridCell	"3"	150x36@1066,4072
+data_r9	Warning	small-target	GridCell	"3.7"	36x52@1180,3660
+data_r9	Warning	small-target	GridCell	"30,000"	160x44@880,6256
+data_r9	Warning	small-target	GridCell	"4.7"	36x52@1180,3712
+data_r9	Warning	small-target	GridCell	"5"	110x16@476,1608
+data_r9	Warning	small-target	GridCell	"5"	110x36@460,4180
+data_r9	Warning	small-target	GridCell	"5.7"	36x52@1180,3764
+data_r9	Warning	small-target	GridCell	"6"	150x36@1066,4180
+data_r9	Warning	small-target	GridCell	"6.1"	120x44@460,3816
+data_r9	Warning	small-target	GridCell	"6.2"	120x44@580,3816
+data_r9	Warning	small-target	GridCell	"6.3"	120x44@700,3816
+data_r9	Warning	small-target	GridCell	"6.4"	120x44@820,3816
+data_r9	Warning	small-target	GridCell	"6.5"	120x44@940,3816
+data_r9	Warning	small-target	GridCell	"6.6"	120x44@1060,3816
+data_r9	Warning	small-target	GridCell	"6.7"	36x44@1180,3816
+data_r9	Warning	small-target	GridCell	"Architecture"	404x44@476,6256
+data_r9	Warning	small-target	GridCell	"Customer 1"	248x36@570,3964
+data_r9	Warning	small-target	GridCell	"Customer 3"	248x36@570,4072
+data_r9	Warning	small-target	GridCell	"Customer 5"	248x36@570,4180
+data_r9	Warning	small-target	GridCell	"Gil"	160x44@1040,6256
+data_r9	Warning	small-target	GridCell	"Item 5"	614x16@586,1608
+data_r9	Warning	small-target	GridCell	"Lima"	248x36@818,3964
+data_r9	Warning	small-target	GridCell	"Lima"	248x36@818,4180
+data_r9	Warning	small-target	GridCell	"Rome"	248x36@818,4072
+data_r9	Warning	small-target	ListBoxOption	"Grape 6"	724x40@476,824
+data_r9	Warning	small-target	TreeItem	"Archive project"	724x32@476,5372
+data_r9	Warning	small-target	TreeItem	"file-006.rs"	724x24@476,4708
+diff_view	Warning	small-target	ListItem	"    // end"	756x22@460,1218
+diff_view	Warning	small-target	ListItem	"    // end"	756x22@460,744
+diff_view	Warning	small-target	ListItem	"    let name = \"Ana\";"	756x22@460,1152
+diff_view	Warning	small-target	ListItem	"    let name = \"Ana\";"	756x22@460,700
+diff_view	Warning	small-target	ListItem	"7 unchanged lines"	756x22@460,810
+diff_view	Warning	small-target	ListItem	"Added line:     format!(\"{period}, {name}\")"	756x22@460,1064
+diff_view	Warning	small-target	ListItem	"Added line:     format!(\"{period}, {name}\")"	756x22@460,612
+diff_view	Warning	small-target	ListItem	"Added line:     let period = if hour < 12 { \"Good morning\" } else { \"Good afternoon\" };"	756x22@460,1042
+diff_view	Warning	small-target	ListItem	"Added line:     println!(\"{}\", greeting(name, 9));"	756x22@460,1196
+diff_view	Warning	small-target	ListItem	"Added line: allowed_origins = [\"https://app.example.com\", \"https://dashboard.example.com\", \"https://partners.example.com\"]"	756x22@460,1564
+diff_view	Warning	small-target	ListItem	"Added line: fn greeting(name: &str, hour: u8) -> String {"	756x22@460,1020
+diff_view	Warning	small-target	ListItem	"Added line: maintenance_message = \"The system is under scheduled maintenance between 1am and 3am; during this period submissions are queued and processed in order as soon as the service is back.\""	756x22@460,1586
+diff_view	Warning	small-target	ListItem	"Added line: port = 8443"	756x22@460,1542
+diff_view	Warning	small-target	ListItem	"Blank line"	756x18@460,1262
+diff_view	Warning	small-target	ListItem	"Blank line"	756x22@460,1108
+diff_view	Warning	small-target	ListItem	"Blank line"	756x22@460,1608
+diff_view	Warning	small-target	ListItem	"Blank line"	756x22@460,656
+diff_view	Warning	small-target	ListItem	"Blank line"	756x22@460,788
+diff_view	Warning	small-target	ListItem	"Removed line:     format!(\"Hello, {name}\")"	756x22@460,998
+diff_view	Warning	small-target	ListItem	"Removed line:     format!(\"Hello, {name}\"). Added line:     let period = if hour < 12 { \"Good morning\" } else { \"Good afternoon\" };"	756x22@460,590
+diff_view	Warning	small-target	ListItem	"Removed line:     println!(\"{}\", greeting(name));"	756x22@460,1174
+diff_view	Warning	small-target	ListItem	"Removed line:     println!(\"{}\", greeting(name));. Added line:     println!(\"{}\", greeting(name, 9));"	756x22@460,722
+diff_view	Warning	small-target	ListItem	"Removed line: allowed_origins = [\"https://app.example.com\", \"https://dashboard.example.com\", \"http://localhost:3000\"]"	756x22@460,1498
+diff_view	Warning	small-target	ListItem	"Removed line: fn greeting(name: &str) -> String {"	756x22@460,976
+diff_view	Warning	small-target	ListItem	"Removed line: fn greeting(name: &str) -> String {. Added line: fn greeting(name: &str, hour: u8) -> String {"	756x22@460,568
+diff_view	Warning	small-target	ListItem	"Removed line: maintenance_message = \"The system is under scheduled maintenance between 2am and 4am; during this period submissions are queued and processed as soon as the service is back.\""	756x22@460,1520
+diff_view	Warning	small-target	ListItem	"Removed line: port = 8080"	756x22@460,1476
+diff_view	Warning	small-target	ListItem	"Removed line: url = \"postgres://app@db.internal:5432/production?sslmode=require&application_name=main-server&connect_timeout=10\""	756x4@460,1652
+diff_view	Warning	small-target	ListItem	"[database]"	756x22@460,1630
+diff_view	Warning	small-target	ListItem	"[server]"	756x22@460,1432
+diff_view	Warning	small-target	ListItem	"address = \"0.0.0.0\""	756x22@460,1454
+diff_view	Warning	small-target	ListItem	"fn main() {"	756x22@460,1130
+diff_view	Warning	small-target	ListItem	"fn main() {"	756x22@460,678
+diff_view	Warning	small-target	ListItem	"}"	756x22@460,1086
+diff_view	Warning	small-target	ListItem	"}"	756x22@460,1240
+diff_view	Warning	small-target	ListItem	"}"	756x22@460,634
+diff_view	Warning	small-target	ListItem	"}"	756x22@460,766
+docking	Warning	small-target	Button	"Close Main Code"	24x24@537,906
+docking	Warning	small-target	Button	"Close Notes"	24x24@1051,906
+docking	Warning	small-target	Button	"Close Protected"	24x24@659,906
+docking	Warning	small-target	Button	"Close"	26x26@792,1077
+docking	Warning	small-target	Button	"Maximize"	26x26@762,1077
+docking	Warning	small-target	Button	"Minimize"	26x26@732,1077
+docking	Warning	small-target	Tab	"Main Code"	120x36@444,900
+docking	Warning	small-target	Tab	"Notes"	120x36@958,900
+docking	Warning	small-target	Tab	"Protected"	120x36@566,900
+layout_flex	Warning	small-target	Button	"100dvh"	81x32@460,1786
+layout_flex	Warning	small-target	Button	"100dvw"	84x32@460,1823
+layout_flex	Warning	small-target	Button	"100lvh"	76x32@460,1712
+layout_flex	Warning	small-target	Button	"100svh"	80x32@460,1749
+layout_flex	Warning	small-target	Button	"calc(100dvh - env(safe-area-inset-top))"	287x32@460,1972
+layout_flex	Warning	small-target	Button	"env(keyboard-inset-height)"	208x32@460,1935
+layout_flex	Warning	small-target	Button	"env(safe-area-inset-bottom)"	216x32@460,1898
+layout_flex	Warning	small-target	Button	"env(safe-area-inset-top)"	191x32@460,1860
+markdown	Warning	focus-order	Group	"Formatted text"	756x164@460,1052
+markdown	Warning	small-target	Button	"Show preview"	139x40@460,536
+markdown	Warning	small-target	Link	"Material guide"	101x24@901,1332
+markdown	Warning	small-target	Link	"https://commonmark.org"	179x24@1024,1332
+pickers	Warning	focus-order	Button	"Previous month"	48x48@724,1730
+specialized_inputs	Warning	focus-order	Slider	"Handle 2"	48x48@460,2752
+specialized_inputs	Warning	focus-order	Slider	"Maximum"	48x48@748,1659
+surfaces	Warning	small-target	GridCell	"0.1.0"	175x40@866,896
+surfaces	Warning	small-target	GridCell	"3"	175x40@516,896
+surfaces	Warning	small-target	GridCell	"Active"	175x40@1041,896
+surfaces	Warning	small-target	GridCell	"Select row"	56x40@460,896
+surfaces	Warning	small-target	GridCell	"md3-design"	175x40@691,896
+tabs	Warning	small-target	Button	"Close Cargo.toml"	48x36@722,820
+tabs	Warning	small-target	Button	"Close lib.rs"	48x36@600,820
+tabs	Warning	small-target	Button	"Close main.rs"	48x36@513,820
+tabs	Warning	small-target	Button	"Reopen the files"	154x40@460,864
+tabs	Warning	small-target	Tab	"Cargo.toml"	122x36@648,820
+tabs	Warning	small-target	Tab	"September"	36x48@1180,656
+tabs	Warning	small-target	Tab	"lib.rs"	87x36@561,820
+tabs	Warning	small-target	Tab	"main.rs"	101x36@460,820
+theme_scope	Warning	small-target	Button	"Assist in Orange, compact"	72x24@476,940
+theme_scope	Warning	small-target	Button	"Discard in Orange, compact"	98x32@572,892
+theme_scope	Warning	small-target	Button	"Save in Orange, compact"	88x32@476,892
+theme_scope	Warning	small-target	CheckBox	"Filter in Orange, compact"	90x24@556,940

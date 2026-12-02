@@ -1,0 +1,30 @@
+[package]
+name = "iron-layout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+readme = "README.md"
+description = "Iron Engine UI layout engine: flexbox modelled on Yoga and CSS Grid, with incremental caching and native RTL"
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+# Only to compare speed in benches/vs_taffy.rs; never a dependency
+# of the engine. The comparison that also has Yoga is the standalone package
+# in benches/vs_yoga (Yoga is C++, built from its source).
+taffy = "0.15.1"
+
+[[bench]]
+name = "vs_taffy"
+harness = false
+
+# Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
+# wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"
+iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }

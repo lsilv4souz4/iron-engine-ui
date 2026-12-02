@@ -1,0 +1,84 @@
+[package]
+name = "iron-platform-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Browser platform services for Iron Engine UI: localStorage, matchMedia preferences, clipboard and window.open behind the iron-platform traits"
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-platform = { version = "0.1.0", path = "../iron-platform" }
+# The accessibility tree the web mirror reads. Workspace crate, no GPU,
+# window or AccessKit dependency, so the pure mapping and diff test on the desktop.
+iron-semantics = { version = "0.1.0", path = "../iron-semantics" }
+
+# Browser bindings. They exist only for wasm32 and only here and in
+# iron-host-web. Versions are
+# exact because wasm-bindgen-cli must match the library to the patch.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.129"
+js-sys = "=0.3.106"
+web-sys = { version = "=0.3.106", features = [
+    "CanvasRenderingContext2d",
+    "CharacterData",
+    "ContextAttributes2d",
+    "HtmlCanvasElement",
+    "ImageData",
+    "TextMetrics",
+    "console",
+    "ClipboardEvent",
+    "CssStyleDeclaration",
+    "DataTransfer",
+    "Document",
+    "DomRect",
+    "File",
+    "FileList",
+    "FocusOptions",
+    "HtmlInputElement",
+    "HtmlElement",
+    "KeyboardEvent",
+    "KeyboardEventInit",
+    "Node",
+    "Text",
+    "Element",
+    "Event",
+    "EventTarget",
+    "Location",
+    "MediaQueryList",
+    "Navigator",
+    "Storage",
+    "Window",
+    "Blob",
+    "BlobPropertyBag",
+    "HtmlAnchorElement",
+    "Url",
+    # The session history.
+    "History",
+    "MouseEvent",
+    "Performance",
+    "PopStateEvent",
+    # Microphone level while dictating (getUserMedia + AnalyserNode).
+    "AnalyserNode",
+    "AudioContext",
+    "AudioNode",
+    "BaseAudioContext",
+    "MediaDevices",
+    "MediaStream",
+    "MediaStreamAudioSourceNode",
+    "MediaStreamConstraints",
+    "MediaStreamTrack",
+] }
+
+# Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
+# wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"
+iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }
+# Only the tests build a fake microphone stream.
+web-sys = { version = "=0.3.106", features = ["MediaStreamAudioDestinationNode"] }

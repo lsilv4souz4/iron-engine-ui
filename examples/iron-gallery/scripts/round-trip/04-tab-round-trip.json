@@ -1,0 +1,231 @@
+{
+  "name": "Tab through the form's focus order and Shift+Tab back to the same field",
+  "page": "inputs",
+  "platforms": [
+    "desktop"
+  ],
+  "steps": [
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "focus",
+      "arguments": {
+        "label": "Tax ID (CPF)"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "label": "Tax ID (CPF)",
+        "state": "focused"
+      }
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Tab"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "label": "Phone",
+        "state": "focused"
+      }
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Tab"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "label": "Postal code",
+        "state": "focused"
+      }
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Tab"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "label": "License plate",
+        "state": "focused"
+      }
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Tab"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "label": "Username",
+        "state": "focused"
+      }
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Tab"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Tab"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Tab"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Tab"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Shift+Tab"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Shift+Tab"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Shift+Tab"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Shift+Tab"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Shift+Tab"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Shift+Tab"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Shift+Tab"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Shift+Tab"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "label": "Tax ID (CPF)",
+        "state": "focused"
+      }
+    },
+    {
+      "tool": "read_faults",
+      "arguments": {
+        "expect_none": true
+      }
+    }
+  ]
+}

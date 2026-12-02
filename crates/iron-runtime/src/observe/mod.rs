@@ -1,0 +1,365 @@
+//! Unified debug and telemetry component for Iron Engine UI.
+//!
+//! One [`Observer`] collects system load, frame and action latencies, conductor
+//! pipeline health, issues and logs, runs a set of expert health checks and
+//! exports everything as JSON or as Chrome Trace Event JSON (Perfetto).
+//!
+//! Split by role: `types` (public data), `record` (write side), `snapshot`
+//! (read side), `export` (JSON and trace) and `faults`. This file keeps the
+//! shared state, the clock and the global instance.
+//!
+//! The observer spawns no threads. Entry points take
+//! timestamps as `f64` milliseconds; [`now_ms`] provides a shared monotonic clock.
+//! When disabled, every recording entry point returns after one relaxed atomic
+//! load.
+
+use crate::conductor::lock;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+
+mod export;
+mod faults;
+mod record;
+mod snapshot;
+mod types;
+pub use faults::{capture_panics, clear_faults, faults, record_fault, Fault, FAULT_CAPACITY};
+pub use types::*;
+
+const MAX_QUEUES: usize = 64;
+const LOG_CAPACITY: usize = 512;
+const ISSUE_CAPACITY: usize = 64;
+const ISSUE_RATE_LIMIT_MS: f64 = 1000.0;
+
+/// Handle returned by [`Observer::on_issue`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SubscriptionId(u64);
+
+#[derive(Clone, Debug)]
+enum TraceEvent {
+    Slice {
+        cat: &'static str,
+        name: &'static str,
+        thread: u64,
+        start_ms: f64,
+        end_ms: f64,
+    },
+    Instant {
+        cat: &'static str,
+        name: &'static str,
+        thread: u64,
+        at_ms: f64,
+    },
+    Counter {
+        name: String,
+        at_ms: f64,
+        value: f64,
+    },
+}
+
+#[derive(Default)]
+struct QueueState {
+    name: &'static str,
+    depth: usize,
+    max_depth: usize,
+    capacity: Option<usize>,
+    completed: u64,
+    dropped: u64,
+    panicked: u64,
+    active: u32,
+    max_workers: u32,
+    first: Option<(f64, u64)>,
+    last_now: f64,
+    last_progress: f64,
+    last_completed: Option<u64>,
+    stalled: bool,
+    wait_p95: Option<f64>,
+    jobs: VecDeque<f64>,
+    waits: VecDeque<f64>,
+}
+
+#[derive(Default)]
+struct State {
+    // process
+    last_cpu: Option<(f64, f64)>,
+    cpu_one: Option<f64>,
+    cpu_machine: Option<f64>,
+    cpu_sat_run: u32,
+    rss: Option<u64>,
+    threads: Option<u32>,
+    // gpu
+    gpu_samples: VecDeque<(f64, f64)>,
+    gpu_ms: VecDeque<f64>,
+    gpu_mem: Option<u64>,
+    gpu_budget: Option<u64>,
+    gpu_parts: Option<GpuMemoryParts>,
+    gpu_mem_hist: VecDeque<u64>,
+    // frames
+    frame_ms: VecDeque<f64>,
+    layout_ms: VecDeque<f64>,
+    paint_ms: VecDeque<f64>,
+    tick_ms: VecDeque<f64>,
+    /// Frames of continuous runs only (see `frame`), for `frame_pacing`.
+    pace_ms: VecDeque<f64>,
+    last_frame_end: Option<f64>,
+    frames: u64,
+    jank: u64,
+    // actions
+    action_ms: VecDeque<f64>,
+    between_ms: VecDeque<f64>,
+    last_received: Option<f64>,
+    actions: u64,
+    // pipeline
+    queues: Vec<QueueState>,
+    drains: DrainHealth,
+    timers: VecDeque<f64>,
+    // issues / logs / trace
+    issues: VecDeque<Issue>,
+    counts: [u64; 5],
+    last_issue: Vec<(&'static str, f64)>,
+    logs: VecDeque<LogEntry>,
+    trace: VecDeque<TraceEvent>,
+}
+
+type Callback = Arc<dyn Fn(&Issue) + Send + Sync>;
+
+struct Inner {
+    enabled: AtomicBool,
+    tracing: AtomicBool,
+    cfg: ObserveConfig,
+    cores: u32,
+    next_sub: AtomicU64,
+    state: Mutex<State>,
+    subs: Mutex<Vec<(u64, Callback)>>,
+}
+
+/// Thread-safe, cheaply clonable observability hub.
+#[derive(Clone)]
+pub struct Observer(Arc<Inner>);
+
+impl std::fmt::Debug for Observer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Observer")
+            .field("enabled", &self.is_enabled())
+            .finish()
+    }
+}
+
+static CLOCK: OnceLock<fn() -> f64> = OnceLock::new();
+
+/// Milliseconds on the process-wide monotonic clock.
+///
+/// Uses the clock installed by [`set_clock`] when there is one. Otherwise it
+/// reads the process clock of the conductor (the one
+/// [`set_clock`](crate::conductor::set_clock) of `conductor` installs, else
+/// the std monotonic clock; zero on wasm32 with neither): the observer's
+/// stamps then share one time base with the timers and follow
+/// [`freeze_time`](crate::conductor::freeze_time) and
+/// [`advance_time`](crate::conductor::advance_time).
+pub fn now_ms() -> f64 {
+    if let Some(clock) = CLOCK.get() {
+        return clock();
+    }
+    crate::conductor::system_now().as_secs_f64() * 1000.0
+}
+
+/// Installs a custom clock used by [`now_ms`] on all targets.
+///
+/// The first call wins. Returns `true` if this call installed `clock`.
+pub fn set_clock(clock: fn() -> f64) -> bool {
+    CLOCK.set(clock).is_ok()
+}
+
+/// Process-wide default observer (disabled until [`Observer::set_enabled`]).
+pub fn global() -> &'static Observer {
+    static GLOBAL: OnceLock<Observer> = OnceLock::new();
+    GLOBAL.get_or_init(|| Observer::new(ObserveConfig::default()))
+}
+
+fn detect_cores() -> u32 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        1
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::thread::available_parallelism()
+            .map(|n| u32::try_from(n.get()).unwrap_or(1))
+            .unwrap_or(1)
+    }
+}
+
+/// A frame starting more than this many frame budgets after the last
+/// one ended follows idle time: it does not count for `frame_pacing`.
+const IDLE_GAP_BUDGETS: f64 = 4.0;
+
+fn push_cap<T>(q: &mut VecDeque<T>, cap: usize, v: T) {
+    if cap == 0 {
+        return;
+    }
+    while q.len() >= cap {
+        q.pop_front();
+    }
+    q.push_back(v);
+}
+
+/// GPU busy share over the sampled window, in percent.
+fn gpu_busy(samples: &VecDeque<(f64, f64)>) -> Option<f64> {
+    let (first, last) = (samples.front()?, samples.back()?);
+    let wall = last.0 - first.0;
+    if samples.len() < 2 || wall <= 0.0 {
+        return None;
+    }
+    let sum: f64 = samples.iter().skip(1).map(|s| s.1).sum();
+    Some((sum / wall * 100.0).clamp(0.0, 100.0))
+}
+
+fn percentiles<'a>(it: impl Iterator<Item = &'a f64>) -> Percentiles {
+    let mut v: Vec<f64> = it.copied().filter(|x| x.is_finite()).collect();
+    if v.is_empty() {
+        return Percentiles::default();
+    }
+    v.sort_by(f64::total_cmp);
+    let at = |percent| crate::common::stats::nearest_rank(&v, percent);
+    Percentiles {
+        count: v.len() as u64,
+        p50: at(50),
+        p95: at(95),
+        p99: at(99),
+        max: v.last().copied(),
+    }
+}
+
+impl State {
+    fn raise_unlimited(&mut self, out: &mut Vec<Issue>, issue: Issue) {
+        if let Some(c) = self.counts.get_mut(issue.severity.index()) {
+            *c += 1;
+        }
+        push_cap(&mut self.issues, ISSUE_CAPACITY, issue.clone());
+        out.push(issue);
+    }
+
+    /// Emits an issue unless the same code fired within the last second of fed time.
+    fn raise(
+        &mut self,
+        out: &mut Vec<Issue>,
+        code: &'static str,
+        severity: Severity,
+        area: Area,
+        at_ms: f64,
+        message: String,
+    ) {
+        if let Some(slot) = self.last_issue.iter_mut().find(|(c, _)| *c == code) {
+            let dt = at_ms - slot.1;
+            if (0.0..ISSUE_RATE_LIMIT_MS).contains(&dt) {
+                return;
+            }
+            slot.1 = at_ms;
+        } else {
+            self.last_issue.push((code, at_ms));
+        }
+        self.raise_unlimited(
+            out,
+            Issue {
+                at_ms,
+                severity,
+                area,
+                code,
+                message,
+            },
+        );
+    }
+
+    fn queue_index(&mut self, name: &'static str) -> Option<usize> {
+        if let Some(i) = self.queues.iter().position(|q| q.name == name) {
+            return Some(i);
+        }
+        if self.queues.len() >= MAX_QUEUES {
+            return None;
+        }
+        self.queues.push(QueueState {
+            name,
+            ..QueueState::default()
+        });
+        Some(self.queues.len() - 1)
+    }
+}
+
+impl Observer {
+    /// Creates an independent observer (use [`global`] for the shared one).
+    pub fn new(mut config: ObserveConfig) -> Self {
+        config.sample_history = config.sample_history.max(1);
+        config.ring_capacity = config.ring_capacity.max(1);
+        let cores = if config.logical_cores > 0 {
+            config.logical_cores
+        } else {
+            detect_cores()
+        };
+        Self(Arc::new(Inner {
+            enabled: AtomicBool::new(config.enabled),
+            tracing: AtomicBool::new(config.tracing),
+            cores,
+            cfg: config,
+            next_sub: AtomicU64::new(1),
+            state: Mutex::new(State::default()),
+            subs: Mutex::new(Vec::new()),
+        }))
+    }
+
+    /// Turns recording on or off.
+    pub fn set_enabled(&self, on: bool) {
+        self.0.enabled.store(on, Ordering::Relaxed);
+    }
+
+    /// Whether recording is on.
+    pub fn is_enabled(&self) -> bool {
+        self.0.enabled.load(Ordering::Relaxed)
+    }
+
+    /// Turns Chrome trace event recording on or off.
+    pub fn set_tracing(&self, on: bool) {
+        self.0.tracing.store(on, Ordering::Relaxed);
+    }
+
+    /// Logical cores used to normalise CPU percentages (1 on wasm32).
+    pub fn logical_cores(&self) -> u32 {
+        self.0.cores
+    }
+
+    fn hist(&self) -> usize {
+        self.0.cfg.sample_history
+    }
+
+    fn trace(&self, s: &mut State, ev: TraceEvent) {
+        if self.0.tracing.load(Ordering::Relaxed) {
+            push_cap(&mut s.trace, self.0.cfg.ring_capacity, ev);
+        }
+    }
+
+    /// Runs `f` under the state lock when enabled, then delivers raised issues
+    /// to subscribers with no lock held.
+    fn record(&self, f: impl FnOnce(&Observer, &mut State, &mut Vec<Issue>)) {
+        if !self.0.enabled.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut raised = Vec::new();
+        {
+            let mut s = lock(&self.0.state);
+            f(self, &mut s, &mut raised);
+        }
+        if raised.is_empty() {
+            return;
+        }
+        let callbacks: Vec<Callback> = lock(&self.0.subs).iter().map(|(_, c)| c.clone()).collect();
+        for issue in &raised {
+            for cb in &callbacks {
+                cb(issue);
+            }
+        }
+    }
+
+    /// Clears all recorded data (configuration, enabled flag and subscriptions stay).
+    pub fn reset(&self) {
+        *lock(&self.0.state) = State::default();
+    }
+}

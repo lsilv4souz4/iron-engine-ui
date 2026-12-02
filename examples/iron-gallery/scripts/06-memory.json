@@ -1,0 +1,11 @@
+{
+  "name": "Process memory within budget",
+  "page": "home",
+  "platforms": ["desktop", "android"],
+  "steps": [
+    { "tool": "observe_control", "arguments": { "enabled": true } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "assert_perf", "arguments": { "max_rss_mib": 2048 } },
+    { "tool": "observe_control", "arguments": { "enabled": false } }
+  ]
+}

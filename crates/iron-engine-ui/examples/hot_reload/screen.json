@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "title": "Declarative hot reload",
+  "theme": { "seed": "#6750A4", "dark": false },
+  "state": { "name": "Ana", "active": false, "volume": 40 },
+  "start": "home",
+  "pages": [
+    {
+      "id": "home",
+      "title": "Home",
+      "root": {
+        "type": "scroll",
+        "id": "scroll",
+        "children": [
+          {
+            "type": "column",
+            "id": "content",
+            "gap": 12,
+            "padding": 16,
+            "children": [
+              { "type": "heading", "id": "title", "text": "Edit screen.json or theme.json and save" },
+              { "type": "text", "id": "greeting", "text": "Hello, {name}!" },
+              { "type": "text_field", "id": "name_field", "label": "Name", "bind": "name" },
+              { "type": "switch", "id": "active_switch", "label": "Active", "bind": "active" },
+              { "type": "slider", "id": "volume_control", "label": "Volume", "bind": "volume", "min": 0, "max": 100, "steps": 10 },
+              { "type": "button", "id": "ok_button", "label": "OK", "variant": "filled", "on_click": "ok" }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

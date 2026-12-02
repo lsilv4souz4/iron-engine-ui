@@ -1,0 +1,15 @@
+{
+  "name": "System conditions: font, contrast, lifecycle",
+  "page": "buttons",
+  "steps": [
+    { "tool": "set_system", "arguments": { "text_scale": 1.5, "high_contrast": true } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "inspect_audit", "arguments": {} },
+    { "tool": "set_system", "arguments": { "text_scale": 1.0, "high_contrast": false } },
+    { "tool": "lifecycle", "arguments": { "action": "background" } },
+    { "tool": "lifecycle", "arguments": { "action": "memory_warning" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "assert", "arguments": { "role": "button", "count": 0, "label": "does not exist" } },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

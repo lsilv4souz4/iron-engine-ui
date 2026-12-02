@@ -1,0 +1,51 @@
+//! IronDesign: theme, tokens and the "central CSS" of Iron Engine UI.
+//!
+//! **Depends on:** `md3-icons` (icon symbol styles).
+//!
+//! One crate holding the color science ([`color`]), the raw tokens
+//! ([`tokens`]), the motion engines ([`motion`]) and the design configuration.
+#![doc = include_str!("../README.md")]
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+// Wasm tests (tools/test-wasm.sh): on wasm32 every `#[test]` of the crate
+// runs as a `#[wasm_bindgen_test]`. Test builds only.
+#[cfg(all(test, target_arch = "wasm32"))]
+#[macro_use]
+extern crate iron_wasm_test;
+
+/// Color science (HCT, CAM16, OKLCH, tonal palettes, dynamic schemes).
+pub mod color;
+/// Material Symbols catalog and optional fonts: the `md3-icons` crate.
+pub use md3_icons as icons;
+/// Springs, curves, ripple, morphing and the calendar, dial and carousel engines.
+pub mod motion;
+/// Raw Material 3 tokens (type scale, corners, elevation, state layers,
+/// window size classes).
+pub mod tokens;
+
+pub mod components;
+pub mod config;
+pub mod design_tokens;
+pub mod fonts;
+pub mod metrics;
+pub mod presets;
+pub mod shape;
+pub mod theme;
+pub mod theme_override;
+
+pub use components::{
+    ComponentMetrics, ControlMetrics, DatePickerMetrics, DockMetrics, FabMenuMetrics,
+    MenuItemMetrics, MenuMetrics, NavigationMetrics, SearchMetrics, SheetMetrics, SnackbarMetrics,
+    TabsMetrics, ToolbarMetrics, TooltipMetrics, WindowMetrics,
+};
+pub use config::{DesignConfig, MotionPolicy, PopupSurface, MATERIAL3_SEED};
+pub use design_tokens::{
+    scheme_color_roles, DesignTokens, ElevationTokens, FocusIndicator, MotionTokens, SpacingTokens,
+};
+pub use fonts::{FontFamily, FontSettings, OpticalCurve, OpticalSizing};
+pub use metrics::{TypeRole, TypeStyle, UiDensity, UiMetrics};
+pub use presets::ThemePreset;
+pub use shape::{CornerGeometry, ShapeFamily, ShapeTokens};
+pub use theme::{SystemUiPreferences, TextDirection, ThemeManager};
+pub use theme_override::ThemeOverride;

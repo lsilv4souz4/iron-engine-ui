@@ -1,0 +1,71 @@
+//! `Preview`: the swatch showing the initial color next to the current one.
+//! Split out of `spectrum_picker.rs`; every public item keeps its
+//! `crate::widgets::spectrum_picker` path.
+
+use super::*;
+
+debug_part!(Preview);
+
+pub(super) struct Preview {
+    pub(super) id: WidgetId,
+    pub(super) shared: Shared,
+    pub(super) retained: Retained,
+}
+
+impl Widget for Preview {
+    fn id(&self) -> WidgetId {
+        self.id
+    }
+    iron_core::retained_leaf!(retained);
+    fn retains_paint(&self) -> bool {
+        false
+    }
+    fn is_hit_testable(&self) -> bool {
+        false
+    }
+    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        let mut style = FlexDivStyle::col()
+            .with_width(CssValue::Dp(PREVIEW))
+            .with_height(CssValue::Dp(PREVIEW));
+        style.flex_shrink = 0.0;
+        let key = iron_core::layout::engine::layout_key(&"preview");
+        if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
+            return node;
+        }
+        let start = engine.slot_cursor();
+        let node = engine
+            .create_flex_node(&style, ctx)
+            .unwrap_or_else(|_| engine.fallback_leaf_node());
+        self.retained.record(engine, start, node, ctx, &style, key)
+    }
+    fn render(
+        &self,
+        r: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        let core = self.shared.borrow();
+        let clip = clip.intersect(r);
+        let half = r.width * 0.5;
+        let left = LayoutRect::new(r.x, r.y, half, r.height);
+        let right = LayoutRect::new(r.x + half, r.y, r.width - half, r.height);
+        if core.show_alpha {
+            checker(out, r, clip, theme);
+        }
+        let mut old = shape(left, clip, 8.0, core.original, Argb::TRANSPARENT, 0.0);
+        old.corner_radii = [8.0, 0.0, 0.0, 8.0];
+        out.push(old);
+        let mut new = shape(right, clip, 8.0, core.argb(), Argb::TRANSPARENT, 0.0);
+        new.corner_radii = [0.0, 8.0, 8.0, 0.0];
+        out.push(new);
+        out.push(shape(
+            r,
+            clip,
+            8.0,
+            Argb::TRANSPARENT,
+            theme.scheme().outline_variant,
+            1.0,
+        ));
+    }
+}

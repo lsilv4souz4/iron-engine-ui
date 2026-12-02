@@ -1,0 +1,39 @@
+# Deployment settings for the orders service.
+service: orders
+version: "2.4.1"
+enabled: true
+replicas: 3
+ratio: 0.75
+retry_limit: ~
+owners:
+  - team: payments   # billing and refunds
+    oncall: true
+  - team: 'catalog'
+    oncall: false
+limits:
+  max_lines: 250
+  max_amount_cents: 9999999
+  timeout: 30s
+environment:
+  LOG_LEVEL: info
+  REGION: "sa-east-1"
+  FEATURE_FLAGS: null
+# Multi-line block scalar keeps the line breaks.
+motd: |
+  Orders are closed
+  on Sundays.
+  Thank you.
+# Folded block scalar joins the lines.
+notes: >
+  This note is written
+  over several lines
+  and folded into one.
+anchors:
+  base: &base
+    image: orders:2.4.1
+    restart: always
+  worker:
+    <<: *base
+    command: ["run", "worker"]
+    labels: {tier: back, weight: 2.5}
+# Last comment of the file.

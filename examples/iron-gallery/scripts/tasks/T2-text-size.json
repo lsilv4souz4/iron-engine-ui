@@ -1,0 +1,72 @@
+{
+  "name": "T2: text size 125% and back to 100%",
+  "page": "inputs",
+  "steps": [
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Settings",
+        "role": "button"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "label": "125",
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "125"
+      },
+      "expect_effect": true
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "label": "125",
+        "state": "selected"
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "100"
+      }
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "label": "100",
+        "state": "selected"
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Settings",
+        "role": "button"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "label": "125",
+        "state": "absent",
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "tool": "read_faults",
+      "arguments": {
+        "expect_none": true
+      }
+    }
+  ]
+}

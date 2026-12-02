@@ -1,0 +1,24 @@
+[package]
+name = "iron-export"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+description = "Store packages of Iron Engine UI apps written in pure Rust: unsigned MSIX (Windows) and Android App Bundle (AAB); IPA and macOS as documented structure. No third-party dependencies and no external tool"
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "iron-export"
+path = "src/bin/iron_export.rs"
+
+[dependencies]
+# ZIP writer, CRC-32 and DEFLATE (`archive`); PNG decode and encode for the
+# logo sizes (`image`, in-house codecs behind `image-png`).
+iron-core = { version = "0.1.0", path = "../iron-core", features = ["image-png"] }
+# SHA-256 of the MSIX block map and base64 (`common`).
+iron-runtime = { version = "0.1.0", path = "../iron-runtime" }

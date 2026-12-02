@@ -1,0 +1,15 @@
+version = 1
+title = "Olá"
+
+[root]
+type = "column"
+
+[[root.children]]
+type = "text"
+text = """várias
+linhas"""
+n = 1_000
+f = 1.5e3
+d = 2026-11-21
+list = [1, 2, [3]]
+inline = { a = 1, b = "x" }

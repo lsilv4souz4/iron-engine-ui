@@ -1,0 +1,2 @@
+# Tests index freely (a panic there is a failing test, not a crash).
+allow-indexing-slicing-in-tests = true

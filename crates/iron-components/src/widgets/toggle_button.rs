@@ -1,0 +1,624 @@
+//! # Material 3 Expressive toggle button
+//!
+//! Button with a label and a selected state. The shape goes from round to square
+//! on selection (and shrinks on press) with `CornerRadius4::interpolate`
+//! driven by an Expressive spring.
+
+use iron_controls::widget_kit::expressive_support::baseline_offset;
+use iron_core::layout::NodeId;
+use md3_design::color::{Argb, DynamicScheme};
+use md3_design::motion::SpringPreset;
+use md3_design::tokens::{CornerRadius4, Elevation};
+
+use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_core::core::animation::InteractiveTransition;
+use iron_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_core::core::metrics::TypeRole;
+use iron_core::core::theme::ThemeManager;
+use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_core::css::flexbox::FlexDivStyle;
+use iron_core::css::values::{CssContext, CssValue};
+use iron_core::js::events::{DomEvent, DomEventKind};
+use iron_core::layout::engine::{LayoutEngine, LayoutRect, TextMeasure};
+use iron_core::scene::instance::GpuPrimitiveInstance;
+
+use super::expressive_support::{
+    disabled_container_with, disabled_content_with, is_activation_key, shape, state_layer,
+    styled_text_width, ExpressiveSpring, InteractionFlags,
+};
+use super::icon_button::morph_corners;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// Visual variant of the toggle button.
+pub enum ToggleButtonVariant {
+    #[default]
+    /// Preenchido.
+    Filled,
+    /// Tonal.
+    Tonal,
+    /// Contornado.
+    Outlined,
+    /// Elevado.
+    Elevated,
+}
+
+/// Square-shape corner of the small (40 dp) button, M3 Expressive tokens.
+pub const TOGGLE_BUTTON_SQUARE_RADIUS: f32 = 12.0;
+/// Pressed-shape corner of the small (40 dp) button.
+pub const TOGGLE_BUTTON_PRESSED_RADIUS: f32 = 8.0;
+
+/// Labeled toggle button. `on_toggle` receives the new state once per activation.
+#[derive(Clone)]
+pub struct Md3ToggleButton {
+    /// The motion policy last taken from the layout engine.
+    motion_seen: iron_core::core::animation::MotionPolicySeen,
+    metrics: iron_core::core::metrics::UiMetrics,
+    /// Widget id of the button.
+    pub id: WidgetId,
+    // What the button draws is private and changed through setters
+    // that mark it, so its paint can be retained (`retains_paint` is the
+    // default again). Before, these were public fields written without a
+    // mark, and the button was painted again on every frame.
+    label: String,
+    variant: ToggleButtonVariant,
+    icon: Option<&'static str>,
+    /// Icon after the label.
+    trailing_icon: Option<&'static str>,
+    selected: bool,
+    disabled: bool,
+    /// Callback called with the new state when toggled.
+    pub on_toggle: Option<std::rc::Rc<dyn Fn(bool)>>,
+    flags: InteractionFlags,
+    state_motion: InteractiveTransition,
+    /// Central state-layer opacities, cached from the theme in `layout`.
+    state_layers: md3_design::tokens::StateLayerOpacity,
+    shape_motion: ExpressiveSpring,
+    /// Shape changes on selection (M3 Expressive); off by default.
+    expressive_selection: bool,
+    /// Retained layout and scheduler.
+    retained: Retained,
+}
+
+impl std::fmt::Debug for Md3ToggleButton {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Md3ToggleButton")
+            .field("id", &self.id)
+            .field("label", &self.label)
+            .field("variant", &self.variant)
+            .field("selected", &self.selected)
+            .field("disabled", &self.disabled)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Md3ToggleButton {
+    /// Creates a button with the given label and variant.
+    pub fn new(label: impl Into<String>, variant: ToggleButtonVariant) -> Self {
+        Self {
+            motion_seen: Default::default(),
+            metrics: Default::default(),
+            id: WidgetId::next(),
+            label: label.into(),
+            variant,
+            icon: None,
+            trailing_icon: None,
+            selected: false,
+            disabled: false,
+            on_toggle: None,
+            flags: InteractionFlags::default(),
+            state_motion: InteractiveTransition::default(),
+            state_layers: md3_design::tokens::StateLayerOpacity::DEFAULT,
+            shape_motion: ExpressiveSpring::new(0.0, SpringPreset::FastSpatial, 0.001),
+            expressive_selection: false,
+            retained: Retained::new(),
+        }
+    }
+
+    with_id_builder!();
+
+    /// Turns on the official M3 expressive selection: on selection, the shape changes
+    /// (round → square) and the outlined variant becomes an inverted fill. Off
+    /// by default: the shape stays fixed and the selected state is indicated only by color.
+    pub fn with_expressive_selection(mut self, on: bool) -> Self {
+        self.expressive_selection = on;
+        self.shape_motion.snap_to(self.morph_target());
+        self
+    }
+
+    /// Sets whether the button starts selected (builder).
+    pub fn with_selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self.shape_motion.snap_to(self.morph_target());
+        self
+    }
+
+    /// Sets the button icon (builder).
+    pub fn with_icon(mut self, icon: &'static str) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// An icon after the label, with or without the one of
+    /// [`with_icon`](Self::with_icon) before it.
+    pub fn with_trailing_icon(mut self, icon: &'static str) -> Self {
+        self.trailing_icon = Some(icon);
+        self
+    }
+
+    /// The icon after the label, if any.
+    pub fn trailing_icon(&self) -> Option<&'static str> {
+        self.trailing_icon
+    }
+
+    /// A new icon after the label, or none (lays the button out again).
+    pub fn set_trailing_icon(&mut self, icon: Option<&'static str>) {
+        if self.trailing_icon != icon {
+            self.trailing_icon = icon;
+            self.retained
+                .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
+        }
+    }
+
+    /// Both icons, with the room and the drawing every button-like
+    /// widget shares.
+    fn icons(&self) -> iron_controls::widget_kit::label_icons::LabelIcons {
+        iron_controls::widget_kit::label_icons::LabelIcons {
+            leading: self.icon,
+            trailing: self.trailing_icon,
+        }
+    }
+
+    with_disabled_builder!(
+        /// Sets whether the button is disabled (builder).
+        field disabled
+    );
+
+    /// Sets the callback called when the state toggles (builder).
+    pub fn with_on_toggle(mut self, callback: impl Fn(bool) + 'static) -> Self {
+        self.on_toggle = Some(std::rc::Rc::new(callback));
+        self
+    }
+
+    /// Alias of [`with_on_toggle`](Self::with_on_toggle) (naming convention).
+    pub fn with_on_change(self, callback: impl Fn(bool) + 'static) -> Self {
+        self.with_on_toggle(callback)
+    }
+
+    /// Programmatic change; does not invoke `on_toggle`.
+    pub fn set_selected(&mut self, selected: bool) {
+        if self.selected != selected {
+            self.selected = selected;
+            self.retained.mark(Dirty::PAINT);
+        }
+    }
+
+    /// Button label.
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    /// A new label (lays the button out again).
+    pub fn set_label(&mut self, label: impl Into<String>) {
+        let label = label.into();
+        if self.label != label {
+            self.label = label;
+            self.retained
+                .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
+        }
+    }
+
+    /// Visual variant of the button.
+    pub fn variant(&self) -> ToggleButtonVariant {
+        self.variant
+    }
+
+    /// A new visual variant (repaints the button).
+    pub fn set_variant(&mut self, variant: ToggleButtonVariant) {
+        if self.variant != variant {
+            self.variant = variant;
+            self.shape_motion.set_target(self.morph_target());
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+    }
+
+    /// Optional button icon.
+    pub fn icon(&self) -> Option<&'static str> {
+        self.icon
+    }
+
+    /// A new icon, or none (lays the button out again: the icon takes room).
+    pub fn set_icon(&mut self, icon: Option<&'static str>) {
+        if self.icon != icon {
+            self.icon = icon;
+            self.retained
+                .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
+        }
+    }
+
+    /// Tells whether the button is disabled.
+    pub fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
+    /// Disables or enables the button (repaints it; its state layer fades).
+    pub fn set_disabled(&mut self, disabled: bool) {
+        if self.disabled != disabled {
+            self.disabled = disabled;
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+    }
+
+    /// Tells whether the button is selected.
+    pub fn is_selected(&self) -> bool {
+        self.selected
+    }
+
+    /// Tells whether the button is pressed.
+    pub fn is_pressed(&self) -> bool {
+        self.flags.pressed
+    }
+
+    /// Container height after density (40 dp standard).
+    pub fn container_height(&self) -> f32 {
+        self.metrics
+            .row_height(self.metrics.components().control.button_height, 20.0, 10.0)
+    }
+
+    fn padding(&self) -> f32 {
+        self.icons().padding()
+    }
+
+    fn icon_space(&self) -> f32 {
+        self.icons().space()
+    }
+
+    /// Layout inputs that are public (label, icon): they enter the key of the
+    /// retained layout, since changing them directly does not go through a mark.
+    fn layout_key(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.label.hash(&mut hasher);
+        self.icons().hash(&mut hasher);
+        hasher.finish()
+    }
+
+    fn morph_target(&self) -> f32 {
+        if !self.expressive_selection {
+            0.0
+        } else if self.flags.pressed && !self.disabled {
+            2.0
+        } else if self.selected && self.expressive_selection {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Container: the full allocation minus the vertical touch-target margin.
+    pub fn container_rect(&self, rect: LayoutRect) -> LayoutRect {
+        let lines = (rect.height - self.metrics.components().touch_target).max(0.0);
+        let height = (self.container_height() + lines).min(rect.height);
+        LayoutRect::new(
+            rect.x,
+            rect.y + (rect.height - height) * 0.5,
+            rect.width,
+            height,
+        )
+    }
+
+    /// Current (possibly animating) corner radii for a container of `height`.
+    pub fn corner_radii_for(&self, height: f32) -> CornerRadius4 {
+        morph_corners(
+            height * 0.5,
+            TOGGLE_BUTTON_SQUARE_RADIUS,
+            TOGGLE_BUTTON_PRESSED_RADIUS,
+            self.shape_motion.value(),
+        )
+    }
+
+    /// (container, content, outline, elevation) from the theme roles.
+    pub fn resolve_colors(&self, s: &DynamicScheme) -> (Argb, Argb, Argb, Elevation) {
+        if self.disabled {
+            let container = if self.variant == ToggleButtonVariant::Outlined && !self.selected {
+                Argb::TRANSPARENT
+            } else {
+                disabled_container_with(s.on_surface, &self.state_layers)
+            };
+            let outline = if self.variant == ToggleButtonVariant::Outlined && !self.selected {
+                disabled_container_with(s.on_surface, &self.state_layers)
+            } else {
+                Argb::TRANSPARENT
+            };
+            return (
+                container,
+                disabled_content_with(s.on_surface, &self.state_layers),
+                outline,
+                Elevation::Level0,
+            );
+        }
+        let none = Argb::TRANSPARENT;
+        match (self.variant, self.selected) {
+            (ToggleButtonVariant::Filled, false) => (
+                s.surface_container,
+                s.on_surface_variant,
+                none,
+                Elevation::Level0,
+            ),
+            (ToggleButtonVariant::Filled, true) => {
+                (s.primary, s.on_primary, none, Elevation::Level0)
+            }
+            (ToggleButtonVariant::Tonal, false) => (
+                s.secondary_container,
+                s.on_secondary_container,
+                none,
+                Elevation::Level0,
+            ),
+            (ToggleButtonVariant::Tonal, true) => {
+                (s.secondary, s.on_secondary, none, Elevation::Level0)
+            }
+            (ToggleButtonVariant::Outlined, false) => (
+                none,
+                s.on_surface_variant,
+                s.outline_variant,
+                Elevation::Level0,
+            ),
+            (ToggleButtonVariant::Outlined, true) if self.expressive_selection => (
+                s.inverse_surface,
+                s.inverse_on_surface,
+                none,
+                Elevation::Level0,
+            ),
+            (ToggleButtonVariant::Outlined, true) => (
+                s.secondary_container,
+                s.on_secondary_container,
+                s.outline,
+                Elevation::Level0,
+            ),
+            (ToggleButtonVariant::Elevated, false) => (
+                s.surface_container_low,
+                s.primary,
+                none,
+                if self.flags.hovered {
+                    Elevation::Level2
+                } else {
+                    Elevation::Level1
+                },
+            ),
+            (ToggleButtonVariant::Elevated, true) => (
+                s.primary,
+                s.on_primary,
+                none,
+                if self.flags.hovered {
+                    Elevation::Level2
+                } else {
+                    Elevation::Level1
+                },
+            ),
+        }
+    }
+
+    fn activate(&mut self) {
+        self.selected = !self.selected;
+        if let Some(cb) = &self.on_toggle {
+            cb(self.selected);
+        }
+    }
+}
+
+impl Widget for Md3ToggleButton {
+    fn dirty_flags(&self) -> Option<&DirtyFlags> {
+        Some(self.retained.flags())
+    }
+
+    fn retained_layout(&self) -> bool {
+        true
+    }
+
+    fn layout_clean(&self) -> bool {
+        self.retained.is_clean()
+    }
+
+    /// Idle only when the springs are already at the target that `tick` would compute now.
+    /// `selected`, `disabled` and `variant` are public: the check is direct
+    /// (it does not depend only on marks), so a direct write also wakes the
+    /// `tick`.
+    fn tick_idle(&self) -> bool {
+        !self.retained.flags().needs_tick()
+            && !self.state_motion.is_active()
+            && !self.shape_motion.is_active()
+            && (self.state_motion.target()
+                - self.flags.opacity_with(self.disabled, &self.state_layers))
+            .abs()
+                <= 1e-4
+            && (self.shape_motion.target() - self.morph_target()).abs() <= f32::EPSILON
+    }
+
+    fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.metrics = ctx.ui_metrics;
+        // The theme's central state-layer opacities.
+        if self.state_layers != ctx.state_layers {
+            self.state_layers = ctx.state_layers;
+            self.state_motion
+                .set_target(self.flags.opacity_with(self.disabled, &self.state_layers));
+            self.state_motion.finish();
+            self.retained.mark(Dirty::PAINT);
+        }
+        // Only a change of the engine's policy is applied here.
+        if let Some(reduced) = self.motion_seen.take_change(engine.reduced_motion) {
+            self.set_reduced_motion(reduced);
+        }
+        let label = self.metrics.type_style(TypeRole::LabelLarge);
+        let pad = self.padding();
+        let width = (styled_text_width(&self.label, &label) + pad * 2.0 + self.icon_space())
+            .max(self.metrics.components().touch_target);
+        let height = self
+            .container_height()
+            .max(self.metrics.components().touch_target);
+        let mut style = FlexDivStyle::center()
+            .with_width(CssValue::Dp(width))
+            .with_padding(0.0, pad, 0.0, pad);
+        style.min_height = CssValue::Dp(height);
+        style.min_width = CssValue::Dp(self.metrics.components().touch_target);
+        style.max_width = CssValue::Percent(100.0);
+        style.flex_shrink = 0.0;
+        let key = self.layout_key();
+        if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
+            return node;
+        }
+        let start = engine.slot_cursor();
+        let node = engine
+            .create_text_node(
+                &style,
+                ctx,
+                TextMeasure {
+                    wrap: iron_core::layout::engine::TextMeasureWrap::PLAIN,
+                    text: self.label.clone(),
+                    size_dp: label.size,
+                    weight: label.weight,
+                    line_height: label.line_height,
+                    horizontal_padding: self.icon_space(),
+                    fixed_height: height - label.line_height,
+                },
+            )
+            .unwrap_or_else(|_| engine.fallback_leaf_node());
+        self.retained.record(engine, start, node, ctx, &style, key)
+    }
+
+    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+        let bounds = self.container_rect(rect);
+        iron_core::core::widget::FocusRing::Shape {
+            rect: bounds,
+            radii: self.corner_radii_for(bounds.height).to_array(),
+        }
+    }
+
+    fn render(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        instances: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        let (container, content, outline, elevation) = self.resolve_colors(theme.scheme());
+        let bounds = self.container_rect(rect);
+        let mut primitive = shape(
+            bounds,
+            clip,
+            self.corner_radii_for(bounds.height).to_array(),
+            container,
+            outline,
+            1.0,
+        )
+        .with_elevation(elevation);
+        primitive.state_color = state_layer(content, self.state_motion.value());
+        instances.push(primitive);
+    }
+
+    fn render_text(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<TextDrawCommand>,
+    ) {
+        let (_, content, _, _) = self.resolve_colors(theme.scheme());
+        let label = self.metrics.type_style(TypeRole::LabelLarge);
+        let pad = self.padding();
+        let icon_space = self.icon_space();
+        let available = (rect.width - pad * 2.0 - icon_space).max(1.0);
+        let lines = iron_core::text::layout::wrap_lines_weighted(
+            &self.label,
+            label.size,
+            label.weight,
+            available,
+        );
+        let text_w = lines
+            .iter()
+            .map(|line| styled_text_width(line, &label))
+            .fold(0.0, f32::max);
+        let start_x = (rect.x + (rect.width - text_w - icon_space) * 0.5).max(rect.x + pad);
+        let clip = clip.intersect(rect).to_array();
+        let icons = self.icons();
+        icons.paint(
+            start_x,
+            text_w,
+            rect,
+            content.to_linear_f32_rgba(),
+            clip,
+            out,
+        );
+        let line_height = label.line_height;
+        let top = rect.y + (rect.height - lines.len() as f32 * line_height) * 0.5;
+        for (i, line) in lines.into_iter().enumerate() {
+            out.push(TextDrawCommand::styled(
+                line,
+                start_x + icons.leading_space(),
+                top + (i as f32 + 0.5) * line_height + baseline_offset(label.size),
+                &label,
+                content.to_linear_f32_rgba(),
+                clip,
+            ));
+        }
+    }
+
+    fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        // Focus, hover and press change the spring targets and the paint.
+        self.retained.mark(Dirty::PAINT);
+        if let Some(response) = self.flags.handle(event, rect, self.disabled) {
+            return response;
+        }
+        if self.disabled {
+            return EventResponse::Ignored;
+        }
+        let inside = rect.contains_point(event.client_x, event.client_y);
+        match event.kind {
+            DomEventKind::PointerUp { .. } if self.flags.pressed => {
+                self.flags.pressed = false;
+                EventResponse::Consumed
+            }
+            DomEventKind::Click if inside => {
+                self.activate();
+                EventResponse::Consumed
+            }
+            _ if is_activation_key(event) => {
+                self.activate();
+                EventResponse::Consumed
+            }
+            _ => EventResponse::Ignored,
+        }
+    }
+
+    fn is_focusable(&self) -> bool {
+        !self.disabled
+    }
+
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.state_motion.set_reduced_motion(reduced);
+        self.shape_motion.set_reduced_motion(reduced);
+    }
+
+    fn tick(&mut self, dt: f32) -> bool {
+        self.state_motion
+            .set_target(self.flags.opacity_with(self.disabled, &self.state_layers));
+        self.shape_motion.set_target(self.morph_target());
+        let state = self.state_motion.tick(dt);
+        let shape = self.shape_motion.tick(dt);
+        state || shape
+    }
+
+    fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
+        // Button with a typed state: the screen reader announces it as a toggle button.
+        Some(
+            AccessibleNode::new(self.id, AccessibilityRole::Button, rect)
+                .with_label(self.label.clone())
+                .with_toggled(self.selected)
+                .with_focusable(!self.disabled)
+                .with_focused(self.flags.focused && !self.disabled)
+                .with_disabled(self.disabled),
+        )
+    }
+}

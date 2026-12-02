@@ -1,0 +1,277 @@
+{
+  "name": "CPU-drawn charts go through the conductor; phase measured with telemetry reset and action latency",
+  "page": "charts_r9",
+  "page_state": "fresh",
+  "platforms": [
+    "desktop"
+  ],
+  "steps": [
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "observe_control",
+      "arguments": {
+        "enabled": true,
+        "reset": true,
+        "reset_telemetry": true
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Draw on GPU"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -450
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -450
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -450
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -450
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -450
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -450
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -450
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": -450
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 450
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 450
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 450
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 450
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 450
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 450
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 450
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "wheel",
+      "arguments": {
+        "x": 700,
+        "y": 450,
+        "dy": 450
+      },
+      "optional": true
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "assert_perf",
+      "arguments": {
+        "max_action_ms_p95": 250,
+        "max_frame_ms_max": 250
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Draw on GPU"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "observe_control",
+      "arguments": {
+        "enabled": false
+      }
+    },
+    {
+      "tool": "read_faults",
+      "arguments": {
+        "expect_none": true
+      }
+    }
+  ]
+}

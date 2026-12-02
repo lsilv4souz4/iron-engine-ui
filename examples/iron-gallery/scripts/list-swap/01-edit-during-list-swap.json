@@ -1,0 +1,41 @@
+{
+  "name": "Edit a cell while the whole list is replaced: with the same id the edit follows the row; without the sale, it ends without saving",
+  "page": "data_r9",
+  "platforms": [
+    "desktop"
+  ],
+  "steps": [
+    { "tool": "set_environment", "arguments": { "reduced_motion": true } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "assert", "arguments": { "label": "List replacements: 0 · Sale 3: Item 3", "label_exact": true } },
+
+    { "tool": "click", "arguments": { "role": "button", "label": "Replace the list in 3 s (same ids)" } },
+    { "tool": "wheel", "arguments": { "x": 1235, "y": 500, "dy": -350 } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "click", "arguments": { "role": "gridcell", "label": "Item 3", "label_exact": true } },
+    { "tool": "press_keys", "arguments": { "keys": "F2" } },
+    { "tool": "wait_for", "arguments": { "role": "textfield", "label": "Sale product", "timeout_ms": 1000 } },
+    { "tool": "press_keys", "arguments": { "keys": "End" } },
+    { "tool": "type_keys", "arguments": { "text": " edited" } },
+    { "tool": "wait_for", "arguments": { "label": "List replacements: 1", "timeout_ms": 6000 } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "assert", "arguments": { "role": "textfield", "label": "Sale product", "value_equals": "Item 3 edited" } },
+    { "tool": "capture_screenshot", "arguments": { "baseline": "editor-after-swap" } },
+    { "tool": "press_keys", "arguments": { "keys": "Enter" } },
+    { "tool": "wait_for", "arguments": { "label": "List replacements: 1 · Sale 3: Item 3 edited", "label_exact": true, "timeout_ms": 1000 } },
+    { "tool": "assert", "arguments": { "role": "textfield", "label": "Sale product", "state": "absent" } },
+
+    { "tool": "click", "arguments": { "role": "button", "label": "Replace the list in 3 s without sale 3" } },
+    { "tool": "click", "arguments": { "role": "gridcell", "label": "Item 3 edited", "label_exact": true } },
+    { "tool": "press_keys", "arguments": { "keys": "F2" } },
+    { "tool": "wait_for", "arguments": { "role": "textfield", "label": "Sale product", "timeout_ms": 1000 } },
+    { "tool": "press_keys", "arguments": { "keys": "End" } },
+    { "tool": "type_keys", "arguments": { "text": " again" } },
+    { "tool": "wait_for", "arguments": { "label": "List replacements: 2", "timeout_ms": 6000 } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "assert", "arguments": { "role": "textfield", "label": "Sale product", "state": "absent" } },
+    { "tool": "assert", "arguments": { "label": "List replacements: 2 · Sale 3: does not exist", "label_exact": true } },
+    { "tool": "assert", "arguments": { "label": "again", "count": 0 } },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

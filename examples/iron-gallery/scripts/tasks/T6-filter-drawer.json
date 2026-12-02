@@ -1,0 +1,66 @@
+{
+  "name": "T6: filter the drawer and open the result",
+  "page": "buttons",
+  "steps": [
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "focus",
+      "arguments": {
+        "label": "Filter pages"
+      }
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Ctrl+A"
+      }
+    },
+    {
+      "tool": "press_keys",
+      "arguments": {
+        "keys": "Backspace"
+      }
+    },
+    {
+      "tool": "type_keys",
+      "arguments": {
+        "text": "slid"
+      }
+    },
+    {
+      "tool": "wait_for_idle",
+      "arguments": {}
+    },
+    {
+      "tool": "assert",
+      "arguments": {
+        "label": "Buttons and FAB",
+        "role": "button",
+        "state": "absent"
+      }
+    },
+    {
+      "tool": "click",
+      "arguments": {
+        "label": "Sliders"
+      }
+    },
+    {
+      "tool": "wait_for",
+      "arguments": {
+        "label": "Sliders",
+        "role": "heading",
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "tool": "read_faults",
+      "arguments": {
+        "expect_none": true
+      }
+    }
+  ]
+}

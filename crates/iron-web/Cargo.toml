@@ -1,0 +1,47 @@
+[package]
+name = "iron-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Mount an Iron Engine UI declarative screen on a page's <canvas> from JavaScript: mountScreen(canvas, json, onEvent) and a session with setText/setBool/setNumber/navigate/replaceScreen/unmount"
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# The declarative JS exports (validateScreen, themeColors, themePresets,
+# declarativeSchemaVersion) of `iron-js` in this page's `.wasm`. Moved here
+# from `iron-host-web`, so the host no longer depends on a facade.
+declarative = ["dep:iron-js"]
+
+[lib]
+# cdylib: the .wasm that wasm-bindgen turns into bindings/js/pkg-web.
+# rlib: the session logic is plain Rust, tested on the desktop.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+iron-engine-ui = { version = "0.1.0", path = "../iron-engine-ui", default-features = false, features = ["native-host", "declarative", "font-geist", "font-roboto"] }
+
+# The browser glue exists only on wasm32; elsewhere the crate is the session
+# wrapper and its tests.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+iron-host-web = { version = "0.1.0", path = "../iron-host-web" }
+iron-js = { version = "0.1.0", path = "../iron-js", optional = true }
+wasm-bindgen = "=0.2.129"
+winit = "0.30.13"
+js-sys = "=0.3.106"
+web-sys = { version = "=0.3.106", features = ["HtmlCanvasElement", "console"] }
+
+# Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
+# wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"
+iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }
+# Page tests (`tests/page_*.rs`, `dom_test`): a real canvas in a real page. The
+# same crates and versions as above; only what the product does not use.
+wasm-bindgen-futures = "=0.4.79"
+web-sys = { version = "=0.3.106", features = ["Document", "Element", "HtmlElement", "Node", "Window"] }

@@ -1,0 +1,18 @@
+{
+  "name": "Typing while the demo is rebuilt every frame (stress)",
+  "page": "inputs",
+  "steps": [
+    { "tool": "focus", "arguments": { "tag": "fields.outlined.name" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "pointer", "arguments": { "tag": "fields.outlined.name" } },
+    { "tool": "press_keys", "arguments": { "keys": "Ctrl+A" } },
+    { "tool": "press_keys", "arguments": { "keys": "Backspace" } },
+    { "tool": "set_system", "arguments": { "stress_rebuild": true } },
+    { "tool": "type_keys", "arguments": { "text": "Ana Lima" }, "expect_effect": true },
+    { "tool": "wait_for_frame", "arguments": {} },
+    { "tool": "set_system", "arguments": { "stress_rebuild": false } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "assert", "arguments": { "tag": "fields.outlined.name", "value_equals": "Ana Lima", "state": "focused" } },
+    { "tool": "read_faults", "arguments": { "expect_none": true, "ignore": ["focused_subtree_rebuilt"] } }
+  ]
+}

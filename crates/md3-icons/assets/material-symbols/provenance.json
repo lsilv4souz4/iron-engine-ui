@@ -1,0 +1,44 @@
+{
+  "repository": "https://github.com/google/material-design-icons",
+  "revision": "49d4db35df873165d6bd6ba09b063c7dafbac2f4",
+  "imported": "2026-10-20",
+  "license": "Apache-2.0",
+  "assets": [
+    {
+      "file": "Outlined.ttf",
+      "url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/variablefont/MaterialSymbolsOutlined%5BFILL,GRAD,opsz,wght%5D.ttf",
+      "bytes": 10729540,
+      "sha256": "77ff1c20896afc6f1abf7d57fc408234dfd021ab050b63e0442e71d6c9f0d6b8"
+    },
+    {
+      "file": "Outlined.codepoints",
+      "url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/variablefont/MaterialSymbolsOutlined%5BFILL,GRAD,opsz,wght%5D.codepoints",
+      "bytes": 79354,
+      "sha256": "0c9dae3ed678a81549c3be046bc8045335e5f57f2cbe2287360fbf0c2cc1355f"
+    },
+    {
+      "file": "Rounded.ttf",
+      "url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/variablefont/MaterialSymbolsRounded%5BFILL,GRAD,opsz,wght%5D.ttf",
+      "bytes": 15213604,
+      "sha256": "32e4011709e055596eb8d2dd0f7cb547b47c1d40ac9ecb8fad54f7f7eac202e7"
+    },
+    {
+      "file": "Rounded.codepoints",
+      "url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/variablefont/MaterialSymbolsRounded%5BFILL,GRAD,opsz,wght%5D.codepoints",
+      "bytes": 79354,
+      "sha256": "0c9dae3ed678a81549c3be046bc8045335e5f57f2cbe2287360fbf0c2cc1355f"
+    },
+    {
+      "file": "Sharp.ttf",
+      "url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/variablefont/MaterialSymbolsSharp%5BFILL,GRAD,opsz,wght%5D.ttf",
+      "bytes": 8903572,
+      "sha256": "d0738765ddc91294f1959a6d23ceb2980947f1d1dbe810226387c9240130fa03"
+    },
+    {
+      "file": "Sharp.codepoints",
+      "url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/variablefont/MaterialSymbolsSharp%5BFILL,GRAD,opsz,wght%5D.codepoints",
+      "bytes": 79354,
+      "sha256": "0c9dae3ed678a81549c3be046bc8045335e5f57f2cbe2287360fbf0c2cc1355f"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+prim [0.0 8.0 320.0 56.0] r4.0 bg 00000000 border 322d36ff w1.0 state 00000000
+prim [0.0 100.0 320.0 56.0] r4.0 bg cabed0ff border 00000000 w0.0 state 00000000
+prim [0.0 155.0 320.0 1.0] r0.0 bg 110f13ff border 00000000 w0.0 state 00000000
+prim [0.0 192.0 320.0 56.0] r4.0 bg cabed0ff border 00000000 w0.0 state 00000000
+prim [0.0 247.0 320.0 1.0] r0.0 bg 110f13ff border 00000000 w0.0 state 00000000
+prim [0.0 264.0 400.0 56.0] r4.0 bg 00000000 border 322d36ff w1.0 state 00000000
+prim [78.5 272.0 1.0 40.0] r0.0 bg 978d9fff border 00000000 w0.0 state 00000000
+prim [311.5 272.0 1.0 40.0] r0.0 bg 978d9fff border 00000000 w0.0 state 00000000
+prim [312.0 272.0 88.0 40.0] r20.0 bg 00000000 border 00000000 w0.0 state 21174600
+text "Nome completo" @16.0,12.0 12pt 110f13ff
+text "Ana Souza" @52.0,42.4 16pt 030304ff
+text "<icon>" @12.0,24.0 24pt 110f13ff
+text "<icon>" @284.0,24.0 24pt 110f13ff
+text "Como aparece no documento" @16.0,80.0 12pt 110f13ff
+text "Price" @16.0,120.0 12pt 110f13ff
+text "R$" @16.0,142.4 16pt 110f13ff
+text "/month" @251.0,142.4 16pt 110f13ff
+text "49,90" @40.5,142.4 16pt 030304ff
+text "5/10" @278.7,172.0 12pt 110f13ff
+text "Senha" @16.0,212.0 12pt 110f13ff
+text "•••••••" @16.0,234.4 16pt 030304ff
+text "<icon>" @284.0,208.0 24pt 110f13ff
+text "Public address" @16.0,336.0 12pt 110f13ff
+text "0/30" @355.4,336.0 12pt 110f13ff
+text "https://" @12.0,306.4 16pt 110f13ff
+text "Site" @95.0,298.4 16pt 110f13ff
+text "Abrir" @340.2,295.9 14pt w500 211746ff

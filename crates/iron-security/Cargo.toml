@@ -1,0 +1,29 @@
+[package]
+name = "iron-security"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+description = "Security policy models for Iron Engine UI: profiles and presets, brute-force protection, rate limiting, idle lock and a local audit log; no widgets"
+
+[features]
+default = []
+# `WebViewPolicy::from(&WebSettings)`: the WebView policy of a profile.
+webview = ["dep:iron-webview-core"]
+
+[lints]
+workspace = true
+
+[dependencies]
+iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-core = { version = "0.1.0", path = "../iron-core" }
+iron-platform = { version = "0.1.0", path = "../iron-platform" }
+iron-webview-core = { version = "0.1.0", path = "../iron-webview-core", optional = true }
+
+# Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
+# wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"
+iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }

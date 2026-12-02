@@ -1,0 +1,29 @@
+# iron-layout against Taffy and Yoga on the same trees.
+# Standalone on purpose: the `[workspace]` table below makes this its own
+# workspace, so the repository's workspace commands never build it. Yoga is
+# C++: it is compiled from its own source (see README.md), which needs a
+# C++20 compiler and a checkout of Yoga, and neither is asked of anyone who
+# only builds or tests the engine.
+[package]
+name = "iron-layout-vs-yoga"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+iron-layout = { path = "../.." }
+taffy = "0.15.1"
+
+[features]
+# Prints the memory table instead of the times: every allocation of the
+# three engines is counted, which would disturb the times.
+memory = []
+
+[build-dependencies]
+cc = "1"
+
+[workspace]
+
+[profile.release]
+opt-level = 3

@@ -1,0 +1,1008 @@
+//! [`RouterView`]: the widget that shows the router's screens.
+
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+
+use iron_engine_ui::core::accessibility::{announce, AccessibilityRole, AccessibleLive};
+use iron_engine_ui::core::dirty::{Dirty, DirtyFlags};
+use iron_engine_ui::core::graph::Owner;
+use iron_engine_ui::core::interaction::{focused_widget_now, request_focus_after_layout};
+use iron_engine_ui::core::keyboard::{KeyChord, KeyCode};
+use iron_engine_ui::core::theme::{TextDirection, ThemeManager};
+use iron_engine_ui::core::widget::{keyed, EventResponse, FlexContainer, Widget, WidgetId};
+use iron_engine_ui::css::flexbox::{FlexDivStyle, LayoutPosition};
+use iron_engine_ui::css::values::{CssContext, CssValue};
+use iron_engine_ui::js::events::{DomEvent, DomEventKind};
+use iron_engine_ui::layout::{LayoutEngine, LayoutRect, NodeId};
+use iron_engine_ui::locale::{fill, Locale};
+use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
+use iron_engine_ui::prelude::motion::{MotionController, SpringPreset};
+use iron_engine_ui::prelude::{
+    Affine2, ButtonVariant, Md3Button, Md3Text, Md3Transform, TransformPose, TypeRole,
+};
+
+use super::{Router, Wake};
+use crate::navigator::{NavCause, NavOutcome};
+use crate::route::Routable;
+use crate::state::{Entry, EntryId};
+
+/// How far a screen travels when it slides in, in dp.
+const SLIDE_DP: f32 = 40.0;
+/// Scale a screen starts from when it fades in.
+const FADE_SCALE: f32 = 0.98;
+/// First opacity of an entering screen: nearly invisible, yet above zero,
+/// because a fully transparent transform ignores the pointer.
+const ENTRY_OPACITY: f32 = 0.02;
+
+type ScreenFn<R> = Box<dyn Fn(&R) -> Box<dyn Widget>>;
+type UpdateFn<R> = Box<dyn Fn(&R, &mut dyn Widget)>;
+type TitleFn<R> = Box<dyn Fn(&R) -> String>;
+type NotFoundFn = Box<dyn Fn(&str) -> Box<dyn Widget>>;
+
+/// One mounted entry.
+struct Mounted {
+    entry: EntryId,
+    /// The widget while the entry is hidden (off the tree, alive); `None`
+    /// while it is in the stage.
+    parked: Option<Box<dyn Widget>>,
+    /// In the stage inside a transform of the view (motion or modal layer).
+    wrapped: bool,
+    /// Owner of the entry motion's signal; replaced by the next one.
+    motion: Option<Owner>,
+    /// Owner of what the screen created, child of the view's owner;
+    /// provides the entry's route and id. Disposed with the entry.
+    scope: Owner,
+    screen_id: WidgetId,
+    /// When it was last shown, for the hidden budget.
+    shown_at: u64,
+    /// The widget of this screen that had focus when a navigation
+    /// hid it; the way back gives focus to it again.
+    focus_origin: Option<WidgetId>,
+}
+
+/// Shows the screens of a [`Router`].
+///
+/// `screen` builds the widget of a route once per entry, inside
+/// `keyed((view key, entry id))`: an entry the timeline brings back gets
+/// the same widget ids, so focus and named state find it again. The view
+/// then applies every [`NavDiff`](crate::NavDiff):
+///
+/// * `created` entries are mounted; `removed` ones are unmounted (dropped);
+/// * `hidden` entries stay alive off the tree (at most
+///   [`RouterView::with_hidden_limit`] of them, the least recently shown go
+///   first and are built again when they show);
+/// * `shown` entries are put in the tree, bottom first (the stack top,
+///   then the modals, which cover it);
+/// * `updated` entries keep their screen and go to
+///   [`RouterView::with_update`] (without it, the screen is built again).
+///
+/// With [`RouterView::with_motion`], a screen that appears enters with a
+/// motion chosen by the cause: push and present from the end edge, pop,
+/// dismiss and back in the timeline from the start edge (mirrored right to
+/// left), tab switches, replacements and resets fade. Under reduced motion
+/// only the opacity moves. The first screen opens still.
+///
+/// Each entry has its own [`Owner`], a child of [`RouterView::owner`]: the
+/// screen is built inside it, so signals and effects the screen creates go
+/// with the entry, and screen code finds the entry's route (`R`) and
+/// [`EntryId`] with [`use_context`](iron_engine_ui::core::graph::use_context),
+/// as well as any value given to [`RouterView::with_context`].
+///
+/// The system back runs after the modals inside the screens:
+/// `predictive_back(Some(_))` starts [`crate::Navigator::begin_back`]
+/// `None` cancels it, and
+/// `dismiss_active_modal` commits it (or runs the back). Alt+Left and
+/// Alt+Right walk the timeline, and so do the browser Back and Forward
+/// keys, which the desktop host also sends for the side mouse buttons. Commands from other threads wake the host
+/// and run in `layout`; at rest the view does nothing.
+pub struct RouterView<R: Routable, Ctx: 'static = ()> {
+    router: Router<R, Ctx>,
+    /// Parent of the entries' owners; holds the view-wide context.
+    owner: Owner,
+    screen: ScreenFn<R>,
+    on_update: Option<UpdateFn<R>>,
+    /// The title of a screen, announced when it comes up.
+    title: Option<TitleFn<R>>,
+    /// The app's own "page not found"; the library's by default.
+    not_found_page: Option<NotFoundFn>,
+    /// The address and locale of the "page not found" the stage shows now.
+    not_found_shown: Option<(String, Locale)>,
+    /// The stage's frames while the "page not found" takes their place.
+    suspended: Vec<Box<dyn Widget>>,
+    locale: Locale,
+    stage: FlexContainer,
+    /// The entries in the stage, in its order.
+    visible: Vec<EntryId>,
+    mounted: Vec<Mounted>,
+    key: u64,
+    motion: bool,
+    reduced: bool,
+    rtl: bool,
+    keep_hidden: usize,
+    gesture: bool,
+    started: bool,
+    wake: Option<Wake>,
+    shows: u64,
+}
+
+impl<R: Routable, Ctx: 'static> std::fmt::Debug for RouterView<R, Ctx> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RouterView")
+            .field("visible", &self.visible)
+            .field("mounted", &self.mounted.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// A spring that runs once from 0 to 1 (reduced motion is handled by the
+/// transform's player).
+fn entry_motion() -> MotionController {
+    let motion = MotionController::default();
+    motion.set_spring(SpringPreset::FastEffects);
+    motion.set_target(1.0);
+    motion
+}
+
+/// The pose a screen enters from, and the pivot, for a change.
+fn entry_pose(cause: NavCause, back: bool, rtl: bool, reduced: bool) -> Option<TransformPose> {
+    let slide = |from_end: bool| {
+        let end = if rtl { -SLIDE_DP } else { SLIDE_DP };
+        TransformPose {
+            translation: [if from_end { end } else { -end }, 0.0],
+            opacity: ENTRY_OPACITY,
+            ..Default::default()
+        }
+    };
+    let pose = match cause {
+        NavCause::Update => return None,
+        _ if reduced => TransformPose {
+            opacity: ENTRY_OPACITY,
+            ..Default::default()
+        },
+        NavCause::Push | NavCause::Present => slide(true),
+        NavCause::Pop | NavCause::Dismiss => slide(false),
+        NavCause::Traverse => slide(!back),
+        NavCause::SwitchTab | NavCause::Replace | NavCause::Reset | NavCause::Restore => {
+            TransformPose {
+                scale: [FADE_SCALE, FADE_SCALE],
+                opacity: ENTRY_OPACITY,
+                ..Default::default()
+            }
+        }
+    };
+    Some(pose)
+}
+
+fn frame_style(modal: bool) -> FlexDivStyle {
+    let mut style = FlexDivStyle::col().with_width(CssValue::Percent(100.0));
+    style.flex_shrink = 0.0;
+    if modal {
+        style = style.with_position(LayoutPosition::Absolute).with_inset(
+            CssValue::Dp(0.0),
+            CssValue::Dp(0.0),
+            CssValue::Dp(0.0),
+            CssValue::Dp(0.0),
+        );
+    } else {
+        style.flex_grow = 1.0;
+    }
+    style
+}
+
+/// The screen inside a frame of the view.
+fn screen_in(frame: &mut Box<dyn Widget>, wrapped: bool) -> Option<&mut Box<dyn Widget>> {
+    if wrapped {
+        frame.children_mut().first_mut()
+    } else {
+        Some(frame)
+    }
+}
+
+/// Takes the screen out of a wrapper of the view.
+fn unwrap_frame(mut frame: Box<dyn Widget>) -> Box<dyn Widget> {
+    match frame.children_mut().first_mut() {
+        Some(slot) => std::mem::replace(slot, Box::new(FlexContainer::col())),
+        None => frame,
+    }
+}
+
+/// The library's "page not found": a title, a sentence with the address and
+/// a button that ends it ([`Router::dismiss_not_found`]), in `locale`; and
+/// the title, which the screen reader hears.
+fn default_not_found<R: Routable, Ctx: 'static>(
+    address: &str,
+    locale: Locale,
+    router: &Router<R, Ctx>,
+) -> (Box<dyn Widget>, Option<String>) {
+    let strings = iron_engine_ui::locale::UiStrings::of(locale);
+    let mut page = FlexContainer::col();
+    page.style = frame_style(false).with_gap(12.0).with_padding_all(24.0);
+    page.add_child(Md3Text::new(strings.route_not_found_title).with_role(TypeRole::HeadlineSmall));
+    page.add_child(Md3Text::new(fill(strings.route_not_found_body, &[address])));
+    let router = router.clone();
+    page.add_child(
+        Md3Button::new(strings.route_not_found_action, ButtonVariant::Tonal).with_on_click(
+            move || {
+                router.dismiss_not_found();
+            },
+        ),
+    );
+    (
+        Box::new(page),
+        Some(strings.route_not_found_title.to_owned()),
+    )
+}
+
+/// Whether `widget` is `id` or holds it.
+fn holds(widget: &dyn Widget, id: WidgetId) -> bool {
+    widget.id() == id
+        || widget
+            .children()
+            .iter()
+            .any(|child| holds(child.as_ref(), id))
+}
+
+/// The first widget of `widget`'s subtree that takes keyboard focus.
+fn first_focusable(widget: &dyn Widget) -> Option<WidgetId> {
+    if widget.is_focusable() {
+        return Some(widget.id());
+    }
+    widget
+        .children()
+        .iter()
+        .find_map(|child| first_focusable(child.as_ref()))
+}
+
+/// The label of the first heading of `widget`'s subtree.
+fn first_heading(widget: &dyn Widget) -> Option<String> {
+    let own = widget
+        .accessibility_node(LayoutRect::default())
+        .filter(|node| node.role == AccessibilityRole::Heading)
+        .and_then(|node| node.label)
+        .filter(|label| !label.trim().is_empty());
+    own.or_else(|| {
+        widget
+            .children()
+            .iter()
+            .find_map(|child| first_heading(child.as_ref()))
+    })
+}
+
+impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
+    /// How many hidden screens a view keeps alive unless
+    /// [`RouterView::with_hidden_limit`] says otherwise.
+    ///
+    /// Measured (`tests/ui_memory.rs`, resident memory on Windows): a hidden
+    /// screen costs about 4.7 KiB per widget: 50 KiB for 6 widgets, 165 KiB
+    /// for 30, 570 KiB for 120. Unlimited, 50 pushed screens hold 8 MiB of
+    /// the typical one and 1000 hold 160 MiB. 16 covers the five tabs of a
+    /// bottom bar and about ten screens stacked on them, and bounds the
+    /// hidden screens to 2.6 MiB of the typical screen and 9 MiB of a heavy
+    /// one. Past it the oldest are built again when they show.
+    pub const DEFAULT_HIDDEN_LIMIT: usize = 16;
+
+    /// A view of `router` whose screens `screen` builds.
+    pub fn new(router: Router<R, Ctx>, screen: impl Fn(&R) -> Box<dyn Widget> + 'static) -> Self {
+        let mut stage = FlexContainer::col();
+        stage.style = FlexDivStyle::col()
+            .with_width(CssValue::Percent(100.0))
+            .with_position(LayoutPosition::Relative);
+        stage.style.flex_shrink = 0.0;
+        stage.style.flex_grow = 1.0;
+        let mut view = Self {
+            router,
+            owner: Owner::new(),
+            screen: Box::new(screen),
+            on_update: None,
+            title: None,
+            not_found_page: None,
+            not_found_shown: None,
+            suspended: Vec::new(),
+            locale: Locale::default(),
+            stage,
+            visible: Vec::new(),
+            mounted: Vec::new(),
+            key: 0,
+            motion: false,
+            reduced: false,
+            rtl: false,
+            keep_hidden: Self::DEFAULT_HIDDEN_LIMIT,
+            gesture: false,
+            started: false,
+            wake: None,
+            shows: 0,
+        };
+        view.key = Self::hash_key(&"iron-router");
+        view
+    }
+
+    fn hash_key(key: &impl Hash) -> u64 {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        key.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// Called when an entry keeps its screen but changes route
+    /// ([`NavAction::Update`](crate::NavAction::Update), or the timeline):
+    /// the screen follows the new route. Without it the screen is built
+    /// again.
+    pub fn with_update(mut self, update: impl Fn(&R, &mut dyn Widget) + 'static) -> Self {
+        self.on_update = Some(Box::new(update));
+        self
+    }
+
+    /// The title of the screen of a route: the screen reader hears
+    /// it when the screen comes up after a navigation. Without it the title
+    /// is the page title the router writes to the browser history
+    /// ([`crate::web::BrowserRouting::with_title`]) and, failing that, the
+    /// first heading of the screen; a screen with none is not announced.
+    pub fn with_title(mut self, title: impl Fn(&R) -> String + 'static) -> Self {
+        self.title = Some(Box::new(title));
+        self
+    }
+
+    /// The page shown in place of the screens when the page address matches
+    /// no route ([`Router::not_found`]): `page` gets the address as
+    /// the browser has it and builds the widget. The app's page leaves with
+    /// [`Router::dismiss_not_found`] or any navigation. Without it the view
+    /// shows the library's own page: a title, one sentence with the address
+    /// and a button to the app's start, in the locale of the layout context.
+    pub fn with_not_found(mut self, page: impl Fn(&str) -> Box<dyn Widget> + 'static) -> Self {
+        self.not_found_page = Some(Box::new(page));
+        self
+    }
+
+    /// Screens that appear enter with motion (off by default).
+    pub fn with_motion(mut self, motion: bool) -> Self {
+        self.motion = motion;
+        self
+    }
+
+    /// [`RouterView::with_motion`] on a mounted view.
+    pub fn set_motion(&mut self, motion: bool) {
+        self.motion = motion;
+    }
+
+    /// How many hidden screens stay alive ([`RouterView::DEFAULT_HIDDEN_LIMIT`]
+    /// by default; `usize::MAX` for no limit). Beyond it, the least recently
+    /// shown are dropped and built again when they show.
+    pub fn with_hidden_limit(mut self, count: usize) -> Self {
+        self.keep_hidden = count;
+        self
+    }
+
+    /// Provides `value` to every screen of the view: screen code
+    /// reads it with `use_context`. A value of the same type replaces the
+    /// previous one.
+    pub fn with_context<T: 'static>(self, value: T) -> Self {
+        self.owner.provide(value);
+        self
+    }
+
+    /// The owner the entries' owners descend from, to provide context after
+    /// the view is built or to own state shared by its screens.
+    pub fn owner(&self) -> &Owner {
+        &self.owner
+    }
+
+    /// The key of the `keyed` scope of the screens (default
+    /// `"iron-router"`). Two views in one window need different keys.
+    pub fn with_key(mut self, key: impl Hash) -> Self {
+        self.key = Self::hash_key(&key);
+        self
+    }
+
+    /// The router this view shows.
+    pub fn router(&self) -> &Router<R, Ctx> {
+        &self.router
+    }
+
+    /// Entries in the tree, bottom first.
+    pub fn visible_entries(&self) -> &[EntryId] {
+        &self.visible
+    }
+
+    /// Entries with a screen, in the tree or hidden.
+    pub fn mounted_count(&self) -> usize {
+        self.mounted.len()
+    }
+
+    /// The widget id of an entry's screen, while it is mounted.
+    pub fn screen_id(&self, entry: EntryId) -> Option<WidgetId> {
+        self.mounted
+            .iter()
+            .find(|m| m.entry == entry)
+            .map(|m| m.screen_id)
+    }
+
+    /// The screen of a mounted entry, in the tree or hidden.
+    pub fn screen_mut(&mut self, entry: EntryId) -> Option<&mut (dyn Widget + 'static)> {
+        let mounted = self.mounted.iter_mut().find(|m| m.entry == entry)?;
+        let wrapped = mounted.wrapped;
+        let frame = match mounted.parked.as_mut() {
+            Some(frame) => frame,
+            None => {
+                let index = self.visible.iter().position(|id| *id == entry)?;
+                let frames = if self.not_found_shown.is_some() {
+                    &mut self.suspended
+                } else {
+                    &mut self.stage.children
+                };
+                frames.get_mut(index)?
+            }
+        };
+        screen_in(frame, wrapped).map(|screen| screen.as_mut())
+    }
+
+    /// The screen on top (the top modal, else the top of the active
+    /// stack), after [`RouterView::sync`].
+    pub fn top_screen_mut(&mut self) -> Option<&mut (dyn Widget + 'static)> {
+        let top = *self.visible.last()?;
+        self.screen_mut(top)
+    }
+
+    /// The screen of an entry: an embedded web page, or the app's.
+    fn build(&self, entry: &Entry<R>) -> Box<dyn Widget> {
+        let screen = &self.screen;
+        let router = &self.router;
+        keyed((self.key, entry.id().get()), || {
+            #[cfg(feature = "webview")]
+            if let Some(page) = router.embed(entry) {
+                return page;
+            }
+            let _ = router;
+            screen(entry.route())
+        })
+    }
+
+    /// A fresh owner for `entry`, providing its route and id.
+    fn entry_scope(&self, entry: &Entry<R>) -> Owner {
+        let scope = self.owner.child();
+        scope.provide(entry.route().clone());
+        scope.provide(entry.id());
+        scope
+    }
+
+    fn mount(&mut self, entry: &Entry<R>) {
+        let scope = self.entry_scope(entry);
+        let mut widget = scope.run(|| self.build(entry));
+        if let Some(wake) = &self.wake {
+            widget.set_wakeup_notifier(wake.clone());
+        }
+        if self.reduced {
+            widget.set_reduced_motion(true);
+        }
+        self.mounted.push(Mounted {
+            entry: entry.id(),
+            screen_id: widget.id(),
+            parked: Some(widget),
+            wrapped: false,
+            motion: None,
+            scope,
+            shown_at: 0,
+            focus_origin: None,
+        });
+    }
+
+    fn unmount(&mut self, entry: EntryId) {
+        if let Some(index) = self.visible.iter().position(|id| *id == entry) {
+            self.visible.remove(index);
+            if index < self.stage.children.len() {
+                self.stage.children.remove(index);
+            }
+        }
+        self.mounted.retain(|m| m.entry != entry);
+    }
+
+    fn clear(&mut self) {
+        self.stage.children.clear();
+        self.visible.clear();
+        self.mounted.clear();
+    }
+
+    fn update_screen(&mut self, entry: &Entry<R>) {
+        if let Some(mounted) = self.mounted.iter().find(|m| m.entry == entry.id()) {
+            mounted.scope.provide(entry.route().clone());
+        }
+        if let Some(update) = self.on_update.take() {
+            if let Some(screen) = self.screen_mut(entry.id()) {
+                update(entry.route(), screen);
+            }
+            self.on_update = Some(update);
+            return;
+        }
+        // Built again: what the old screen created goes first.
+        let built = match self.mounted.iter().find(|m| m.entry == entry.id()) {
+            Some(mounted) => {
+                mounted.scope.clear();
+                mounted.scope.provide(entry.route().clone());
+                mounted.scope.provide(entry.id());
+                mounted.scope.run(|| self.build(entry))
+            }
+            None => self.build(entry),
+        };
+        let id = built.id();
+        let Some(mounted) = self.mounted.iter_mut().find(|m| m.entry == entry.id()) else {
+            return;
+        };
+        mounted.screen_id = id;
+        let wrapped = mounted.wrapped;
+        let frames = if self.not_found_shown.is_some() {
+            &mut self.suspended
+        } else {
+            &mut self.stage.children
+        };
+        let frame = match mounted.parked.as_mut() {
+            Some(frame) => Some(frame),
+            None => self
+                .visible
+                .iter()
+                .position(|known| *known == entry.id())
+                .and_then(|index| frames.get_mut(index)),
+        };
+        if let Some(slot) = frame.and_then(|frame| screen_in(frame, wrapped)) {
+            *slot = built;
+        }
+    }
+
+    /// Wraps `screen` in a transform of the view: positioned for a modal,
+    /// and with the entry motion of `pose`.
+    fn wrap(
+        &self,
+        screen: Box<dyn Widget>,
+        pose: Option<TransformPose>,
+        fade: bool,
+        modal: bool,
+    ) -> (Box<dyn Widget>, Option<Owner>) {
+        let mut frame = Md3Transform::new(Affine2::IDENTITY, FlexContainer::col())
+            .with_style(frame_style(modal));
+        if let Some(slot) = frame.children_mut().first_mut() {
+            *slot = screen;
+        }
+        let mut owner = None;
+        if let Some(from) = pose {
+            let motion = Owner::new();
+            let controller = motion.run(entry_motion);
+            frame = frame
+                .with_pivot(if fade { [0.5, 0.0] } else { [0.0, 0.0] })
+                .with_motion(controller, from, TransformPose::default());
+            owner = Some(motion);
+        }
+        if let Some(wake) = &self.wake {
+            frame.set_wakeup_notifier(wake.clone());
+        }
+        if self.reduced {
+            frame.set_reduced_motion(true);
+        }
+        (Box::new(frame), owner)
+    }
+
+    /// Applies what the router changed since the last call: drains the
+    /// handle, then mounts, unmounts, hides and shows. `layout` calls it;
+    /// an app that fills screens before its layout calls it first.
+    pub fn sync(&mut self) {
+        self.router.drain();
+        let (changes, mut rebuild) = self.router.take_changes();
+        if !self.started {
+            rebuild = true;
+        }
+        if changes.is_empty() && !rebuild {
+            self.sync_not_found();
+            return;
+        }
+        // The screens go back to the stage before they change.
+        self.end_not_found();
+        // Where focus is, before the change hides or drops it.
+        let was_started = self.started;
+        let old_top = self.visible.last().copied();
+        self.remember_focus(old_top);
+        let animate = self.motion && self.started;
+        if rebuild {
+            self.clear();
+        }
+        let mut fresh: Vec<EntryId> = Vec::new();
+        let mut transition: Option<(NavCause, bool)> = None;
+        for change in changes {
+            if change.rebuild {
+                self.clear();
+                fresh.clear();
+            }
+            for entry in &change.diff.removed {
+                self.unmount(entry.id());
+            }
+            for entry in &change.diff.created {
+                if self.screen_id(entry.id()).is_none() {
+                    self.mount(entry);
+                    fresh.push(entry.id());
+                }
+            }
+            for entry in &change.diff.updated {
+                if self.screen_id(entry.id()).is_some() && !fresh.contains(&entry.id()) {
+                    self.update_screen(entry);
+                }
+            }
+            transition = Some((change.diff.cause, change.back));
+        }
+        let Some((visible, live, modals)) = self.router.read(|nav| {
+            let state = nav.state();
+            let visible: Vec<Entry<R>> = state.visible().into_iter().cloned().collect();
+            let live: Vec<EntryId> = state.entries().map(Entry::id).collect();
+            let modals: Vec<EntryId> = state.modals().iter().map(Entry::id).collect();
+            (visible, live, modals)
+        }) else {
+            return;
+        };
+        // Whatever the state no longer has goes (a missed diff, a restore).
+        let gone: Vec<EntryId> = self
+            .mounted
+            .iter()
+            .map(|m| m.entry)
+            .filter(|id| !live.contains(id))
+            .collect();
+        for id in gone {
+            self.unmount(id);
+        }
+        // The stage goes back to the mounted list, then is laid out again in
+        // the order of the state.
+        let before = std::mem::take(&mut self.visible);
+        let frames: Vec<Box<dyn Widget>> = std::mem::take(&mut self.stage.children);
+        for (id, frame) in before.iter().zip(frames) {
+            if let Some(mounted) = self.mounted.iter_mut().find(|m| m.entry == *id) {
+                mounted.parked = Some(frame);
+            }
+        }
+        for entry in &visible {
+            if self.screen_id(entry.id()).is_none() {
+                self.mount(entry);
+            }
+            let newly = !before.contains(&entry.id());
+            let modal = modals.contains(&entry.id());
+            let pose = match transition {
+                Some((cause, back)) if animate && newly => {
+                    entry_pose(cause, back, self.rtl, self.reduced)
+                }
+                _ => None,
+            };
+            let fade = matches!(
+                transition,
+                Some((
+                    NavCause::SwitchTab | NavCause::Replace | NavCause::Reset | NavCause::Restore,
+                    _
+                ))
+            ) && !self.reduced;
+            let Some(index) = self.mounted.iter().position(|m| m.entry == entry.id()) else {
+                continue;
+            };
+            let (frame, wrapped) = {
+                let Some(mounted) = self.mounted.get_mut(index) else {
+                    continue;
+                };
+                let Some(frame) = mounted.parked.take() else {
+                    continue;
+                };
+                (frame, mounted.wrapped)
+            };
+            let frame = if newly || (modal && !wrapped) {
+                let screen = if wrapped { unwrap_frame(frame) } else { frame };
+                if pose.is_some() || modal {
+                    let (frame, owner) = self.wrap(screen, pose, fade, modal);
+                    if let Some(mounted) = self.mounted.get_mut(index) {
+                        mounted.wrapped = true;
+                        if owner.is_some() {
+                            mounted.motion = owner;
+                        }
+                    }
+                    frame
+                } else {
+                    if let Some(mounted) = self.mounted.get_mut(index) {
+                        mounted.wrapped = false;
+                        mounted.motion = None;
+                    }
+                    screen
+                }
+            } else {
+                frame
+            };
+            if newly {
+                self.shows += 1;
+                if let Some(mounted) = self.mounted.get_mut(index) {
+                    mounted.shown_at = self.shows;
+                }
+            }
+            self.stage.children.push(frame);
+            self.visible.push(entry.id());
+        }
+        // Hidden entries wait bare, without the view's transform.
+        for mounted in &mut self.mounted {
+            if mounted.wrapped {
+                if let Some(frame) = mounted.parked.take() {
+                    mounted.parked = Some(unwrap_frame(frame));
+                    mounted.wrapped = false;
+                    mounted.motion = None;
+                }
+            }
+        }
+        self.evict();
+        // A screen that comes up gets the focus and its title is
+        // read. The first screen of the view does neither: a launch does
+        // not steal the focus.
+        let new_top = self.visible.last().copied();
+        if was_started && new_top != old_top {
+            if let (Some(entry), Some(top)) = (new_top, visible.last()) {
+                self.arrive(entry, top.route());
+            }
+        }
+        self.started = true;
+        self.gesture = false;
+        self.stage.mark_dirty(Dirty::ALL);
+        self.sync_not_found();
+    }
+
+    /// The screens give way to the "page not found" while the
+    /// router has an address no route reads, and come back after it.
+    fn sync_not_found(&mut self) {
+        let missing = self.router.not_found();
+        let shown = self.not_found_shown.as_ref();
+        let wanted = missing.as_ref().map(|address| (address, self.locale));
+        if shown.map(|(address, locale)| (address, *locale)) == wanted {
+            return;
+        }
+        self.end_not_found();
+        let Some(address) = missing else {
+            return;
+        };
+        let (page, heading) = match &self.not_found_page {
+            Some(page) => {
+                let page = page(&address);
+                let heading = first_heading(&*page);
+                (page, heading)
+            }
+            None => default_not_found(&address, self.locale, &self.router),
+        };
+        let focus = first_focusable(&*page);
+        self.suspended = std::mem::take(&mut self.stage.children);
+        self.stage.children.push(page);
+        self.not_found_shown = Some((address, self.locale));
+        self.stage.mark_dirty(Dirty::ALL);
+        if let Some(focus) = focus {
+            request_focus_after_layout(focus);
+        }
+        if let Some(heading) = heading {
+            announce(heading, AccessibleLive::Polite);
+        }
+    }
+
+    /// Puts the screens back in the stage, in the place of the page.
+    fn end_not_found(&mut self) {
+        if self.not_found_shown.take().is_some() {
+            self.stage.children = std::mem::take(&mut self.suspended);
+            self.stage.mark_dirty(Dirty::ALL);
+        }
+    }
+
+    /// Keeps the widget of the screen on top that has focus, for the way
+    /// back.
+    fn remember_focus(&mut self, top: Option<EntryId>) {
+        let (Some(top), Some(focus)) = (top, focused_widget_now()) else {
+            return;
+        };
+        let inside = self
+            .screen_mut(top)
+            .is_some_and(|screen| holds(&*screen, focus));
+        if inside {
+            if let Some(mounted) = self.mounted.iter_mut().find(|m| m.entry == top) {
+                mounted.focus_origin = Some(focus);
+            }
+        }
+    }
+
+    /// The screen of `entry` (showing `route`) came up after a navigation:
+    /// focus goes to where it was on the way back, else to the first
+    /// focusable widget, and the title is announced politely.
+    fn arrive(&mut self, entry: EntryId, route: &R) {
+        let origin = self
+            .mounted
+            .iter_mut()
+            .find(|m| m.entry == entry)
+            .and_then(|m| m.focus_origin.take());
+        let Some(screen) = self.screen_mut(entry) else {
+            return;
+        };
+        let target = origin
+            .filter(|id| holds(&*screen, *id))
+            .or_else(|| first_focusable(&*screen));
+        let heading = first_heading(&*screen);
+        if let Some(target) = target {
+            request_focus_after_layout(target);
+        }
+        let title = match &self.title {
+            Some(title) => Some(title(route)),
+            None => self.router.title_of(route).or(heading),
+        };
+        if let Some(title) = title {
+            announce(title, AccessibleLive::Polite);
+        }
+    }
+
+    /// Drops the least recently shown hidden screens beyond the budget.
+    fn evict(&mut self) {
+        let mut hidden: Vec<(u64, EntryId)> = self
+            .mounted
+            .iter()
+            .filter(|m| m.parked.is_some())
+            .map(|m| (m.shown_at, m.entry))
+            .collect();
+        if hidden.len() <= self.keep_hidden {
+            return;
+        }
+        hidden.sort_unstable();
+        let extra = hidden.len() - self.keep_hidden;
+        for (_, entry) in hidden.into_iter().take(extra) {
+            self.unmount(entry);
+        }
+    }
+
+    /// Runs `outcome` and says whether the view took the input.
+    fn took(outcome: &NavOutcome<R>) -> bool {
+        matches!(
+            outcome,
+            NavOutcome::Changed(_)
+                | NavOutcome::Pending(_)
+                | NavOutcome::Blocked { .. }
+                | NavOutcome::RedirectLoop { .. }
+        )
+    }
+}
+
+impl<R: Routable, Ctx: 'static> Widget for RouterView<R, Ctx> {
+    fn dirty_flags(&self) -> Option<&DirtyFlags> {
+        self.stage.dirty_flags()
+    }
+    fn retained_layout(&self) -> bool {
+        self.stage.retained_layout()
+    }
+    /// Not clean while the router has changes or commands for the view.
+    fn layout_clean(&self) -> bool {
+        self.stage.layout_clean() && !self.router.has_work()
+    }
+    fn tick_idle(&self) -> bool {
+        self.stage.tick_idle()
+    }
+    fn id(&self) -> WidgetId {
+        self.stage.id()
+    }
+    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.rtl = ctx.direction == TextDirection::Rtl;
+        self.locale = ctx.locale;
+        if let Some(reduced) = engine.reduced_motion {
+            self.reduced = reduced;
+        }
+        self.sync();
+        self.stage.layout(engine, ctx)
+    }
+    fn render(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        self.stage.render(rect, clip, theme, out);
+    }
+    fn children(&self) -> &[Box<dyn Widget>] {
+        self.stage.children()
+    }
+    fn children_mut(&mut self) -> &mut [Box<dyn Widget>] {
+        self.stage.children_mut()
+    }
+    fn handle_event(&mut self, _: &DomEvent, _: LayoutRect) -> EventResponse {
+        EventResponse::Ignored
+    }
+    fn set_wakeup_notifier(&mut self, wake: Wake) {
+        self.router.set_waker(wake.clone());
+        for mounted in &mut self.mounted {
+            if let Some(frame) = mounted.parked.as_mut() {
+                frame.set_wakeup_notifier(wake.clone());
+            }
+        }
+        self.stage.set_wakeup_notifier(wake.clone());
+        self.wake = Some(wake);
+    }
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.reduced = reduced;
+        for mounted in &mut self.mounted {
+            if let Some(frame) = mounted.parked.as_mut() {
+                frame.set_reduced_motion(reduced);
+            }
+        }
+        self.stage.set_reduced_motion(reduced);
+    }
+    /// Modals inside the screens first; then an embedded page with its own
+    /// history; then the router's back gesture.
+    fn predictive_back(&mut self, progress: Option<f32>) -> bool {
+        if self.stage.predictive_back(progress) {
+            return true;
+        }
+        #[cfg(feature = "webview")]
+        if progress.is_some() && !self.gesture && self.router.page_can_go_back() {
+            return true;
+        }
+        match progress {
+            Some(_) if self.gesture => true,
+            Some(_) => {
+                self.gesture = self.router.begin_back().is_some();
+                self.gesture
+            }
+            None if self.gesture => {
+                self.gesture = false;
+                self.router.cancel();
+                true
+            }
+            None => false,
+        }
+    }
+    /// Modals inside the screens first; then the gesture commits, or the
+    /// router goes back. `false` when back would leave the app.
+    fn dismiss_active_modal(&mut self) -> bool {
+        if self.stage.dismiss_active_modal() {
+            return true;
+        }
+        // An embedded page goes back in its own history first.
+        #[cfg(feature = "webview")]
+        if self.router.page_back() {
+            if std::mem::take(&mut self.gesture) {
+                self.router.cancel();
+            }
+            return true;
+        }
+        let outcome = if std::mem::take(&mut self.gesture) {
+            self.router.commit()
+        } else {
+            self.router.back()
+        };
+        Self::took(&outcome)
+    }
+    /// The screens first; then Alt+Left and Alt+Right walk the timeline.
+    fn handle_global_shortcut(
+        &mut self,
+        event: &DomEvent,
+        boxes: &HashMap<WidgetId, LayoutRect>,
+    ) -> EventResponse {
+        let response = self.stage.handle_global_shortcut(event, boxes);
+        if response != EventResponse::Ignored {
+            return response;
+        }
+        // The browser Back and Forward keys, which the desktop host
+        // also sends for the side mouse buttons, walk it the same way.
+        let browser = match event.kind {
+            DomEventKind::KeyDown { key_code, .. } => KeyCode::from_vk(key_code),
+            _ => None,
+        };
+        // An embedded page on top moves in its own history first;
+        // then it took the key.
+        let outcome = if KeyChord::new(KeyCode::ArrowLeft).alt().matches(event)
+            || browser == Some(KeyCode::BrowserBack)
+        {
+            #[cfg(feature = "webview")]
+            if self.router.page_back() {
+                return EventResponse::Handled;
+            }
+            self.router.history_back()
+        } else if KeyChord::new(KeyCode::ArrowRight).alt().matches(event)
+            || browser == Some(KeyCode::BrowserForward)
+        {
+            #[cfg(feature = "webview")]
+            if self.router.page_forward() {
+                return EventResponse::Handled;
+            }
+            self.router.history_forward()
+        } else {
+            return EventResponse::Ignored;
+        };
+        if Self::took(&outcome) {
+            EventResponse::Handled
+        } else {
+            EventResponse::Ignored
+        }
+    }
+}

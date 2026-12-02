@@ -1,0 +1,42 @@
+[package]
+name = "iron-platform-detect"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "platform::detect(): the single place that picks the platform implementation (Windows, macOS, Linux, Android, iOS, web or honest stubs)"
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+iron-platform = { version = "0.1.0", path = "../iron-platform" }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+iron-platform-windows = { version = "0.1.0", path = "../iron-platform-windows" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The Unix socket single-instance channel lives in iron-platform-unix.
+iron-platform-macos = { version = "0.1.0", path = "../iron-platform-macos" }
+iron-platform-unix = { version = "0.1.0", path = "../iron-platform-unix" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+iron-platform-linux = { version = "0.1.0", path = "../iron-platform-linux" }
+iron-platform-unix = { version = "0.1.0", path = "../iron-platform-unix" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+iron-platform-android = { version = "0.1.0", path = "../iron-platform-android" }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+iron-platform-ios = { version = "0.1.0", path = "../iron-platform-ios" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+iron-platform-web = { version = "0.1.0", path = "../iron-platform-web" }
+
+# Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
+# wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"
+iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }

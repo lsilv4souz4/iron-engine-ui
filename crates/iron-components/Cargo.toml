@@ -1,0 +1,54 @@
+[package]
+name = "iron-components"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+description = "Material Design 3 widgets, platform services and (optional) docking UI for Iron Engine UI; no GPU, window or wgpu/winit dependency"
+
+[lints]
+workspace = true
+
+[features]
+default = ["docking", "persistence-fs", "components-data", "components-media"]
+# Data widgets: data grid and its model, paginator,
+# tree view, treegrid, virtual list/grid. Off = those modules are not built.
+components-data = ["iron-controls/components-data", "iron-components-data/components-data"]
+# Media widgets (carousel). `image` stays built: `Md3Avatar` embeds `Md3Image`.
+components-media = []
+# Docking UI (workspace view, tab groups, split view, native drag, workspace
+# persistence over the serde snapshot of `iron_core::docking`): everything under
+# `iron_components::docking`. The widgets never depend on it. Implies the
+# `docking-persistence` feature of `iron-core` (the model/serde half of persistence).
+docking = ["iron-components-data/docking-ui", "iron-core/docking-persistence"]
+# Adds `FileWorkspaceStorage`, the only part of docking persistence that
+# touches the file system (`std::fs`, user-data directory).
+persistence-fs = ["docking", "iron-components-data/persistence-fs"]
+# PNG/BMP sources of `Md3Image`; raw RGBA and textures need no feature.
+image-png = ["iron-core/image-png", "iron-controls/image-png"]
+# Security policies (`iron_components::security`): profiles, brute-force
+# protection, rate limiter, idle lock, sensitive fields, audit log. Off by default.
+security = ["dep:iron-security"]
+# Runtime inspector (`iron_components::devtools`) and theme export. Off by default.
+devtools = []
+
+[dependencies]
+iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-text = { version = "0.1.0", path = "../iron-text" }
+iron-controls = { version = "0.1.0", path = "../iron-controls", default-features = false }
+iron-components-data = { version = "0.1.0", path = "../iron-components-data", default-features = false }
+iron-components-document = { version = "0.1.0", path = "../iron-components-document" }
+iron-security = { version = "0.1.0", path = "../iron-security", optional = true }
+iron-core = { version = "0.1.0", path = "../iron-core" }
+md3-design = { version = "0.1.0", path = "../md3-design" }
+iron-platform = { version = "0.1.0", path = "../iron-platform" }
+iron-platform-detect = { version = "0.1.0", path = "../iron-platform-detect" }
+md3-icons = { version = "0.1.0", path = "../md3-icons", default-features = false }
+
+# Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
+# wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"
+iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }

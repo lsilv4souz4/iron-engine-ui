@@ -1,0 +1,16 @@
+[package]
+name = "iron"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "The `iron` CLI: `iron test` (runs JSON scripts against a live app through its MCP server, on desktop, Android or headless Chrome), `iron serve` (live preview, alias of iron-dev), `iron bundle` (portable zip, MSIX on Windows, signed .app on macOS) and `iron icons` (Material Symbols subset)"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = "1.0"
+md3-icons = { path = "../../crates/md3-icons", default-features = false, features = ["subsetter"] }

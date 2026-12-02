@@ -1,0 +1,28 @@
+[package]
+name = "iron-webview-windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "WebView2 backend of the Iron Engine UI WebView (Windows only; empty elsewhere)"
+readme = "README.md"
+
+# `unsafe` (FFI with WebView2) and third-party bindings are allowed here.
+# `unsafe` stays inside `src/webview2.rs`.
+[lints]
+workspace = true
+
+[dependencies]
+iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-webview-core = { version = "0.1.0", path = "../iron-webview-core" }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+webview2-com = "0.39.1"
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
+] }

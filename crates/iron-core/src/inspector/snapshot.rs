@@ -1,0 +1,254 @@
+//! Snapshot of the accessibility tree.
+
+use std::collections::HashSet;
+
+use crate::core::accessibility::{AccessibilityTree, AccessibleNode};
+use crate::core::WidgetId;
+
+use super::json;
+
+/// Rectangle in logical pixels (dp).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Rect {
+    /// Left edge.
+    pub x: f32,
+    /// Top edge.
+    pub y: f32,
+    /// Width.
+    pub width: f32,
+    /// Height.
+    pub height: f32,
+}
+
+impl Rect {
+    /// Whether the point is inside (left and top edges inclusive).
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        x >= self.x && y >= self.y && x < self.x + self.width && y < self.y + self.height
+    }
+
+    /// Whether `other` is entirely inside this rectangle, with half a pixel of slack.
+    pub fn encloses(&self, other: &Rect) -> bool {
+        const SLACK: f32 = 0.5;
+        other.x + SLACK >= self.x
+            && other.y + SLACK >= self.y
+            && other.x + other.width <= self.x + self.width + SLACK
+            && other.y + other.height <= self.y + self.height + SLACK
+    }
+}
+
+/// A node as the inspector shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NodeView {
+    /// Widget id.
+    pub id: u64,
+    /// Parent id, if any.
+    pub parent: Option<u64>,
+    /// Depth from the root (root = 0).
+    pub depth: usize,
+    /// Semantic role, by variant name.
+    pub role: String,
+    /// Announced label.
+    pub label: Option<String>,
+    /// Current value. Passwords appear masked.
+    pub value: Option<String>,
+    /// Rectangle in the layout.
+    pub bounds: Rect,
+    /// Can receive focus.
+    pub focusable: bool,
+    /// Has focus.
+    pub focused: bool,
+    /// Is disabled.
+    pub disabled: bool,
+    /// Outside the exposed tree (`aria-hidden`).
+    pub hidden: bool,
+    /// Mounted but scrolled out of the area that shows it; `bounds`
+    /// is its real place.
+    pub offscreen: bool,
+    /// No path to the root.
+    pub orphan: bool,
+    /// Activatable (button, link, menu item...).
+    pub activatable: bool,
+    /// Numeric range: (value, minimum, maximum).
+    pub range: Option<(f64, f64, f64)>,
+    /// Position (1-based) and size of the set.
+    pub set_position: (Option<usize>, Option<usize>),
+    /// Hierarchical level.
+    pub level: Option<usize>,
+}
+
+/// Text that replaces the value of a password field.
+pub(crate) const PASSWORD_MASK: &str = "••••";
+
+impl NodeView {
+    fn from_node(node: &AccessibleNode, parent: Option<u64>, depth: usize, orphan: bool) -> Self {
+        let value = if node.is_password {
+            node.value.as_ref().map(|_| PASSWORD_MASK.to_string())
+        } else {
+            node.value.clone()
+        };
+        Self {
+            id: node.id.0,
+            parent,
+            depth,
+            role: node.role.short().to_owned(),
+            label: node.label.clone(),
+            value,
+            bounds: Rect {
+                x: node.bounds.x,
+                y: node.bounds.y,
+                width: node.bounds.width,
+                height: node.bounds.height,
+            },
+            focusable: node.is_focusable,
+            focused: node.is_focused,
+            disabled: node.is_disabled,
+            hidden: node.hidden,
+            offscreen: node.offscreen,
+            orphan,
+            activatable: node.activates(),
+            range: node.range.map(|r| (r.value, r.min, r.max)),
+            set_position: (node.pos_in_set, node.set_size),
+            level: node.level,
+        }
+    }
+}
+
+/// Snapshot of the tree: nodes in depth-first traversal order, orphans at the end.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Snapshot {
+    /// Nodes in traversal order.
+    pub nodes: Vec<NodeView>,
+}
+
+impl Snapshot {
+    /// Takes the snapshot. Never alters the tree; cycles are cut.
+    pub fn capture(tree: &AccessibilityTree) -> Self {
+        let mut nodes = Vec::with_capacity(tree.nodes.len());
+        let mut seen: HashSet<WidgetId> = HashSet::with_capacity(tree.nodes.len());
+        if let Some(root) = &tree.root {
+            let mut stack: Vec<(WidgetId, Option<u64>, usize)> = vec![(root.id, None, 0)];
+            while let Some((id, parent, depth)) = stack.pop() {
+                if !seen.insert(id) {
+                    continue;
+                }
+                let Some(node) = tree.nodes.get(&id) else {
+                    continue;
+                };
+                nodes.push(NodeView::from_node(node, parent, depth, false));
+                if let Some(children) = tree.children.get(&id) {
+                    for child in children.iter().rev() {
+                        stack.push((*child, Some(id.0), depth + 1));
+                    }
+                }
+            }
+        }
+        let mut orphans: Vec<&AccessibleNode> = tree
+            .nodes
+            .values()
+            .filter(|n| !seen.contains(&n.id))
+            .collect();
+        orphans.sort_by_key(|n| n.id.0);
+        for node in orphans {
+            nodes.push(NodeView::from_node(node, None, 0, true));
+        }
+        Self { nodes }
+    }
+
+    /// Node by id.
+    pub fn find(&self, id: u64) -> Option<&NodeView> {
+        self.nodes.iter().find(|n| n.id == id)
+    }
+
+    /// Deepest visible node under the point; on a tie, the last in traversal.
+    pub fn pick(&self, x: f32, y: f32) -> Option<&NodeView> {
+        let mut best: Option<&NodeView> = None;
+        for node in self.nodes.iter().filter(|n| !n.orphan && !n.hidden) {
+            if node.bounds.contains(x, y) && best.is_none_or(|b| node.depth >= b.depth) {
+                best = Some(node);
+            }
+        }
+        best
+    }
+
+    /// Path from the root to the node, like a DevTools breadcrumb.
+    pub fn path(&self, id: u64) -> Vec<&NodeView> {
+        let mut path = Vec::new();
+        let mut current = self.find(id);
+        while let Some(node) = current {
+            if path.len() > self.nodes.len() {
+                break;
+            }
+            path.push(node);
+            current = node.parent.and_then(|p| self.find(p));
+        }
+        path.reverse();
+        path
+    }
+
+    /// Indented tree, one line per node.
+    pub fn to_text(&self) -> String {
+        let mut out = String::new();
+        for n in &self.nodes {
+            out.push_str(&"  ".repeat(n.depth));
+            if n.orphan {
+                out.push_str("[orphan] ");
+            }
+            out.push_str(&format!("{} #{}", n.role, n.id));
+            if let Some(label) = &n.label {
+                out.push_str(&format!(" \"{label}\""));
+            }
+            if let Some(value) = &n.value {
+                out.push_str(&format!(" = {value}"));
+            }
+            let b = n.bounds;
+            out.push_str(&format!(" ({}, {}, {}×{})", b.x, b.y, b.width, b.height));
+            for (flag, name) in [
+                (n.focused, "focused"),
+                (n.disabled, "disabled"),
+                (n.hidden, "hidden"),
+                (n.offscreen, "offscreen"),
+            ] {
+                if flag {
+                    out.push_str(&format!(" [{name}]"));
+                }
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    /// JSON in the format `{"nodes":[{...}]}`.
+    pub fn to_json(&self) -> String {
+        let mut out = String::from("{\"nodes\":[");
+        for (i, n) in self.nodes.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str(&format!("{{\"id\":{},\"parent\":", n.id));
+            match n.parent {
+                Some(p) => out.push_str(&p.to_string()),
+                None => out.push_str("null"),
+            }
+            out.push_str(&format!(",\"depth\":{},\"role\":", n.depth));
+            json::string(&mut out, &n.role);
+            out.push_str(",\"label\":");
+            json::opt_string(&mut out, n.label.as_deref());
+            out.push_str(",\"value\":");
+            json::opt_string(&mut out, n.value.as_deref());
+            out.push_str(",\"bounds\":[");
+            let b = n.bounds;
+            for (j, v) in [b.x, b.y, b.width, b.height].into_iter().enumerate() {
+                if j > 0 {
+                    out.push(',');
+                }
+                json::number(&mut out, v);
+            }
+            out.push_str(&format!(
+                "],\"focusable\":{},\"focused\":{},\"disabled\":{},\"hidden\":{},\"offscreen\":{},\"orphan\":{}}}",
+                n.focusable, n.focused, n.disabled, n.hidden, n.offscreen, n.orphan
+            ));
+        }
+        out.push_str("]}");
+        out
+    }
+}

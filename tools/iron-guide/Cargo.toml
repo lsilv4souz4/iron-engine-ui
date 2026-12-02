@@ -1,0 +1,15 @@
+[package]
+name = "iron-guide"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Builds the user guide into a static HTML site with the in-house Markdown parser"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+iron-components = { version = "0.1.0", path = "../../crates/iron-components", default-features = false }
