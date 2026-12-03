@@ -31,8 +31,8 @@ macro_rules! with_id_builder {
     () => {
         /// Fixes the widget id (for example `WidgetId::from_key("save")`),
         /// so a rebuilt tree keeps focus, capture and animations. Inside
-        /// `iron_core::core::widget::keyed` every id is stable already.
-        pub fn with_id(mut self, id: ::iron_core::core::widget::WidgetId) -> Self {
+        /// `iron_engine_core::core::widget::keyed` every id is stable already.
+        pub fn with_id(mut self, id: ::iron_engine_core::core::widget::WidgetId) -> Self {
             self.id = id;
             self
         }
@@ -68,7 +68,7 @@ macro_rules! with_disabled_prop_builder {
         $(#[$meta])*
         pub fn with_disabled(
             mut self,
-            disabled: impl Into<::iron_core::core::prop::Prop<bool>>,
+            disabled: impl Into<::iron_engine_core::core::prop::Prop<bool>>,
         ) -> Self {
             let (disabled, bind) = disabled.into().into_parts();
             self.disabled = disabled;
@@ -80,7 +80,7 @@ macro_rules! with_disabled_prop_builder {
         $(#[$meta])*
         pub fn with_disabled(
             mut self,
-            disabled: impl Into<::iron_core::core::prop::Prop<bool>>,
+            disabled: impl Into<::iron_engine_core::core::prop::Prop<bool>>,
         ) -> Self {
             let (disabled, bind) = disabled.into().into_parts();
             self.disabled = disabled;
@@ -92,7 +92,7 @@ macro_rules! with_disabled_prop_builder {
 }
 
 /// `with_cursor` and `with_disabled_cursor` over an
-/// `iron_core::core::cursor::WidgetCursor` field (`field cursor`, or a path
+/// `iron_engine_core::core::cursor::WidgetCursor` field (`field cursor`, or a path
 /// such as `field look.cursor`). The doc of `with_cursor` names the widget's
 /// default (`default "..."`).
 // Shared with iron-components.
@@ -105,7 +105,7 @@ macro_rules! with_cursor_builders {
             $default,
             "). Descendants without a cursor of their own show it too."
         )]
-        pub fn with_cursor(mut self, cursor: ::iron_core::core::cursor::CursorIcon) -> Self {
+        pub fn with_cursor(mut self, cursor: ::iron_engine_core::core::cursor::CursorIcon) -> Self {
             self.$($field).+.enabled = Some(cursor);
             self
         }
@@ -115,7 +115,7 @@ macro_rules! with_cursor_builders {
         /// parent's cursor, as the native systems do.
         pub fn with_disabled_cursor(
             mut self,
-            cursor: ::iron_core::core::cursor::CursorIcon,
+            cursor: ::iron_engine_core::core::cursor::CursorIcon,
         ) -> Self {
             self.$($field).+.disabled = Some(cursor);
             self
@@ -127,7 +127,7 @@ macro_rules! with_cursor_builders {
 /// every component with a width limit. The doc of the builder comes from the
 /// caller and names the default.
 ///
-/// - `field a.b`: a [`MaxWidth`](iron_core::css::MaxWidth) field holding
+/// - `field a.b`: a [`MaxWidth`](iron_engine_core::css::MaxWidth) field holding
 ///   the limit (the constructor sets the default). `then method` calls
 ///   `self.method()` after a change, for a widget that keeps a built style.
 /// - `themed field a.b, default |this| expr`: an `Option<MaxWidth>` field
@@ -139,7 +139,7 @@ macro_rules! with_cursor_builders {
 macro_rules! with_max_width_builder {
     ($(#[$meta:meta])* field $($field:ident).+ $(, then $after:ident)?) => {
         $(#[$meta])*
-        pub fn with_max_width(mut self, max: impl Into<::iron_core::css::MaxWidth>) -> Self {
+        pub fn with_max_width(mut self, max: impl Into<::iron_engine_core::css::MaxWidth>) -> Self {
             self.$($field).+ = max.into();
             $(self.$after();)?
             self
@@ -152,7 +152,7 @@ macro_rules! with_max_width_builder {
     };
     ($(#[$meta:meta])* themed field $($field:ident).+, default |$this:ident| $default:expr) => {
         $(#[$meta])*
-        pub fn with_max_width(mut self, max: impl Into<::iron_core::css::MaxWidth>) -> Self {
+        pub fn with_max_width(mut self, max: impl Into<::iron_engine_core::css::MaxWidth>) -> Self {
             self.$($field).+ = Some(max.into());
             self
         }
@@ -163,10 +163,10 @@ macro_rules! with_max_width_builder {
         }
 
         /// The limit in force: the one given, or the default.
-        pub(crate) fn effective_max_width(&self) -> ::iron_core::css::MaxWidth {
+        pub(crate) fn effective_max_width(&self) -> ::iron_engine_core::css::MaxWidth {
             let $this = self;
             self.$($field).+
-                .unwrap_or_else(|| ::iron_core::css::MaxWidth::dp($default))
+                .unwrap_or_else(|| ::iron_engine_core::css::MaxWidth::dp($default))
         }
     };
 }

@@ -17,8 +17,8 @@ use crate::inspector::{
     audit, check_contrast, AuditReport, ContrastIssue, FrameSummary, IdleReport, Rect, Severity,
     Snapshot, WidgetTree,
 };
-use iron_core::core::accessibility::AccessibilityTree;
-use iron_core::core::diagnostics::FrameCounters;
+use iron_engine_core::core::accessibility::AccessibilityTree;
+use iron_engine_core::core::diagnostics::FrameCounters;
 
 /// Panel shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -235,7 +235,7 @@ fn contrast_issues(
     base: [f32; 3],
 ) -> Vec<ContrastIssue> {
     // The samples are the core's, as the MCP audit reads them.
-    let s = iron_core::inspector::SceneSamples::from_scene(instances, texts, base);
+    let s = iron_engine_core::inspector::SceneSamples::from_scene(instances, texts, base);
     check_contrast(&s.texts, &s.painted, s.base)
 }
 
@@ -771,12 +771,12 @@ impl WinitApp {
         if enabled {
             self.inspector.enabled = true;
             if self.telemetry.is_none() {
-                iron_core::core::dirty::set_tick_owner_tracking(true);
+                iron_engine_core::core::dirty::set_tick_owner_tracking(true);
                 self.inspector.owns_tick_tracking = true;
             }
         } else {
             if self.inspector.owns_tick_tracking && self.telemetry.is_none() {
-                iron_core::core::dirty::set_tick_owner_tracking(false);
+                iron_engine_core::core::dirty::set_tick_owner_tracking(false);
             }
             self.inspector = InspectorState::default();
         }

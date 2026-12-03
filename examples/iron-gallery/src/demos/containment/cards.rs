@@ -74,7 +74,7 @@ pub fn build_surfaces_demo() -> Box<dyn Widget> {
         ],
         vec![
             CellValue::Integer(2),
-            text("iron-runtime"),
+            text("iron-engine-runtime"),
             text("0.1.0"),
             text(tr("Active")),
         ],

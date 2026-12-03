@@ -152,12 +152,12 @@ impl Md3DataGrid {
             .unwrap_or_default();
         let g = self.grid_rect;
         let mut holder = FlexContainer::row().with_child_box(widget);
-        holder.style.position = iron_core::css::LayoutPosition::Absolute;
+        holder.style.position = iron_engine_core::css::LayoutPosition::Absolute;
         holder.style.inset_left = CssValue::Dp(cell.x - g.x);
         holder.style.inset_top = CssValue::Dp(cell.y - g.y);
         holder.style.width = CssValue::Dp(cell.width.max(48.0));
         holder.style.height = CssValue::Dp(cell.height.max(24.0));
-        holder.style.align_items = Some(iron_core::layout::AlignItems::Center);
+        holder.style.align_items = Some(iron_engine_core::layout::AlignItems::Center);
         holder.style.padding_left = CssValue::Dp(8.0);
         holder.style.padding_right = CssValue::Dp(8.0);
         self.content.push(Box::new(holder));
@@ -495,7 +495,7 @@ impl Md3DataGrid {
     /// row by key.
     pub(super) fn after_edit(&mut self, edits: &[(u64, CellEdit)], reorder: bool) {
         if reorder {
-            use iron_core::core::graph::ListPatch;
+            use iron_engine_core::core::graph::ListPatch;
             let patches: Vec<ListPatch> = {
                 let data = self.data.borrow();
                 let mut rows: Vec<usize> = edits.iter().map(|(_, e)| e.row).collect();

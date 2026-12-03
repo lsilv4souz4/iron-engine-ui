@@ -11,8 +11,8 @@ macro_rules! delegate_section {
         // `render_text`, `paints_self`, `paint_subtree_cacheable`,
         // `semantic_children`, `virtual_accessibility_nodes` and
         // `is_focusable`.
-        impl iron_core::core::widget::Widget for $ty {
-            iron_core::delegate_widget! {
+        impl iron_engine_core::core::widget::Widget for $ty {
+            iron_engine_core::delegate_widget! {
                 section;
                 fn is_hit_testable(&self) -> bool {
                     false
@@ -38,11 +38,11 @@ macro_rules! section_methods {
             self.section.set_expanded(expanded)
         }
         /// Id of the header (the button that toggles).
-        pub fn header_id(&self) -> iron_core::core::widget::WidgetId {
+        pub fn header_id(&self) -> iron_engine_core::core::widget::WidgetId {
             self.section.header_id()
         }
         /// Id of the body (the `controls` target).
-        pub fn body_id(&self) -> iron_core::core::widget::WidgetId {
+        pub fn body_id(&self) -> iron_engine_core::core::widget::WidgetId {
             self.section.body_id()
         }
         /// Body height measured at its natural size.

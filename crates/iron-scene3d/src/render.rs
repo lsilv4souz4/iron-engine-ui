@@ -26,7 +26,7 @@ use crate::mesh::{SkinVertex, Vertex};
 use crate::scene::{MaterialId, MeshId, NodeId, Scene};
 use crate::shadow::{light_view_proj, ShadowMap};
 use bytemuck::{Pod, Zeroable};
-use iron_core::scene::{TextureError, TextureHandle};
+use iron_engine_core::scene::{TextureError, TextureHandle};
 use iron_gpu_wgpu::WgpuTextureExt;
 use std::collections::{HashMap, HashSet};
 

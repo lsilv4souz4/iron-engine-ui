@@ -30,19 +30,21 @@ impl ApplicationHandler for WinitApp {
             self.gpu_recovery.report_fault(
                 init.generation,
                 crate::GpuFault::DeviceLost,
-                iron_core::time::Instant::now(),
+                iron_engine_core::time::Instant::now(),
             );
         }
         self.suspend_native_windows();
         // Mobile suspend / web page hide: release everything that can be rebuilt.
-        self.note_phase(iron_runtime::guardian::AppPhase::Suspending);
+        self.note_phase(iron_engine_runtime::guardian::AppPhase::Suspending);
         // Correlate with the native app and scene states.
         self.log_lifecycle("winit Suspended", super::lifecycle_sync::native_activity());
     }
 
     fn memory_warning(&mut self, _event_loop: &ActiveEventLoop) {
         // iOS didReceiveMemoryWarning, Android onTrimMemory.
-        iron_runtime::guardian::memory_pressure(iron_runtime::guardian::Pressure::Critical);
+        iron_engine_runtime::guardian::memory_pressure(
+            iron_engine_runtime::guardian::Pressure::Critical,
+        );
         self.release_gpu_scratch(true);
     }
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: ()) {
@@ -71,21 +73,21 @@ impl ApplicationHandler for WinitApp {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         // Correlate with the native app and scene states.
         self.log_lifecycle("winit Resumed", super::lifecycle_sync::native_activity());
-        self.note_phase(iron_runtime::guardian::AppPhase::Foreground);
+        self.note_phase(iron_engine_runtime::guardian::AppPhase::Foreground);
         // An Md3MenuBar with `with_native_menu` goes to the system menu bar.
         iron_components::widgets::menus::native_menu::set_native_menu_supported(
             crate::platform::shared().menu.is_supported(),
         );
         // Editing map and shortcut display of the platform (Cmd, Option
         // and Ctrl in the macOS style), on the UI thread.
-        iron_core::core::keyboard::set_key_platform(
+        iron_engine_core::core::keyboard::set_key_platform(
             if crate::platform::shared()
                 .family
                 .uses_command_as_action_modifier()
             {
-                iron_core::core::keyboard::KeyPlatform::Mac
+                iron_engine_core::core::keyboard::KeyPlatform::Mac
             } else {
-                iron_core::core::keyboard::KeyPlatform::Other
+                iron_engine_core::core::keyboard::KeyPlatform::Other
             },
         );
         if matches!(
@@ -161,12 +163,14 @@ impl ApplicationHandler for WinitApp {
                 Ok(w) => {
                     log_info!("[WinitApp::resumed] native window created");
                     w.set_ime_allowed(false);
-                    self.telemetry_mark(iron_core::core::telemetry::Milestone::WindowCreated);
+                    self.telemetry_mark(
+                        iron_engine_core::core::telemetry::Milestone::WindowCreated,
+                    );
                     Arc::new(w)
                 }
                 Err(e) => {
                     self.telemetry_issue(
-                        iron_core::core::telemetry::Severity::Critical,
+                        iron_engine_core::core::telemetry::Severity::Critical,
                         "window_create_failed",
                         &e.to_string(),
                     );
@@ -321,7 +325,7 @@ impl ApplicationHandler for WinitApp {
             _ => None,
         };
         if let Some(kind) = observe::action_kind(&event) {
-            self.observe_action(kind, iron_runtime::observe::now_ms());
+            self.observe_action(kind, iron_engine_runtime::observe::now_ms());
         }
         let _dispatch = self
             .diagnostics
@@ -366,7 +370,7 @@ impl ApplicationHandler for WinitApp {
                 self.width = size.width;
                 self.height = size.height;
                 self.telemetry_window();
-                self.telemetry_cause(iron_core::core::telemetry::FrameCause::Resize);
+                self.telemetry_cause(iron_engine_core::core::telemetry::FrameCause::Resize);
                 if size.width == 0 || size.height == 0 {
                     self.touch_router.clear();
                     visibility::park_ordered(&mut self.ordered_renderer, self.device.as_ref());
@@ -601,11 +605,11 @@ impl ApplicationHandler for WinitApp {
                             );
                             let key_ev = keys
                                 .key_down(super::window_input::key_code(&key_event.logical_key));
-                            iron_core::js::events::set_key_repeat(key_event.repeat);
+                            iron_engine_core::js::events::set_key_repeat(key_event.repeat);
                             let handled = sec
                                 .input(self.diagnostics.as_ref())
                                 .key_press(&key_ev, text);
-                            iron_core::js::events::set_key_repeat(false);
+                            iron_engine_core::js::events::set_key_repeat(false);
                             if handled {
                                 request_redraw(&sec.window, &self.diagnostics);
                             }
@@ -710,7 +714,7 @@ impl ApplicationHandler for WinitApp {
                 // move must be reported even if it repeats the last position.
                 self.last_os_cursor = None;
                 self.telemetry_window();
-                self.telemetry_cause(iron_core::core::telemetry::FrameCause::Resize);
+                self.telemetry_cause(iron_engine_core::core::telemetry::FrameCause::Resize);
                 if let Some(win) = &self.window {
                     request_redraw(win.as_ref(), &self.diagnostics);
                 }
@@ -768,7 +772,7 @@ impl ApplicationHandler for WinitApp {
                 // holds an overscroll stretch until the fingers lift.
                 let gesture = matches!(delta, winit::event::MouseScrollDelta::PixelDelta(_));
                 if gesture && phase == winit::event::TouchPhase::Started {
-                    iron_core::js::events::set_scroll_gesture_active(true);
+                    iron_engine_core::js::events::set_scroll_gesture_active(true);
                 }
                 let (dx, dy) = super::window_input::wheel_delta(delta);
                 self.main_wheel(dx, dy);
@@ -777,7 +781,7 @@ impl ApplicationHandler for WinitApp {
                         phase,
                         winit::event::TouchPhase::Ended | winit::event::TouchPhase::Cancelled
                     )
-                    && iron_core::js::events::scroll_gesture_active()
+                    && iron_engine_core::js::events::scroll_gesture_active()
                 {
                     self.main_scroll_end();
                 }
@@ -856,12 +860,12 @@ impl ApplicationHandler for WinitApp {
                     // if applicable (direct characters or via AltGr);
                     // 3. what nobody took goes to on_unhandled_key.
                     // The widgets can tell a held key's repeat.
-                    iron_core::js::events::set_key_repeat(key_event.repeat);
+                    iron_engine_core::js::events::set_key_repeat(key_event.repeat);
                     self.main_key_press(
                         super::window_input::key_code(&key_event.logical_key),
                         key_event.text.as_deref(),
                     );
-                    iron_core::js::events::set_key_repeat(false);
+                    iron_engine_core::js::events::set_key_repeat(false);
                 } else if is_system_back_key(&key_event.logical_key) {
                     // Android acts on the release of a Back press it
                     // was given.
@@ -878,7 +882,7 @@ impl ApplicationHandler for WinitApp {
             WindowEvent::RedrawRequested => {
                 let host_requested = super::scene::take_host_redraw(id);
                 if !host_requested {
-                    iron_core::core::dirty::note_wake_owner("redraw:system");
+                    iron_engine_core::core::dirty::note_wake_owner("redraw:system");
                 }
                 if self.gpu_completion.is_none() {
                     return;
@@ -975,7 +979,10 @@ impl ApplicationHandler for WinitApp {
                         None => super::telemetry::timed(|| surface.get_current_texture()),
                     };
                     if let Some(t) = &self.telemetry {
-                        t.frame_wait(iron_core::core::telemetry::FrameWait::Acquire, acquire_wait);
+                        t.frame_wait(
+                            iron_engine_core::core::telemetry::FrameWait::Acquire,
+                            acquire_wait,
+                        );
                     }
                     if let Some(d) = &self.diagnostics {
                         d.acquire_waited(host_id(id), acquire_wait);
@@ -1099,7 +1106,8 @@ impl ApplicationHandler for WinitApp {
                                 stats
                             }
                         };
-                        frame_report = Some((iron_core::core::telemetry::RenderPath::Flat, stats));
+                        frame_report =
+                            Some((iron_engine_core::core::telemetry::RenderPath::Flat, stats));
                     }
                     if ordered {
                         if let Some(renderer) = &mut self.ordered_renderer {
@@ -1107,8 +1115,10 @@ impl ApplicationHandler for WinitApp {
                             if let Some(d) = &self.diagnostics {
                                 d.composition(host_id(id), stats);
                             }
-                            frame_report =
-                                Some((iron_core::core::telemetry::RenderPath::Ordered, stats));
+                            frame_report = Some((
+                                iron_engine_core::core::telemetry::RenderPath::Ordered,
+                                stats,
+                            ));
                         }
                     }
                     // Pipelines of an executor created (or rebuilt) for this frame.
@@ -1141,7 +1151,10 @@ impl ApplicationHandler for WinitApp {
                         super::telemetry::timed(|| queue.present(surface_texture));
                     self.frame_capture.after_present();
                     if let Some(t) = &self.telemetry {
-                        t.frame_wait(iron_core::core::telemetry::FrameWait::Present, present_wait);
+                        t.frame_wait(
+                            iron_engine_core::core::telemetry::FrameWait::Present,
+                            present_wait,
+                        );
                     }
                     if let Some(d) = &self.diagnostics {
                         d.present_called(host_id(id));
@@ -1150,12 +1163,12 @@ impl ApplicationHandler for WinitApp {
                 }
                 if presented {
                     crate::dev::after_present();
-                    iron_core::core::telemetry::motion::mark_present();
+                    iron_engine_core::core::telemetry::motion::mark_present();
                     self.main_presented = Some(presented_key);
                     self.pre_acquire_next();
                 }
                 match &frame_report {
-                    Some((iron_core::core::telemetry::RenderPath::Ordered, stats)) => {
+                    Some((iron_engine_core::core::telemetry::RenderPath::Ordered, stats)) => {
                         self.flat_damage_tally.count_ordered(stats);
                     }
                     Some((_, stats)) => self.flat_damage_tally.count(stats.flat_damage),
@@ -1166,7 +1179,7 @@ impl ApplicationHandler for WinitApp {
                     crate::render_diagnostics::RenderDiagnostics::publishes(stats)
                 });
                 if let (Some(d), Some((path, stats))) = (&self.render_diagnostics, published) {
-                    let ordered = *path == iron_core::core::telemetry::RenderPath::Ordered;
+                    let ordered = *path == iron_engine_core::core::telemetry::RenderPath::Ordered;
                     d.frame.set_if_changed(
                         crate::render_diagnostics::RenderDiagnostics::frame_stats(ordered, stats),
                     );
@@ -1273,7 +1286,7 @@ impl ApplicationHandler for WinitApp {
         let recovery_deadline = if self.lifecycle.is_suspended() {
             None
         } else {
-            let core_now = iron_core::time::Instant::now();
+            let core_now = iron_engine_core::time::Instant::now();
             self.gpu_recovery
                 .snapshot()
                 .deadline

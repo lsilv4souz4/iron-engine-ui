@@ -11,7 +11,7 @@ impl SheetCore {
     /// bottom sheet panel becomes regular glass.
     pub(super) fn paint_own(
         &self,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         clip: LayoutRect,
@@ -28,7 +28,7 @@ impl SheetCore {
                 out,
             );
         } else {
-            iron_core::scene::paint::append_paint(out, primitives, text);
+            iron_engine_core::scene::paint::append_paint(out, primitives, text);
         }
     }
 
@@ -95,7 +95,7 @@ impl SheetCore {
             close_id: WidgetId::next(),
             on_state_change: None,
             confirm: None,
-            stamp: iron_core::core::modal_order::ModalStamp::new(),
+            stamp: iron_engine_core::core::modal_order::ModalStamp::new(),
             back: 0.0,
         }
     }
@@ -166,10 +166,10 @@ impl SheetCore {
 
     /// The limit in force: the one of the app, or the theme's for the
     /// kind of sheet.
-    pub(super) fn max_width_limit(&self) -> iron_core::css::MaxWidth {
+    pub(super) fn max_width_limit(&self) -> iron_engine_core::css::MaxWidth {
         let s = self.sizes();
         self.max_width
-            .unwrap_or(iron_core::css::MaxWidth::dp(match self.kind {
+            .unwrap_or(iron_engine_core::css::MaxWidth::dp(match self.kind {
                 Kind::Bottom => s.bottom_max_width,
                 Kind::Side => s.side_max_width,
             }))
@@ -504,7 +504,7 @@ impl SheetCore {
     }
 
     pub(super) fn owns(widget: &dyn Widget, id: WidgetId) -> bool {
-        iron_core::core::widget::find_widget(widget, id).is_some()
+        iron_engine_core::core::widget::find_widget(widget, id).is_some()
     }
 
     pub(super) fn handle_bottom(&mut self, event: &DomEvent) -> EventResponse {

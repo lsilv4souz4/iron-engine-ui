@@ -1,6 +1,6 @@
 //! Small pieces shared by the "Choreography" pages: colored blocks, tracks and
 //! a leaf that draws a vector path.
-use iron_core::scene::paint::{append_paint, PaintCommand};
+use iron_engine_core::scene::paint::{append_paint, PaintCommand};
 use iron_engine_ui::core::dirty::Retained;
 use iron_engine_ui::css::values::{frame_scale_factor, CssContext};
 use iron_engine_ui::design::color::Argb;
@@ -125,7 +125,7 @@ impl PathLeaf {
         }
         canvas
             .finish_recording()
-            .unwrap_or_else(|| iron_core::scene::VectorScene::new(width, height))
+            .unwrap_or_else(|| iron_engine_core::scene::VectorScene::new(width, height))
             .into_handle()
     }
 }

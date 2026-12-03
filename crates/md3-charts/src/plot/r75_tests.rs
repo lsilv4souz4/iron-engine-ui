@@ -13,7 +13,7 @@ use crate::radar::Radar;
 use crate::sankey::{Sankey, SankeyLink};
 use crate::sparkline::Sparkline;
 use crate::treemap::{Treemap, TreemapNode};
-use iron_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -941,9 +941,9 @@ fn sparkline_trend_and_anchors_skip_nan() {
 /// signal.
 #[test]
 fn the_frame_follows_the_locale_and_publishes_the_active_item() {
-    use iron_core::core::accessibility::AccessibilityRole;
-    use iron_core::core::graph::Signal;
-    let mut engine = iron_core::layout::engine::LayoutEngine::new();
+    use iron_engine_core::core::accessibility::AccessibilityRole;
+    use iron_engine_core::core::graph::Signal;
+    let mut engine = iron_engine_core::layout::engine::LayoutEngine::new();
     let mut ctx = CssContext::default();
     ctx.locale = Locale::EnUs;
     let active = Signal::new(None);
@@ -968,8 +968,8 @@ fn the_frame_follows_the_locale_and_publishes_the_active_item() {
 /// x axis keeps its direction. Nothing was mirrored.
 #[test]
 fn a_plot_is_mirrored_right_to_left() -> Result<(), &'static str> {
-    use iron_core::core::keyboard::vk;
-    use iron_core::core::theme::TextDirection;
+    use iron_engine_core::core::keyboard::vk;
+    use iron_engine_core::core::theme::TextDirection;
     let make = || {
         Md3Plot::heatmap(
             vec!["a".into(), "b".into(), "c".into()],
@@ -981,7 +981,7 @@ fn a_plot_is_mirrored_right_to_left() -> Result<(), &'static str> {
     let r = rect();
     let ltr = make();
     let mut rtl = make();
-    let mut engine = iron_core::layout::engine::LayoutEngine::new();
+    let mut engine = iron_engine_core::layout::engine::LayoutEngine::new();
     let ctx = CssContext::default().with_direction(TextDirection::Rtl);
     rtl.layout(&mut engine, &ctx);
     let (al, _) = ltr.anchor(r, 0, 0).ok_or("anchor")?;
@@ -1274,7 +1274,7 @@ fn every_kind_writes_its_texts_in_the_locale() {
 /// signal.
 #[test]
 fn the_plot_follows_an_item_the_app_writes_to_the_signal() {
-    use iron_core::core::graph::Signal;
+    use iron_engine_core::core::graph::Signal;
     let active = Signal::new(None);
     let mut p = funnel().with_active_signal(active);
     assert!(!p.tick(1.0 / 60.0));
@@ -1290,7 +1290,7 @@ fn the_plot_follows_an_item_the_app_writes_to_the_signal() {
 #[test]
 fn a_sankey_flows_from_the_right_right_to_left() -> Result<(), &'static str> {
     use crate::sankey::SankeyLink;
-    use iron_core::core::theme::TextDirection;
+    use iron_engine_core::core::theme::TextDirection;
     let make = || {
         Md3Plot::sankey(
             vec!["a".into(), "b".into(), "c".into()],
@@ -1301,7 +1301,7 @@ fn a_sankey_flows_from_the_right_right_to_left() -> Result<(), &'static str> {
     let r = rect();
     let ltr = make();
     let mut rtl = make();
-    let mut engine = iron_core::layout::engine::LayoutEngine::new();
+    let mut engine = iron_engine_core::layout::engine::LayoutEngine::new();
     rtl.layout(
         &mut engine,
         &CssContext::default().with_direction(TextDirection::Rtl),
@@ -1324,7 +1324,7 @@ fn a_sankey_flows_from_the_right_right_to_left() -> Result<(), &'static str> {
 /// got no strings table).
 #[test]
 fn the_plot_labels_follow_the_locale() {
-    let mut engine = iron_core::layout::engine::LayoutEngine::new();
+    let mut engine = iron_engine_core::layout::engine::LayoutEngine::new();
     let mut ctx = CssContext::default();
     ctx.locale = Locale::EnUs;
     let mut p =

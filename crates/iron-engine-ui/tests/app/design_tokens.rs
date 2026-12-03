@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use iron_core::docking::{NodeIndex, PanelId};
+use iron_engine_core::docking::{NodeIndex, PanelId};
 use iron_engine_ui::core::widget::RenderOutput;
 use iron_engine_ui::css::CssVarRegistry;
 use iron_engine_ui::design::ComponentMetrics;

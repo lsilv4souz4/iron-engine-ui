@@ -207,7 +207,7 @@ fn consecutive_typing_coalesces_into_one_undo_step() -> Result<(), String> {
 fn typed_words_undo_one_word_at_a_time() -> Result<(), String> {
     // A space opens a new undo step, as in the code editor (same clock, so the
     // only break here is the word boundary).
-    let clock = iron_runtime::conductor::VirtualClock::new();
+    let clock = iron_engine_runtime::conductor::VirtualClock::new();
     let _time = clock.enter();
     let (mut e, rect) = focused("")?;
     type_str(&mut e, rect, "um dois");

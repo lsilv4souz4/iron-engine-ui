@@ -31,24 +31,24 @@
 use crate::widget_kit::expressive_support::{activation_key, baseline_offset, is_activation_key};
 use std::rc::Rc;
 
-use iron_core::layout::{AlignItems, JustifyContent, NodeId};
+use iron_engine_core::layout::{AlignItems, JustifyContent, NodeId};
 
-use iron_core::core::accessibility::{
+use iron_engine_core::core::accessibility::{
     AccessibilityRole, AccessibleLive, AccessibleNode, AccessibleRange,
 };
-use iron_core::core::dirty::{Dirty, DirtyFlags, Retained, RetainedContainer};
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, FocusRing, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::{FlexDivStyle, LayoutPosition};
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::css::WindowSizeClass;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{layout_key, LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::text::layout::TextLayout;
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained, RetainedContainer};
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, FocusRing, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::{FlexDivStyle, LayoutPosition};
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::css::WindowSizeClass;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{layout_key, LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::text::layout::TextLayout;
 
 use super::extras::Md3LinearProgress;
 use super::text::{Md3Text, TextOverflow};
@@ -446,7 +446,7 @@ impl Md3StatusBar {
 }
 
 impl Widget for Md3StatusBar {
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -585,7 +585,7 @@ impl StatusRegion {
 }
 
 impl Widget for StatusRegion {
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -651,7 +651,7 @@ impl Separator {
 }
 
 impl Widget for Separator {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -738,7 +738,7 @@ impl StatusButton {
         }
     }
 
-    fn type_style(&self) -> iron_core::core::metrics::TypeStyle {
+    fn type_style(&self) -> iron_engine_core::core::metrics::TypeStyle {
         self.metrics.type_style(TypeRole::LabelMedium)
     }
 
@@ -768,7 +768,7 @@ impl StatusButton {
 }
 
 impl Widget for StatusButton {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -1082,9 +1082,9 @@ mod tests {
         let expected = f32::from((BUTTON_HOVER_OPACITY * 255.0).round() as u8) / 255.0;
         assert!(default.is_some_and(|a| (a - expected).abs() < 1e-3));
     }
-    use iron_core::core::graph::Signal;
-    use iron_core::core::theme::TextDirection;
-    use iron_core::core::widget::{render_widget_tree, RenderOutput};
+    use iron_engine_core::core::graph::Signal;
+    use iron_engine_core::core::theme::TextDirection;
+    use iron_engine_core::core::widget::{render_widget_tree, RenderOutput};
     use std::cell::Cell;
     use std::collections::HashMap;
 

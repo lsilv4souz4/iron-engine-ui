@@ -1,7 +1,7 @@
 //! Input of `Md3SearchBar`: choices, insertion and keyboard.
 
 use super::*;
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::keyboard::vk;
 
 impl Md3SearchBar {
     pub(super) fn edit(&mut self, f: impl FnOnce(&mut Self) -> bool) -> EventResponse {
@@ -294,7 +294,7 @@ impl Md3SearchBar {
                 // that follows inserts it, so it does not reach the app's
                 // shortcuts. The same rule as the text field
                 // (`vk_types_text`).
-                None if code.is_some_and(iron_core::core::keyboard::vk_types_text)
+                None if code.is_some_and(iron_engine_core::core::keyboard::vk_types_text)
                     && !ctrl
                     && !alt =>
                 {

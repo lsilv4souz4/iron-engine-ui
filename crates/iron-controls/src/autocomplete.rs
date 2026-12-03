@@ -24,22 +24,24 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use iron_core::core::accessibility::{
+use iron_engine_core::core::accessibility::{
     announce, AccessibilityRole, AccessibleHasPopup, AccessibleLive, AccessibleNode,
 };
-use iron_core::core::anchored::Anchored;
-use iron_core::core::conductor::{current_main_handle, Clock, TaskHandle, TaskScope, Traits};
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::keyboard::KeyCode;
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::prop::Prop;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::values::CssContext;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{fill, Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::anchored::Anchored;
+use iron_engine_core::core::conductor::{
+    current_main_handle, Clock, TaskHandle, TaskScope, Traits,
+};
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::keyboard::KeyCode;
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::prop::Prop;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{fill, Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::inputs::{Md3TextField, TextFieldVariant};
 use super::loading_indicator::Md3LoadingIndicator;
@@ -474,7 +476,7 @@ impl PopupContent for SuggestionPanel {
                     color,
                     row_clip.to_array(),
                 ));
-                x += iron_core::text::layout::TextLayout::shape_styled(text, st).width;
+                x += iron_engine_core::text::layout::TextLayout::shape_styled(text, st).width;
             }
         }
     }
@@ -728,7 +730,7 @@ impl Md3Autocomplete {
     fn field_shape(&self) -> (u64, bool, bool) {
         let field = self.field();
         (
-            iron_core::layout::layout_key(&field.value()),
+            iron_engine_core::layout::layout_key(&field.value()),
             field.is_disabled(),
             self.loading,
         )
@@ -813,7 +815,7 @@ impl Md3Autocomplete {
     fn set_field_text(&mut self, text: &str) {
         let field = self.host.anchor_mut();
         field.set_value(text.to_owned());
-        field.set_cursor_pos(iron_core::text::grapheme_count(text));
+        field.set_cursor_pos(iron_engine_core::text::grapheme_count(text));
         field.set_selection_anchor(None);
     }
 
@@ -847,7 +849,7 @@ impl Md3Autocomplete {
             cb(&text);
         }
         self.cancel_query();
-        if iron_core::text::grapheme_count(text.trim()) < self.min_length.max(1) {
+        if iron_engine_core::text::grapheme_count(text.trim()) < self.min_length.max(1) {
             self.close();
             let panel = self.host.popup_mut();
             panel.items.clear();
@@ -994,7 +996,7 @@ impl Md3Autocomplete {
             KeyCode::ArrowDown => {
                 if !open {
                     if self.host.popup().items.is_empty() {
-                        let len = iron_core::text::grapheme_count(self.text().trim());
+                        let len = iron_engine_core::text::grapheme_count(self.text().trim());
                         if len >= self.min_length.max(1) {
                             self.fire();
                         }
@@ -1054,9 +1056,9 @@ impl Md3Autocomplete {
 }
 
 impl Widget for Md3Autocomplete {
-    iron_core::delegate_widget! {
+    iron_engine_core::delegate_widget! {
         host;
-        fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+        fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
             Some(self.retained.flags())
         }
 
@@ -1096,7 +1098,7 @@ impl Widget for Md3Autocomplete {
             self.retained.mark(Dirty::TICK);
         }
 
-        fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+        fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_engine_core::layout::NodeId {
             self.strings = ctx.strings();
             if self.indicator.label != self.strings.loading_suggestions {
                 self.indicator.label = self.strings.loading_suggestions.to_owned();
@@ -1109,14 +1111,14 @@ impl Widget for Md3Autocomplete {
             // disabled state, label, icons...) changes through `handle_event` and
             // `tick`, which mark `LAYOUT`; the key repeats the cheap part of it.
             let field = self.host.anchor();
-            let key = iron_core::layout::layout_key(&(
+            let key = iron_engine_core::layout::layout_key(&(
                 &field.value(),
                 field.is_disabled(),
                 field.is_readonly(),
                 field.is_focused(),
                 self.loading,
             ));
-            let style = iron_core::css::flexbox::FlexDivStyle::default();
+            let style = iron_engine_core::css::flexbox::FlexDivStyle::default();
             if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
                 return node;
             }
@@ -1264,7 +1266,7 @@ impl Md3Autocomplete {
     fn event_keys(&self) -> (u64, u64) {
         let field = self.field();
         let (field_laid, field_painted) = field.retained_keys();
-        let laid = iron_core::layout::layout_key(&(
+        let laid = iron_engine_core::layout::layout_key(&(
             field_laid,
             &field.value(),
             field.is_disabled(),
@@ -1273,7 +1275,7 @@ impl Md3Autocomplete {
             self.loading,
         ));
         let popup = self.host.popup();
-        let painted = iron_core::layout::layout_key(&(
+        let painted = iron_engine_core::layout::layout_key(&(
             field_painted,
             self.host.is_open(),
             popup.highlighted,
@@ -1352,9 +1354,9 @@ impl Md3Autocomplete {
             }
         }
         // A hash of the text, not a copy of it per event.
-        let before = iron_core::layout::layout_key(&self.field().value());
+        let before = iron_engine_core::layout::layout_key(&self.field().value());
         let response = self.host.anchor_mut().handle_event(event, anchor);
-        if iron_core::layout::layout_key(&self.field().value()) != before && !disabled {
+        if iron_engine_core::layout::layout_key(&self.field().value()) != before && !disabled {
             self.text_changed();
         }
         response

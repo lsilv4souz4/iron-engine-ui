@@ -263,7 +263,7 @@ fn navigation_page_width_buttons_preserve_content_and_selection() -> Result<(), 
 #[test]
 fn docking_page_uses_public_async_persistence_commands_and_keeps_workspace_identity(
 ) -> Result<(), String> {
-    use iron_core::docking::WorkspaceSnapshot;
+    use iron_engine_core::docking::WorkspaceSnapshot;
     use std::sync::{mpsc, Arc, Mutex};
     #[derive(Clone)]
     struct Store(Arc<Mutex<Option<WorkspaceSnapshot>>>);

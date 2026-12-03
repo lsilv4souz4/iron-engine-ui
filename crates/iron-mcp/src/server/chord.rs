@@ -3,7 +3,7 @@
 //! `iron_mcp::server` path.
 
 use super::*;
-use iron_core::core::keyboard::KeyCode;
+use iron_engine_core::core::keyboard::KeyCode;
 
 /// Key code and Ctrl of a chord such as `Ctrl+S`, `Enter`, `ArrowDown`.
 /// Shift and Alt are refused here; [`parse_key_chord`] takes them.

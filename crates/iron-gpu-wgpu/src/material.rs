@@ -6,7 +6,7 @@
 //! Rgba8Unorm by default for custom hosts); not an OS acrylic/desktop capture.
 use super::memory::TrackedBuffer;
 use super::{GpuMemoryKind, GpuMemoryTracker};
-pub use iron_core::scene::material::MaterialStyle;
+pub use iron_engine_core::scene::material::MaterialStyle;
 use std::cell::{Cell, OnceCell, RefCell};
 
 /// Formats accepted for the linear scene/blur/opacity intermediates.
@@ -902,9 +902,9 @@ impl MaterialComposer {
             }
         }
         // Physical pixel -> box-local mask space.
-        let to_box = iron_core::scene::Affine2::translation(group.rect.x, group.rect.y)
+        let to_box = iron_engine_core::scene::Affine2::translation(group.rect.x, group.rect.y)
             .then(group.matrix)
-            .then(iron_core::scene::Affine2::scale(scale, scale));
+            .then(iron_engine_core::scene::Affine2::scale(scale, scale));
         let mask = group.effects.mask.as_ref().and_then(|mask| {
             let inverse = to_box.inverse()?;
             Some((
@@ -1334,7 +1334,8 @@ impl MaterialComposer {
             m
         };
         let matrix = physical(matrix);
-        let to_rect = |r: [f32; 4]| iron_core::layout::LayoutRect::new(r[0], r[1], r[2], r[3]);
+        let to_rect =
+            |r: [f32; 4]| iron_engine_core::layout::LayoutRect::new(r[0], r[1], r[2], r[3]);
         let mut region = matrix
             .bounds(to_rect(rect))
             .intersect(matrix.bounds(to_rect(clip)));

@@ -17,7 +17,7 @@
 //!   `compositionupdate/end` or `beforeinput` and goes to the engine as
 //!   preedit/commit.
 
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::keyboard::vk;
 
 /// What a `keydown` / `keyup` looks like, reduced to the facts the rules need.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

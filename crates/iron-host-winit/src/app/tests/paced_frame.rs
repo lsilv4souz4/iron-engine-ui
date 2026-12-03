@@ -5,7 +5,7 @@
 //! about 2,000 frames a second at full CPU, and a script's frame budget
 //! (`max_frames: 240`) lasted a tenth of a second.
 use super::*;
-use iron_core::core::widget::FlexContainer;
+use iron_engine_core::core::widget::FlexContainer;
 
 #[test]
 fn a_paced_frame_comes_one_refresh_after_the_last_scene() -> Result<(), String> {

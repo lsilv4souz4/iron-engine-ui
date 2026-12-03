@@ -6,12 +6,12 @@
 //! with the indices of its container primitives. Off (the default), nothing
 //! changes: the component keeps the default ordered paint.
 
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::TextDrawCommand;
-use iron_core::layout::engine::LayoutRect;
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::scene::material::{GlassVariant, MaterialStyle};
-use iron_core::scene::paint::{append_paint, PaintCommand};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::TextDrawCommand;
+use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::scene::material::{GlassVariant, MaterialStyle};
+use iron_engine_core::scene::paint::{append_paint, PaintCommand};
 use md3_design::shape::CornerGeometry;
 
 /// Ordered paint with each primitive at `containers` replaced by glass:

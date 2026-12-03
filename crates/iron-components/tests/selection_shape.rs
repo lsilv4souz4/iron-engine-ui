@@ -98,9 +98,9 @@ fn button_group_keeps_shape_when_selected() {
 
 #[test]
 fn pressing_keeps_the_shape() {
-    use iron_core::core::widget::Widget;
-    use iron_core::js::events::DomEvent;
-    use iron_core::layout::LayoutRect;
+    use iron_engine_core::core::widget::Widget;
+    use iron_engine_core::js::events::DomEvent;
+    use iron_engine_core::layout::LayoutRect;
     let rect = LayoutRect::new(0.0, 0.0, 136.0, 136.0);
     for expressive in [false, true] {
         let mut b = Md3IconButton::new("add", "Adicionar").with_expressive_selection(expressive);

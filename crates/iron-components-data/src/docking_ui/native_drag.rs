@@ -2,17 +2,17 @@
 //! screen pixels; candidate geometry remains in the destination's logical space.
 use super::{DockDragSession, DropCandidate};
 use iron_controls::widget_kit::expressive_support::baseline_offset;
-use iron_core::core::coords::LogicalPoint;
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{FlexContainer, TextDrawCommand};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::docking::{DockZone, NodeIndex, PanelId};
-use iron_core::layout::engine::LayoutRect;
-use iron_core::locale::fill;
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::{
+use iron_engine_core::core::coords::LogicalPoint;
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{FlexContainer, TextDrawCommand};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::docking::{DockZone, NodeIndex, PanelId};
+use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::locale::fill;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::{
     core::widget::{Widget, WidgetId},
     layout::LayoutEngine,
 };
@@ -51,17 +51,17 @@ pub fn visible_native_dock_target(
     point: LogicalPoint,
     panel: &PanelId,
     origin: WidgetId,
-    hits: &[iron_core::core::interaction::WidgetHitBox],
+    hits: &[iron_engine_core::core::interaction::WidgetHitBox],
 ) -> Option<NativeDockTarget> {
     if super::host::native_docking_blocked(root) {
         return None;
     }
     let mut target = super::host::native_dock_target(root, point, panel, origin)?;
     fn owns(w: &dyn Widget, owner: WidgetId, id: WidgetId) -> bool {
-        iron_core::core::widget::find_widget(w, owner)
-            .is_some_and(|owner| iron_core::core::widget::find_widget(owner, id).is_some())
+        iron_engine_core::core::widget::find_widget(w, owner)
+            .is_some_and(|owner| iron_engine_core::core::widget::find_widget(owner, id).is_some())
     }
-    let hit = iron_core::core::interaction::InteractionManager::hit_test(hits, point)?;
+    let hit = iron_engine_core::core::interaction::InteractionManager::hit_test(hits, point)?;
     target.candidate.preview_rect = target.candidate.preview_rect.intersect(hit.clip);
     (owns(root, target.workspace, hit.id) && !target.candidate.preview_rect.is_empty())
         .then_some(target)
@@ -210,14 +210,14 @@ impl Widget for NativePanelFrame {
     fn id(&self) -> WidgetId {
         self.inner.id()
     }
-    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_core::scene::GroupEffects>> {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         self.inner.paint_effects()
     }
     fn cursor_at(
         &self,
-        point: ::iron_core::core::coords::LogicalPoint,
-        rect: ::iron_core::layout::engine::LayoutRect,
-    ) -> Option<::iron_core::core::cursor::CursorIcon> {
+        point: ::iron_engine_core::core::coords::LogicalPoint,
+        rect: ::iron_engine_core::layout::engine::LayoutRect,
+    ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
         self.inner.cursor_at(point, rect)
     }
     fn children(&self) -> &[Box<dyn Widget>] {
@@ -226,7 +226,7 @@ impl Widget for NativePanelFrame {
     fn children_mut(&mut self) -> &mut [Box<dyn Widget>] {
         self.inner.children_mut()
     }
-    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
         let node = self.inner.layout(e, c);
         {
             let children = e.node_children(node);
@@ -234,7 +234,7 @@ impl Widget for NativePanelFrame {
                 if let Some(mut style) = e.node_style(*child) {
                     style.flex_grow = 1.0;
                     style.flex_shrink = 1.0;
-                    style.size.height = iron_core::layout::Length::Auto;
+                    style.size.height = iron_engine_core::layout::Length::Auto;
                     let _ = e.set_style(*child, style);
                 }
             }
@@ -273,11 +273,11 @@ impl super::DockingHost for NativePanelFrame {
 #[derive(Debug)]
 /// Handle of a dockable panel in a native window.
 pub struct NativeDockingHandle {
-    metrics: iron_core::core::metrics::UiMetrics,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     id: WidgetId,
     title: String,
     /// The handle's texts, in the locale of the last layout context.
-    strings: &'static iron_core::locale::UiStrings,
+    strings: &'static iron_engine_core::locale::UiStrings,
 }
 impl NativeDockingHandle {
     /// Creates the handle with the given title.
@@ -286,7 +286,9 @@ impl NativeDockingHandle {
             metrics: Default::default(),
             id: WidgetId::next(),
             title: title.into(),
-            strings: iron_core::locale::UiStrings::of(iron_core::locale::Locale::default()),
+            strings: iron_engine_core::locale::UiStrings::of(
+                iron_engine_core::locale::Locale::default(),
+            ),
         }
     }
 }
@@ -294,7 +296,7 @@ impl Widget for NativeDockingHandle {
     fn id(&self) -> WidgetId {
         self.id
     }
-    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
         self.metrics = c.ui_metrics;
         self.strings = c.strings();
         let metrics = self.metrics;
@@ -302,11 +304,13 @@ impl Widget for NativeDockingHandle {
         let mut style = FlexDivStyle::row();
         style.flex_shrink = 0.0;
         // The text's wrapping depends on the template, so the locale goes in the key.
-        let key = iron_core::layout::layout_key(&(self.strings.drag_handle_template, &self.title));
-        let title = iron_core::locale::fill(self.strings.drag_handle_template, &[&self.title]);
+        let key =
+            iron_engine_core::layout::layout_key(&(self.strings.drag_handle_template, &self.title));
+        let title =
+            iron_engine_core::locale::fill(self.strings.drag_handle_template, &[&self.title]);
         e.create_keyed_height_node(&style, c, key, || {
             move |width| {
-                (iron_core::text::layout::wrap_lines_weighted(
+                (iron_engine_core::text::layout::wrap_lines_weighted(
                     &title,
                     handle.size,
                     handle.weight,
@@ -342,7 +346,7 @@ impl Widget for NativeDockingHandle {
         out: &mut Vec<TextDrawCommand>,
     ) {
         let handle = self.metrics.type_style(TypeRole::LabelLarge);
-        let lines = iron_core::text::layout::wrap_lines_weighted(
+        let lines = iron_engine_core::text::layout::wrap_lines_weighted(
             &fill(self.strings.drag_handle_template, &[&self.title]),
             handle.size,
             handle.weight,
@@ -365,8 +369,8 @@ impl Widget for NativeDockingHandle {
     fn accessibility_node(
         &self,
         r: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
-        use iron_core::core::accessibility::*;
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
+        use iron_engine_core::core::accessibility::*;
         Some(
             AccessibleNode::new(self.id, AccessibilityRole::Group, r).with_label(fill(
                 self.strings.drag_handle_label_template,

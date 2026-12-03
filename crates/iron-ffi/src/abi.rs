@@ -159,7 +159,8 @@ fn guard(f: impl FnOnce() -> Outcome) -> IronStatus {
             status
         }
         Err(payload) => {
-            let message = iron_runtime::common::panic_text(payload.as_ref()).unwrap_or("panic");
+            let message =
+                iron_engine_runtime::common::panic_text(payload.as_ref()).unwrap_or("panic");
             set_error(format!("internal panic: {message}"));
             IRON_ERR_PANIC
         }
@@ -931,7 +932,8 @@ unsafe fn run_with(
         match result {
             Ok(outcome) => outcome,
             Err(payload) => {
-                let message = iron_runtime::common::panic_text(payload.as_ref()).unwrap_or("panic");
+                let message =
+                    iron_engine_runtime::common::panic_text(payload.as_ref()).unwrap_or("panic");
                 fail(
                     IRON_ERR_PANIC,
                     format!("internal panic in the run loop: {message}"),

@@ -477,7 +477,7 @@ fn host_metrics_updates_are_idempotent_queued_and_preserve_root_state() -> Resul
 #[test]
 fn docking_tabs_scale_chrome_and_close_the_visible_tab_with_shared_geometry(
 ) -> Result<(), &'static str> {
-    use iron_core::docking::{NodeIndex, PanelId};
+    use iron_engine_core::docking::{NodeIndex, PanelId};
     use iron_engine_ui::{
         docking::{DockTabGroup, TabAction},
         js::events::DomEvent,
@@ -566,7 +566,7 @@ fn fractional_natural_width_does_not_wrap_a_button_or_chip_unnecessarily(
 #[test]
 fn minimized_mdi_chrome_in_workspace_updates_text_metrics_before_first_paint(
 ) -> Result<(), &'static str> {
-    use iron_core::docking::WorkspaceModel;
+    use iron_engine_core::docking::WorkspaceModel;
     use iron_engine_ui::docking::{DockWorkspaceView, PanelRegistry};
     let mut window = Md3InternalWindow::new("Janela minimizada", 10., 20., 380., 260.);
     window.is_minimized = true;

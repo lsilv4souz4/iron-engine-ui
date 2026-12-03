@@ -2,7 +2,7 @@
 //!
 //! A tile texture (made for the gallery, progressive JPEG 256 x 256 with
 //! 4:2:0 chroma) is decoded by Iron's own JPEG decoder
-//! (`iron_core::image::decode_jpeg`, no crates) and shown in an `Md3Image`.
+//! (`iron_engine_core::image::decode_jpeg`, no crates) and shown in an `Md3Image`.
 //! The same texture covers the floor of the glTF model.
 
 use crate::i18n::{is_pt, tr};

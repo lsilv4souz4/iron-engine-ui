@@ -15,23 +15,25 @@
 
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleCurrent, AccessibleNode};
-use iron_core::core::dirty::{Dirty, RetainedContainer};
-use iron_core::core::keyboard::{KeyCode, RovingFocus};
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{tick_child, EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::text::layout::ellipsize_weighted;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleCurrent, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::core::keyboard::{KeyCode, RovingFocus};
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{
+    tick_child, EventResponse, TextDrawCommand, Widget, WidgetId,
+};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::text::layout::ellipsize_weighted;
 
 use super::expressive_support::{
     disabled_container_with, disabled_content_with, is_activation_key, key_code, shape,
@@ -670,7 +672,7 @@ impl Md3Stepper {
 }
 
 impl Widget for Md3Stepper {
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -898,7 +900,7 @@ impl Widget for Md3Stepper {
                         header,
                         self.rtl,
                     );
-                    let at = |text: &str, style: &iron_core::core::metrics::TypeStyle| {
+                    let at = |text: &str, style: &iron_engine_core::core::metrics::TypeStyle| {
                         if self.rtl {
                             row.x + row.width - styled_text_width(text, style)
                         } else {
@@ -1031,14 +1033,14 @@ impl Widget for Md3Stepper {
         self.accepts_input()
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         // The focused step's header is painted as a 12 dp state layer.
         match self.header_rects(rect).get(self.focus_index) {
-            Some(&r) => iron_core::core::widget::FocusRing::Shape {
+            Some(&r) => iron_engine_core::core::widget::FocusRing::Shape {
                 rect: r,
                 radii: [12.0; 4],
             },
-            None => iron_core::core::widget::FocusRing::Own,
+            None => iron_engine_core::core::widget::FocusRing::Own,
         }
     }
 
@@ -1190,7 +1192,7 @@ impl std::ops::DerefMut for Md3Steps {
 }
 
 impl Widget for Md3Steps {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         self.inner.dirty_flags()
     }
     fn retained_layout(&self) -> bool {
@@ -1205,14 +1207,14 @@ impl Widget for Md3Steps {
     fn id(&self) -> WidgetId {
         self.inner.id()
     }
-    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_core::scene::GroupEffects>> {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         self.inner.paint_effects()
     }
     fn cursor_at(
         &self,
-        point: ::iron_core::core::coords::LogicalPoint,
-        rect: ::iron_core::layout::engine::LayoutRect,
-    ) -> Option<::iron_core::core::cursor::CursorIcon> {
+        point: ::iron_engine_core::core::coords::LogicalPoint,
+        rect: ::iron_engine_core::layout::engine::LayoutRect,
+    ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
         self.inner.cursor_at(point, rect)
     }
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
@@ -1240,7 +1242,7 @@ impl Widget for Md3Steps {
         self.inner.set_reduced_motion(reduced);
     }
     fn tick(&mut self, dt: f32) -> bool {
-        iron_core::core::widget::tick_child(&mut self.inner, dt)
+        iron_engine_core::core::widget::tick_child(&mut self.inner, dt)
     }
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
         self.inner.accessibility_node(rect)

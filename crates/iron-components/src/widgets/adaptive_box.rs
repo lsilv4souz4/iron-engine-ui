@@ -1,5 +1,5 @@
 //! Responsive row/column composition using the actual allocated width.
-use iron_core::{
+use iron_engine_core::{
     core::{
         dirty::{Dirty, DirtyFlags, RetainedContainer},
         widget::{FlexContainer, WidgetId},
@@ -28,7 +28,8 @@ impl AdaptiveBox {
     /// Creates the box with the given breakpoint.
     pub fn new(breakpoint: f32) -> Self {
         Self {
-            style: FlexDivStyle::row().with_width(iron_core::css::values::CssValue::Percent(100.0)),
+            style: FlexDivStyle::row()
+                .with_width(iron_engine_core::css::values::CssValue::Percent(100.0)),
             breakpoint,
             inner: FlexContainer::row(),
             width: None,
@@ -65,14 +66,14 @@ impl Widget for AdaptiveBox {
     fn id(&self) -> WidgetId {
         self.inner.id()
     }
-    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_core::scene::GroupEffects>> {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         self.inner.paint_effects()
     }
     fn cursor_at(
         &self,
-        point: ::iron_core::core::coords::LogicalPoint,
-        rect: ::iron_core::layout::engine::LayoutRect,
-    ) -> Option<::iron_core::core::cursor::CursorIcon> {
+        point: ::iron_engine_core::core::coords::LogicalPoint,
+        rect: ::iron_engine_core::layout::engine::LayoutRect,
+    ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
         self.inner.cursor_at(point, rect)
     }
     fn is_hit_testable(&self) -> bool {
@@ -90,12 +91,12 @@ impl Widget for AdaptiveBox {
     fn tick_idle(&self) -> bool {
         self.retained.idle(self.inner.children())
     }
-    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
         self.inner.style = self.style.clone();
         self.inner.style.direction = if self.is_stacked() {
-            iron_core::layout::FlexDirection::Column
+            iron_engine_core::layout::FlexDirection::Column
         } else {
-            iron_core::layout::FlexDirection::Row
+            iron_engine_core::layout::FlexDirection::Row
         };
         let style = self.inner.style.clone();
         let key = RetainedContainer::children_key(self.inner.children());
@@ -133,7 +134,7 @@ impl Widget for AdaptiveBox {
     }
     fn tick(&mut self, dt: f32) -> bool {
         let changed = std::mem::take(&mut self.dirty);
-        let child = iron_core::core::widget::tick_child(&mut self.inner, dt);
+        let child = iron_engine_core::core::widget::tick_child(&mut self.inner, dt);
         changed || child
     }
 }

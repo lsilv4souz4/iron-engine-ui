@@ -10,7 +10,7 @@ use support::*;
 use std::hint::black_box;
 use std::time::Instant;
 
-use iron_core::text::diff::diff;
+use iron_engine_core::text::diff::diff;
 use iron_engine_ui::prelude::*;
 use iron_engine_ui::widgets::CalendarDate;
 

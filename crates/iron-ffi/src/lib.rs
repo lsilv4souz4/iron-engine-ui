@@ -1,6 +1,6 @@
 //! Stable C ABI of Iron Engine UI.
 //!
-//! **Depends on:** `iron-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-ui` (the UI facade).
+//! **Depends on:** `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-ui` (the UI facade).
 //!
 //! The header is `include/iron_ffi.h`. Design:
 //!

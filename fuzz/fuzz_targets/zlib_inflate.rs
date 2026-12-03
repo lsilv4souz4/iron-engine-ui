@@ -1,7 +1,7 @@
 //! E8: zlib and DEFLATE: any stream must inflate within its limit or fail.
 #![no_main]
 
-use iron_core::archive::zlib_decompress;
+use iron_engine_core::archive::zlib_decompress;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

@@ -23,20 +23,22 @@
 
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
 
-use iron_core::core::accessibility::{announce, AccessibilityRole, AccessibleLive, AccessibleNode};
-use iron_core::core::dirty::{Dirty, RetainedContainer};
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{FlexContainer, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, NumberFormat};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{
+    announce, AccessibilityRole, AccessibleLive, AccessibleNode,
+};
+use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{FlexContainer, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, NumberFormat};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::model::{format_file_size, AttachmentInfo, AttachmentKind};
 use iron_controls::extras::Md3LinearProgress;
@@ -56,7 +58,7 @@ type IdCallback = Rc<dyn Fn(&str)>;
 /// A card for one attachment (see the module).
 pub struct Md3Attachment {
     /// The widest the attachment gets.
-    max_width: iron_core::css::MaxWidth,
+    max_width: iron_engine_core::css::MaxWidth,
     id: WidgetId,
     info: AttachmentInfo,
     progress: Option<f32>,
@@ -94,7 +96,7 @@ impl Md3Attachment {
     /// A card for `info`.
     pub fn new(info: AttachmentInfo) -> Self {
         Self {
-            max_width: iron_core::css::MaxWidth::dp(360.0),
+            max_width: iron_engine_core::css::MaxWidth::dp(360.0),
             id: WidgetId::next(),
             progress: info.progress,
             info,
@@ -258,7 +260,8 @@ impl Md3Attachment {
             texts.add_child(Md3LinearProgress::determined(progress));
         }
         let mut actions = FlexContainer::row();
-        actions.style = FlexDivStyle::row().with_align_items(iron_core::layout::AlignItems::Center);
+        actions.style =
+            FlexDivStyle::row().with_align_items(iron_engine_core::layout::AlignItems::Center);
         actions.style.flex_shrink = 0.0;
         let id = self.info.id.as_str();
         if self.uploading() {
@@ -337,7 +340,7 @@ impl Md3Attachment {
         let mut style = FlexDivStyle::row()
             .with_gap(12.0)
             .with_padding_all(8.0)
-            .with_align_items(iron_core::layout::AlignItems::Center);
+            .with_align_items(iron_engine_core::layout::AlignItems::Center);
         self.max_width.apply(&mut style);
         style.min_width = CssValue::Dp(0.0);
         style.flex_shrink = 1.0;
@@ -354,7 +357,7 @@ fn clamp_progress(value: f32) -> f32 {
 }
 
 impl Widget for Md3Attachment {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
 
@@ -485,10 +488,10 @@ impl Widget for Md3Attachment {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iron_core::core::accessibility::take_announcements;
-    use iron_core::core::graph::Signal;
-    use iron_core::core::widget::tick_child;
-    use iron_core::js::events::DomEvent;
+    use iron_engine_core::core::accessibility::take_announcements;
+    use iron_engine_core::core::graph::Signal;
+    use iron_engine_core::core::widget::tick_child;
+    use iron_engine_core::js::events::DomEvent;
     use std::cell::RefCell;
 
     fn lay_out(card: &mut Md3Attachment, locale: Locale) {

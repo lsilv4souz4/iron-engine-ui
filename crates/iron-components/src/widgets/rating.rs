@@ -8,21 +8,21 @@
 
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode, AccessibleRange};
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{fill, Locale, NumberFormat, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode, AccessibleRange};
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{fill, Locale, NumberFormat, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::expressive_support::{
     disabled_container_with, disabled_content_with, key_code, ExpressiveSpring, InteractionFlags,
@@ -423,7 +423,7 @@ impl Md3Rating {
 }
 
 impl Widget for Md3Rating {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -472,7 +472,10 @@ impl Widget for Md3Rating {
         // Every star is a glyph (or fallback path) drawn by `render_text`.
         // Focus ring only when focused; without focus nothing is emitted.
         // Focus-visible.
-        if self.flags.focused && !self.disabled && iron_core::core::interaction::focus_visible() {
+        if self.flags.focused
+            && !self.disabled
+            && iron_engine_core::core::interaction::focus_visible()
+        {
             let focus = theme.focus_indicator();
             out.push(GpuPrimitiveInstance {
                 bounds: rect.to_array(),
@@ -590,9 +593,9 @@ impl Widget for Md3Rating {
         !self.disabled
     }
 
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         // `render` already paints the focus ring around the whole rating.
-        iron_core::core::widget::FocusRing::Own
+        iron_engine_core::core::widget::FocusRing::Own
     }
 
     fn set_reduced_motion(&mut self, reduced: bool) {

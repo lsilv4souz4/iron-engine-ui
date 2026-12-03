@@ -232,7 +232,7 @@ fn two_uv_glb() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
         .iter()
         .flat_map(|i| i.to_le_bytes())
         .collect();
-    let png = iron_core::image::encode_png_rgba(2, 1, &[0, 0, 0, 255, 255, 255, 255, 255])?;
+    let png = iron_engine_core::image::encode_png_rgba(2, 1, &[0, 0, 0, 255, 255, 255, 255, 255])?;
     let mut bin = Vec::new();
     let mut views = Vec::new();
     for part in [&pos, &nrm, &uv0, &uv1, &idx, &png] {

@@ -43,7 +43,9 @@ pub fn parse_json(text: &str) -> Result<Json, &'static str> {
 }
 
 /// Like [`parse_json`], with the line and column of the error.
-pub fn parse_json_located(text: &str) -> Result<Json, iron_runtime::common::json::ParseError> {
+pub fn parse_json_located(
+    text: &str,
+) -> Result<Json, iron_engine_runtime::common::json::ParseError> {
     json::parse_located(text)
 }
 
@@ -54,7 +56,7 @@ use crate::math::{Mat4, Quat, Vec3};
 use crate::mesh::{Mesh, MeshError, SkinVertex, Vertex};
 use crate::scene::{MaterialId, MeshId, Node, NodeId, Scene, Skin, Transform};
 use crate::texture::{Filter, Image, ImageId, Sampler, TextureRef, Wrap};
-use iron_core::image::DecodeLimits;
+use iron_engine_core::image::DecodeLimits;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -77,7 +79,7 @@ pub enum GltfError {
     /// An external file the `resolve` function did not provide.
     MissingResource(String),
     /// An image could not be decoded.
-    Image(iron_core::image::ImageError),
+    Image(iron_engine_core::image::ImageError),
     /// A primitive's triangles are invalid.
     Mesh(MeshError),
     /// The file decodes into more than [`DECODE_BUDGET`] bytes.
@@ -544,7 +546,10 @@ fn data_uri(uri: &str) -> Option<Result<Vec<u8>, GltfError>> {
     if !meta.ends_with(";base64") {
         return Some(Err(GltfError::Unsupported("data URI without base64")));
     }
-    Some(iron_runtime::common::base64::decode(payload).ok_or(GltfError::Invalid("base64 data URI")))
+    Some(
+        iron_engine_runtime::common::base64::decode(payload)
+            .ok_or(GltfError::Invalid("base64 data URI")),
+    )
 }
 
 /// A decoded accessor: rows of `n` floats.
@@ -911,8 +916,10 @@ impl<'a> Loader<'a> {
                 max_height: 8192,
                 max_pixels: (8192 * 8192).min(left),
             };
-            let decoded = iron_core::image::decode(&bytes, &limits).map_err(|e| {
-                if (8192 * 8192) > left && matches!(e, iron_core::image::ImageError::TooLarge) {
+            let decoded = iron_engine_core::image::decode(&bytes, &limits).map_err(|e| {
+                if (8192 * 8192) > left
+                    && matches!(e, iron_engine_core::image::ImageError::TooLarge)
+                {
                     GltfError::TooLarge
                 } else {
                     GltfError::Image(e)

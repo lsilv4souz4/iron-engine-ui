@@ -2,20 +2,20 @@
 //!
 //! Md3Button (five variants) and Md3Fab (regular and large), with flexbox layout.
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::tokens::{CornerRadius4, Elevation, StateLayerOpacity};
 
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 /// Visual variant of the button.
@@ -36,8 +36,8 @@ pub enum ButtonVariant {
 #[derive(Clone)]
 /// Material 3 style button.
 pub struct Md3Button {
-    metrics: iron_core::core::metrics::UiMetrics,
-    state_motion: iron_core::core::animation::InteractiveTransition,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
+    state_motion: iron_engine_core::core::animation::InteractiveTransition,
     /// Central state-layer opacities, cached from the theme in `layout`.
     state_layers: StateLayerOpacity,
     /// Widget identifier.
@@ -66,7 +66,7 @@ pub struct Md3Button {
     destructive: bool,
     /// Cursor over the widget while enabled and disabled
     /// ([`with_cursor`](Self::with_cursor)).
-    pub cursor: iron_core::core::cursor::WidgetCursor,
+    pub cursor: iron_engine_core::core::cursor::WidgetCursor,
     /// Reactive sources of `label`, `disabled` and `selected` (None = fixed).
     label_bind: Option<Bind<String>>,
     disabled_bind: Option<Bind<bool>>,
@@ -146,8 +146,8 @@ impl Md3Button {
             is_pressed: false,
             is_focused: false,
             corner_radii: CornerRadius4::all(20.0), // Stadium: 40 dp height / 2
-            cursor: iron_core::core::cursor::WidgetCursor::new(Some(
-                iron_core::core::cursor::CursorIcon::Default,
+            cursor: iron_engine_core::core::cursor::WidgetCursor::new(Some(
+                iron_engine_core::core::cursor::CursorIcon::Default,
             )),
             on_click: None,
             selected: None,
@@ -427,7 +427,7 @@ impl Md3Button {
         self.state_layers.interaction(
             self.disabled,
             self.is_pressed,
-            self.is_focused && iron_core::core::interaction::focus_visible(),
+            self.is_focused && iron_engine_core::core::interaction::focus_visible(),
             self.is_hovered,
         )
     }
@@ -435,7 +435,7 @@ impl Md3Button {
     /// Inline Flexbox inner div structure for [leading_icon, label]
     pub fn flex_style(&self) -> FlexDivStyle {
         let pad_h = self.icons().padding();
-        let text_w = iron_core::text::layout::TextLayout::shape_styled(
+        let text_w = iron_engine_core::text::layout::TextLayout::shape_styled(
             &self.label,
             &self.metrics.type_style(TypeRole::LabelLarge),
         )
@@ -532,7 +532,7 @@ impl Md3Button {
         let state_opacity = self.state_layers.interaction(
             false,
             self.is_pressed,
-            self.is_focused && iron_core::core::interaction::focus_visible(),
+            self.is_focused && iron_engine_core::core::interaction::focus_visible(),
             self.is_hovered,
         );
 
@@ -610,13 +610,13 @@ impl Md3Button {
 impl Widget for Md3Button {
     fn cursor_at(
         &self,
-        point: iron_core::core::coords::LogicalPoint,
+        point: iron_engine_core::core::coords::LogicalPoint,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
         let _ = (point, rect);
         self.cursor.resolve(self.disabled)
     }
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -695,7 +695,8 @@ impl Widget for Md3Button {
         }
         let mut style = self.flex_style();
         style.height = CssValue::Auto;
-        let key = iron_core::layout::engine::layout_key(&(self.label.as_str(), self.icons()));
+        let key =
+            iron_engine_core::layout::engine::layout_key(&(self.label.as_str(), self.icons()));
         if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
             return node;
         }
@@ -704,8 +705,8 @@ impl Widget for Md3Button {
             .create_text_node(
                 &style,
                 ctx,
-                iron_core::layout::engine::TextMeasure {
-                    wrap: iron_core::layout::engine::TextMeasureWrap::PLAIN,
+                iron_engine_core::layout::engine::TextMeasure {
+                    wrap: iron_engine_core::layout::engine::TextMeasureWrap::PLAIN,
                     text: self.label.clone(),
                     size_dp: self.metrics.type_style(TypeRole::LabelLarge).size,
                     weight: self.metrics.type_style(TypeRole::LabelLarge).weight,
@@ -722,8 +723,8 @@ impl Widget for Md3Button {
         self.retained.record(engine, start, node, ctx, &style, key)
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Shape {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect,
             radii: self.corner_radii.to_array(),
         }
@@ -744,7 +745,7 @@ impl Widget for Md3Button {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        text_commands: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        text_commands: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         if self.label.is_empty() {
             return;
@@ -756,7 +757,7 @@ impl Widget for Md3Button {
         let icon_space = icons.space();
         let pad = icons.padding();
         let width = (rect.width - 2.0 * pad - icon_space).max(0.0);
-        let lines = iron_core::text::layout::wrap_lines_weighted(
+        let lines = iron_engine_core::text::layout::wrap_lines_weighted(
             &self.label,
             label.size,
             label.weight,
@@ -764,7 +765,9 @@ impl Widget for Md3Button {
         );
         let text_w = lines
             .iter()
-            .map(|line| iron_core::text::layout::TextLayout::shape_styled(line, &label).width)
+            .map(|line| {
+                iron_engine_core::text::layout::TextLayout::shape_styled(line, &label).width
+            })
             .fold(0.0, f32::max);
         let start_x = (rect.x + (rect.width - text_w - icon_space) * 0.5)
             .max(rect.x + pad.min(rect.width * 0.5));
@@ -780,7 +783,7 @@ impl Widget for Md3Button {
         let top = rect.y + (rect.height - lines.len() as f32 * line_height) * 0.5;
         if width > 0.0 {
             for (i, line) in lines.into_iter().enumerate() {
-                text_commands.push(iron_core::core::widget::TextDrawCommand::styled(
+                text_commands.push(iron_engine_core::core::widget::TextDrawCommand::styled(
                     line,
                     start_x + icons.leading_space(),
                     top + (i as f32 + 0.5) * line_height + font_size * 0.35 - 1.0,
@@ -891,10 +894,10 @@ impl Widget for Md3Button {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
-        let mut node = iron_core::core::accessibility::AccessibleNode::new(
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
+        let mut node = iron_engine_core::core::accessibility::AccessibleNode::new(
             self.id,
-            iron_core::core::accessibility::AccessibilityRole::Button,
+            iron_engine_core::core::accessibility::AccessibilityRole::Button,
             rect,
         )
         .with_label(
@@ -939,7 +942,7 @@ pub struct Md3Fab {
     glass: bool,
     /// Cursor over the widget while enabled and disabled
     /// ([`with_cursor`](Self::with_cursor)).
-    pub cursor: iron_core::core::cursor::WidgetCursor,
+    pub cursor: iron_engine_core::core::cursor::WidgetCursor,
     /// Retained layout, paint and tick scheduling state. The public
     /// fields are only reachable on a mounted FAB through `downcast_mut`,
     /// which marks everything.
@@ -1021,8 +1024,8 @@ impl Md3Fab {
             symbol: None,
             symbol_style: md3_icons::MaterialSymbolStyle::Outlined,
             layer: Default::default(),
-            cursor: iron_core::core::cursor::WidgetCursor::new(Some(
-                iron_core::core::cursor::CursorIcon::Default,
+            cursor: iron_engine_core::core::cursor::WidgetCursor::new(Some(
+                iron_engine_core::core::cursor::CursorIcon::Default,
             )),
             glass: false,
             retained: Retained::new(),
@@ -1101,13 +1104,13 @@ impl Md3Fab {
 impl Widget for Md3Fab {
     fn cursor_at(
         &self,
-        point: iron_core::core::coords::LogicalPoint,
+        point: iron_engine_core::core::coords::LogicalPoint,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
         let _ = (point, rect);
         self.cursor.resolve(self.disabled)
     }
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
     fn id(&self) -> WidgetId {
         self.id
     }
@@ -1122,9 +1125,9 @@ impl Widget for Md3Fab {
         clip: LayoutRect,
         theme: &ThemeManager,
         primitives: &[GpuPrimitiveInstance],
-        text: &[iron_core::core::widget::TextDrawCommand],
+        text: &[iron_engine_core::core::widget::TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         if self.glass && !overlay {
             crate::widget_kit::glass_chrome::paint_glass_chrome(
@@ -1136,7 +1139,7 @@ impl Widget for Md3Fab {
                 out,
             );
         } else {
-            iron_core::scene::paint::append_paint(out, primitives, text);
+            iron_engine_core::scene::paint::append_paint(out, primitives, text);
         }
     }
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
@@ -1169,8 +1172,8 @@ impl Widget for Md3Fab {
         self.retained.record(engine, start, node, ctx, &style, 0)
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Shape {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect,
             radii: [self.corner_radius(); 4],
         }
@@ -1213,7 +1216,7 @@ impl Widget for Md3Fab {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        out: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        out: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         let size = if self.is_large { 36 } else { 24 };
         let (_, fg, _) = self.resolve_colors(theme.scheme());
@@ -1231,7 +1234,7 @@ impl Widget for Md3Fab {
             out.push(cmd);
             return;
         }
-        out.push(iron_core::core::widget::TextDrawCommand::icon(
+        out.push(iron_engine_core::core::widget::TextDrawCommand::icon(
             self.icon_path,
             x,
             y,
@@ -1274,10 +1277,10 @@ impl Widget for Md3Fab {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
-        let mut node = iron_core::core::accessibility::AccessibleNode::new(
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
+        let mut node = iron_engine_core::core::accessibility::AccessibleNode::new(
             self.id,
-            iron_core::core::accessibility::AccessibilityRole::Button,
+            iron_engine_core::core::accessibility::AccessibilityRole::Button,
             rect,
         )
         .with_focusable(!self.disabled)

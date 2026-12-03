@@ -61,7 +61,10 @@ impl DockWorkspaceView {
         if !closing.is_empty() {
             for (_, panels) in &closing {
                 for panel in panels {
-                    self.announce_panel_closed(panel, iron_core::core::close::CloseReason::User);
+                    self.announce_panel_closed(
+                        panel,
+                        iron_engine_core::core::close::CloseReason::User,
+                    );
                 }
             }
             self.harvest_floating_widgets();

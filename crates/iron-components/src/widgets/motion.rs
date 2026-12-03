@@ -1,8 +1,8 @@
 //! Normalized motion state, a reusable player and library-rendered motion surfaces.
 use crate::prelude::*;
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::keyboard::vk;
-use iron_core::{
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::{
     core::accessibility::{AccessibilityRole, AccessibleNode},
     js::events::{DomEvent, DomEventKind},
     layout::LayoutEngine,
@@ -132,7 +132,7 @@ impl MotionSettings {
     /// the one the host published from the theme.
     pub fn effective_reduced_policy(&self) -> ReducedMotion {
         self.reduced_policy
-            .unwrap_or_else(iron_core::core::animation::reduced_motion_policy)
+            .unwrap_or_else(iron_engine_core::core::animation::reduced_motion_policy)
     }
 }
 /// UI-thread configuration. Clones share commands, not a consumable command queue:
@@ -140,13 +140,13 @@ impl MotionSettings {
 #[derive(Debug, Clone)]
 pub struct MotionController(
     Rc<Cell<MotionSettings>>,
-    pub(crate) iron_core::core::graph::Signal<()>,
+    pub(crate) iron_engine_core::core::graph::Signal<()>,
 );
 impl Default for MotionController {
     fn default() -> Self {
         Self(
             Rc::new(Cell::new(MotionSettings::default())),
-            iron_core::core::graph::Signal::new(()),
+            iron_engine_core::core::graph::Signal::new(()),
         )
     }
 }
@@ -155,7 +155,7 @@ impl MotionController {
     pub fn subscribe_disposable(
         &self,
         callback: impl Fn() + 'static,
-    ) -> iron_core::core::reactive::DisposableSubscription {
+    ) -> iron_engine_core::core::reactive::DisposableSubscription {
         self.1.subscribe_disposable(callback)
     }
     /// Number of active subscribers.
@@ -242,7 +242,7 @@ pub struct MotionPlayer {
     fade: Option<(f32, f32)>,
 }
 impl MotionPlayer {
-    pub(crate) fn changes(&self) -> &iron_core::core::graph::Signal<()> {
+    pub(crate) fn changes(&self) -> &iron_engine_core::core::graph::Signal<()> {
         &self.controller.1
     }
     /// Creates a player for `kind` driven by `controller`.
@@ -389,7 +389,7 @@ impl MotionPlayer {
 /// paint, ripple input and adaptive geometry. No demo action buttons are imposed.
 #[derive(Debug)]
 pub struct Md3MotionView {
-    wake_binding: iron_core::core::reactive::WidgetWakeBinding,
+    wake_binding: iron_engine_core::core::reactive::WidgetWakeBinding,
     id: WidgetId,
     kind: MotionKind,
     controller: MotionController,
@@ -511,7 +511,7 @@ impl Md3MotionView {
     }
 }
 impl Widget for Md3MotionView {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -540,7 +540,7 @@ impl Widget for Md3MotionView {
     fn is_hit_testable(&self) -> bool {
         self.kind == MotionKind::Ripple
     }
-    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
         self.strings = c.strings();
         if let Some(reduced) = e.reduced_motion {
             self.set_reduced_motion(reduced);
@@ -608,7 +608,7 @@ impl Widget for Md3MotionView {
                 ..
             } if s.playing => {
                 // A held key presses once; the repeats are taken.
-                if !iron_core::js::events::key_is_repeat() {
+                if !iron_engine_core::js::events::key_is_repeat() {
                     self.ripple
                         .start_press(r.width * 0.5, r.height * 0.5, r.width, r.height);
                     self.ripple.release();

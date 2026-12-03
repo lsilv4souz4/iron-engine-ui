@@ -1,6 +1,6 @@
 # iron-platform-web
 
-**Depends on:** `iron-runtime` (conductors, telemetry, guardian, shared helpers), `iron-platform` (the contracts it implements), `iron-semantics` (accessibility tree, text rasterizer contract).
+**Depends on:** `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-platform` (the contracts it implements), `iron-semantics` (accessibility tree, text rasterizer contract).
 
 Platform services for the browser. On `wasm32` it implements, over
 `web-sys`, the contracts of [`iron-platform`](../iron-platform/README.md):

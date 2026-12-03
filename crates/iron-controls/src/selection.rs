@@ -3,24 +3,24 @@
 //! Md3Switch, Md3Checkbox (tri-state with animated check) and Md3Chip.
 
 use crate::widget_kit::expressive_support::baseline_offset;
-use iron_core::core::keyboard::vk;
-use iron_core::layout::NodeId;
+use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::{MorphPathEngine, SpringPreset, SpringSolver};
 
 use crate::widget_kit::expressive_support::with_opacity;
 use crate::widget_kit::state_layer::StateLayer;
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{fill, Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{fill, Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 /// Corner radius of the switch track (pill). Shared by `render` and `focus_ring`.
 const SWITCH_TRACK_RADIUS: f32 = 16.0;
@@ -59,7 +59,7 @@ pub struct Md3Switch {
     /// Drawn as a settings row (see [`Md3Switch::as_row`]).
     row: bool,
     /// Metrics and direction of the last layout (the row's text).
-    metrics: iron_core::core::metrics::UiMetrics,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     rtl: bool,
 }
 
@@ -283,7 +283,7 @@ impl Md3Switch {
 }
 
 impl Widget for Md3Switch {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
     fn id(&self) -> WidgetId {
         self.id
     }
@@ -448,11 +448,11 @@ impl Widget for Md3Switch {
         !self.disabled
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         // The painted container is the pill track, not the layout box; a
         // row is focused as a whole.
         let radius = if self.row { 12.0 } else { SWITCH_TRACK_RADIUS };
-        iron_core::core::widget::FocusRing::Shape {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect,
             radii: [radius; 4],
         }
@@ -463,7 +463,7 @@ impl Widget for Md3Switch {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        out: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        out: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         if !self.row {
             return;
@@ -497,12 +497,12 @@ impl Widget for Md3Switch {
         let mut top = rect.y + (rect.height - height) * 0.5;
         for (text, style, color) in lines {
             let x = if self.rtl {
-                let w = iron_core::text::layout::TextLayout::shape_styled(text, style).width;
+                let w = iron_engine_core::text::layout::TextLayout::shape_styled(text, style).width;
                 area.x + (area.width - w).max(0.0)
             } else {
                 area.x
             };
-            out.push(iron_core::core::widget::TextDrawCommand::styled(
+            out.push(iron_engine_core::core::widget::TextDrawCommand::styled(
                 text,
                 x,
                 style.centered_baseline(top, style.line_height),
@@ -517,11 +517,11 @@ impl Widget for Md3Switch {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
         // Typed state in `toggled`, no string convention.
-        let mut node = iron_core::core::accessibility::AccessibleNode::new(
+        let mut node = iron_engine_core::core::accessibility::AccessibleNode::new(
             self.id,
-            iron_core::core::accessibility::AccessibilityRole::Switch,
+            iron_engine_core::core::accessibility::AccessibilityRole::Switch,
             rect,
         )
         .with_toggled(self.is_selected)
@@ -786,7 +786,7 @@ impl Md3Checkbox {
 }
 
 impl Widget for Md3Checkbox {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
     fn id(&self) -> WidgetId {
         self.id
     }
@@ -935,8 +935,8 @@ impl Widget for Md3Checkbox {
         !self.disabled
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Shape {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect: Self::box_rect(rect),
             radii: [CHECKBOX_RADIUS; 4],
         }
@@ -945,17 +945,17 @@ impl Widget for Md3Checkbox {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
-        use iron_core::core::accessibility::AccessibleToggled;
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
+        use iron_engine_core::core::accessibility::AccessibleToggled;
         // Typed state; "mixed" becomes Toggled::Mixed.
         let toggled = match self.state {
             CheckState::Checked => AccessibleToggled::True,
             CheckState::Unchecked => AccessibleToggled::False,
             CheckState::Indeterminate => AccessibleToggled::Mixed,
         };
-        let mut node = iron_core::core::accessibility::AccessibleNode::new(
+        let mut node = iron_engine_core::core::accessibility::AccessibleNode::new(
             self.id,
-            iron_core::core::accessibility::AccessibilityRole::CheckBox,
+            iron_engine_core::core::accessibility::AccessibilityRole::CheckBox,
             rect,
         )
         .with_toggled(toggled)
@@ -986,7 +986,7 @@ pub enum ChipKind {
 /// Chip MD3 (Assist, Filter, Input, Suggestion).
 #[derive(Clone)]
 pub struct Md3Chip {
-    metrics: iron_core::core::metrics::UiMetrics,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     /// Widget id of the chip.
     pub id: WidgetId,
     /// Text shown on the chip.
@@ -1025,7 +1025,7 @@ pub struct Md3Chip {
     layout_key: Option<u64>,
     /// Cursor over the widget while enabled and disabled
     /// ([`with_cursor`](Self::with_cursor)).
-    pub cursor: iron_core::core::cursor::WidgetCursor,
+    pub cursor: iron_engine_core::core::cursor::WidgetCursor,
 }
 
 impl std::fmt::Debug for Md3Chip {
@@ -1080,8 +1080,8 @@ impl Md3Chip {
             accessible_label: None,
             retained: Retained::new(),
             layout_key: None,
-            cursor: iron_core::core::cursor::WidgetCursor::new(Some(
-                iron_core::core::cursor::CursorIcon::Pointer,
+            cursor: iron_engine_core::core::cursor::WidgetCursor::new(Some(
+                iron_engine_core::core::cursor::CursorIcon::Pointer,
             )),
         }
     }
@@ -1404,7 +1404,7 @@ impl Md3Chip {
     /// Layout style of the chip.
     pub fn flex_style(&self) -> FlexDivStyle {
         let label = self.metrics.type_style(TypeRole::LabelLarge);
-        let width = iron_core::text::layout::TextLayout::shape_styled(&self.label, &label)
+        let width = iron_engine_core::text::layout::TextLayout::shape_styled(&self.label, &label)
             .width
             .ceil()
             + 32.0
@@ -1434,8 +1434,8 @@ impl Md3Chip {
             .create_text_node(
                 &style,
                 ctx,
-                iron_core::layout::engine::TextMeasure {
-                    wrap: iron_core::layout::engine::TextMeasureWrap::PLAIN,
+                iron_engine_core::layout::engine::TextMeasure {
+                    wrap: iron_engine_core::layout::engine::TextMeasureWrap::PLAIN,
                     text: self.label.clone(),
                     size_dp: label.size,
                     weight: label.weight,
@@ -1455,9 +1455,9 @@ impl Md3Chip {
 impl Widget for Md3Chip {
     fn cursor_at(
         &self,
-        point: iron_core::core::coords::LogicalPoint,
+        point: iron_engine_core::core::coords::LogicalPoint,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
         let _ = (point, rect);
         self.cursor.resolve(self.disabled)
     }
@@ -1469,7 +1469,7 @@ impl Widget for Md3Chip {
     /// chip; a public field written on an owned chip is caught by the layout
     /// key (label and leading/trailing space). Paint is not retained: the
     /// state layer and the public fields change what is drawn.
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
 
@@ -1560,14 +1560,14 @@ impl Widget for Md3Chip {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        text_commands: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        text_commands: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         let (_, _, fg) = self.resolve_colors(theme.scheme());
         let icon_space = self.leading_space();
         let trailing = self.trailing_space();
         let width = (rect.width - 32.0 - icon_space - trailing).max(0.0);
         let label = self.metrics.type_style(TypeRole::LabelLarge);
-        let lines = iron_core::text::layout::wrap_lines_weighted(
+        let lines = iron_engine_core::text::layout::wrap_lines_weighted(
             &self.label,
             label.size,
             label.weight,
@@ -1575,7 +1575,9 @@ impl Widget for Md3Chip {
         );
         let text_w = lines
             .iter()
-            .map(|line| iron_core::text::layout::TextLayout::shape_styled(line, &label).width)
+            .map(|line| {
+                iron_engine_core::text::layout::TextLayout::shape_styled(line, &label).width
+            })
             .fold(0.0, f32::max);
         let start =
             (rect.x + (rect.width - text_w - icon_space - trailing) * 0.5).max(rect.x + 8.0);
@@ -1591,7 +1593,7 @@ impl Widget for Md3Chip {
         ) {
             text_commands.push(cmd);
         } else if let Some(path) = self.leading() {
-            text_commands.push(iron_core::core::widget::TextDrawCommand::icon(
+            text_commands.push(iron_engine_core::core::widget::TextDrawCommand::icon(
                 path,
                 start,
                 leading_y,
@@ -1602,7 +1604,7 @@ impl Widget for Md3Chip {
         }
         if self.kind == ChipKind::Input {
             let remove = self.remove_rect(rect);
-            text_commands.push(iron_core::core::widget::TextDrawCommand::icon(
+            text_commands.push(iron_engine_core::core::widget::TextDrawCommand::icon(
                 md3_icons::Md3IconPaths::CLOSE,
                 remove.x + (remove.width - 18.0) * 0.5 - 4.0,
                 rect.y + (rect.height - 18.0) * 0.5,
@@ -1615,7 +1617,7 @@ impl Widget for Md3Chip {
         let top = rect.y + (rect.height - lines.len() as f32 * line_height) * 0.5;
         if width > 0.0 {
             for (i, line) in lines.into_iter().enumerate() {
-                text_commands.push(iron_core::core::widget::TextDrawCommand::styled(
+                text_commands.push(iron_engine_core::core::widget::TextDrawCommand::styled(
                     line,
                     start + icon_space,
                     top + (i as f32 + 0.5) * line_height + baseline_offset(label.size) - 0.55,
@@ -1648,8 +1650,8 @@ impl Widget for Md3Chip {
         !self.disabled
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Shape {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect,
             radii: [CHIP_RADIUS; 4],
         }
@@ -1701,8 +1703,8 @@ impl Widget for Md3Chip {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
-        use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
+        use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
         // Filter is a toggle; the other kinds are actions.
         let node = if self.kind == ChipKind::Filter {
             AccessibleNode::new(self.id, AccessibilityRole::CheckBox, rect)
@@ -1725,8 +1727,8 @@ impl Widget for Md3Chip {
     fn virtual_accessibility_nodes(
         &self,
         rect: LayoutRect,
-    ) -> Vec<iron_core::core::accessibility::AccessibleNode> {
-        use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+    ) -> Vec<iron_engine_core::core::accessibility::AccessibleNode> {
+        use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
         if self.kind != ChipKind::Input {
             return Vec::new();
         }
@@ -1743,7 +1745,7 @@ impl Widget for Md3Chip {
 #[cfg(test)]
 mod chip_retained_tests {
     use super::*;
-    use iron_core::core::widget::FlexContainer;
+    use iron_engine_core::core::widget::FlexContainer;
 
     /// Lays out `row` (a chip inside).
     fn lay_out(row: &mut FlexContainer, engine: &mut LayoutEngine) {

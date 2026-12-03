@@ -27,7 +27,7 @@ impl McpServer {
             "assert_perf" => self.assert_perf(args),
             "clock" => {
                 // What this client froze, the end of its session thaws.
-                let was_frozen = iron_runtime::conductor::time_frozen();
+                let was_frozen = iron_engine_runtime::conductor::time_frozen();
                 let result = clock(host, args);
                 if result.is_ok() {
                     match args.get("action").and_then(Json::as_str) {
@@ -224,7 +224,7 @@ fn clock(host: &mut dyn McpHost, args: &Json) -> Result<String, String> {
         .unwrap_or("status")
     {
         "freeze" => {
-            iron_runtime::conductor::freeze_time();
+            iron_engine_runtime::conductor::freeze_time();
             host.request_frame();
             Ok("clock frozen: animations and timers wait for clock advance".to_owned())
         }
@@ -235,19 +235,19 @@ fn clock(host: &mut dyn McpHost, args: &Json) -> Result<String, String> {
                 .filter(|ms| ms.is_finite() && *ms > 0.0 && *ms <= MAX_ADVANCE_MS)
                 .ok_or("ms must be above 0 and at most 600000")?;
             let by = Duration::from_secs_f64(ms / 1000.0);
-            iron_runtime::conductor::advance_time(by);
-            if iron_runtime::conductor::time_frozen() && !host.advance_animations(by) {
+            iron_engine_runtime::conductor::advance_time(by);
+            if iron_engine_runtime::conductor::time_frozen() && !host.advance_animations(by) {
                 return Err("this host cannot play animation time".to_owned());
             }
             host.request_frame();
             Ok(format!("advanced {ms} ms"))
         }
         "resume" => {
-            iron_runtime::conductor::resume_time();
+            iron_engine_runtime::conductor::resume_time();
             host.request_frame();
             Ok("clock running".to_owned())
         }
-        "status" => Ok(if iron_runtime::conductor::time_frozen() {
+        "status" => Ok(if iron_engine_runtime::conductor::time_frozen() {
             "clock frozen".to_owned()
         } else {
             "clock running".to_owned()
@@ -450,7 +450,7 @@ impl McpServer {
     /// memory and the frames drawn since, which is what a screen at rest must
     /// keep at zero. The answer says how many frames a percentile is made of.
     fn assert_perf(&mut self, args: &Json) -> Result<String, String> {
-        let observer = iron_runtime::observe::global();
+        let observer = iron_engine_runtime::observe::global();
         if !observer.is_enabled() {
             return Err(
                 "recording is off: call observe_control with enabled: true (and reset: true) before the steps"
@@ -464,7 +464,7 @@ impl McpServer {
             || wants_mark
         {
             let rss = iron_platform_detect::shared().process.resident_bytes();
-            observer.sample_process(iron_runtime::observe::now_ms(), None, rss, None);
+            observer.sample_process(iron_engine_runtime::observe::now_ms(), None, rss, None);
         }
         let s = observer.snapshot();
         let mib = |b: Option<u64>| b.map(|b| b as f64 / MIB);
@@ -584,7 +584,7 @@ impl McpServer {
         host: &mut dyn McpHost,
         args: &Json,
     ) -> Result<String, String> {
-        use iron_core::core::accessibility::SemanticAction;
+        use iron_engine_core::core::accessibility::SemanticAction;
         let action = args.get("action").and_then(Json::as_str).unwrap_or("list");
         if action == "list" {
             let list = host
@@ -625,12 +625,12 @@ impl McpServer {
             .secondary_tree(window)
             .ok_or_else(|| format!("no secondary window {window}"))?;
         if action == "tree" {
-            return Ok(iron_core::inspector::Snapshot::capture(&tree).to_text());
+            return Ok(iron_engine_core::inspector::Snapshot::capture(&tree).to_text());
         }
         let node = match args.get("id").and_then(Json::as_u64) {
             Some(id) => tree
                 .nodes
-                .get(&iron_core::core::widget::WidgetId(id))
+                .get(&iron_engine_core::core::widget::WidgetId(id))
                 .ok_or_else(|| format!("no node {id} in window {window}"))?,
             None => {
                 let label = args
@@ -638,7 +638,7 @@ impl McpServer {
                     .and_then(Json::as_str)
                     .ok_or("give id or label")?
                     .to_lowercase();
-                let label_of = |n: &&iron_core::core::accessibility::AccessibleNode| {
+                let label_of = |n: &&iron_engine_core::core::accessibility::AccessibleNode| {
                     n.label.clone().unwrap_or_default().to_lowercase()
                 };
                 let exact: Vec<_> = tree

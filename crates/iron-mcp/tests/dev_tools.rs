@@ -9,11 +9,11 @@
 extern crate iron_wasm_test;
 
 use iron_components::security::{AuditKind, SecurityProfile};
-use iron_core::core::accessibility::{
+use iron_engine_core::core::accessibility::{
     AccessibilityRole, AccessibilityTree, AccessibleNode, AccessibleToggled, SemanticAction,
 };
-use iron_core::core::widget::WidgetId;
-use iron_core::layout::engine::LayoutRect;
+use iron_engine_core::core::widget::WidgetId;
+use iron_engine_core::layout::engine::LayoutRect;
 use iron_mcp::json::Json;
 use iron_mcp::{
     AppHooks, EnvironmentChange, McpConfig, McpError, McpHost, McpServer, PointerInput, Scope,
@@ -472,16 +472,20 @@ fn environment_window_logs_guardian_and_pointer() -> Result<(), McpError> {
     )));
     assert_eq!(c.host.sizes, [(360.0, 200.0)]);
 
-    iron_runtime::observe::global().set_enabled(true);
-    iron_runtime::observe::global().log(
+    iron_engine_runtime::observe::global().set_enabled(true);
+    iron_engine_runtime::observe::global().log(
         1.0,
-        iron_runtime::observe::Severity::Warn,
+        iron_engine_runtime::observe::Severity::Warn,
         "test",
         "warning X".into(),
     );
     let logs = c.call("read_logs", args(&[("min_level", Json::str("warn"))]));
     assert!(text(&logs).contains("warning X"));
-    let _ = iron_runtime::guardian::fail(iron_runtime::guardian::OwnerId(77), "panel", "broke");
+    let _ = iron_engine_runtime::guardian::fail(
+        iron_engine_runtime::guardian::OwnerId(77),
+        "panel",
+        "broke",
+    );
     assert!(text(&c.call("guardian_report", args(&[]))).contains("broke"));
 
     assert!(!is_error(

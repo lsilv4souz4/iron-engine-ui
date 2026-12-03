@@ -76,7 +76,7 @@ impl<S: PlotSpec> Md3Plot<S> {
     }
 
     pub(super) fn key(&mut self, key_code: u32) -> bool {
-        use iron_core::core::keyboard::KeyCode;
+        use iron_engine_core::core::keyboard::KeyCode;
         let Some(k) = KeyCode::from_vk(key_code) else {
             return false;
         };

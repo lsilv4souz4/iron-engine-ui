@@ -1,6 +1,6 @@
 # md3-charts
 
-**Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-core` (canvas, scene, theme, locale).
+**Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-core` (canvas, scene, theme, locale).
 
 Material Design 3 charts for Iron Engine UI.
 
@@ -14,7 +14,7 @@ Material Design 3 charts for Iron Engine UI.
 - Zoom and pan by mouse (Ctrl + wheel, pinch, drag) and keyboard (`+`, `-`, `0`, Shift + arrows).
 - Export: CSV of the data; PNG of the plot with the `image-png` feature.
 
-The plot is rasterized on the 2D canvas (`iron_core::scene::Canvas2D`) and drawn as an
+The plot is rasterized on the 2D canvas (`iron_engine_core::scene::Canvas2D`) and drawn as an
 external texture, so native and web hosts share the same path. It is re-rasterized only when the
 data, size, theme, zoom or entry animation change; hovering never re-rasterizes. Inside a host, the
 CPU rasterization is a job of the conductor's compute executor: the paint keeps the surface it has

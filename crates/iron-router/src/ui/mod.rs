@@ -812,7 +812,7 @@ impl<R: Routable, Ctx: 'static> Router<R, Ctx> {
     }
 
     /// Keeps the navigation across runs with the engine's saved-state
-    /// registry (`iron_core::core::saved_state`): the text of
+    /// registry (`iron_engine_core::core::saved_state`): the text of
     /// [`Navigator::save`] is saved under `key` and `version`, and restored
     /// once when the host opens the store (the view then rebuilds). Keep the
     /// returned entry for as long as the state should be saved.

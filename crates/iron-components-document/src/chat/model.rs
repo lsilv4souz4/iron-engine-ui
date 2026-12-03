@@ -4,7 +4,7 @@
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-use iron_core::locale::{fill, DateFormat, Locale, NumberFormat, TimeFormat, UiStrings};
+use iron_engine_core::locale::{fill, DateFormat, Locale, NumberFormat, TimeFormat, UiStrings};
 use md3_design::motion::CalendarDate;
 
 use iron_controls::image::ImageSource;
@@ -518,7 +518,7 @@ pub(crate) fn days_from_civil(d: CalendarDate) -> i64 {
 /// UTC date from the system clock: only the default of "today"; apps in
 /// another time zone pass their local day (`with_today`).
 pub(crate) fn utc_today() -> CalendarDate {
-    let days = (iron_core::time::unix_time().as_secs() / 86_400) as i64 + 719_468;
+    let days = (iron_engine_core::time::unix_time().as_secs() / 86_400) as i64 + 719_468;
     let era = days.div_euclid(146_097);
     let doe = days.rem_euclid(146_097);
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;

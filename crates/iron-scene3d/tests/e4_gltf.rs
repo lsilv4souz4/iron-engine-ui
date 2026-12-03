@@ -9,10 +9,10 @@
 extern crate iron_wasm_test;
 
 use iron_gpu_wgpu::read_texture_rgba_async;
-use iron_scene3d::gltf::{Json, parse_json};
+use iron_scene3d::gltf::{parse_json, Json};
 use iron_scene3d::{
-    Camera, GltfError, LightKind, Mat4, Quat, Ray, RenderSettings, RenderTarget, Scene,
-    SceneRenderer, ToneMapping, Vec3, load_glb, load_gltf,
+    load_glb, load_gltf, Camera, GltfError, LightKind, Mat4, Quat, Ray, RenderSettings,
+    RenderTarget, Scene, SceneRenderer, ToneMapping, Vec3,
 };
 use std::sync::Mutex;
 
@@ -28,7 +28,7 @@ fn u16s(v: &[u16]) -> Vec<u8> {
 
 /// A 2x1 PNG: red on the left, blue on the right.
 fn red_blue_png() -> Vec<u8> {
-    iron_core::image::encode_png_rgba(2, 1, &[255, 0, 0, 255, 0, 0, 255, 255]).unwrap()
+    iron_engine_core::image::encode_png_rgba(2, 1, &[255, 0, 0, 255, 0, 0, 255, 255]).unwrap()
 }
 
 /// A unit plane facing +Z (x and y from -1 to 1), its BIN data and the JSON
@@ -214,11 +214,11 @@ fn gltf_with_data_uris_needs_no_files() {
     let (json, bin) = plane_parts(Some("IMAGE"));
     let png_uri = format!(
         "data:image/png;base64,{}",
-        iron_runtime::common::base64::encode(&red_blue_png())
+        iron_engine_runtime::common::base64::encode(&red_blue_png())
     );
     let bin_uri = format!(
         r#","uri":"data:application/octet-stream;base64,{}""#,
-        iron_runtime::common::base64::encode(&bin)
+        iron_engine_runtime::common::base64::encode(&bin)
     );
     let json = json
         .replace("BUFFER_URI", &bin_uri)
@@ -323,7 +323,9 @@ async fn texture_reaches_the_pixels() {
         tone_mapping: ToneMapping::None,
         ..RenderSettings::default()
     };
-    let stats = renderer.render(&device, &queue, &scene, &camera, &target, &settings).unwrap();
+    let stats = renderer
+        .render(&device, &queue, &scene, &camera, &target, &settings)
+        .unwrap();
     assert!(stats.uploads >= 2, "mesh and image uploaded: {stats:?}");
     assert_eq!(renderer.gpu_image_count(), 1);
     let img = read_texture_rgba_async(
@@ -347,7 +349,9 @@ async fn texture_reaches_the_pixels() {
         "right half blue: {right:?}"
     );
     // Drawing again uploads nothing new.
-    let again = renderer.render(&device, &queue, &scene, &camera, &target, &settings).unwrap();
+    let again = renderer
+        .render(&device, &queue, &scene, &camera, &target, &settings)
+        .unwrap();
     assert_eq!(again.uploads, 0);
 }
 
@@ -385,14 +389,16 @@ async fn normal_map_tilts_the_lighting_the_right_way() {
         let camera = Camera::orthographic(Vec3::new(0.0, 5.0, 0.0), Vec3::ZERO, 1.0);
         let target = RenderTarget::new(&device, 8, 8, 1);
         let mut renderer = SceneRenderer::new(&device, 1);
-        renderer.render(
-            &device,
-            &queue,
-            &scene,
-            &camera,
-            &target,
-            &RenderSettings::default(),
-        ).unwrap();
+        renderer
+            .render(
+                &device,
+                &queue,
+                &scene,
+                &camera,
+                &target,
+                &RenderSettings::default(),
+            )
+            .unwrap();
         let img =
             read_texture_rgba_async(&device, &queue, target.color_texture(), [4, 4, 1, 1], true)
                 .await

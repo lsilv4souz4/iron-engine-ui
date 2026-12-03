@@ -131,19 +131,19 @@ impl Widget for Md3SearchBar {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         if overlay && self.visible() {
             let mut commands = Vec::new();
-            iron_core::scene::paint::append_paint(&mut commands, primitives, text);
-            out.push(iron_core::scene::paint::PaintCommand::Transform {
+            iron_engine_core::scene::paint::append_paint(&mut commands, primitives, text);
+            out.push(iron_engine_core::scene::paint::PaintCommand::Transform {
                 matrix: Affine2::IDENTITY,
                 clip,
                 opacity: self.reveal.value(),
                 commands,
             });
         } else {
-            iron_core::scene::paint::append_paint(out, primitives, text);
+            iron_engine_core::scene::paint::append_paint(out, primitives, text);
         }
     }
 
@@ -192,16 +192,16 @@ impl Widget for Md3SearchBar {
         !self.disabled
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         // Open, the view is painted as an overlay over the window
         // (its hit box is the viewport) while `rect` is still the collapsed
         // bar's box; a ring there is a stray rectangle on the view. The open
         // view shows its focus by its caret and the lit suggestion.
         if self.expanded {
-            return iron_core::core::widget::FocusRing::Own;
+            return iron_engine_core::core::widget::FocusRing::Own;
         }
         // Collapsed: the pill, as `draw` paints it.
-        iron_core::core::widget::FocusRing::Shape {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect,
             radii: [rect.height * 0.5; 4],
         }
@@ -209,10 +209,10 @@ impl Widget for Md3SearchBar {
 
     fn cursor_at(
         &self,
-        _point: iron_core::core::coords::LogicalPoint,
+        _point: iron_engine_core::core::coords::LogicalPoint,
         _rect: LayoutRect,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
-        (!self.disabled).then_some(iron_core::core::cursor::CursorIcon::Text)
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
+        (!self.disabled).then_some(iron_engine_core::core::cursor::CursorIcon::Text)
     }
 
     fn ime_caret_area(&self, rect: LayoutRect) -> Option<LayoutRect> {

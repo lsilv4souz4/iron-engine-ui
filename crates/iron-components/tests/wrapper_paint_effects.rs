@@ -11,8 +11,8 @@
 extern crate iron_wasm_test;
 
 use iron_components::widgets::{Md3TooltipBox, TooltipContent};
-use iron_core::core::widget::{FlexContainer, Widget};
-use iron_core::scene::BoxStyle;
+use iron_engine_core::core::widget::{FlexContainer, Widget};
+use iron_engine_core::scene::BoxStyle;
 
 fn styled() -> FlexContainer {
     FlexContainer::col().with_box_style(BoxStyle::new().opacity(0.5))

@@ -1,6 +1,6 @@
 //! Keyed composition: retain mounted children until the public dependency key changes.
 use crate::prelude::*;
-use iron_core::{
+use iron_engine_core::{
     core::dirty::{Dirty, DirtyFlags},
     core::prop::Watch,
     layout::LayoutEngine,
@@ -26,7 +26,7 @@ const FREQUENT_REBUILDS: usize = 10;
 /// DynamicView::new(move || mode.get(), |mode| build_panel(*mode)).with_name("panel");
 /// ```
 ///
-/// The children are built inside a [`keyed`](iron_core::core::widget::keyed)
+/// The children are built inside a [`keyed`](iron_engine_core::core::widget::keyed)
 /// scope of the view's id: a widget created without `with_id` gets the same
 /// [`WidgetId`] on every rebuild (by its order in the build), so the focus,
 /// the hover and the animations keyed by id survive the rebuild without the
@@ -129,14 +129,14 @@ impl<K: PartialEq + 'static> DynamicView<K> {
     /// counts it, for the frequency report.
     fn note_rebuild(&mut self) {
         let label = self.label();
-        iron_core::core::interaction::note_rebuild_cause(
+        iron_engine_core::core::interaction::note_rebuild_cause(
             self.inner.id(),
             format!(
                 "rebuilt by {label} because its key ({}) changed",
                 std::any::type_name::<K>()
             ),
         );
-        let now = iron_runtime::observe::now_ms();
+        let now = iron_engine_runtime::observe::now_ms();
         self.recent.retain(|at| now - at < 1000.0);
         self.recent.push(now);
         if self.recent.len() <= FREQUENT_REBUILDS {
@@ -153,27 +153,27 @@ impl<K: PartialEq + 'static> DynamicView<K> {
         if cfg!(debug_assertions) {
             eprintln!("[iron] frequent_rebuild: {message}");
         }
-        iron_runtime::observe::record_fault("frequent_rebuild", message);
+        iron_engine_runtime::observe::record_fault("frequent_rebuild", message);
     }
 }
 impl<K: PartialEq + 'static> Widget for DynamicView<K> {
     fn id(&self) -> WidgetId {
         self.inner.id()
     }
-    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_core::scene::GroupEffects>> {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         self.inner.paint_effects()
     }
     fn cursor_at(
         &self,
-        point: ::iron_core::core::coords::LogicalPoint,
-        rect: ::iron_core::layout::engine::LayoutRect,
-    ) -> Option<::iron_core::core::cursor::CursorIcon> {
+        point: ::iron_engine_core::core::coords::LogicalPoint,
+        rect: ::iron_engine_core::layout::engine::LayoutRect,
+    ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
         self.inner.cursor_at(point, rect)
     }
     fn is_hit_testable(&self) -> bool {
         false
     }
-    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
         if self.key_watch.take() {
             self.reactive = self.key_watch.reads_signals();
         }
@@ -187,7 +187,8 @@ impl<K: PartialEq + 'static> Widget for DynamicView<K> {
             // rebuild gives the same ids whenever it runs, so focus, hover
             // and animations keyed by id survive it.
             let scope = self.inner.id();
-            self.inner.children = iron_core::core::widget::keyed(scope, || (self.build)(&key));
+            self.inner.children =
+                iron_engine_core::core::widget::keyed(scope, || (self.build)(&key));
             if let Some(wake) = &self.wake {
                 for child in &mut self.inner.children {
                     child.set_wakeup_notifier(wake.clone());
@@ -233,7 +234,7 @@ impl<K: PartialEq + 'static> Widget for DynamicView<K> {
             // The layout pass that rebuilds the children.
             self.inner.mark_dirty(Dirty::LAYOUT);
         }
-        let child = iron_core::core::widget::tick_child(&mut self.inner, dt);
+        let child = iron_engine_core::core::widget::tick_child(&mut self.inner, dt);
         changed || child
     }
     /// The inner column's marks, while the key reads signals (see

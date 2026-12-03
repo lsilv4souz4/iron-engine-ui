@@ -34,28 +34,28 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 
 use md3_design::motion::CubicBezier;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::interaction::WidgetHitBox;
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{frame_scale_factor, CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{fill, Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::scene::{
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::interaction::WidgetHitBox;
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{frame_scale_factor, CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{fill, Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::scene::{
     Canvas2D, CanvasColor, LineCap, LineJoin, PaintCommand, Path2D, StrokeStyle, VectorHandle,
     VectorPaint,
 };
 
-use iron_core::core::visibility::PaintVisibility;
+use iron_engine_core::core::visibility::PaintVisibility;
 
 use super::expressive_support::{
     is_activation_key, key_code, shape, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP,
@@ -85,8 +85,8 @@ type CurveCallback = Rc<dyn Fn(CubicBezier)>;
 /// Editor of a `cubic-bezier` curve with two draggable handles.
 pub struct Md3BezierEditor {
     /// The motion policy last taken from the layout engine.
-    motion_seen: iron_core::core::animation::MotionPolicySeen,
-    metrics: iron_core::core::metrics::UiMetrics,
+    motion_seen: iron_engine_core::core::animation::MotionPolicySeen,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     /// Widget identifier.
     pub id: WidgetId,
     handle_ids: [WidgetId; 2],
@@ -546,7 +546,7 @@ impl Md3BezierEditor {
             c.stroke_path(&mini, &thin, &VectorPaint::Solid(curve_color));
         }
         c.finish_recording()
-            .unwrap_or_else(|| iron_core::scene::VectorScene::new(rect.width, rect.height))
+            .unwrap_or_else(|| iron_engine_core::scene::VectorScene::new(rect.width, rect.height))
             .into_handle()
     }
 
@@ -574,7 +574,7 @@ impl Widget for Md3BezierEditor {
     fn renders_out_of_sight(&self) -> bool {
         true
     }
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
 
@@ -613,7 +613,7 @@ impl Widget for Md3BezierEditor {
                 self.size * (hi - lo) + m + self.presets_height(),
             ));
         style.flex_shrink = 0.0;
-        let key = iron_core::layout::engine::layout_key(&(
+        let key = iron_engine_core::layout::engine::layout_key(&(
             self.size.to_bits(),
             lo.to_bits(),
             hi.to_bits(),
@@ -777,7 +777,7 @@ impl Widget for Md3BezierEditor {
                 out.push(cmd);
             }
         }
-        iron_core::scene::paint::append_paint(out, primitives, text);
+        iron_engine_core::scene::paint::append_paint(out, primitives, text);
     }
 
     /// The handles have their own hit boxes; the widget itself does not.

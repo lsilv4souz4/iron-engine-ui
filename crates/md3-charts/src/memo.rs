@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use iron_core::layout::engine::LayoutRect;
+use iron_engine_core::layout::engine::LayoutRect;
 
 /// A value behind a mutex that is `Clone` (the copy starts with the same
 /// content) and never poisons.

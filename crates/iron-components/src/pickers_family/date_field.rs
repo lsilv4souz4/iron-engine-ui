@@ -7,21 +7,23 @@
 //! text is read back in the same format. [`PickerStyle`] chooses between the
 //! classic picker (calendar or clock face) and the wheel.
 
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::keyboard::vk;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use iron_core::core::dirty::{Dirty, DirtyFlags, Retained};
-use iron_core::core::graph::{DisposableSubscription, Signal};
-use iron_core::core::keyboard::KeyCode;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::FlexContainer;
-use iron_core::core::widget::{EventResponse, Widget, WidgetId};
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{CalendarLocale, DateFormat, DateOrder, HourCycle, Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_engine_core::core::graph::{DisposableSubscription, Signal};
+use iron_engine_core::core::keyboard::KeyCode;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::FlexContainer;
+use iron_engine_core::core::widget::{EventResponse, Widget, WidgetId};
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{
+    CalendarLocale, DateFormat, DateOrder, HourCycle, Locale, UiStrings,
+};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_design::motion::CalendarDate;
 use md3_icons::Md3IconPaths;
 
@@ -92,7 +94,11 @@ impl FieldRetained {
 
     /// What the text field's layout reads that is not in the layout context.
     fn key(field: &Md3TextField) -> u64 {
-        iron_core::layout::layout_key(&(&field.label(), field.support_text(), field.max_length()))
+        iron_engine_core::layout::layout_key(&(
+            &field.label(),
+            field.support_text(),
+            field.max_length(),
+        ))
     }
 
     pub(crate) fn clean(&self, popover: &Md3Popover<Md3TextField>) -> bool {
@@ -122,13 +128,13 @@ impl FieldRetained {
         popover: &mut Md3Popover<Md3TextField>,
         engine: &mut LayoutEngine,
         ctx: &CssContext,
-    ) -> iron_core::layout::NodeId {
+    ) -> iron_engine_core::layout::NodeId {
         if popover.visible() {
             return popover.layout(engine, ctx);
         }
         let key = Self::key(popover.anchor());
         self.keyed.set(key);
-        let style = iron_core::css::flexbox::FlexDivStyle::col();
+        let style = iron_engine_core::css::flexbox::FlexDivStyle::col();
         if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
             return node;
         }
@@ -156,7 +162,7 @@ macro_rules! delegate_popover {
             self.popover.render(rect, clip, theme, out);
         }
         fn tick(&mut self, dt: f32) -> bool {
-            let active = iron_core::core::widget::tick_child(&mut self.popover, dt);
+            let active = iron_engine_core::core::widget::tick_child(&mut self.popover, dt);
             self.marks.track(active)
         }
         fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
@@ -698,7 +704,11 @@ fn date_popover(
 impl Widget for Md3DateField {
     delegate_popover!();
 
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         if ctx.locale != self.locale {
             self.locale = ctx.locale;
             *self.calendar.borrow_mut() = CalendarLocale::for_locale(ctx.locale);
@@ -1076,14 +1086,18 @@ fn time_content(
 impl Widget for Md3TimeField {
     delegate_popover!();
 
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         if ctx.locale != *self.locale.borrow() {
             *self.locale.borrow_mut() = ctx.locale;
             if let Some((h, m)) = self.time.try_get().flatten() {
                 self.text.set(format_time(ctx.locale, h, m));
             }
         }
-        let hint = iron_core::locale::TimeFormat::short(ctx.locale).input_hint();
+        let hint = iron_engine_core::locale::TimeFormat::short(ctx.locale).input_hint();
         let error = self
             .invalid
             .try_get()
@@ -1377,7 +1391,11 @@ impl Md3DateRangeField {
 impl Widget for Md3DateRangeField {
     delegate_popover!();
 
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         if ctx.locale != self.locale {
             self.locale = ctx.locale;
             *self.calendar.borrow_mut() = CalendarLocale::for_locale(ctx.locale);

@@ -1,6 +1,6 @@
 //! # iron-webview-windows
 //!
-//! **Depends on:** `iron-webview-core` (web view contracts), `iron-runtime`
+//! **Depends on:** `iron-webview-core` (web view contracts), `iron-engine-runtime`
 //! (reentrancy guard).
 //!
 //! WebView2 backend of the Iron Engine UI WebViews. It is the only WebView

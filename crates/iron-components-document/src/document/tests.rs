@@ -199,7 +199,7 @@ fn raw_block_exports_byte_for_byte_after_other_edits() {
 
 #[test]
 fn raw_block_has_a_named_accessibility_node() {
-    use iron_core::core::theme::ThemeManager;
+    use iron_engine_core::core::theme::ThemeManager;
     let e = Md3DocumentEditor::from_markdown(RAW);
     let r = LayoutRect::new(0.0, 0.0, 600.0, 400.0);
     let mut prims = Vec::new();
@@ -245,7 +245,7 @@ fn draw(
     width: f32,
     height: f32,
 ) -> (Vec<GpuPrimitiveInstance>, Vec<TextDrawCommand>) {
-    use iron_core::core::widget::{render_widget_tree, FlexContainer, RenderOutput};
+    use iron_engine_core::core::widget::{render_widget_tree, FlexContainer, RenderOutput};
     let mut column = FlexContainer::col().with_child(child);
     column.style.width = CssValue::Dp(width);
     column.style.height = CssValue::Dp(height);
@@ -698,7 +698,7 @@ fn typing_in_code_rehighlights_and_undoes_in_one_step() {
 
 #[test]
 fn code_block_shows_its_language_and_has_an_accessible_node() {
-    use iron_core::core::theme::ThemeManager;
+    use iron_engine_core::core::theme::ThemeManager;
     let e = code_editor();
     let r = LayoutRect::new(0.0, 0.0, 600.0, 400.0);
     let (mut prims, mut text) = (Vec::new(), Vec::new());
@@ -733,7 +733,7 @@ fn code_block_shows_its_language_and_has_an_accessible_node() {
 /// anything.
 #[test]
 fn editing_one_code_line_lays_out_only_that_block() {
-    use iron_core::core::theme::ThemeManager;
+    use iron_engine_core::core::theme::ThemeManager;
     let doc: String = (0..200)
         .map(|i| {
             format!("## Seção {i}\n\nTexto {i}.\n\n```rust\nfn f{i}() {{}}\nlet x = {i};\n```\n\n")
@@ -785,7 +785,7 @@ fn table_editor() -> Md3DocumentEditor {
 }
 
 fn render_editor(e: &Md3DocumentEditor, r: LayoutRect) -> Vec<GpuPrimitiveInstance> {
-    use iron_core::core::theme::ThemeManager;
+    use iron_engine_core::core::theme::ThemeManager;
     let mut prims = Vec::new();
     e.render(r, r, &ThemeManager::default(), &mut prims);
     prims
@@ -1337,7 +1337,7 @@ fn incremental_paragraph_layout_matches_layout_from_scratch() {
 /// This thread's shaper gets Roboto (unit tests have no font: every
 /// width is 0 and a word never splits). Same as the diff view tests.
 fn with_roboto() {
-    use iron_core::text::layout::TextLayout;
+    use iron_engine_core::text::layout::TextLayout;
     let roboto: &[u8] = include_bytes!("../../../md3-fonts/assets/roboto/Roboto-Variable.ttf");
     assert!(TextLayout::set_primary_font(std::sync::Arc::from(roboto), 0).is_ok());
     assert!(TextLayout::shape("w", 16).width > 0.0);
@@ -1345,7 +1345,7 @@ fn with_roboto() {
 
 /// This thread's shaper gets Geist (kerning on almost every pair).
 fn with_geist() {
-    use iron_core::text::layout::TextLayout;
+    use iron_engine_core::text::layout::TextLayout;
     let geist: &[u8] = include_bytes!("../../../md3-fonts/assets/geist/Geist-Variable.ttf");
     assert!(TextLayout::set_primary_font(std::sync::Arc::from(geist), 0).is_ok());
     assert!(TextLayout::shape("w", 16).width > 0.0);

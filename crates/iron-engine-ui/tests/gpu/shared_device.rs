@@ -7,8 +7,8 @@
 
 use crate::support::gpu::block_on;
 use crate::support::gpu::gpu_lock;
-use iron_core::scene::texture::texture_store_stats;
-use iron_core::scene::TextureError;
+use iron_engine_core::scene::texture::texture_store_stats;
+use iron_engine_core::scene::TextureError;
 use iron_engine_ui::layout::LayoutRect;
 use iron_engine_ui::render::{
     app_texture_count, GpuMemoryKind, GpuMemoryTracker, OrderedFrame, OrderedRenderer,

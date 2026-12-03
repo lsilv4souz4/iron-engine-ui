@@ -1,8 +1,8 @@
 //! # iron-host-web
 //!
-//! **Depends on:** `iron-core` (the key table read by the text input rules;
+//! **Depends on:** `iron-engine-core` (the key table read by the text input rules;
 //! the widget tree, on wasm32), `iron-host-winit` (the event loop and the
-//! window, on wasm32), `iron-runtime` (telemetry, on wasm32) and
+//! window, on wasm32), `iron-engine-runtime` (telemetry, on wasm32) and
 //! `iron-platform-web` (browser services, on wasm32). Never the facade above it.
 //! The declarative JS exports moved to `iron-web`.
 //!
@@ -13,7 +13,7 @@
 //! requested. This crate adds what the page itself must provide:
 //!
 //! * the monotonic clock (`performance.now()`) and the wall clock
-//!   (`Date.now()`) for `iron_core::time`;
+//!   (`Date.now()`) for `iron_engine_core::time`;
 //! * the single-thread task spawner (`spawn_local`) that drives the
 //!   asynchronous GPU initialization;
 //! * `console` as the sink of host messages, and a panic hook that prints to

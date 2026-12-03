@@ -9,7 +9,7 @@ Basic Material Design 3 controls of Iron Engine UI. Moved out of `iron-component
 - Popups: `PopupHost`, `Md3Popover`.
 - Content and feedback: `Md3Text`, `Md3Image`, `Md3Avatar`, `Md3BadgedBox`, `Md3InlineAlert`, `Md3EmptyState`, `Md3FailureBoundary`, `Md3StatusBar`, `Md3Skeleton`, `Md3LoadingIndicator`, `Md3CircularProgress`, `Md3LinearProgress`, `StateObserver`.
 
-**Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-runtime` (conductors, telemetry, guardian, shared helpers), `iron-core` (widget trait, layout, scene, events, locale) and `md3-icons` (colors, state opacities, springs and symbols), `iron-platform` and `iron-platform-detect` (native menus and the platform services).
+**Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (widget trait, layout, scene, events, locale) and `md3-icons` (colors, state opacities, springs and symbols), `iron-platform` and `iron-platform-detect` (native menus and the platform services).
 
 ## Building blocks (`widget_kit`)
 

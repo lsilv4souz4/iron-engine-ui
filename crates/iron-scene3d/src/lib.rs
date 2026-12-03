@@ -24,7 +24,7 @@
 //! * [`orbit`]: [`OrbitControls`] (turn, zoom, pan, frame all).
 //! * [`widget`]: [`Md3Scene3D`], the 3D view widget, and [`SceneHandle`].
 //!
-//! **Depends on:** `iron-runtime` (conductors, telemetry, guardian, shared helpers), `iron-core` (texture handles, PNG and JPEG decoding), `iron-gpu-wgpu` (zero-copy registration); third-party: wgpu 30 and bytemuck.
+//! **Depends on:** `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (texture handles, PNG and JPEG decoding), `iron-gpu-wgpu` (zero-copy registration); third-party: wgpu 30 and bytemuck.
 
 // Wasm tests (tools/test-wasm.sh): on wasm32 every `#[test]` of the crate
 // runs as a `#[wasm_bindgen_test]`. Test builds only.

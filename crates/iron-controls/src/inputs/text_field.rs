@@ -1,26 +1,26 @@
 mod widget;
 
 use super::sensitivity::Sensitivity;
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::keyboard::vk;
 use md3_design::color::{Argb, DynamicScheme};
 
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::metrics::{TypeRole, TypeStyle};
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::CssValue;
-use iron_core::html5::forms::{Html5FormValidator, ValidityState};
-use iron_core::html5::pattern::Pattern;
-use iron_core::layout::engine::LayoutRect;
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::text::edit::{
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::metrics::{TypeRole, TypeStyle};
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::CssValue;
+use iron_engine_core::html5::forms::{Html5FormValidator, ValidityState};
+use iron_engine_core::html5::pattern::Pattern;
+use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::text::edit::{
     CaretBlink, EditCommand, EditOutcome, InputFilter, LineLayout, ShapedLines, TextEditState,
     TextPos,
 };
-use iron_core::text::layout::{wrap_lines, CaretAffinity, TextCaret, TextLayout};
+use iron_engine_core::text::layout::{wrap_lines, CaretAffinity, TextCaret, TextLayout};
 
 use super::*;
 use crate::widget_kit::expressive_support::ExpressiveSpring;
@@ -138,7 +138,7 @@ struct FieldLayout {
 impl FieldLayout {
     fn shown<'a>(&self, line: &'a str) -> std::borrow::Cow<'a, str> {
         if self.masked {
-            std::borrow::Cow::Owned("•".repeat(iron_core::text::grapheme_count(line)))
+            std::borrow::Cow::Owned("•".repeat(iron_engine_core::text::grapheme_count(line)))
         } else {
             std::borrow::Cow::Borrowed(line)
         }
@@ -187,7 +187,7 @@ impl LineLayout for FieldLayout {
 /// `set_cursor_pos`, `set_error_text`...).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Md3TextField {
-    metrics: iron_core::core::metrics::UiMetrics,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     /// The layout direction of the last layout. In RTL the leading
     /// icon, label, notch and prefix sit at the right, the trailing action,
     /// suffix and counter at the left, and the value is aligned to the right;
@@ -235,7 +235,7 @@ pub struct Md3TextField {
     /// Cursor position in the value.
     cursor_pos: usize,
     /// Cursor affinity at line wrap.
-    cursor_affinity: iron_core::text::layout::CaretAffinity,
+    cursor_affinity: iron_engine_core::text::layout::CaretAffinity,
     /// Text under IME composition, not yet committed.
     preedit_text: Option<String>,
     /// The caret inside the composition, in bytes of
@@ -250,7 +250,7 @@ pub struct Md3TextField {
     disabled_bind: Option<Bind<bool>>,
     /// Cursor over the widget while enabled and disabled
     /// ([`with_cursor`](Self::with_cursor)).
-    pub cursor: iron_core::core::cursor::WidgetCursor,
+    pub cursor: iron_engine_core::core::cursor::WidgetCursor,
     /// Container style.
     variant: TextFieldVariant,
     /// 24 dp icon at the start of the body.
@@ -259,7 +259,7 @@ pub struct Md3TextField {
     trailing_action: Option<TrailingAction>,
     /// The widest a field outside a group gets; `None` takes all the
     /// room given.
-    max_width: iron_core::css::MaxWidth,
+    max_width: iron_engine_core::css::MaxWidth,
     /// Text before the value (`BodyLarge`, e.g. "R$").
     prefix: String,
     /// Text after the value (`BodyLarge`, e.g. "kg").
@@ -268,7 +268,7 @@ pub struct Md3TextField {
     supporting_text: Option<String>,
     /// Search text whose matches are marked in the label and the
     /// supporting text (the field paints every frame).
-    search: Option<iron_core::core::graph::Signal<String>>,
+    search: Option<iron_engine_core::core::graph::Signal<String>>,
     /// Maximum length in graphemes; shows the "n/max" counter.
     max_length: Option<usize>,
     /// Graphemes the counter shows when the owner counts its own text
@@ -360,7 +360,7 @@ impl Md3TextField {
         if self.edit.line(0) != self.value || self.edit.line_count() != 1 {
             self.edit.replace_text(&self.value);
         }
-        let count = iron_core::text::grapheme_count(&self.value);
+        let count = iron_engine_core::text::grapheme_count(&self.value);
         let cursor = TextPos::new(0, self.cursor_pos.min(count));
         let anchor = self.selection_anchor.map(|a| TextPos::new(0, a.min(count)));
         if self.edit.cursor() != cursor {
@@ -445,13 +445,13 @@ impl Md3TextField {
             hooks: FieldHooks::default(),
             value_bind: None,
             disabled_bind: None,
-            cursor: iron_core::core::cursor::WidgetCursor::new(Some(
-                iron_core::core::cursor::CursorIcon::Text,
+            cursor: iron_engine_core::core::cursor::WidgetCursor::new(Some(
+                iron_engine_core::core::cursor::CursorIcon::Text,
             )),
             variant: TextFieldVariant::Outlined,
             leading_icon: None,
             trailing_action: None,
-            max_width: iron_core::css::MaxWidth::dp(320.0),
+            max_width: iron_engine_core::css::MaxWidth::dp(320.0),
             prefix: String::new(),
             suffix: String::new(),
             supporting_text: None,
@@ -475,7 +475,7 @@ impl Md3TextField {
     /// the field. Compared around an event (and by wrappers, see
     /// [`Md3TextField::retained_keys`]) to mark what the event changed.
     fn layout_key(&self) -> u64 {
-        iron_core::layout::layout_key(&(
+        iron_engine_core::layout::layout_key(&(
             &self.label,
             self.support_text(),
             self.max_length,
@@ -490,7 +490,7 @@ impl Md3TextField {
     /// an event changed it (some changes answer `Ignored`, such as a press
     /// outside that blurs the field).
     fn paint_key(&self) -> u64 {
-        iron_core::layout::layout_key(&(
+        iron_engine_core::layout::layout_key(&(
             self.is_focused,
             self.disabled,
             &self.value,
@@ -756,12 +756,12 @@ impl Md3TextField {
     }
 
     /// Cursor affinity at line wrap.
-    pub fn cursor_affinity(&self) -> iron_core::text::layout::CaretAffinity {
+    pub fn cursor_affinity(&self) -> iron_engine_core::text::layout::CaretAffinity {
         self.cursor_affinity
     }
 
     /// A new caret affinity at line wrap (repaints the field).
-    pub fn set_cursor_affinity(&mut self, affinity: iron_core::text::layout::CaretAffinity) {
+    pub fn set_cursor_affinity(&mut self, affinity: iron_engine_core::text::layout::CaretAffinity) {
         if self.cursor_affinity != affinity {
             self.cursor_affinity = affinity;
             self.marks.mark(Dirty::PAINT);
@@ -1015,7 +1015,10 @@ impl Md3TextField {
     /// new query marks the field for repaint.
     // Shared with iron-components.
     #[doc(hidden)]
-    pub fn with_search_highlight(mut self, query: iron_core::core::graph::Signal<String>) -> Self {
+    pub fn with_search_highlight(
+        mut self,
+        query: iron_engine_core::core::graph::Signal<String>,
+    ) -> Self {
         self.search = Some(query);
         self.search_repaint = SearchRepaint {
             _watch: Some(std::rc::Rc::new(
@@ -1049,7 +1052,7 @@ impl Md3TextField {
         self.max_length.map(|max| {
             let count = self
                 .counted_length
-                .unwrap_or_else(|| iron_core::text::grapheme_count(&self.value));
+                .unwrap_or_else(|| iron_engine_core::text::grapheme_count(&self.value));
             format!("{count}/{max}")
         })
     }
@@ -1155,7 +1158,7 @@ impl Md3TextField {
     /// Metrics for a field used only to paint (`Md3TextArea`).
     // Shared with iron-components.
     #[doc(hidden)]
-    pub fn set_metrics(&mut self, metrics: iron_core::core::metrics::UiMetrics) {
+    pub fn set_metrics(&mut self, metrics: iron_engine_core::core::metrics::UiMetrics) {
         if self.metrics != metrics {
             self.metrics = metrics;
             self.marks.mark(Dirty::LAYOUT | Dirty::PAINT);
@@ -1221,14 +1224,14 @@ impl Md3TextField {
             return Some(command);
         };
         let take = |text: &str, room: usize| -> String {
-            iron_core::text::grapheme_clusters(text)
+            iron_engine_core::text::grapheme_clusters(text)
                 .into_iter()
                 .take(room)
                 .collect()
         };
         match command {
             EditCommand::Insert(text) => {
-                let count = iron_core::text::grapheme_count(&self.value);
+                let count = iron_engine_core::text::grapheme_count(&self.value);
                 let room = max.saturating_sub(count - self.selected_range().len().min(count));
                 let cut = take(&text, room);
                 if cut.is_empty() && !text.is_empty() {
@@ -1279,11 +1282,11 @@ impl Md3TextField {
     }
 
     /// Applies a mask (`(99) 99999-9999`, `999.999.999-99`; see
-    /// [`iron_core::locale::Mask`]). A pattern that does not parse leaves the
+    /// [`iron_engine_core::locale::Mask`]). A pattern that does not parse leaves the
     /// field unfiltered. An empty placeholder becomes the pattern, so the
     /// expected format stays visible.
     pub fn with_mask(mut self, pattern: &str) -> Self {
-        let mask = match iron_core::locale::Mask::new(pattern) {
+        let mask = match iron_engine_core::locale::Mask::new(pattern) {
             Ok(mask) => mask,
             Err(_) => return self,
         };
@@ -1383,7 +1386,7 @@ impl Md3TextField {
         self.value = value;
         self.value_bind =
             bind.map(|b| b.marking(self.marks.handle(), Dirty::LAYOUT | Dirty::PAINT));
-        self.cursor_pos = iron_core::text::grapheme_count(&self.value);
+        self.cursor_pos = iron_engine_core::text::grapheme_count(&self.value);
         self.marks.flags().mark(Dirty::TICK);
         self
     }
@@ -1396,13 +1399,13 @@ impl Md3TextField {
         if !std::mem::replace(&mut self.fresh, false)
             || self.is_focused
             || self.disabled
-            || iron_core::core::interaction::focused_widget_hint() != Some(self.id)
+            || iron_engine_core::core::interaction::focused_widget_hint() != Some(self.id)
         {
             return;
         }
-        iron_core::core::interaction::note_focus_adopted(self.id);
+        iron_engine_core::core::interaction::note_focus_adopted(self.id);
         self.is_focused = true;
-        let count = iron_core::text::grapheme_count(&self.value);
+        let count = iron_engine_core::text::grapheme_count(&self.value);
         if let Some(edit) = recall_caret(self.id) {
             self.cursor_pos = edit.caret.min(count);
             self.selection_anchor = edit.anchor.map(|a| a.min(count));
@@ -1419,7 +1422,7 @@ impl Md3TextField {
                 self.value = value;
                 self.cursor_pos = self
                     .cursor_pos
-                    .min(iron_core::text::grapheme_count(&self.value));
+                    .min(iron_engine_core::text::grapheme_count(&self.value));
                 self.selection_anchor = None;
                 self.preedit_text = None;
                 changed = true;
@@ -1439,7 +1442,7 @@ impl Md3TextField {
 
     /// Selected range of the value (empty when there is no selection).
     pub fn selected_range(&self) -> std::ops::Range<usize> {
-        let count = iron_core::text::grapheme_count(&self.value);
+        let count = iron_engine_core::text::grapheme_count(&self.value);
         let focus = self.cursor_pos.min(count);
         let anchor = self.selection_anchor.unwrap_or(focus).min(count);
         anchor.min(focus)..anchor.max(focus)
@@ -1461,7 +1464,7 @@ impl Md3TextField {
         if self.blocks_copy() || range.is_empty() {
             return None;
         }
-        iron_core::text::grapheme_clusters(&self.value)
+        iron_engine_core::text::grapheme_clusters(&self.value)
             .get(range)
             .map(|clusters| clusters.concat())
     }
@@ -1565,13 +1568,13 @@ impl Md3TextField {
     /// cep.set_value("0131");
     /// assert!(!cep.validate_pattern());
     /// assert_eq!(cep.error_text(), Some("Use 00000-000"));
-    /// # Ok::<(), iron_core::html5::pattern::PatternError>(())
+    /// # Ok::<(), iron_engine_core::html5::pattern::PatternError>(())
     /// ```
     pub fn with_pattern(
         mut self,
         pattern: &str,
         message: impl Into<String>,
-    ) -> Result<Self, iron_core::html5::pattern::PatternError> {
+    ) -> Result<Self, iron_engine_core::html5::pattern::PatternError> {
         self.pattern = Some((Pattern::new(pattern)?, message.into()));
         Ok(self)
     }
@@ -1750,7 +1753,7 @@ impl Md3TextField {
 
     fn display_value(&self) -> String {
         if self.is_password && !self.show_password {
-            "•".repeat(iron_core::text::grapheme_count(&self.value))
+            "•".repeat(iron_engine_core::text::grapheme_count(&self.value))
         } else {
             self.value.clone()
         }
@@ -1802,7 +1805,7 @@ impl Md3TextField {
     /// Runs `f` on the value as drawn, borrowed unless it is masked.
     fn with_display_value<R>(&self, f: impl FnOnce(&str) -> R) -> R {
         if self.is_password && !self.show_password {
-            f(&"•".repeat(iron_core::text::grapheme_count(&self.value)))
+            f(&"•".repeat(iron_engine_core::text::grapheme_count(&self.value)))
         } else {
             f(&self.value)
         }
@@ -2013,7 +2016,7 @@ impl Md3TextField {
         if self.label.is_empty() || self.inline {
             return Vec::new();
         }
-        let ranges = iron_core::text::layout::wrap_line_ranges(
+        let ranges = iron_engine_core::text::layout::wrap_line_ranges(
             &self.label,
             self.label_style().size,
             (rect.width - 24.0).max(1.0),
@@ -2130,7 +2133,7 @@ impl Md3TextField {
         }
         .to_linear_f32_rgba();
         let clip = clip.intersect(rect).to_array();
-        iron_core::text::layout::wrap_line_ranges(
+        iron_engine_core::text::layout::wrap_line_ranges(
             text,
             style.size,
             (rect.width - 32.0 - reserved).max(1.0),
@@ -2197,7 +2200,7 @@ impl Md3TextField {
         top: f32,
         clip: LayoutRect,
         theme: &ThemeManager,
-        text_commands: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        text_commands: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         let s = theme.scheme();
         let style = self.supporting_style();
@@ -2221,7 +2224,7 @@ impl Md3TextField {
             } else {
                 s.on_surface_variant
             };
-            text_commands.push(iron_core::core::widget::TextDrawCommand::styled(
+            text_commands.push(iron_engine_core::core::widget::TextDrawCommand::styled(
                 counter,
                 // At the end edge (the left in RTL).
                 self.mirror(rect, rect.x + rect.width - 16.0 - counter_w, counter_w),
@@ -2240,9 +2243,9 @@ impl Md3TextField {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        text_commands: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        text_commands: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
-        use iron_core::core::widget::TextDrawCommand;
+        use iron_engine_core::core::widget::TextDrawCommand;
         let s = theme.scheme();
         // The value line, its centre and baseline measured once.
         let line = self.value_line(rect);

@@ -10,7 +10,7 @@
 //! button event that follows. The wheel listener is passive (it never cancels
 //! the scroll). One closure, created once at `install`; nothing runs while the
 //! pointer is idle.
-use iron_core::core::coords::LogicalPoint;
+use iron_engine_core::core::coords::LogicalPoint;
 use iron_host_winit::app::set_pointer_hint;
 use iron_platform_web::find_canvas;
 use wasm_bindgen::closure::Closure;

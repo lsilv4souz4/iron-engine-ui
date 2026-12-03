@@ -51,7 +51,7 @@ In this script:
 The gallery's scripts are in [examples/iron-gallery/scripts](examples/iron-gallery/scripts). The full test battery (`tools/battery.sh`) runs them on Windows and Android:
 
 ```powershell
-cargo run --release -p iron -- test examples/iron-gallery/scripts --launch target/release/iron-gallery.exe --platform desktop
+cargo run --release -p iron-engine-cli -- test examples/iron-gallery/scripts --launch target/release/iron-gallery.exe --platform desktop
 ```
 
 ## Crates
@@ -91,10 +91,10 @@ flowchart TD
         TEXT["iron-text<br/>(rich text, Markdown, highlighting)"]
     end
     subgraph CORE["Core (no GPU, no window; compiles to wasm32)"]
-        ICORE["iron-core<br/>(reactivity, widget tree, CSS, text, scene, docking model)"]
+        ICORE["iron-engine-core<br/>(reactivity, widget tree, CSS, text, scene, docking model)"]
         LAYOUT["iron-layout<br/>(own flexbox and grid engine)"]
         SEM["iron-semantics<br/>(accessibility tree, shared types)"]
-        RT["iron-runtime<br/>(conductors, telemetry, guardian)"]
+        RT["iron-engine-runtime<br/>(conductors, telemetry, guardian)"]
     end
     subgraph DESIGN["Design"]
         DES["md3-design<br/>(HCT color, tokens, motion, theme, metrics)"]

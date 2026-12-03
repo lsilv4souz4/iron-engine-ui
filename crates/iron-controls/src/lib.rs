@@ -12,7 +12,7 @@
 //! …) and every item (`iron_components::widgets::Md3Button`, …), so
 //! applications keep using those.
 //!
-//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-runtime` (conductors, telemetry, guardian, shared helpers), `iron-core` (widget trait, layout,
+//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (widget trait, layout,
 //! scene, events, locale) and `md3-icons` (colors, state opacities,
 //! springs and symbols), `iron-platform`
 //! and `iron-platform-detect` (native menus and the platform services)

@@ -12,7 +12,7 @@ description = "Text models for Iron Engine UI: rich text (blocks and styled span
 workspace = true
 
 [dependencies]
-iron-core = { version = "0.1.0", path = "../iron-core" }
+iron-engine-core = { version = "0.1.0", path = "../iron-engine-core" }
 md3-design = { version = "0.1.0", path = "../md3-design" }
 
 # Wasm tests (tools/test-wasm.sh): the unit tests run on Node through

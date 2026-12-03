@@ -8,11 +8,11 @@ use std::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
-use iron_engine_ui::core::diagnostics::{UiDiagnostics, WorkCounters};
-use iron_engine_ui::prelude::*;
-use iron_runtime::observe::{
+use iron_engine_runtime::observe::{
     Area, FrameRecord, Issue, ObserveConfig, Observer, QueueSample, Severity,
 };
+use iron_engine_ui::core::diagnostics::{UiDiagnostics, WorkCounters};
+use iron_engine_ui::prelude::*;
 
 use super::support::{self, Frame};
 

@@ -121,7 +121,7 @@ mod tests {
 
     /// The app-shell icons are plain SVG path data: they start with a move,
     /// close their shapes and use only path commands and numbers. The
-    /// rasterizer (`iron-core` atlas) draws them; its own test checks that.
+    /// rasterizer (`iron-engine-core` atlas) draws them; its own test checks that.
     #[test]
     fn app_shell_icons_are_well_formed_path_data() {
         for (name, path) in [

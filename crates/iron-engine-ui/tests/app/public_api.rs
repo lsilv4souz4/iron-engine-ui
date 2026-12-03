@@ -59,8 +59,9 @@ fn test_docking_workspace_app_using_prelude_only() {
     // 1. Create the docking model purely through the prelude
     let mut model = WorkspaceModel::new();
     let left_group =
-        iron_core::docking::TabGroupModel::new(NodeIndex(1), PanelId::from("explorer"));
-    let right_group = iron_core::docking::TabGroupModel::new(NodeIndex(2), PanelId::from("editor"));
+        iron_engine_core::docking::TabGroupModel::new(NodeIndex(1), PanelId::from("explorer"));
+    let right_group =
+        iron_engine_core::docking::TabGroupModel::new(NodeIndex(2), PanelId::from("editor"));
 
     model.root = Some(DockNode::Split {
         id: NodeIndex(0),

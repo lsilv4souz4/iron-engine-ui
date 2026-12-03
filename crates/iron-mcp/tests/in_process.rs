@@ -9,11 +9,11 @@
 extern crate iron_wasm_test;
 
 use iron_components::security::{AuditKind, SecurityProfile};
-use iron_core::core::accessibility::{
+use iron_engine_core::core::accessibility::{
     AccessibilityRole, AccessibilityTree, AccessibleNode, SemanticAction,
 };
-use iron_core::core::widget::WidgetId;
-use iron_core::layout::engine::LayoutRect;
+use iron_engine_core::core::widget::WidgetId;
+use iron_engine_core::layout::engine::LayoutRect;
 use iron_mcp::json::Json;
 use iron_mcp::{AppHooks, McpConfig, McpError, McpHost, McpServer};
 use std::cell::RefCell;
@@ -51,8 +51,8 @@ impl McpHost for FakeHost {
     fn clear_focus(&mut self) {
         self.focus_cleared += 1;
     }
-    fn frame_counters(&self) -> Option<iron_core::core::diagnostics::FrameCounters> {
-        Some(iron_core::core::diagnostics::FrameCounters::default())
+    fn frame_counters(&self) -> Option<iron_engine_core::core::diagnostics::FrameCounters> {
+        Some(iron_engine_core::core::diagnostics::FrameCounters::default())
     }
     fn theme_json(&self) -> Json {
         Json::object([("dark", Json::Bool(false))])
@@ -540,7 +540,7 @@ fn navigate_recreates_the_page_when_asked() -> Result<(), McpError> {
 /// `fresh` empties the text cache so the page shapes its text again.
 #[test]
 fn navigate_fresh_needs_the_hook_and_empties_the_text_cache() -> Result<(), McpError> {
-    use iron_core::text::layout::TextLayout;
+    use iron_engine_core::text::layout::TextLayout;
     let config = McpConfig::from_profile(&allowed_profile())?.with_all_tools();
     let bare = AppHooks {
         navigate: Some(Rc::new(|_: &str| true)),
@@ -608,7 +608,7 @@ fn inspect_idle_is_answered_without_asking_for_a_frame() -> Result<(), McpError>
 /// counters cannot show it: `inspect_idle` names it from the `images` gauge.
 #[test]
 fn inspect_idle_names_images_still_on_their_placeholder() -> Result<(), McpError> {
-    use iron_core::image::{note_image_shown, ImageShown};
+    use iron_engine_core::image::{note_image_shown, ImageShown};
     let config = McpConfig::from_profile(&allowed_profile())?.with_all_tools();
     let mut c = Client::new(config, AppHooks::default());
     let idle = |c: &mut Client, action: &str| {
@@ -635,8 +635,8 @@ fn inspect_idle_names_images_still_on_their_placeholder() -> Result<(), McpError
 /// the caches are emptied.
 #[test]
 fn navigate_recreates_with_given_values_and_cache_choice() -> Result<(), McpError> {
-    use iron_core::core::graph::{Owner, Signal};
-    use iron_core::text::layout::TextLayout;
+    use iron_engine_core::core::graph::{Owner, Signal};
+    use iron_engine_core::text::layout::TextLayout;
     let hooks = AppHooks {
         navigate: Some(Rc::new(|_: &str| true)),
         recreate: Some(Rc::new(|_| true)),
@@ -693,7 +693,7 @@ fn navigate_recreates_with_given_values_and_cache_choice() -> Result<(), McpErro
     let owner = Owner::new();
     let fresh = owner.run(|| Signal::named("r47-23/name", String::new()));
     assert_eq!(fresh.get_untracked(), "Bia");
-    let _ = iron_core::core::graph::clear_pending_restore();
+    let _ = iron_engine_core::core::graph::clear_pending_restore();
 
     // caches: fresh clears by default and keeps when told; session the reverse.
     let warm = || {

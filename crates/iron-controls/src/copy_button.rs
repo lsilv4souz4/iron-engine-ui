@@ -35,19 +35,19 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 
-use iron_core::core::accessibility::{announce, AccessibleLive};
-use iron_core::core::conductor::{current_main_handle, Clock, TaskHandle};
-use iron_core::core::dirty::{Dirty, RetainedContainer};
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{tick_child, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::CssContext;
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{announce, AccessibleLive};
+use iron_engine_core::core::conductor::{current_main_handle, Clock, TaskHandle};
+use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{tick_child, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::actions::{ButtonVariant, Md3Button};
 use super::icon_button::Md3IconButton;
@@ -345,14 +345,14 @@ impl Md3CopyButton {
 
     fn flex_style() -> FlexDivStyle {
         let mut style = FlexDivStyle::row();
-        style.align_items = Some(iron_core::layout::AlignItems::Center);
+        style.align_items = Some(iron_engine_core::layout::AlignItems::Center);
         style.flex_shrink = 0.0;
         style
     }
 }
 
 impl Widget for Md3CopyButton {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
 
@@ -479,9 +479,9 @@ mod tests {
     use crate::widget_kit::services::{
         install_widget_clipboard, widget_clipboard, ClipboardService,
     };
-    use iron_core::core::accessibility::take_announcements;
-    use iron_core::core::graph::Signal;
-    use iron_core::js::events::DomEvent;
+    use iron_engine_core::core::accessibility::take_announcements;
+    use iron_engine_core::core::graph::Signal;
+    use iron_engine_core::js::events::DomEvent;
 
     const RECT: LayoutRect = LayoutRect {
         x: 0.0,
@@ -659,7 +659,7 @@ mod tests {
 
     #[test]
     fn copy_button_under_a_host_returns_with_one_timer_and_no_polling() {
-        use iron_core::core::conductor::{HeadlessHost, TestRuntime};
+        use iron_engine_core::core::conductor::{HeadlessHost, TestRuntime};
         use std::sync::atomic::{AtomicUsize, Ordering};
         let rt = TestRuntime::new();
         let mut host = HeadlessHost::new();

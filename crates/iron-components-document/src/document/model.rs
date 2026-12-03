@@ -19,9 +19,9 @@
 
 use std::time::Duration;
 
-use iron_core::text::edit::COALESCE_WINDOW;
-use iron_core::text::{grapheme_clusters, grapheme_count};
-use iron_runtime::conductor::clock_now;
+use iron_engine_core::text::edit::COALESCE_WINDOW;
+use iron_engine_core::text::{grapheme_clusters, grapheme_count};
+use iron_engine_runtime::conductor::clock_now;
 
 use crate::rich_text::{Block, BlockKind, RichPos, RichText, Span, SpanStyle};
 
@@ -1116,7 +1116,7 @@ impl HeightIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iron_runtime::conductor::VirtualClock;
+    use iron_engine_runtime::conductor::VirtualClock;
 
     fn step_text_bytes(blocks: &[Block]) -> usize {
         blocks

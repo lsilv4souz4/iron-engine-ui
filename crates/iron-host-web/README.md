@@ -1,6 +1,6 @@
 # iron-host-web
 
-**Depends on:** `iron-core` (the key table read by the text input rules; the widget tree, on wasm32), `iron-host-winit` (the event loop and the window, on wasm32), `iron-runtime` (telemetry, on wasm32) and `iron-platform-web` (browser services, on wasm32). Never the facade above it: the declarative JS exports live in `iron-web`.
+**Depends on:** `iron-engine-core` (the key table read by the text input rules; the widget tree, on wasm32), `iron-host-winit` (the event loop and the window, on wasm32), `iron-engine-runtime` (telemetry, on wasm32) and `iron-platform-web` (browser services, on wasm32). Never the facade above it: the declarative JS exports live in `iron-web`.
 
 Browser glue for Iron Engine UI. On `wasm32` it installs, once,
 what the page needs to provide to the engine:

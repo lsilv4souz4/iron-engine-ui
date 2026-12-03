@@ -1,15 +1,16 @@
 //! Structure of `DockWorkspaceView` and the widget implementation.
 
 use super::*;
-use iron_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
+use iron_engine_core::core::keyboard::vk;
 
 /// Master Workspace widget that hosts the entire docking layout.
 #[derive(Debug)]
 pub struct DockWorkspaceView {
     pub(super) recreate_missing_on_restore: bool,
     pub(super) persistence: Option<super::super::persistence::DockPersistenceBinding>,
-    pub(super) direct_floating_panels: std::collections::HashSet<iron_core::docking::PanelId>,
+    pub(super) direct_floating_panels:
+        std::collections::HashSet<iron_engine_core::docking::PanelId>,
     pub(super) id: WidgetId,
     /// Workspace model.
     pub model: WorkspaceModel,
@@ -26,7 +27,8 @@ pub struct DockWorkspaceView {
     /// stack down, then the docked root. The first match is the visible one.
     pub(super) group_rects: Vec<(NodeIndex, LayoutRect)>,
     /// Pending undock to a native window: panel id, title and position.
-    pub pending_undock_to_native: Option<(iron_core::docking::PanelId, String, LogicalPoint)>,
+    pub pending_undock_to_native:
+        Option<(iron_engine_core::docking::PanelId, String, LogicalPoint)>,
     /// Optional shared model.
     pub shared_model: Option<std::sync::Arc<std::sync::Mutex<WorkspaceModel>>>,
     /// Decision 3: layout undo/redo, when a controller is attached.
@@ -46,7 +48,7 @@ pub struct DockWorkspaceView {
     pub(super) recorded_key: std::cell::Cell<Option<u64>>,
     /// The app language of the last layout, for the screen-reader notices
     /// sent from events.
-    pub(super) locale: std::cell::Cell<iron_core::locale::Locale>,
+    pub(super) locale: std::cell::Cell<iron_engine_core::locale::Locale>,
 }
 
 impl Widget for DockWorkspaceView {
@@ -157,7 +159,7 @@ impl Widget for DockWorkspaceView {
         }
         // The node is a plain layout style; what the layout reads
         // besides the children goes in the key of the record.
-        let probe = iron_core::css::flexbox::FlexDivStyle::col();
+        let probe = iron_engine_core::css::flexbox::FlexDivStyle::col();
         let key = self.layout_key();
         if self.layout_clean() {
             if let Some(node) = self.retained.recall(engine, ctx, &probe, key) {
@@ -177,15 +179,15 @@ impl Widget for DockWorkspaceView {
         }
 
         // Own container of DockWorkspaceView: fills 100% of the available area
-        let style = iron_core::layout::LayoutStyle {
-            display: iron_core::layout::Display::Flex,
+        let style = iron_engine_core::layout::LayoutStyle {
+            display: iron_engine_core::layout::Display::Flex,
             // The engine needs every container to be
             // the containing block of its absolute children.
-            position_type: iron_core::layout::PositionType::Relative,
-            flex_direction: iron_core::layout::FlexDirection::Column,
-            size: iron_core::layout::Size {
-                width: iron_core::layout::Length::Percent(100.0),
-                height: iron_core::layout::Length::Percent(100.0),
+            position_type: iron_engine_core::layout::PositionType::Relative,
+            flex_direction: iron_engine_core::layout::FlexDirection::Column,
+            size: iron_engine_core::layout::Size {
+                width: iron_engine_core::layout::Length::Percent(100.0),
+                height: iron_engine_core::layout::Length::Percent(100.0),
             },
             flex_grow: 1.0,
             ..Default::default()
@@ -402,10 +404,10 @@ impl Widget for DockWorkspaceView {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         if !overlay {
-            iron_core::scene::paint::append_paint(out, primitives, text);
+            iron_engine_core::scene::paint::append_paint(out, primitives, text);
             return;
         }
         let clip = clip.intersect(rect);
@@ -432,7 +434,7 @@ impl Widget for DockWorkspaceView {
             let mut p = Vec::new();
             let mut t = Vec::new();
             drag.render_overlay(rect, theme, &mut p, &mut t);
-            iron_core::scene::paint::append_paint(out, &p, &t);
+            iron_engine_core::scene::paint::append_paint(out, &p, &t);
         }
     }
     fn on_child_event_handled(&mut self, _rect: LayoutRect) {
@@ -468,12 +470,12 @@ impl Widget for DockWorkspaceView {
     }
     fn on_descendant_closed(
         &mut self,
-        notice: &iron_core::core::close::CloseNotice,
-    ) -> iron_core::core::close::ClosePropagation {
+        notice: &iron_engine_core::core::close::CloseNotice,
+    ) -> iron_engine_core::core::close::ClosePropagation {
         for observer in self.close_observers.0.clone() {
             observer(notice);
         }
-        iron_core::core::close::ClosePropagation::Stop
+        iron_engine_core::core::close::ClosePropagation::Stop
     }
 }
 
@@ -627,10 +629,10 @@ impl DockWorkspaceView {
         // Through the scheduler, so idle subtrees are not visited
         // and a subtree that stops reports idle.
         for child in &mut self.tree_widget {
-            changed |= iron_core::core::widget::tick_child(child.as_mut(), dt);
+            changed |= iron_engine_core::core::widget::tick_child(child.as_mut(), dt);
         }
         for window in &mut self.floating_windows {
-            changed |= iron_core::core::widget::tick_child(window, dt);
+            changed |= iron_engine_core::core::widget::tick_child(window, dt);
         }
         changed
     }
@@ -788,7 +790,7 @@ impl DockWorkspaceView {
                             // native windows; otherwise nothing would take the
                             // request and it would block restore and undo.
                             if !self.last_rect.contains_point(curr_pos.x, curr_pos.y)
-                                && iron_core::core::host_window::native_windows_supported()
+                                && iron_engine_core::core::host_window::native_windows_supported()
                             {
                                 // Dropped outside the main window -> undock to a secondary native window
                                 self.pending_undock_to_native = Some((source, title, curr_pos));
@@ -806,7 +808,7 @@ impl DockWorkspaceView {
                                 let max_y = (ws.height - height - 10.0).max(10.0);
                                 self.apply_noted(DockCommand::FloatPanel {
                                     panel: source,
-                                    bounds: iron_core::docking::model::DockRect {
+                                    bounds: iron_engine_core::docking::model::DockRect {
                                         x: (curr_pos.x - ws.x - 100.0).clamp(10.0, max_x),
                                         y: (curr_pos.y - ws.y - 20.0).clamp(10.0, max_y),
                                         width,
@@ -878,7 +880,7 @@ impl DockWorkspaceView {
 pub(super) struct CloseObservers(pub(super) Vec<CloseObserver>);
 
 /// One observer of close notices.
-pub(super) type CloseObserver = std::rc::Rc<dyn Fn(&iron_core::core::close::CloseNotice)>;
+pub(super) type CloseObserver = std::rc::Rc<dyn Fn(&iron_engine_core::core::close::CloseNotice)>;
 
 impl std::fmt::Debug for CloseObservers {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

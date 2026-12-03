@@ -37,7 +37,7 @@ pub mod xml;
 
 use crate::image::is_png;
 use crate::{path, ExportError};
-use iron_core::archive::ZipWriter;
+use iron_engine_core::archive::ZipWriter;
 use proto::Message;
 use xml::{Attribute, Compiled, Element, ANDROID_NS};
 
@@ -673,7 +673,7 @@ fn text(field: &'static str, value: &str) -> Result<(), ExportError> {
 mod tests {
     use super::*;
     use crate::xml::check_well_formed;
-    use iron_core::archive::stored_entries;
+    use iron_engine_core::archive::stored_entries;
 
     const ELF: &[u8] = b"\x7fELF\x02\x01\x01\0";
 

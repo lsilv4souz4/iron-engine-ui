@@ -8,14 +8,14 @@ pub struct Md3InternalWindow {
     /// Laid out in a touch window (size class Compact).
     pub(super) touch: bool,
     pub(super) strings: &'static UiStrings,
-    pub(super) content_layout: iron_core::core::subtree::SubtreeLayout,
+    pub(super) content_layout: iron_engine_core::core::subtree::SubtreeLayout,
     pub(super) bounds: std::cell::Cell<LayoutRect>,
     /// Widget identifier.
     pub id: WidgetId,
     /// Id of the floating node in the docking model, if docked.
-    pub floating_id: Option<iron_core::docking::NodeIndex>,
+    pub floating_id: Option<iron_engine_core::docking::NodeIndex>,
     /// Stable application ID for direct content persisted across process restarts.
-    pub content_panel_id: Option<iron_core::docking::PanelId>,
+    pub content_panel_id: Option<iron_engine_core::docking::PanelId>,
     /// Window title.
     pub title: String,
     /// Horizontal position of the window.

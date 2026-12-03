@@ -1,17 +1,17 @@
 //! Animating real widgets. Properties are signals, so a tween, a follower
 //! or your own code can drive them, and a scope undoes everything at once.
 use crate::prelude::*;
-use iron_core::core::dirty::{Dirty, DirtyFlags, Retained};
-use iron_core::core::graph::Signal;
-use iron_core::core::prop::{HostWake, Prop, Watch};
-use iron_core::css::flexbox::{FlexDivStyle, LayoutPosition};
-use iron_core::css::queries::MediaQuery;
-use iron_core::css::values::CssValue;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::{LayoutEngine, NodeId};
-use iron_core::scene::transform::Affine2;
-use iron_core::scene::{BoxFilter, BoxMask, GroupEffects, MotionPath, MotionPathPose};
-use iron_core::time::Instant;
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_engine_core::core::graph::Signal;
+use iron_engine_core::core::prop::{HostWake, Prop, Watch};
+use iron_engine_core::css::flexbox::{FlexDivStyle, LayoutPosition};
+use iron_engine_core::css::queries::MediaQuery;
+use iron_engine_core::css::values::CssValue;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::{LayoutEngine, NodeId};
+use iron_engine_core::scene::transform::Affine2;
+use iron_engine_core::scene::{BoxFilter, BoxMask, GroupEffects, MotionPath, MotionPathPose};
+use iron_engine_core::time::Instant;
 use md3_design::motion::{
     global_time_scale, next_animation_id, register_animation_source, AnimationCommand,
     AnimationInfo, AnimationSource, AnimationState, Ease, Follower, Interpolate, Playable,
@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use iron_core::core::widget::FlexContainer;
+use iron_engine_core::core::widget::FlexContainer;
 
 /// What a group of values shares about the user's motion preference.
 #[derive(Debug)]
@@ -717,7 +717,7 @@ pub struct Md3Animated {
     retained: Retained,
     effects: Option<Arc<GroupEffects>>,
     rect: Cell<LayoutRect>,
-    layout_boxes: iron_core::core::widget::SubtreeBoxes,
+    layout_boxes: iron_engine_core::core::widget::SubtreeBoxes,
     fade: Option<Tween<f32>>,
     fade_opacity: f32,
     seen_fades: u32,
@@ -789,7 +789,7 @@ impl Md3Animated {
             retained,
             effects: None,
             rect: Cell::new(LayoutRect::default()),
-            layout_boxes: iron_core::core::widget::SubtreeBoxes::new(),
+            layout_boxes: iron_engine_core::core::widget::SubtreeBoxes::new(),
             fade: None,
             fade_opacity: 1.0,
             seen_fades,
@@ -1147,7 +1147,7 @@ impl Md3Animated {
 }
 
 impl Widget for Md3Animated {
-    iron_core::delegate_widget! {
+    iron_engine_core::delegate_widget! {
         container;
         fn dirty_flags(&self) -> Option<&DirtyFlags> {
             Some(self.retained.flags())
@@ -1217,7 +1217,7 @@ impl Widget for Md3Animated {
         fn accessibility_node(
             &self,
             rect: LayoutRect,
-        ) -> Option<iron_core::core::accessibility::AccessibleNode> {
+        ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
             self.draggable
                 .as_ref()
                 .map(|d| d.accessibility_node(self.id(), rect))
@@ -1444,7 +1444,7 @@ struct ScopeInner {
     /// `busy` is read by its `tick_idle`, so turning it on must also mark:
     /// otherwise the containers above keep their cached idleness and the
     /// scheduler never ticks the view again (a resume did nothing).
-    view_flags: RefCell<Option<iron_core::core::dirty::DirtyFlags>>,
+    view_flags: RefCell<Option<iron_engine_core::core::dirty::DirtyFlags>>,
     condition: Condition,
     build: RefCell<Option<ScopeBuild>>,
     matched: Cell<bool>,
@@ -1454,7 +1454,7 @@ impl ScopeInner {
     fn poke(&self) {
         self.busy.set(true);
         if let Some(flags) = self.view_flags.borrow().as_ref() {
-            flags.mark(iron_core::core::dirty::Dirty::TICK);
+            flags.mark(iron_engine_core::core::dirty::Dirty::TICK);
         }
         let wake = self.wake.borrow().clone();
         if let Some(wake) = wake {

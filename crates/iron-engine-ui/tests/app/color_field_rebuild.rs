@@ -423,7 +423,7 @@ fn an_open_select_survives_the_app_rebuilding_it() {
         "the rebuild keeps it open"
     );
     assert!(
-        !iron_runtime::observe::faults()
+        !iron_engine_runtime::observe::faults()
             .iter()
             .any(|f| f.kind == "open_popup_rebuilt"
                 && f.message.contains("Where to place the title")),
@@ -434,7 +434,7 @@ fn an_open_select_survives_the_app_rebuilding_it() {
     f.draw(&mut root);
     assert!(!open_of(root.as_ref()).1);
     assert!(
-        iron_runtime::observe::faults()
+        iron_engine_runtime::observe::faults()
             .iter()
             .any(|f| f.kind == "open_popup_rebuilt"
                 && f.message.contains("Where to place the title")),
@@ -482,7 +482,7 @@ fn popup_survives_rebuild(
     root = build(None);
     f.draw(&mut root);
     assert!(!is_open(root.as_ref()), "{name}: another id starts closed");
-    let warned = iron_runtime::observe::faults()
+    let warned = iron_engine_runtime::observe::faults()
         .iter()
         .any(|f| f.kind == "open_popup_rebuilt" && f.message.contains(label));
     assert_eq!(warned, warns, "{name}: open_popup_rebuilt");

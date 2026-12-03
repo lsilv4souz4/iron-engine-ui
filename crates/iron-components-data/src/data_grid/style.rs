@@ -9,7 +9,7 @@ pub(crate) fn column_style(width: Option<ColumnWidth>, auto: f32) -> FlexDivStyl
         s.height = CssValue::Percent(100.0);
         s.min_width = CssValue::Dp(0.0);
         s.flex_shrink = 0.0;
-        s.align_items = Some(iron_core::layout::AlignItems::Center);
+        s.align_items = Some(iron_engine_core::layout::AlignItems::Center);
         match width {
             Some(ColumnWidth::Fixed(w)) => s.width = CssValue::Dp(w.max(0.0)),
             Some(ColumnWidth::Flex(f)) => {
@@ -80,7 +80,7 @@ pub(crate) fn fixed_cell_style(width: f32) -> FlexDivStyle {
     s.height = CssValue::Percent(100.0);
     s.min_width = CssValue::Dp(0.0);
     s.flex_shrink = 0.0;
-    s.align_items = Some(iron_core::layout::AlignItems::Center);
+    s.align_items = Some(iron_engine_core::layout::AlignItems::Center);
     s
 }
 

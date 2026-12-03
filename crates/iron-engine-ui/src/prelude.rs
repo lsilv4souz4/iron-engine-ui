@@ -77,7 +77,7 @@ pub mod motion {
         CustomCurve, Md3MotionView, MotionController, MotionCurve, MotionKind, MotionPlayer,
         MotionSettings, SpringPreset,
     };
-    pub use iron_core::scene::{
+    pub use iron_engine_core::scene::{
         MotionPath, MotionPathPose, Path2D, PathMeasure, PathMorph, PathTrim,
     };
 }
@@ -88,7 +88,7 @@ pub mod motion {
 pub mod gpu {
     #[cfg(feature = "native-host")]
     pub use crate::window::{GpuFault, GpuRecoveryPolicy, GpuRecoverySnapshot, GpuRecoveryStatus};
-    pub use iron_core::scene::GpuPrimitiveInstance;
+    pub use iron_engine_core::scene::GpuPrimitiveInstance;
 }
 
 // Application and windows
@@ -177,7 +177,7 @@ pub use crate::docking::{DockWorkspaceView, PanelMetadata, PanelRegistry};
 #[cfg(feature = "docking")]
 pub use crate::docking::{NativeCloseOutcome, NativePanelOrigin, NativePanelTransfer};
 #[cfg(feature = "docking")]
-pub use iron_core::docking::{
+pub use iron_engine_core::docking::{
     DockCommand, DockNode, DockZone, InvariantError, NodeIndex, PanelId, SplitAxis, WorkspaceModel,
 };
 
@@ -202,14 +202,14 @@ pub use crate::widgets::{
 };
 #[cfg(feature = "components-media")]
 pub use crate::widgets::{CarouselController, CarouselPageProvider, Md3Carousel};
-pub use iron_core::scene::{Affine2, TransformClip};
+pub use iron_engine_core::scene::{Affine2, TransformClip};
 /// Style any box (backgrounds, gradients, borders, shadows, filters,
 /// blend modes, masks).
-pub use iron_core::scene::{
+pub use iron_engine_core::scene::{
     Background, BlendMode, Border, BorderStyle, BoxFilter, BoxMask, BoxShadow, BoxStyle, ColorStop,
     Gradient,
 };
-pub use iron_core::scene::{GlassOptics, GlassVariant, MaterialStyle};
+pub use iron_engine_core::scene::{GlassOptics, GlassVariant, MaterialStyle};
 
 pub use crate::widgets::{DynamicView, KeyedList, Md3SelectableTile};
 pub use crate::widgets::{FullscreenController, FullscreenView, Md3Modal, ModalController};

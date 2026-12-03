@@ -87,7 +87,7 @@ impl TextDirection {
     }
 }
 
-/// Interface locale tag. The `Locale` type lives in `iron-core`; the theme
+/// Interface locale tag. The `Locale` type lives in `iron-engine-core`; the theme
 /// stores only the canonical tag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct LocaleTag(&'static str);
@@ -274,7 +274,7 @@ impl ThemeManager {
         }
     }
     /// BCP 47 tag of the interface locale ("en-US" by default).
-    /// `iron_core::locale::Locale::of_theme` resolves it.
+    /// `iron_engine_core::locale::Locale::of_theme` resolves it.
     pub fn locale_tag(&self) -> &'static str {
         self.locale_tag.0
     }

@@ -10,20 +10,20 @@
 //!   coalescing, word movement, preferred x), selection by pointer drag
 //!   and a blinking caret driven by a conductor timer.
 
-use iron_core::core::accessibility::AccessibleTextLayout;
-use iron_core::core::dirty::{Dirty, DirtyFlags, Retained};
-use iron_core::core::keyboard::vk;
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::layout::NodeId;
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::text::edit::{
+use iron_engine_core::core::accessibility::AccessibleTextLayout;
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::layout::NodeId;
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::text::edit::{
     grapheme_class, key_commands, CaretBlink, EditCommand, EditOutcome, GraphemeClass, ShapedLines,
     TextEditState, TextPos,
 };
@@ -142,7 +142,7 @@ impl EditorMemo {
         let mut at = 0;
         starts.push(at);
         for line in lines {
-            at += iron_core::text::grapheme_count(line) + 1;
+            at += iron_engine_core::text::grapheme_count(line) + 1;
             starts.push(at);
         }
         starts
@@ -176,7 +176,7 @@ impl EditorMemo {
             .iter()
             .map(|line| {
                 let here = at;
-                at += iron_core::text::grapheme_count(line) + 1;
+                at += iron_engine_core::text::grapheme_count(line) + 1;
                 here
             })
             .collect();
@@ -207,7 +207,7 @@ impl EditorMemo {
 /// rehashes the whole document.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Md3CodeEditor {
-    metrics: iron_core::core::metrics::UiMetrics,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     text_runs: std::cell::RefCell<Vec<WidgetId>>,
     text_fragment_ids: std::cell::RefCell<Vec<WidgetId>>,
     /// Selection anchor, if there is a selection.
@@ -222,7 +222,7 @@ pub struct Md3CodeEditor {
     /// Cursor column (0-based).
     pub cursor_col: usize,
     /// Cursor affinity at a line wrap.
-    pub cursor_affinity: iron_core::text::layout::CaretAffinity,
+    pub cursor_affinity: iron_engine_core::text::layout::CaretAffinity,
     /// Whether the editor has focus.
     pub is_focused: bool,
     /// First visible line (vertical scrolling).
@@ -275,7 +275,7 @@ pub struct Md3CodeEditor {
 /// grapheme classes: the word under `pos`, or the one that ends just before
 /// it. `None` on spaces and punctuation, as the document does.
 pub(crate) fn word_selection(edit: &TextEditState, pos: TextPos) -> Option<(TextPos, TextPos)> {
-    let clusters = iron_core::text::grapheme_clusters(edit.line(pos.line));
+    let clusters = iron_engine_core::text::grapheme_clusters(edit.line(pos.line));
     let is_word = |col: usize| {
         clusters
             .get(col)
@@ -298,12 +298,12 @@ struct SyntaxSlot(
     std::cell::RefCell<iron_text::syntax::SyntaxCache>,
     /// Lines replaced since the last frame (merged into a single span), so
     /// the cache only synchronizes that stretch.
-    std::cell::Cell<Option<iron_core::text::edit::LineChange>>,
+    std::cell::Cell<Option<iron_engine_core::text::edit::LineChange>>,
 );
 
 impl SyntaxSlot {
     /// Records the replacement `change` (after the ones already pending).
-    fn note(&self, change: iron_core::text::edit::LineChange) {
+    fn note(&self, change: iron_engine_core::text::edit::LineChange) {
         self.1.set(Some(
             self.1.get().map_or(change, |before| before.then(change)),
         ));
@@ -629,14 +629,17 @@ impl Md3CodeEditor {
             );
             return;
         }
-        let layout = iron_core::text::layout::TextLayout::shape(line_text, size);
+        let layout = iron_engine_core::text::layout::TextLayout::shape(line_text, size);
         let bounds = layout.grapheme_boundaries();
         let x_at = |byte: usize| {
             let index = bounds.partition_point(|b| *b < byte);
             // The text after the caret starts after the preedit.
             let shift = cut.map_or(0.0, |(at, dx)| if byte >= at { dx } else { 0.0 });
             layout
-                .caret(index, iron_core::text::layout::CaretAffinity::default())
+                .caret(
+                    index,
+                    iron_engine_core::text::layout::CaretAffinity::default(),
+                )
                 .x
                 + shift
         };
@@ -696,15 +699,15 @@ impl Md3CodeEditor {
         let size = self.resolved_font_size();
         let col = self
             .cursor_col
-            .min(iron_core::text::grapheme_count(line_text));
-        let at: usize = iron_core::text::grapheme_clusters(line_text)
+            .min(iron_engine_core::text::grapheme_count(line_text));
+        let at: usize = iron_engine_core::text::grapheme_clusters(line_text)
             .iter()
             .take(col)
             .map(|g| g.len())
             .sum();
         Some((
             at,
-            iron_core::text::layout::TextLayout::shape(preedit, size).width,
+            iron_engine_core::text::layout::TextLayout::shape(preedit, size).width,
         ))
     }
 
@@ -745,7 +748,7 @@ impl Md3CodeEditor {
             ));
         }
         if !tail.is_empty() {
-            let head_w = iron_core::text::layout::TextLayout::shape(head, size).width;
+            let head_w = iron_engine_core::text::layout::TextLayout::shape(head, size).width;
             out.push(TextDrawCommand::text(
                 tail.to_owned(),
                 x + head_w + dx,
@@ -775,11 +778,14 @@ impl Md3CodeEditor {
         let Some(preedit) = &self.preedit_text else {
             return;
         };
-        let line_clusters = iron_core::text::grapheme_count(line_text);
+        let line_clusters = iron_engine_core::text::grapheme_count(line_text);
         let preedit_x = code_x
-            + iron_core::text::layout::TextLayout::shape(line_text, self.resolved_font_size())
-                .caret(self.cursor_col.min(line_clusters), self.cursor_affinity)
-                .x;
+            + iron_engine_core::text::layout::TextLayout::shape(
+                line_text,
+                self.resolved_font_size(),
+            )
+            .caret(self.cursor_col.min(line_clusters), self.cursor_affinity)
+            .x;
         out.push(TextDrawCommand::text(
             preedit.clone(),
             preedit_x,
@@ -1077,7 +1083,8 @@ impl Md3CodeEditor {
         }
         let digits = self.lines.len().max(99).to_string().len();
         let gutter = self.metrics.type_style(TypeRole::LabelSmall);
-        iron_core::text::layout::TextLayout::shape_styled(&"9".repeat(digits), &gutter).width + 24.0
+        iron_engine_core::text::layout::TextLayout::shape_styled(&"9".repeat(digits), &gutter).width
+            + 24.0
     }
 
     /// Moves the cursor, ensuring it stays within valid bounds.
@@ -1091,7 +1098,7 @@ impl Md3CodeEditor {
         let line_len = self
             .lines
             .get(self.cursor_line)
-            .map_or(0, |line| iron_core::text::grapheme_count(line));
+            .map_or(0, |line| iron_engine_core::text::grapheme_count(line));
         if self.cursor_col > line_len {
             self.cursor_col = line_len;
         }
@@ -1139,7 +1146,7 @@ impl Md3CodeEditor {
         rect: LayoutRect,
         x: f32,
         y: f32,
-    ) -> (TextPos, iron_core::text::layout::CaretAffinity) {
+    ) -> (TextPos, iron_engine_core::text::layout::CaretAffinity) {
         let gutter_w = self.gutter_width().min(rect.width.max(0.0));
         let rel_y = (y - rect.y - 4.0).max(0.0);
         let line = (self.scroll_line_offset + (rel_y / self.resolved_line_height()) as usize)
@@ -1163,7 +1170,7 @@ impl Md3CodeEditor {
     /// when an event changed it (some changes answer `Ignored`, such as a
     /// press outside that blurs the editor).
     fn paint_key(&self) -> u64 {
-        iron_core::layout::layout_key(&(
+        iron_engine_core::layout::layout_key(&(
             self.memo.revision.get(),
             (self.cursor_line, self.cursor_col, self.selection_anchor),
             (self.is_focused, self.is_readonly, self.line_numbers),
@@ -1190,7 +1197,8 @@ impl Md3CodeEditor {
             .get(self.cursor_line)
             .map(String::as_str)
             .unwrap_or("");
-        let shaped = iron_core::text::layout::TextLayout::shape(line, self.resolved_font_size());
+        let shaped =
+            iron_engine_core::text::layout::TextLayout::shape(line, self.resolved_font_size());
         let caret_x = shaped.caret(self.cursor_col, self.cursor_affinity).x;
         let mut scroll = self.scroll_x;
         if caret_x < scroll {
@@ -1233,10 +1241,10 @@ impl Md3CodeEditor {
 impl Widget for Md3CodeEditor {
     fn cursor_at(
         &self,
-        point: iron_core::core::coords::LogicalPoint,
+        point: iron_engine_core::core::coords::LogicalPoint,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
-        use iron_core::core::cursor::CursorIcon;
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
+        use iron_engine_core::core::cursor::CursorIcon;
         let gutter = self.gutter_width().min(rect.width.max(0.0));
         Some(if point.x < rect.x + gutter {
             CursorIcon::Default
@@ -1244,8 +1252,8 @@ impl Widget for Md3CodeEditor {
             CursorIcon::Text
         })
     }
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Shape {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect,
             radii: [0.0; 4],
         }
@@ -1262,7 +1270,7 @@ impl Widget for Md3CodeEditor {
             .map(String::as_str)
             .unwrap_or("");
         let x = rect.x + gutter_w + 12.0 - self.scroll_x
-            + iron_core::text::layout::TextLayout::shape(line, self.resolved_font_size())
+            + iron_engine_core::text::layout::TextLayout::shape(line, self.resolved_font_size())
                 .caret(self.cursor_col, self.cursor_affinity)
                 .x;
         let line_y = rect.y
@@ -1273,8 +1281,10 @@ impl Widget for Md3CodeEditor {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
-        use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode, AccessibleText};
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
+        use iron_engine_core::core::accessibility::{
+            AccessibilityRole, AccessibleNode, AccessibleText,
+        };
         let count = self.lines.len().max(1);
         let mut runs = self.text_runs.borrow_mut();
         while runs.len() < count {
@@ -1469,7 +1479,7 @@ impl Widget for Md3CodeEditor {
                     let from = selected.start.saturating_sub(start).min(length);
                     let to = selected.end.saturating_sub(start).min(length);
                     if from < to {
-                        for (x, width) in iron_core::text::layout::TextLayout::shape(
+                        for (x, width) in iron_engine_core::text::layout::TextLayout::shape(
                             line,
                             self.resolved_font_size(),
                         )
@@ -1525,7 +1535,7 @@ impl Widget for Md3CodeEditor {
                         .map(String::as_str)
                         .unwrap_or("");
                     let cursor_x = rect.x + gutter_w + 12.0 - self.scroll_x
-                        + iron_core::text::layout::TextLayout::shape(
+                        + iron_engine_core::text::layout::TextLayout::shape(
                             line,
                             self.resolved_font_size(),
                         )
@@ -1595,8 +1605,11 @@ impl Widget for Md3CodeEditor {
                 let gutter = self.metrics.type_style(TypeRole::LabelSmall);
                 let num_x = rect.x + gutter_w
                     - 12.0
-                    - iron_core::text::layout::TextLayout::shape_styled(&line_num_str, &gutter)
-                        .width;
+                    - iron_engine_core::text::layout::TextLayout::shape_styled(
+                        &line_num_str,
+                        &gutter,
+                    )
+                    .width;
                 let num_color = if line_idx == self.cursor_line {
                     s.primary.to_linear_f32_rgba()
                 } else {
@@ -2020,15 +2033,17 @@ mod tests {
             .lines
             .iter()
             .take(editor.cursor_line)
-            .map(|line| iron_core::text::grapheme_count(line) + 1)
+            .map(|line| iron_engine_core::text::grapheme_count(line) + 1)
             .sum::<usize>()
             + editor.lines.get(editor.cursor_line).map_or(0, |line| {
-                editor.cursor_col.min(iron_core::text::grapheme_count(line))
+                editor
+                    .cursor_col
+                    .min(iron_engine_core::text::grapheme_count(line))
             });
         let anchor = editor
             .selection_anchor
             .unwrap_or(focus)
-            .min(iron_core::text::grapheme_count(&editor.text()));
+            .min(iron_engine_core::text::grapheme_count(&editor.text()));
         (focus, anchor.min(focus)..anchor.max(focus))
     }
 

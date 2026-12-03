@@ -2,18 +2,19 @@
 //! shows its three window buttons at the trailing edge (Windows and Linux).
 use super::*;
 use iron_components::widgets::Md3TitleBar;
-use iron_core::core::accessibility::AccessibilityRole;
-use iron_core::core::widget::FlexContainer;
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::CssValue;
+use iron_engine_core::core::accessibility::AccessibilityRole;
+use iron_engine_core::core::widget::FlexContainer;
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::CssValue;
 
 /// Visible window buttons: (accessible name, rect), in tree order.
 fn window_buttons(app: &WinitApp) -> Vec<(String, LayoutRect)> {
     fn walk(widget: &dyn Widget, app: &WinitApp, out: &mut Vec<(String, LayoutRect)>) {
         if let Some(rect) = app.widget_rect(widget.id()) {
             if let Some(node) = widget.accessibility_node(rect) {
-                let strings =
-                    iron_core::locale::UiStrings::of(iron_core::locale::Locale::default());
+                let strings = iron_engine_core::locale::UiStrings::of(
+                    iron_engine_core::locale::Locale::default(),
+                );
                 let names = [
                     strings.minimize,
                     strings.maximize,

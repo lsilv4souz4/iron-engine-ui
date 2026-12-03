@@ -6,20 +6,20 @@
 
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::{Argb, DynamicScheme};
 use md3_icons::Md3IconPaths;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::DomEvent;
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::DomEvent;
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::expressive_support::{
     disabled_container_with, disabled_content_with, shape, state_layer, styled_label_command,
@@ -77,7 +77,7 @@ impl SegmentedButtonSegment {
 /// Space toggles the focused one. `on_change` receives the selected indices
 /// once per user change.
 pub struct Md3SegmentedButton {
-    metrics: iron_core::core::metrics::UiMetrics,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     /// Widget id of the segmented button.
     pub id: WidgetId,
     // What the group draws is private and changed through setters
@@ -387,7 +387,7 @@ impl Md3SegmentedButton {
 }
 
 impl Widget for Md3SegmentedButton {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -417,13 +417,13 @@ impl Widget for Md3SegmentedButton {
         self.retained.record(engine, start, node, ctx, &style, 0)
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         let i = self.nav.focus_index;
         if i >= self.segments.len() {
-            return iron_core::core::widget::FocusRing::Own;
+            return iron_engine_core::core::widget::FocusRing::Own;
         }
         let seg = self.segment_rect(rect, i);
-        iron_core::core::widget::FocusRing::Shape {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect: self.segment_bounds(rect, i),
             radii: self.corner_radii(i, seg.height),
         }
@@ -485,7 +485,7 @@ impl Widget for Md3SegmentedButton {
             } else {
                 0.0
             };
-            let label = iron_core::text::layout::ellipsize_weighted(
+            let label = iron_engine_core::text::layout::ellipsize_weighted(
                 &segment.label,
                 style.size,
                 style.weight,

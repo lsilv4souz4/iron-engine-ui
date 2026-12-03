@@ -3,7 +3,7 @@
 //! Facade over `iron_gpu_wgpu`: WGSL shaders, pipelines, materials, text
 //! on the GPU, ordered renderer, admission and memory budget. The public
 //! paths are the same as before (`render::pipeline`, `render::ordered`…).
-//! The GPU-free scene types live in `iron_core::scene` and the renderer
+//! The GPU-free scene types live in `iron_engine_core::scene` and the renderer
 //! re-exports them.
 
 // Explicit list: the same names `iron_gpu_wgpu::*` exposed.

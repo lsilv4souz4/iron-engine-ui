@@ -10,7 +10,7 @@
 //! ```
 //! use iron_export::msix::{MsixBuilder, MsixLogos};
 //! # fn main() -> Result<(), iron_export::ExportError> {
-//! let png = iron_core::image::encode_png_rgba(1, 1, &[0, 0, 0, 255]).map_err(|e| iron_export::ExportError::Image(format!("{e:?}")))?;
+//! let png = iron_engine_core::image::encode_png_rgba(1, 1, &[0, 0, 0, 255]).map_err(|e| iron_export::ExportError::Image(format!("{e:?}")))?;
 //! let package = MsixBuilder::new("Example.App", "CN=Example", "1.0.0.0")
 //!     .display_name("Example")
 //!     .publisher_display_name("Example Inc.")
@@ -43,7 +43,7 @@ use crate::image::{is_png, square_png};
 use crate::xml::escape;
 use crate::{path, ExportError};
 use blockmap::{block_map, content_types, MappedFile, BLOCK_SIZE};
-use iron_core::archive::ZipWriter;
+use iron_engine_core::archive::ZipWriter;
 use std::fmt::Write as _;
 
 /// Files of the footprint, which the payload may not use.
@@ -455,10 +455,10 @@ impl MsixBuilder {
 mod tests {
     use super::*;
     use crate::xml::check_well_formed;
-    use iron_core::archive::stored_entries;
+    use iron_engine_core::archive::stored_entries;
 
     fn logo() -> Vec<u8> {
-        iron_core::image::encode_png_rgba(2, 2, &[255; 16]).unwrap()
+        iron_engine_core::image::encode_png_rgba(2, 2, &[255; 16]).unwrap()
     }
 
     fn builder() -> MsixBuilder {

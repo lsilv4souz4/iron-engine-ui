@@ -1,9 +1,9 @@
-//! The app's saved state (`iron_core::core::saved_state`) in the
+//! The app's saved state (`iron_engine_core::core::saved_state`) in the
 //! app's own storage. Restored once in `try_run`, before the first frame;
 //! saved on the I/O worker when the app goes to the background, and before
 //! returning when the main window closes and when the event loop exits.
 use super::*;
-use iron_core::core::saved_state::{self, SaveMode, SavedStateStore};
+use iron_engine_core::core::saved_state::{self, SaveMode, SavedStateStore};
 
 /// Key of the blob inside the app's storage.
 pub const SAVED_STATE_KEY: &str = "saved-state";
@@ -76,7 +76,7 @@ impl SavedStateSetup {
 
 impl WinitApp {
     /// Keeps the state the app registers with
-    /// `iron_core::core::saved_state::register` in the storage of
+    /// `iron_engine_core::core::saved_state::register` in the storage of
     /// `application` (the user data folder on the desktop, `localStorage` on
     /// the web). It is restored when the app opens, before the first frame,
     /// and saved when the app goes to the background, when the main window
@@ -125,7 +125,7 @@ mod tests {
         clippy::indexing_slicing
     )]
     use super::*;
-    use iron_core::core::saved_state::SaveOutcome;
+    use iron_engine_core::core::saved_state::SaveOutcome;
 
     #[test]
     #[cfg_attr(
@@ -146,7 +146,7 @@ mod tests {
             std::thread::scope(|scope| {
                 scope
                     .spawn(move || {
-                        let tab = iron_core::core::graph::Signal::new(value);
+                        let tab = iron_engine_core::core::graph::Signal::new(value);
                         let _e = saved_state::register_signal("tab", 1, &tab).unwrap();
                         let app = WinitApp::new("t", 10, 10).with_saved_state_store(store);
                         app.open_saved_state();

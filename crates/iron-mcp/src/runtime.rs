@@ -8,8 +8,8 @@
 
 use crate::outbox::Outbox;
 use crate::server::{AppHooks, McpConfig, McpHost, McpServer, McpStats, Reply, RequestHeaders};
-use iron_core::core::conductor::{MainContext, MainHandle};
-use iron_core::core::host_bridge::SemanticsSwitch;
+use iron_engine_core::core::conductor::{MainContext, MainHandle};
+use iron_engine_core::core::host_bridge::SemanticsSwitch;
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -39,8 +39,8 @@ pub(crate) fn stash_file(name: &str, bytes: Vec<u8>) -> Result<String, String> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let index = NEXT.fetch_add(1, Ordering::Relaxed);
-    let path = iron_core::core::file_drop::web_drop_path(index, name);
-    iron_core::core::file_drop::stash_web_file(&path, bytes.into());
+    let path = iron_engine_core::core::file_drop::web_drop_path(index, name);
+    iron_engine_core::core::file_drop::stash_web_file(&path, bytes.into());
     STASHED.with(|paths| paths.borrow_mut().push(path.clone()));
     Ok(path)
 }
@@ -89,7 +89,7 @@ pub(crate) fn stash_file(name: &str, bytes: Vec<u8>) -> Result<String, String> {
 /// without dropping): the web bytes, or the temporary file. A path the
 /// agent gave, which is not one of ours, is never touched.
 pub(crate) fn release_stash(path: &str) {
-    iron_core::core::file_drop::release_web_file(path);
+    iron_engine_core::core::file_drop::release_web_file(path);
     #[cfg(not(target_arch = "wasm32"))]
     {
         let file = std::path::Path::new(path);
@@ -108,7 +108,7 @@ pub(crate) fn release_stashed_files() {
     }
     #[cfg(target_arch = "wasm32")]
     for path in STASHED.with(|paths| std::mem::take(&mut *paths.borrow_mut())) {
-        iron_core::core::file_drop::release_web_file(&path);
+        iron_engine_core::core::file_drop::release_web_file(&path);
     }
 }
 
@@ -184,7 +184,7 @@ pub struct McpAttachment {
     /// On while the server needs the tree; the host builds it only then.
     pub switch: SemanticsSwitch,
     /// Gets each new tree (and once when the switch turns on).
-    pub on_tree: iron_core::core::host_bridge::SemanticsObserver,
+    pub on_tree: iron_engine_core::core::host_bridge::SemanticsObserver,
     /// Called after each frame the host draws (never while idle).
     pub on_frame: Box<dyn FnMut()>,
 }
@@ -205,7 +205,7 @@ pub fn attach<H: McpHost + 'static>(
     hooks: AppHooks,
 ) -> McpAttachment {
     // Panics are kept as faults (`read_faults`, `read_logs`).
-    iron_runtime::observe::capture_panics();
+    iron_engine_runtime::observe::capture_panics();
     let switch = SemanticsSwitch::new();
     RUNTIME.with(|slot| {
         *slot.borrow_mut() = Some(Runtime {
@@ -293,7 +293,7 @@ fn mcp_job(
 /// The user's own input, for a recording session of the installed server.
 // Only the window host stashes files and records input today.
 #[cfg_attr(not(feature = "winit"), allow(dead_code))]
-pub(crate) fn record_user_input(input: &iron_core::core::user_input::UserInput) {
+pub(crate) fn record_user_input(input: &iron_engine_core::core::user_input::UserInput) {
     RUNTIME.with(|slot| {
         if let Ok(mut slot) = slot.try_borrow_mut() {
             if let Some(rt) = slot.as_mut() {

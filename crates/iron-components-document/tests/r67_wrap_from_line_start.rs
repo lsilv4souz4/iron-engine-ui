@@ -6,7 +6,7 @@
 //! differently. Own process: the Roboto is registered only here.
 #![cfg(not(target_arch = "wasm32"))]
 
-use iron_core::text::layout::wrap_line_ranges_weighted;
+use iron_engine_core::text::layout::wrap_line_ranges_weighted;
 use std::sync::Arc;
 
 fn realistic(n: usize) -> String {
@@ -32,7 +32,7 @@ fn realistic(n: usize) -> String {
 #[test]
 fn wrap_from_a_line_start_matches_the_whole_paragraph() -> Result<(), String> {
     let bytes = md3_fonts::roboto().ok_or("md3-fonts has no Roboto")?;
-    iron_core::text::font_system::register_embedded_font(Arc::from(bytes), 0)?;
+    iron_engine_core::text::font_system::register_embedded_font(Arc::from(bytes), 0)?;
     let text = realistic(30_000);
     let whole = wrap_line_ranges_weighted(&text, 16, 400, 768.0).to_vec();
     if whole.len() < 200 {

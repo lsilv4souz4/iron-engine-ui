@@ -1,5 +1,5 @@
 //! Tests for native panel drag.
-use iron_core::docking::DockZone;
+use iron_engine_core::docking::DockZone;
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::{
     core::{
@@ -470,7 +470,7 @@ fn native_drag_handle_draws_and_names_itself_in_the_layout_locale() {
     // With the app in English, the handle's drawn text and its accessible
     // name come from the locale of the layout context, not from fixed Portuguese.
     let mut handle = iron_engine_ui::docking::NativeDockingHandle::new("Notes");
-    let ctx = CssContext::new(400.0, 120.0).with_locale(iron_core::locale::Locale::EnUs);
+    let ctx = CssContext::new(400.0, 120.0).with_locale(iron_engine_core::locale::Locale::EnUs);
     let mut engine = LayoutEngine::default();
     let _ = Widget::layout(&mut handle, &mut engine, &ctx);
     let r = LayoutRect::new(0.0, 0.0, 400.0, 48.0);

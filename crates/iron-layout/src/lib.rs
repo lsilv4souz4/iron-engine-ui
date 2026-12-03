@@ -11,7 +11,7 @@
 //! absolute positioning with native RTL; incremental layout with Yoga's
 //! cache rules; CSS Grid (placement, the track sizing algorithm, alignment,
 //! absolute items in grid areas, line names, named areas and placement by
-//! name). `iron-core`'s `LayoutEngine` lays out with this crate.
+//! name). `iron-engine-core`'s `LayoutEngine` lays out with this crate.
 //!
 //! **Depends on:** no other workspace crate and no third-party crate.
 

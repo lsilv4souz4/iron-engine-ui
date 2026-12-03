@@ -4,7 +4,7 @@
 //! in the outline color (`outline`, meant for 3:1 marks), 4.26:1 on the
 //! surface, where Material 3 asks for `on-surface-variant`.
 
-use iron_core::inspector::{check_contrast, SceneSamples};
+use iron_engine_core::inspector::{check_contrast, SceneSamples};
 use iron_engine_ui::{
     core::{interaction::WidgetHitBox, widget::RenderOutput},
     layout::LayoutEngine,

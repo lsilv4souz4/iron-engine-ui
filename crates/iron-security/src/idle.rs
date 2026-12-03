@@ -9,7 +9,7 @@
 
 use super::audit::{AuditKind, AuditLog};
 use super::clock::{MonotonicClock, SecurityClock};
-use iron_core::core::graph::Signal;
+use iron_engine_core::core::graph::Signal;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;

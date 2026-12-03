@@ -58,7 +58,7 @@ impl WinitApp {
         };
         let (acquired, wait) = super::telemetry::timed(|| surface.get_current_texture());
         if let Some(t) = &self.telemetry {
-            t.frame_wait(iron_core::core::telemetry::FrameWait::Acquire, wait);
+            t.frame_wait(iron_engine_core::core::telemetry::FrameWait::Acquire, wait);
         }
         super::acquire_gate::log_slow_acquire("pre-acquire", wait, &acquired);
         if let Some(outcome) = super::acquire_gate::outcome_of(&acquired) {

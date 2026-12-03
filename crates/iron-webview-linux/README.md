@@ -1,6 +1,6 @@
 # iron-webview-linux
 
-**Depends on:** `iron-webview-core` (web view contracts), `iron-runtime` (main-thread conductor bridge, on Linux).
+**Depends on:** `iron-webview-core` (web view contracts), `iron-engine-runtime` (main-thread conductor bridge, on Linux).
 
 WebKitGTK 6.0 (GTK 4) backend of `iron-webview` on Linux. On other targets it
 compiles empty and answers `Unsupported`.

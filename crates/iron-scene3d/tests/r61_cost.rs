@@ -10,10 +10,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(clippy::indexing_slicing)]
 
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::Widget;
-use iron_core::layout::engine::LayoutRect;
-use iron_core::scene::paint::PaintCommand;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::Widget;
+use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::scene::paint::PaintCommand;
 use iron_scene3d::{
     Camera, GpuJob, GpuSource, Light, LinearRgba, Mat4, Material, Md3Scene3D, Mesh, Node, NodeId,
     Ray, RenderSettings, RenderStats, RenderTarget, Scene, SceneHandle, SceneRenderer, Skin,

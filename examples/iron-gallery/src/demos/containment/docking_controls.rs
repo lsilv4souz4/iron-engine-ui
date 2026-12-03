@@ -2,7 +2,7 @@
 use crate::demos::common::wrap_row;
 use crate::i18n::{is_pt, tr};
 use crate::template::{column, section, GAP_SECTION};
-use iron_core::locale::{Locale, UiStrings};
+use iron_engine_core::locale::{Locale, UiStrings};
 use iron_engine_ui::prelude::*;
 pub fn with_controls(
     demo: Box<dyn Widget>,

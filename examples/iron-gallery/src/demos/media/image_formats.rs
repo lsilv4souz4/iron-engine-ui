@@ -12,7 +12,7 @@
 //! `landscape.jpg`; the Windows decoder reads both.
 //!
 //! The three WebP files (under 2 KB each) are copies of the conformance
-//! fixtures of `crates/iron-core/tests/data/webp/`. The density candidates
+//! fixtures of `crates/iron-engine-core/tests/data/webp/`. The density candidates
 //! are generated here. Decoding runs off the UI thread once; at rest the
 //! page does no work.
 

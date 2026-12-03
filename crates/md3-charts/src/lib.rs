@@ -1,9 +1,9 @@
 //! # md3-charts
 //!
-//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-core` (canvas, scene, theme, locale)
+//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-core` (canvas, scene, theme, locale)
 //! (chart color roles).
 //!
-//! Material 3 charts on the 2D canvas (`iron_core::scene::Canvas2D`):
+//! Material 3 charts on the 2D canvas (`iron_engine_core::scene::Canvas2D`):
 //! line, area, grouped bars, scatter, pie and donut in a single widget,
 //! [`Md3Chart`]. Linear, time and category scales with "nice" ticks
 //! ([`scale`]); legend; tooltip; spring entry; colors by the theme's HCT;

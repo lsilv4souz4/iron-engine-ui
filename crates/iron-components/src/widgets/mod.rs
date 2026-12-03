@@ -114,7 +114,7 @@ pub use settings::{
 pub use tiered_menu::{
     Md3MegaMenu, Md3PanelMenu, Md3TieredMenu, MegaMenuCategory, MegaMenuColumn, PanelMenuSection,
 };
-// Developer overlay over an `iron_runtime::observe::Observer`.
+// Developer overlay over an `iron_engine_runtime::observe::Observer`.
 pub mod observe_hud;
 pub use observe_hud::{ObserveHud, ObserveHudHandle, OBSERVE_HUD_WIDTH_DP};
 // Anchored popover.

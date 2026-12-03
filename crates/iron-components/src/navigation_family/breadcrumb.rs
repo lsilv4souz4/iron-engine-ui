@@ -23,25 +23,25 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
 
-use iron_core::core::accessibility::{
+use iron_engine_core::core::accessibility::{
     AccessibilityRole, AccessibleCurrent, AccessibleHasPopup, AccessibleNode,
 };
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::interaction::WidgetHitBox;
-use iron_core::core::keyboard::{KeyCode, RovingFocus};
-use iron_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::interaction::WidgetHitBox;
+use iron_engine_core::core::keyboard::{KeyCode, RovingFocus};
+use iron_engine_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use iron_controls::menus::menu::{Md3ContextMenu, Md3MenuItem};
 use iron_controls::menus::menu_cascade::MenuIds;
@@ -317,8 +317,8 @@ impl Crumbs {
         rect: LayoutRect,
         x: f32,
         y: f32,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
-        use iron_core::core::cursor::CursorIcon;
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
+        use iron_engine_core::core::cursor::CursorIcon;
         if !rect.contains_point(x, y) {
             return None;
         }
@@ -546,13 +546,13 @@ impl Crumbs {
 impl Widget for Crumbs {
     fn cursor_at(
         &self,
-        point: iron_core::core::coords::LogicalPoint,
+        point: iron_engine_core::core::coords::LogicalPoint,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
         self.cursor_over(rect, point.x, point.y)
     }
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Own
+    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Own
     }
 
     fn id(&self) -> WidgetId {
@@ -593,7 +593,7 @@ impl Widget for Crumbs {
             }
         }
         // Focus-visible.
-        if self.focused && iron_core::core::interaction::focus_visible() {
+        if self.focused && iron_engine_core::core::interaction::focus_visible() {
             if let Some(r) = rects.get(self.focus).copied() {
                 out.push(shape(r, inner, radius, none, s.primary, 2.0));
             }
@@ -896,7 +896,7 @@ impl Widget for Md3Breadcrumb {
         self.host.visible()
     }
 
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
 
@@ -927,7 +927,8 @@ impl Widget for Md3Breadcrumb {
         if let Some(label) = self.label_bind.as_ref().and_then(Bind::take) {
             self.host.anchor_mut().label = Some(label);
         }
-        self.host.tick_reveal(dt) | iron_core::core::widget::tick_child(self.host.anchor_mut(), dt)
+        self.host.tick_reveal(dt)
+            | iron_engine_core::core::widget::tick_child(self.host.anchor_mut(), dt)
     }
 
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
@@ -945,7 +946,7 @@ impl Widget for Md3Breadcrumb {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         self.host
             .ordered_popup_paint_themed(clip, theme, primitives, text, overlay, out);
@@ -965,9 +966,9 @@ impl Widget for Md3Breadcrumb {
 
     fn cursor_at(
         &self,
-        point: iron_core::core::coords::LogicalPoint,
+        point: iron_engine_core::core::coords::LogicalPoint,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
         self.host.anchor().cursor_at(point, rect)
     }
 
@@ -975,7 +976,7 @@ impl Widget for Md3Breadcrumb {
         self.host.anchor().is_focusable()
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         self.host.anchor().focus_ring(rect)
     }
 

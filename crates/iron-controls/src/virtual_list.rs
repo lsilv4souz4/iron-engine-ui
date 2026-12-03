@@ -31,23 +31,23 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, RetainedContainer};
-use iron_core::core::graph::{Changes, ListPatch, Signal};
-use iron_core::core::keyboard::{KeyCode, RovingFocus};
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::scroll_controller::{
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::core::graph::{Changes, ListPatch, Signal};
+use iron_engine_core::core::keyboard::{KeyCode, RovingFocus};
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::scroll_controller::{
     chain_wheel, paint_scrollbars, NoSnap, OverscrollEffect, ScrollAlign, ScrollAxis,
     ScrollBehavior, ScrollController, ScrollWake, ScrollbarInteraction, ScrollbarStyle, SnapAlign,
     SnapSource, SnapType,
 };
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, FlexContainer, Widget, WidgetId};
-use iron_core::css::flexbox::{FlexDivStyle, LayoutPosition};
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, FlexContainer, Widget, WidgetId};
+use iron_engine_core::css::flexbox::{FlexDivStyle, LayoutPosition};
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_design::motion::MotionScheme;
 use std::cell::Cell;
 #[path = "virtual_list_heights.rs"]
@@ -1222,11 +1222,11 @@ fn finite(v: f32) -> f32 {
 }
 
 impl Widget for VirtualList {
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Own
+    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Own
     }
 
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
 
@@ -1250,7 +1250,7 @@ impl Widget for VirtualList {
         }
         let mut active = false;
         for child in &mut self.content {
-            active |= iron_core::core::widget::tick_child(child.as_mut(), dt);
+            active |= iron_engine_core::core::widget::tick_child(child.as_mut(), dt);
         }
         self.scroll.set_motion_scheme(self.scheme.get());
         let before = self.scroll.visual_offset();
@@ -1300,7 +1300,11 @@ impl Widget for VirtualList {
         self.id
     }
 
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         self.sync_provider_changes();
         let mut style = self.style.clone();
         style.min_height = CssValue::Dp(0.0);
@@ -1399,7 +1403,7 @@ impl Widget for VirtualList {
         // Focus-visible.
         if self.focused
             && self.window.contains(&self.focus)
-            && iron_core::core::interaction::focus_visible()
+            && iron_engine_core::core::interaction::focus_visible()
         {
             let ring = self.row_rect(self.focus);
             out.push(crate::widget_kit::expressive_support::focus_ring_instance(
@@ -1426,7 +1430,7 @@ impl Widget for VirtualList {
                 // press sends Focus before its PointerDown and hides the ring
                 // (focus-visible off): scrolling back to the old row then made
                 // the click that follows hit another row.
-                if iron_core::core::interaction::focus_visible() {
+                if iron_engine_core::core::interaction::focus_visible() {
                     let focus = self.focus;
                     self.focus_item(focus);
                 } else {
@@ -1649,7 +1653,7 @@ impl Widget for VirtualList {
 
 type SnapshotBuild<T> = Box<dyn FnMut(&T) -> Box<dyn Widget>>;
 type ReactiveBuild<T> =
-    Box<dyn FnMut(&iron_core::core::graph::ListSignal<T>, u64) -> Box<dyn Widget>>;
+    Box<dyn FnMut(&iron_engine_core::core::graph::ListSignal<T>, u64) -> Box<dyn Widget>>;
 
 /// How a [`ListItemProvider`] builds the widget of an item.
 enum ListBuild<T: 'static> {
@@ -1660,12 +1664,12 @@ enum ListBuild<T: 'static> {
     Reactive(ReactiveBuild<T>),
 }
 
-/// [`VirtualItemProvider`] over a [`ListSignal`](iron_core::core::graph::ListSignal).
+/// [`VirtualItemProvider`] over a [`ListSignal`](iron_engine_core::core::graph::ListSignal).
 /// The list view wakes when the collection changes and applies only what
 /// changed: one updated item of 10 000 rebuilds one row at most (none with
 /// [`reactive`](Self::reactive) rows), an insertion builds only the new row.
 pub struct ListItemProvider<T: 'static> {
-    list: iron_core::core::graph::ListSignal<T>,
+    list: iron_engine_core::core::graph::ListSignal<T>,
     build: ListBuild<T>,
     summary: Box<dyn Fn(&T) -> String>,
     revision: u64,
@@ -1684,7 +1688,7 @@ impl<T: 'static> ListItemProvider<T> {
     /// Rows built from a snapshot of each item by `build`; `summary` is the
     /// item's accessible text.
     pub fn new(
-        list: iron_core::core::graph::ListSignal<T>,
+        list: iron_engine_core::core::graph::ListSignal<T>,
         build: impl FnMut(&T) -> Box<dyn Widget> + 'static,
         summary: impl Fn(&T) -> String + 'static,
     ) -> Self {
@@ -1700,8 +1704,9 @@ impl<T: 'static> ListItemProvider<T> {
     /// `list.with_key(key, ..)` inside a derived prop) and update
     /// themselves: changes of an item rebuild no row.
     pub fn reactive(
-        list: iron_core::core::graph::ListSignal<T>,
-        build: impl FnMut(&iron_core::core::graph::ListSignal<T>, u64) -> Box<dyn Widget> + 'static,
+        list: iron_engine_core::core::graph::ListSignal<T>,
+        build: impl FnMut(&iron_engine_core::core::graph::ListSignal<T>, u64) -> Box<dyn Widget>
+            + 'static,
         summary: impl Fn(&T) -> String + 'static,
     ) -> Self {
         let revision = list.revision();
@@ -1716,20 +1721,20 @@ impl<T: 'static> ListItemProvider<T> {
 
 impl<T: 'static> VirtualItemProvider for ListItemProvider<T> {
     fn len(&self) -> usize {
-        iron_core::core::graph::untrack(|| self.list.len())
+        iron_engine_core::core::graph::untrack(|| self.list.len())
     }
     fn key(&self, index: usize) -> u64 {
-        iron_core::core::graph::untrack(|| self.list.key_at(index)).unwrap_or(index as u64)
+        iron_engine_core::core::graph::untrack(|| self.list.key_at(index)).unwrap_or(index as u64)
     }
     fn build(&mut self, index: usize) -> Box<dyn Widget> {
         let list = self.list.clone();
         match &mut self.build {
-            ListBuild::Snapshot(build) => {
-                iron_core::core::graph::untrack(|| list.with_index(index, |item| build(item)))
-                    .unwrap_or_else(|| Box::new(FlexContainer::col()))
-            }
+            ListBuild::Snapshot(build) => iron_engine_core::core::graph::untrack(|| {
+                list.with_index(index, |item| build(item))
+            })
+            .unwrap_or_else(|| Box::new(FlexContainer::col())),
             ListBuild::Reactive(build) => {
-                let key = iron_core::core::graph::untrack(|| list.key_at(index));
+                let key = iron_engine_core::core::graph::untrack(|| list.key_at(index));
                 match key {
                     Some(key) => build(&list, key),
                     None => Box::new(FlexContainer::col()),
@@ -1738,8 +1743,10 @@ impl<T: 'static> VirtualItemProvider for ListItemProvider<T> {
         }
     }
     fn accessibility_summary(&self, index: usize) -> String {
-        iron_core::core::graph::untrack(|| self.list.with_index(index, |item| (self.summary)(item)))
-            .unwrap_or_default()
+        iron_engine_core::core::graph::untrack(|| {
+            self.list.with_index(index, |item| (self.summary)(item))
+        })
+        .unwrap_or_default()
     }
     fn change_signal(&self) -> Option<Signal<u64>> {
         Some(self.list.revision_signal())

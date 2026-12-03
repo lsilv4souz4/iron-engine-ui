@@ -136,7 +136,7 @@ impl SecurityPreset {
     }
 
     /// Label in the UI language.
-    pub fn label(self, strings: &iron_core::locale::UiStrings) -> &'static str {
+    pub fn label(self, strings: &iron_engine_core::locale::UiStrings) -> &'static str {
         match self {
             Self::Off => strings.security_profile_off,
             Self::Standard => strings.security_profile_standard,

@@ -12,7 +12,7 @@
 //!   segment is the closest among its neighbors: the coverage is that of the union,
 //!   with no double blending at the joins (the "dots" on smooth curves).
 //! * **Fill** ([`VectorItem::Fill`]): triangles from
-//!   [`tessellate_fill`](iron_core::scene::vector::tessellate_fill) ("non-zero" trapezoids) with a 1 screen-pixel fringe.
+//!   [`tessellate_fill`](iron_engine_core::scene::vector::tessellate_fill) ("non-zero" trapezoids) with a 1 screen-pixel fringe.
 //! * **Points, rectangles and segments**: instanced, with analytic distance
 //!   and anti-aliasing in the fragment.
 //!
@@ -26,8 +26,8 @@
 use super::memory::{GpuMemoryTracker, TrackedBuffer};
 use super::pipeline::{elapsed_ms, PipelineTiming, PrimitiveUniforms};
 use super::{Affine2, TransformClip};
-use iron_core::layout::LayoutRect;
-use iron_core::scene::vector::{
+use iron_engine_core::layout::LayoutRect;
+use iron_engine_core::scene::vector::{
     clip_polygon, stroke_runs, tessellate_fill_rule, VectorItem, VectorPaint, VectorScene,
     MAX_CLIP_POINTS, MAX_STOPS,
 };
@@ -648,11 +648,11 @@ const INITIAL_SLOTS: u64 = 16;
 /// Bytes of a stroke vertex (`x, y, s`).
 const STROKE_STRIDE: u64 = 12;
 
-fn pack_color(c: iron_core::scene::CanvasColor) -> u32 {
+fn pack_color(c: iron_engine_core::scene::CanvasColor) -> u32 {
     u32::from_le_bytes([c.r, c.g, c.b, c.a])
 }
 
-fn color4(c: iron_core::scene::CanvasColor) -> [f32; 4] {
+fn color4(c: iron_engine_core::scene::CanvasColor) -> [f32; 4] {
     [c.r, c.g, c.b, c.a].map(|v| f32::from(v) / 255.0)
 }
 
@@ -1059,7 +1059,7 @@ impl VectorRenderer {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        handle: &iron_core::scene::VectorHandle,
+        handle: &iron_engine_core::scene::VectorHandle,
     ) -> bool {
         let frame = self.frame;
         if let Some(s) = self.scenes.get_mut(&handle.id()) {
@@ -1267,7 +1267,8 @@ impl VectorRenderer {
             params.inverse_y = [ib, id, iy, 0.0];
             params.paint[2] = opacity.min(1.0);
             if matches!(d.kind, Kind::Stroke | Kind::Segments) {
-                params.stroke[0] = iron_core::scene::StrokeStyle::new(d.width).half_width_px(scale);
+                params.stroke[0] =
+                    iron_engine_core::scene::StrokeStyle::new(d.width).half_width_px(scale);
                 if params.stroke[0] <= 0.0 {
                     continue;
                 }
@@ -1359,8 +1360,9 @@ impl VectorParams {
     }
 }
 
-const WHITE: VectorPaint =
-    VectorPaint::Solid(iron_core::scene::CanvasColor::rgba(255, 255, 255, 255));
+const WHITE: VectorPaint = VectorPaint::Solid(iron_engine_core::scene::CanvasColor::rgba(
+    255, 255, 255, 255,
+));
 
 fn set_paint(params: &mut VectorParams, paint: &VectorPaint) {
     let stops = paint.stops();

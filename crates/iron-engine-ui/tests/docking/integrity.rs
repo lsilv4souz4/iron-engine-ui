@@ -1,5 +1,5 @@
 //! Docking integrity reproductions.
-use iron_core::docking::DockZone;
+use iron_engine_core::docking::DockZone;
 use iron_engine_ui::docking::{DockTabGroup, TabAction};
 use iron_engine_ui::js::events::{DomEvent, DomEventKind};
 use iron_engine_ui::prelude::*;
@@ -131,7 +131,7 @@ fn closing_floating_window_with_focused_panel_moves_focus() -> Result<(), Box<dy
     let free = PanelId::new("free");
     view.model.apply(DockCommand::FloatPanel {
         panel: free.clone(),
-        bounds: iron_core::docking::DockRect::new(20.0, 20.0, 300.0, 200.0),
+        bounds: iron_engine_core::docking::DockRect::new(20.0, 20.0, 300.0, 200.0),
     })?;
     view.rebuild_widget_tree();
     view.model.focused_panel = Some(free.clone());
@@ -149,7 +149,7 @@ fn closing_floating_window_with_focused_panel_moves_focus() -> Result<(), Box<dy
 #[test]
 fn key_value_workspace_storage_round_trips_through_the_platform_contract(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    use iron_core::docking::WorkspaceSnapshot;
+    use iron_engine_core::docking::WorkspaceSnapshot;
     let (platform, _mock) = iron_engine_ui::platform::mock::MockPlatform::services();
     assert!(KeyValueWorkspaceStorage::for_app(&platform, "App", "../x.json").is_err());
     let storage = KeyValueWorkspaceStorage::for_app(&platform, "App", "workspace.json")?;

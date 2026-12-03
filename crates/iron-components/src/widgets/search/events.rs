@@ -125,7 +125,7 @@ impl Md3SearchBar {
                 ctrl: false,
                 alt: false,
                 ..
-            } if self.focused && iron_core::core::keyboard::vk_types_text(key_code) => {
+            } if self.focused && iron_engine_core::core::keyboard::vk_types_text(key_code) => {
                 EventResponse::Consumed
             }
             _ => EventResponse::Ignored,

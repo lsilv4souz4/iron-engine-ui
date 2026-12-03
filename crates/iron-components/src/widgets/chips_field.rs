@@ -18,25 +18,27 @@
 //! - Zero work at rest: with no chips animating, `tick()` is `false`.
 
 use iron_controls::widget_kit::expressive_support::{baseline_offset, styled_text_width};
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::keyboard::vk;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, DirtyFlags, Retained};
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{tick_child, EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{fill, Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{
+    tick_child, EventResponse, TextDrawCommand, Widget, WidgetId,
+};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{fill, Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::inputs::{field_body_height, Md3TextField, TextFieldVariant};
 use super::selection::Md3Chip;
@@ -80,7 +82,9 @@ impl ChipItem {
         let chip = Md3Chip::input(label);
         let (id, queue) = (chip.id, pending.clone());
         let chip = chip.with_on_remove(move || {
-            iron_core::core::reentrancy::with_mut(&queue, "chips_field.remove", |q| q.push(id));
+            iron_engine_core::core::reentrancy::with_mut(&queue, "chips_field.remove", |q| {
+                q.push(id)
+            });
         });
         Self {
             chip,
@@ -115,9 +119,9 @@ impl Widget for InlineInput {
     }
     fn cursor_at(
         &self,
-        point: iron_core::core::coords::LogicalPoint,
+        point: iron_engine_core::core::coords::LogicalPoint,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
         self.field.cursor_at(point, rect)
     }
 
@@ -144,7 +148,7 @@ impl Widget for InlineInput {
         self.field.is_focusable()
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         self.field.focus_ring(rect)
     }
 
@@ -195,7 +199,7 @@ impl Widget for InlineInput {
 
     /// Caret and springs only repaint (the scheduler marks the paint).
     fn tick(&mut self, dt: f32) -> bool {
-        iron_core::core::widget::tick_child(&mut self.field, dt)
+        iron_engine_core::core::widget::tick_child(&mut self.field, dt)
     }
 
     /// Typing can resize the input, so an answered event marks
@@ -218,16 +222,16 @@ impl Widget for InlineInput {
 }
 
 impl Widget for ChipItem {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
         self.chip.id
     }
     fn cursor_at(
         &self,
-        point: iron_core::core::coords::LogicalPoint,
+        point: iron_engine_core::core::coords::LogicalPoint,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
         self.chip.cursor_at(point, rect)
     }
 
@@ -235,7 +239,7 @@ impl Widget for ChipItem {
         self.chip.is_focusable()
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         self.chip.focus_ring(rect)
     }
 
@@ -276,7 +280,7 @@ impl Widget for ChipItem {
     }
 
     fn tick(&mut self, dt: f32) -> bool {
-        iron_core::core::widget::tick_child(&mut self.chip, dt)
+        iron_engine_core::core::widget::tick_child(&mut self.chip, dt)
     }
 
     /// Only an answered event marks (a removal request reaches the
@@ -327,7 +331,7 @@ pub struct Md3ChipsField {
     max_items: Option<usize>,
     allow_duplicates: bool,
     variant: TextFieldVariant,
-    max_width: iron_core::css::MaxWidth,
+    max_width: iron_engine_core::css::MaxWidth,
     /// Keyboard slot inside the field; `None` while the field is not focused.
     focus: Option<Slot>,
     /// Boxes of the children from the last frame (for hit-free keyboard use).
@@ -337,7 +341,7 @@ pub struct Md3ChipsField {
     /// the right (the layout engine wraps the row from there), the label
     /// is right-aligned and the horizontal arrows swap.
     rtl: bool,
-    retained: iron_core::core::dirty::RetainedContainer,
+    retained: iron_engine_core::core::dirty::RetainedContainer,
     on_change: Option<ChangeCallback>,
     values_bind: Option<Bind<Vec<String>>>,
     /// Disabled: ignores keyboard, pointer and chip removal.
@@ -373,12 +377,12 @@ impl Md3ChipsField {
             max_items: None,
             allow_duplicates: false,
             variant: TextFieldVariant::Outlined,
-            max_width: iron_core::css::MaxWidth::dp(480.0),
+            max_width: iron_engine_core::css::MaxWidth::dp(480.0),
             focus: None,
             child_rects: Vec::new(),
             metrics: UiMetrics::default(),
             rtl: false,
-            retained: iron_core::core::dirty::RetainedContainer::new(),
+            retained: iron_engine_core::core::dirty::RetainedContainer::new(),
             on_change: None,
             values_bind: None,
             disabled: false,
@@ -479,7 +483,8 @@ impl Md3ChipsField {
         if let Some(input) = self.input_mut() {
             input.set_variant(variant);
         }
-        self.retained.mark(iron_core::core::dirty::Dirty::LAYOUT);
+        self.retained
+            .mark(iron_engine_core::core::dirty::Dirty::LAYOUT);
         self
     }
 
@@ -583,7 +588,7 @@ impl Md3ChipsField {
     fn set_input_text(&mut self, text: &str) {
         if let Some(input) = self.input_mut() {
             input.set_value(text.to_owned());
-            input.set_cursor_pos(iron_core::text::grapheme_count(text));
+            input.set_cursor_pos(iron_engine_core::text::grapheme_count(text));
             input.set_selection_anchor(None);
         }
     }
@@ -613,7 +618,8 @@ impl Md3ChipsField {
         self.values.push(text.to_owned());
         self.children
             .insert(index, Box::new(ChipItem::new(text, self.pending.clone())));
-        self.retained.mark(iron_core::core::dirty::Dirty::LAYOUT);
+        self.retained
+            .mark(iron_engine_core::core::dirty::Dirty::LAYOUT);
         self.notify();
         true
     }
@@ -656,7 +662,8 @@ impl Md3ChipsField {
         }
         self.values.remove(index);
         self.children.remove(index);
-        self.retained.mark(iron_core::core::dirty::Dirty::LAYOUT);
+        self.retained
+            .mark(iron_engine_core::core::dirty::Dirty::LAYOUT);
         self.notify();
         true
     }
@@ -727,7 +734,8 @@ impl Md3ChipsField {
             self.focus = Some(Slot::Input);
         }
         self.values = next;
-        self.retained.mark(iron_core::core::dirty::Dirty::LAYOUT);
+        self.retained
+            .mark(iron_engine_core::core::dirty::Dirty::LAYOUT);
         true
     }
 
@@ -793,7 +801,7 @@ impl Md3ChipsField {
                             self.move_focus(self.slot_at(index + 1));
                         } else {
                             self.move_focus(Slot::Input);
-                            let end = iron_core::text::grapheme_count(self.input_text());
+                            let end = iron_engine_core::text::grapheme_count(self.input_text());
                             if let Some(input) = self.input_mut() {
                                 input.set_cursor_pos(end);
                             }
@@ -850,7 +858,7 @@ impl Widget for Md3ChipsField {
         false
     }
 
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
 
@@ -877,7 +885,8 @@ impl Widget for Md3ChipsField {
         self.metrics = ctx.ui_metrics;
         if self.rtl != ctx.is_rtl() {
             self.rtl = ctx.is_rtl();
-            self.retained.mark(iron_core::core::dirty::Dirty::TEXT);
+            self.retained
+                .mark(iron_engine_core::core::dirty::Dirty::TEXT);
         }
         // One layout node per child, in order (geometry matches
         // children to nodes by position). The label slot is the top padding
@@ -885,17 +894,17 @@ impl Widget for Md3ChipsField {
         let label_h = self.metrics.text_height(LABEL_SLOT);
         let mut style = FlexDivStyle::row()
             .with_width(CssValue::Percent(100.0))
-            .with_align_items(iron_core::layout::AlignItems::Center)
+            .with_align_items(iron_engine_core::layout::AlignItems::Center)
             .with_gap(CHIP_GAP)
             .with_padding(label_h + CHIP_GAP, 16.0, CHIP_GAP, 16.0);
         self.max_width.apply(&mut style);
         style.flex_shrink = 0.0;
-        style.wrap = iron_core::layout::FlexWrap::Wrap;
-        style.align_content = Some(iron_core::layout::AlignContent::Center);
+        style.wrap = iron_engine_core::layout::FlexWrap::Wrap;
+        style.align_content = Some(iron_engine_core::layout::AlignContent::Center);
         style.min_height = CssValue::Dp(label_h + field_body_height(self.metrics, true));
         let filled = self.variant == TextFieldVariant::Filled;
-        let key = iron_core::layout::layout_key(&(
-            iron_core::core::dirty::RetainedContainer::children_key(&self.children),
+        let key = iron_engine_core::layout::layout_key(&(
+            iron_engine_core::core::dirty::RetainedContainer::children_key(&self.children),
             self.values.len(),
             filled,
         ));

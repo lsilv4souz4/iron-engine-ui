@@ -2,7 +2,7 @@
 resolver = "3"
 exclude = ["third_party"]
 members = [
-    "crates/iron-runtime",
+    "crates/iron-engine-runtime",
     "crates/iron-security",
     "crates/iron-semantics",
     "crates/iron-text",
@@ -17,7 +17,7 @@ members = [
     "crates/md3-icons",
     "crates/md3-fonts",
     "crates/md3-design",
-    "crates/iron-core",
+    "crates/iron-engine-core",
     "crates/iron-wasm-test",
     "crates/iron-gpu-wgpu",
     "crates/iron-components",

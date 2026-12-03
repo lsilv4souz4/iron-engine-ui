@@ -3,8 +3,8 @@
 //! button (X), the unsaved-changes dot and the small indicator.
 //! Measurements from `ComponentMetrics::dock`; colors only from theme roles.
 
-use iron_core::core::widget::TextDrawCommand;
-use iron_core::layout::engine::LayoutRect;
+use iron_engine_core::core::widget::TextDrawCommand;
+use iron_engine_core::layout::engine::LayoutRect;
 use md3_design::color::{Argb, DynamicScheme};
 
 /// Height of the small indicator (docking tabs and compact tabs), in dp.

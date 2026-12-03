@@ -2,7 +2,7 @@
 //! `WaitUntil(deadline)`; once it fired, the idle host is back to `Wait`
 //! and renders nothing. Virtual time, no real sleeping.
 use super::*;
-use iron_core::core::conductor::{MailboxError, TestRuntime};
+use iron_engine_core::core::conductor::{MailboxError, TestRuntime};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -89,7 +89,7 @@ fn an_installed_timer_arm_replaces_wait_until() -> Result<(), MailboxError> {
 #[test]
 fn timer_fires_reach_the_run_telemetry_with_their_lateness_and_wake_source(
 ) -> Result<(), MailboxError> {
-    use iron_core::core::telemetry::TelemetryRecorder;
+    use iron_engine_core::core::telemetry::TelemetryRecorder;
     let rt = TestRuntime::new();
     let telemetry = TelemetryRecorder::new("test", "0");
     let mut app = WinitApp::new("Timers", 800, 600).with_telemetry(telemetry.clone());
@@ -104,7 +104,7 @@ fn timer_fires_reach_the_run_telemetry_with_their_lateness_and_wake_source(
     let stats = telemetry.timer_stats();
     assert_eq!(stats.fires(), 1);
     let slot = stats.slot(
-        iron_core::core::conductor::timer::TimerKind::Interval,
+        iron_engine_core::core::conductor::timer::TimerKind::Interval,
         Duration::from_millis(100),
     );
     assert_eq!(

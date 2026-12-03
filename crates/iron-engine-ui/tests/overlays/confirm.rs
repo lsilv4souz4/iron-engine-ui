@@ -90,7 +90,7 @@ fn page_modal(id: WidgetId) -> Md3Modal {
 }
 
 fn focus_lost_reported(id: WidgetId) -> bool {
-    iron_runtime::observe::faults()
+    iron_engine_runtime::observe::faults()
         .iter()
         .any(|f| f.kind == "focus_lost_on_rebuild" && f.message.contains(&id.0.to_string()))
 }

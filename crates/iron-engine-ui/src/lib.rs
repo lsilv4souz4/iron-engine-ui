@@ -1,7 +1,7 @@
 //! Native Rust UI components, adaptive layout, motion and docking.
 //! HTML/CSS-inspired modules provide models and validation, not a browser or JS interpreter.
 //!
-//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-runtime` (conductors, telemetry, guardian, shared helpers), `iron-core` (widget tree, layout, scene)
+//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (widget tree, layout, scene)
 //! (theme and tokens), `iron-components` (component library), `iron-host-winit`
 //! (native window host), `iron-gpu-wgpu` (GPU renderer), `iron-platform`
 //! (platform contracts), `iron-platform-detect` (current platform services),
@@ -49,27 +49,27 @@ pub mod declarative;
 #[cfg(feature = "docking")]
 pub use iron_components::docking;
 /// CRC-32 and the stored ZIP writer (XLSX export).
-pub use iron_core::archive;
-/// CSS values, flexbox compiler, queries and variables (`iron_core::css`).
-pub use iron_core::css;
+pub use iron_engine_core::archive;
+/// CSS values, flexbox compiler, queries and variables (`iron_engine_core::css`).
+pub use iron_engine_core::css;
 /// The docking model (workspace tree, atomic commands, history, snapshot):
-/// `iron_core::docking`, for apps that build or inspect layouts in code. The
+/// `iron_engine_core::docking`, for apps that build or inspect layouts in code. The
 /// widgets are in [`docking`]; the common types are also in the prelude.
 #[cfg(feature = "docking")]
-pub use iron_core::docking as docking_model;
-/// HTML5 form/tag/top-layer models (`iron_core::html5`).
-pub use iron_core::html5;
+pub use iron_engine_core::docking as docking_model;
+/// HTML5 form/tag/top-layer models (`iron_engine_core::html5`).
+pub use iron_engine_core::html5;
 /// Raster images: RGBA, premultiplication and, with the `image-png`
-/// feature, the in-house PNG/BMP/JPEG decoders (`iron_core::image`).
-pub use iron_core::image;
-/// DOM events, observers and storage models (`iron_core::js`).
-pub use iron_core::js;
-/// Layout engine on `iron-layout` (`iron_core::layout`).
-pub use iron_core::layout;
-/// Safe static SVG, parsed into a vector scene (`iron_core::svg`).
-pub use iron_core::svg;
-/// Implements the retained-layout contract of a leaf widget (see `iron_core::core::dirty::Retained`).
-pub use iron_core::{delegate_widget, retained_container, retained_leaf, store};
+/// feature, the in-house PNG/BMP/JPEG decoders (`iron_engine_core::image`).
+pub use iron_engine_core::image;
+/// DOM events, observers and storage models (`iron_engine_core::js`).
+pub use iron_engine_core::js;
+/// Layout engine on `iron-layout` (`iron_engine_core::layout`).
+pub use iron_engine_core::layout;
+/// Safe static SVG, parsed into a vector scene (`iron_engine_core::svg`).
+pub use iron_engine_core::svg;
+/// Implements the retained-layout contract of a leaf widget (see `iron_engine_core::core::dirty::Retained`).
+pub use iron_engine_core::{delegate_widget, retained_container, retained_leaf, store};
 /// The Android entry point of an app (see `iron_host_winit::android_main!`).
 #[cfg(feature = "native-host")]
 pub use iron_host_winit::android_main;
@@ -119,26 +119,26 @@ pub use iron_components::services;
 /// Material Design 3 widgets (`iron_components::widgets`).
 pub use iron_components::widgets;
 /// Close notices that climb from a closed component to the dock
-/// (`iron_core::core::close`).
-pub use iron_core::core::close;
-/// Number, mask, plural and date formatting with the P-33 locale table (`iron_core::locale`).
-pub use iron_core::locale;
-/// CPU text shaping, line breaking and glyph atlas (`iron_core::text`).
-pub use iron_core::text;
-/// Portable monotonic clock (`iron_core::time`), usable on wasm32.
-pub use iron_core::time;
+/// (`iron_engine_core::core::close`).
+pub use iron_engine_core::core::close;
+/// Number, mask, plural and date formatting with the P-33 locale table (`iron_engine_core::locale`).
+pub use iron_engine_core::locale;
+/// CPU text shaping, line breaking and glyph atlas (`iron_engine_core::text`).
+pub use iron_engine_core::text;
+/// Portable monotonic clock (`iron_engine_core::time`), usable on wasm32.
+pub use iron_engine_core::time;
+/// Application-wide cleanup guardian (`iron_engine_runtime::guardian`): leases, failure
+/// containment, deferred release, memory pressure and leak report.
+pub use iron_engine_runtime::guardian;
+/// Unified debug and telemetry observer (`iron_engine_runtime::observe`): frames, queues,
+/// CPU, GPU, action latency, health checks, JSON and Perfetto export.
+pub use iron_engine_runtime::observe;
 /// Decoder frames in NV12 or I420 converted to RGB
 /// on the GPU (`iron_gpu_wgpu::video_yuv`), planes uploaded as they come (1.5 bytes per
 /// pixel instead of 4, no CPU colour conversion). Use the UI's device from
 /// `WinitApp::gpu_context` and show the result as an `ExternalTexture`.
 #[cfg(feature = "native-host")]
 pub use iron_gpu_wgpu::video_yuv;
-/// Application-wide cleanup guardian (`iron_runtime::guardian`): leases, failure
-/// containment, deferred release, memory pressure and leak report.
-pub use iron_runtime::guardian;
-/// Unified debug and telemetry observer (`iron_runtime::observe`): frames, queues,
-/// CPU, GPU, action latency, health checks, JSON and Perfetto export.
-pub use iron_runtime::observe;
 /// Decoder frames (`AHardwareBuffer`) shown without any copy, through
 /// Vulkan and a YCbCr sampler (`iron_video`). Turn it on with
 /// `WinitApp::with_zero_copy_video(true)`; where the device cannot,
@@ -153,7 +153,7 @@ pub mod window;
 /// own; [`persist_state`](dev::persist_state) saves it on demand. See
 /// Release and browser builds compile it out.
 pub mod dev {
-    pub use iron_core::core::hot_state::{
+    pub use iron_engine_core::core::hot_state::{
         capture_state, register_slot, restore_state, StateCodec, StateSnapshot,
     };
     #[cfg(feature = "native-host")]
@@ -185,7 +185,7 @@ pub mod webview {
 
     /// Frame observer for [`WinitApp::with_frame_observer`](crate::window::WinitApp::with_frame_observer)
     /// that places the embedded pages after each frame of the main window.
-    pub fn frame_observer() -> iron_core::core::host_bridge::FrameObserver {
+    pub fn frame_observer() -> iron_engine_core::core::host_bridge::FrameObserver {
         Box::new(|info| {
             iron_webview::after_frame(iron_webview::FrameInfo {
                 parent_window: info.native_window,

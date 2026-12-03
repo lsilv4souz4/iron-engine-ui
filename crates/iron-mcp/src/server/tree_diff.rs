@@ -3,7 +3,7 @@
 //! the changed nodes come back, as lines of the `inspect_tree` text format,
 //! each one prefixed by `+` (added), `-` (removed) or `~` (changed).
 
-use iron_core::inspector::{NodeView, Snapshot};
+use iron_engine_core::inspector::{NodeView, Snapshot};
 use std::collections::{HashMap, HashSet};
 
 /// Most trees a server keeps at once (one per `baseline` name).

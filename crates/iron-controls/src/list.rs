@@ -13,26 +13,26 @@
 
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::{Argb, DynamicScheme};
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::search_highlight::{self, DrawnLine};
 use crate::widget_kit::expressive_support::{
     disabled_content_with, is_activation_key, is_activation_repeat, key_code, shape, state_layer,
     styled_text_width, with_opacity, InteractionFlags,
 };
-use iron_core::core::keyboard::{KeyCode, RovingFocus, TypeAhead};
+use iron_engine_core::core::keyboard::{KeyCode, RovingFocus, TypeAhead};
 
 /// Local override of the central disabled-container opacity: the
 /// avatar of a disabled item keeps `on_surface` at 12 % whatever
@@ -208,7 +208,7 @@ pub struct Md3List {
     type_ahead: TypeAhead,
     retained: Retained,
     /// Search text whose matches are marked in the rows.
-    search: Option<iron_core::core::graph::Signal<String>>,
+    search: Option<iron_engine_core::core::graph::Signal<String>>,
 }
 
 impl std::fmt::Debug for Md3List {
@@ -285,7 +285,10 @@ impl Md3List {
     /// frame, so a new query needs no mark.
     // Shared with iron-components.
     #[doc(hidden)]
-    pub fn with_search_highlight(mut self, query: iron_core::core::graph::Signal<String>) -> Self {
+    pub fn with_search_highlight(
+        mut self,
+        query: iron_engine_core::core::graph::Signal<String>,
+    ) -> Self {
         self.search = Some(query);
         self
     }
@@ -301,7 +304,7 @@ impl Md3List {
         headline_color: Argb,
         support_color: Argb,
     ) -> Vec<(DrawnLine, Vec<std::ops::Range<usize>>)> {
-        use iron_core::text::layout::{ellipsize_weighted, wrap_line_ranges_weighted};
+        use iron_engine_core::text::layout::{ellipsize_weighted, wrap_line_ranges_weighted};
         let m = self.metrics;
         let small = m.type_style(TypeRole::LabelSmall);
         let headline = m.type_style(TypeRole::BodyLarge);
@@ -577,7 +580,8 @@ impl Md3List {
         if c.is_whitespace() || c.is_control() {
             return EventResponse::Ignored;
         }
-        self.type_ahead.push(c, iron_core::time::Instant::now());
+        self.type_ahead
+            .push(c, iron_engine_core::time::Instant::now());
         let items = &self.items;
         match self.type_ahead.find(
             items.len(),
@@ -662,7 +666,7 @@ impl Md3List {
 }
 
 impl Widget for Md3List {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     // The paint is retained (it was repainted every frame). Of the
     // public fields, `name` is only read by the accessibility tree and
@@ -937,7 +941,7 @@ impl Widget for Md3List {
         self.items.iter().any(|i| !i.disabled)
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         // The focused item's state layer uses the same 12 dp radius as `render`
         // when the item is selected, and is square otherwise.
         match self.item_rects(rect).get(self.focus_index) {
@@ -952,12 +956,12 @@ impl Widget for Md3List {
                 } else {
                     0.0
                 };
-                iron_core::core::widget::FocusRing::Shape {
+                iron_engine_core::core::widget::FocusRing::Shape {
                     rect: r,
                     radii: [radius; 4],
                 }
             }
-            None => iron_core::core::widget::FocusRing::Own,
+            None => iron_engine_core::core::widget::FocusRing::Own,
         }
     }
 

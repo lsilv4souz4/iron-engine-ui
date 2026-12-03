@@ -16,7 +16,7 @@ md3-icons = { version = "0.1.0", path = "../md3-icons", default-features = false
 
 [dev-dependencies]
 # color benches read the clock through the runtime
-iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
 
 # color property tests and the spring property tests. Native only: proptest
 # does not build for wasm32.

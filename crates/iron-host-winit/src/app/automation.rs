@@ -3,10 +3,10 @@
 //! animates, and a tap on the user's own input for recording a session.
 
 use super::*;
-use iron_core::core::accessibility::AccessibilityTreeBuild;
+use iron_engine_core::core::accessibility::AccessibilityTreeBuild;
 
 // The input types live in the core, so tools read them without winit.
-pub use iron_core::core::user_input::{InputRecorder, UserInput, UserTouch};
+pub use iron_engine_core::core::user_input::{InputRecorder, UserInput, UserTouch};
 
 impl WinitApp {
     /// A key press and release by legacy key code with any modifiers
@@ -39,10 +39,10 @@ impl WinitApp {
     pub fn inject_touch(
         &mut self,
         finger: u64,
-        phase: iron_core::js::events::GesturePhase,
+        phase: iron_engine_core::js::events::GesturePhase,
         at: LogicalPoint,
     ) -> bool {
-        use iron_core::js::events::GesturePhase as P;
+        use iron_engine_core::js::events::GesturePhase as P;
         let phase = match phase {
             P::Started => winit::event::TouchPhase::Started,
             P::Moved => winit::event::TouchPhase::Moved,
@@ -90,7 +90,7 @@ impl WinitApp {
 
 impl WinitApp {
     /// Plays `by` of animation time while a test holds the clock
-    /// ([`iron_runtime::conductor::freeze_time`]): the next frames tick animations in
+    /// ([`iron_engine_runtime::conductor::freeze_time`]): the next frames tick animations in
     /// 1/60 s steps until it is used. The window redraws.
     pub fn advance_animations(&mut self, by: std::time::Duration) {
         self.virtual_animation += by;
@@ -134,10 +134,10 @@ impl WinitApp {
     /// again. Returns whether the theme changed.
     pub fn force_system_preferences(
         &mut self,
-        preferences: iron_core::core::theme::SystemUiPreferences,
+        preferences: iron_engine_core::core::theme::SystemUiPreferences,
     ) -> bool {
         let merged = match self.test_preferences {
-            Some(old) => iron_core::core::theme::SystemUiPreferences {
+            Some(old) => iron_engine_core::core::theme::SystemUiPreferences {
                 high_contrast: preferences.high_contrast.or(old.high_contrast),
                 animations: preferences.animations.or(old.animations),
                 transparency: preferences.transparency.or(old.transparency),
@@ -160,7 +160,9 @@ impl WinitApp {
     /// The system asks the app to free memory (Android `onTrimMemory`,
     /// iOS memory warning), as the event loop's `memory_warning` does.
     pub fn simulate_memory_warning(&mut self) {
-        iron_runtime::guardian::memory_pressure(iron_runtime::guardian::Pressure::Critical);
+        iron_engine_runtime::guardian::memory_pressure(
+            iron_engine_runtime::guardian::Pressure::Critical,
+        );
         self.release_gpu_scratch(true);
     }
 
@@ -173,7 +175,7 @@ impl WinitApp {
         let reported = self.gpu_recovery.report_fault(
             generation,
             crate::GpuFault::Validation,
-            iron_core::time::Instant::now(),
+            iron_engine_core::time::Instant::now(),
         );
         if reported {
             self.main_handle.wake();
@@ -346,13 +348,14 @@ impl WinitApp {
     pub fn secondary_window_tree(
         &self,
         window: u64,
-    ) -> Option<iron_core::core::accessibility::AccessibilityTree> {
+    ) -> Option<iron_engine_core::core::accessibility::AccessibilityTree> {
         let sec = self.secondary_windows.get(&WindowId::from(window))?;
-        let mut tree = iron_core::core::accessibility::AccessibilityTree::build_from_tree_with_hits(
-            sec.root_widget.as_ref(),
-            &sec.box_map,
-            &sec.hit_boxes,
-        );
+        let mut tree =
+            iron_engine_core::core::accessibility::AccessibilityTree::build_from_tree_with_hits(
+                sec.root_widget.as_ref(),
+                &sec.box_map,
+                &sec.hit_boxes,
+            );
         tree.apply_runtime_focus(sec.interaction_manager.focused_widget);
         Some(tree)
     }
@@ -363,7 +366,7 @@ impl WinitApp {
     pub fn dispatch_secondary_action(
         &mut self,
         window: u64,
-        action: &iron_core::core::accessibility::SemanticAction,
+        action: &iron_engine_core::core::accessibility::SemanticAction,
     ) -> bool {
         let Some(sec) = self.secondary_windows.get_mut(&WindowId::from(window)) else {
             return false;

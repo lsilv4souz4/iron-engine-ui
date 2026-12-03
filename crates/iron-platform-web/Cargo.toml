@@ -12,7 +12,7 @@ readme = "README.md"
 workspace = true
 
 [dependencies]
-iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
 iron-platform = { version = "0.1.0", path = "../iron-platform" }
 # The accessibility tree the web mirror reads. Workspace crate, no GPU,
 # window or AccessKit dependency, so the pure mapping and diff test on the desktop.

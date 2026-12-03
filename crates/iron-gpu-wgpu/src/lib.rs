@@ -1,6 +1,6 @@
 //! # iron-gpu-wgpu
 //!
-//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-core` (scene and text input), `iron-platform` (GPU memory budget contracts),
+//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-core` (scene and text input), `iron-platform` (GPU memory budget contracts),
 //! `iron-platform-detect` (current platform services), `md3-icons` (symbol font
 //! styles).
 //!
@@ -8,9 +8,9 @@
 //! material compositor, ordered renderer, damage, upload ring, profiling and GPU
 //! memory budget. The scene types without GPU
 //! (`PaintCommand`, `Affine2`, `GpuPrimitiveInstance`, `MaterialStyle`,
-//! counters) live in `iron_core::scene` and are re-exported here.
+//! counters) live in `iron_engine_core::scene` and are re-exported here.
 //!
-//! Depends only on `iron-core` (scene), `md3-design` (corner geometry),
+//! Depends only on `iron-engine-core` (scene), `md3-design` (corner geometry),
 //! `iron-platform` (budget contracts) and `wgpu`; it does not depend on winit or
 //! the widgets.
 #![forbid(unsafe_code)]
@@ -27,18 +27,18 @@ extern crate iron_wasm_test;
 pub(crate) type HostInstant = std::time::Instant;
 /// See the native alias above.
 #[cfg(target_arch = "wasm32")]
-pub(crate) type HostInstant = iron_core::time::Instant;
+pub(crate) type HostInstant = iron_engine_core::time::Instant;
 
 pub mod admission;
 mod damage;
 mod upload;
 pub use admission::{GpuAdmissionStats, GpuFrameGovernor, GpuFramePermit, GpuFramePolicy};
-pub use iron_core::scene::instance;
-pub use iron_core::scene::material::{
+pub use iron_engine_core::scene::instance;
+pub use iron_engine_core::scene::material::{
     GlassOptics, GlassVariant, MaterialStyle, GLASS_CLEAR_DIM, GLASS_TEXT_CONTRAST,
 };
-pub use iron_core::scene::paint as scene;
-pub use iron_core::scene::transform;
+pub use iron_engine_core::scene::paint as scene;
+pub use iron_engine_core::scene::transform;
 /// Compositing of effect groups (filters, blend, mask) for any widget.
 mod group_effects;
 pub mod material;
@@ -64,19 +64,19 @@ pub mod texture_pipeline;
 pub mod video_yuv;
 /// Component box style (backgrounds, gradients, borders, shadows,
 /// filters, blend modes and masks for any widget).
-pub use iron_core::scene::{
+pub use iron_engine_core::scene::{
     Background, Border, BorderStyle, BoxFilter, BoxMask, BoxShadow, BoxStyle, ColorStop, Gradient,
     GroupEffects, RadialExtent, RadialShape,
 };
 /// Canvas 2D rasterized into an external texture.
-pub use iron_core::scene::{Canvas2D, CanvasColor, CanvasStats, Path2D};
-pub use iron_core::scene::{TextureFilter, TextureHandle};
+pub use iron_engine_core::scene::{Canvas2D, CanvasColor, CanvasStats, Path2D};
+pub use iron_engine_core::scene::{TextureFilter, TextureHandle};
 pub use texture_pipeline::TextureRenderer;
 pub mod app_texture;
 pub use app_texture::{app_texture_count, GpuContext, WgpuTextureExt};
 /// Canvas: GPU pixel readback as `ImageData`.
 pub mod readback;
-pub use iron_core::scene::{
+pub use iron_engine_core::scene::{
     Bitmap, BlendMode, CanvasFilter, CanvasFont, CanvasPaint, CanvasState, CanvasText, ColorMatrix,
     FillRule, ImageData, ImageFilter, LcdOrder, NineSlice, Pattern, Shadow, TextAlign,
     TextBaseline, TextMetrics, Wrap,
@@ -84,7 +84,7 @@ pub use iron_core::scene::{
 pub use readback::{read_texture_rgba, read_texture_rgba_async};
 /// Vector scenes (paths, strokes, instanced points/rects/segments) on the GPU.
 pub mod vector_pipeline;
-pub use iron_core::scene::{
+pub use iron_engine_core::scene::{
     canvas_backend, set_canvas_backend, CanvasBackend, GradientStop, ImageDraw, LayerEffects,
     LineCap, LineJoin, PointInstance, PointShape, RectInstance, SegmentInstance, StrokeStyle,
     VectorHandle, VectorItem, VectorPaint, VectorScene,

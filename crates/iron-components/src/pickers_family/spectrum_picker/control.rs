@@ -4,7 +4,7 @@
 //! `crate::widgets::spectrum_picker` path.
 
 use super::*;
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::keyboard::vk;
 
 debug_part!(Control);
 
@@ -341,20 +341,20 @@ impl Widget for Control {
     fn is_focusable(&self) -> bool {
         true
     }
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     /// The state lives in the shared core: painting is not cached.
     fn retains_paint(&self) -> bool {
         false
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         let radius = if self.part == Part::Square {
             8.0
         } else {
             TRACK_HEIGHT * 0.5
         };
-        iron_core::core::widget::FocusRing::Shape {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect: self.track(rect),
             radii: [radius; 4],
         }
@@ -371,7 +371,7 @@ impl Widget for Control {
             .with_width(CssValue::Percent(100.0))
             .with_height(CssValue::Dp(height));
         style.flex_shrink = 0.0;
-        let key = iron_core::layout::engine::layout_key(&self.part);
+        let key = iron_engine_core::layout::engine::layout_key(&self.part);
         if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
             return node;
         }
@@ -440,7 +440,7 @@ impl Widget for Control {
                 out.push(cmd);
             }
         }
-        iron_core::scene::paint::append_paint(out, primitives, text);
+        iron_engine_core::scene::paint::append_paint(out, primitives, text);
     }
 
     fn handle_event(&mut self, event: &DomEvent, r: LayoutRect) -> EventResponse {

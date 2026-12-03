@@ -123,7 +123,7 @@ impl ThemeManager {
     ///
     /// The system preferences, text direction and locale are inherited; the
     /// color scheme is regenerated once. An empty override returns a clone.
-    /// `ThemeScope` (in `iron-core`) keeps the result and only derives again
+    /// `ThemeScope` (in `iron-engine-core`) keeps the result and only derives again
     /// when this theme's [`revision`](Self::revision) or the override changes.
     pub fn derive(&self, changes: &ThemeOverride) -> ThemeManager {
         if changes.is_empty() {

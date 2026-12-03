@@ -23,10 +23,10 @@
 //!   4 dp corners), state layer on the lit item, mark column for
 //!   checkboxes and radios, shortcut on the right and `›` on items with a submenu.
 
-use iron_core::core::anchored::Anchored;
-use iron_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
-use iron_core::js::events::DomEvent;
-use iron_core::layout::engine::LayoutRect;
+use iron_engine_core::core::anchored::Anchored;
+use iron_engine_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
+use iron_engine_core::js::events::DomEvent;
+use iron_engine_core::layout::engine::LayoutRect;
 
 use super::menu::{Md3MenuItem, MenuItemKind};
 pub(crate) use super::menu_a11y::*;
@@ -206,7 +206,7 @@ impl MenuMetrics {
 
     /// Lines of the wrapped label in the label box (`Md3ContextMenu`).
     pub(crate) fn wrapped(&self, item: &Md3MenuItem, r: LayoutRect, lead: f32) -> Vec<String> {
-        iron_core::text::layout::wrap_lines_weighted(
+        iron_engine_core::text::layout::wrap_lines_weighted(
             &parse_mnemonic(&item.label).text,
             self.label.size,
             self.label.weight,

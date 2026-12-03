@@ -1,8 +1,8 @@
 //! Overlay of the cascading menus: click boxes of open popups.
 
-use iron_core::core::interaction::WidgetHitBox;
-use iron_core::core::widget::WidgetId;
-use iron_core::layout::engine::LayoutRect;
+use iron_engine_core::core::interaction::WidgetHitBox;
+use iron_engine_core::core::widget::WidgetId;
+use iron_engine_core::layout::engine::LayoutRect;
 
 /// Click boxes of an open popup: the light-dismiss layer (the whole
 /// `clip`, `POPUP_DISMISS_Z`) and each rectangle of `rects` (trigger and

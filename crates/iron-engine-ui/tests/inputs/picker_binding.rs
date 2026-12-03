@@ -395,7 +395,7 @@ fn keyed_tiles_keep_identity_and_the_press_carries_to_the_rebuilt_tile() -> Resu
         "the press carries to the rebuilt tile with the same id"
     );
     assert!(
-        iron_runtime::observe::faults()
+        iron_engine_runtime::observe::faults()
             .iter()
             .any(|f| f.kind == "target_rebuilt" && f.message.contains(&tile_id.0.to_string())),
         "the rebuild between press and release is reported"

@@ -16,19 +16,19 @@
 
 use crate::animate::{Md3Animated, MotionProps};
 use crate::prelude::*;
-use iron_core::core::dirty::{Dirty, DirtyFlags, Retained};
-use iron_core::core::scroll_controller::{ScrollAxis, ScrollBehavior, ScrollState};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::CssValue;
-use iron_core::layout::{LayoutEngine, NodeId};
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_engine_core::core::scroll_controller::{ScrollAxis, ScrollBehavior, ScrollState};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::CssValue;
+use iron_engine_core::layout::{LayoutEngine, NodeId};
 use md3_design::motion::{
     global_time_scale, Playable, ReducedMotion, Timeline, TimelineDefaults, REDUCED_MOTION_FADE,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
-use iron_core::core::prop::HostWake;
-use iron_core::core::widget::FlexContainer;
+use iron_engine_core::core::prop::HostWake;
+use iron_engine_core::core::widget::FlexContainer;
 
 /// Seconds without scrolling before a snap starts.
 const SNAP_DELAY: f32 = 0.15;
@@ -817,7 +817,7 @@ macro_rules! timeline_builders {
 ///
 /// ```
 /// use iron_controls::scroll_timeline::{ScrollEdge, ScrollTimeline};
-/// use iron_core::core::scroll_controller::ScrollState;
+/// use iron_engine_core::core::scroll_controller::ScrollState;
 ///
 /// let state = ScrollState::new();
 /// let timeline = ScrollTimeline::new(&state)
@@ -1341,7 +1341,7 @@ impl Md3ScrollPin {
 // The pin is its container's node; everything not written here is
 // forwarded to it (`delegate_widget!`).
 impl Widget for Md3ScrollPin {
-    iron_core::delegate_widget! {
+    iron_engine_core::delegate_widget! {
         container;
         fn dirty_flags(&self) -> Option<&DirtyFlags> {
             Some(self.retained.flags())

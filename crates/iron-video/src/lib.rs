@@ -1,6 +1,6 @@
 //! Video frames from the Android decoder shown without any copy.
 //!
-//! **Depends on:** `iron-gpu-wgpu` (YUV to RGB color matrices, `video_yuv`), `iron-runtime` (the conductor creates the thread that frees the objects of a busy GPU, where Vulkan exists).
+//! **Depends on:** `iron-gpu-wgpu` (YUV to RGB color matrices, `video_yuv`), `iron-engine-runtime` (the conductor creates the thread that frees the objects of a busy GPU, where Vulkan exists).
 //!
 //! The decoder hands each frame over as an `AHardwareBuffer` in a YCbCr
 //! format only the driver knows. `VideoFrames::import` imports that buffer

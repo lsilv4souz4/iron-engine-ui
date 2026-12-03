@@ -1,8 +1,8 @@
 //! Square PNG icons of the sizes each store asks for, from one source PNG,
-//! with the in-house codecs of `iron_core::image`.
+//! with the in-house codecs of `iron_engine_core::image`.
 
 use crate::ExportError;
-use iron_core::image::{decode_png, encode_png_rgba, DecodeLimits};
+use iron_engine_core::image::{decode_png, encode_png_rgba, DecodeLimits};
 
 /// PNG file signature.
 pub(crate) const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";

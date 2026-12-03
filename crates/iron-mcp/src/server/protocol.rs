@@ -272,9 +272,8 @@ fn decode_name(value: &str) -> Option<String> {
         .strip_prefix("=?base64?")
         .and_then(|v| v.strip_suffix("?="))
     {
-        Some(encoded) => {
-            iron_runtime::common::base64::decode(encoded).and_then(|b| String::from_utf8(b).ok())
-        }
+        Some(encoded) => iron_engine_runtime::common::base64::decode(encoded)
+            .and_then(|b| String::from_utf8(b).ok()),
         None => Some(value.to_owned()),
     }
 }

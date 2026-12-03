@@ -3,7 +3,7 @@
 use super::*;
 
 impl Widget for ExpansionHeader {
-    iron_core::retained_container!(retained, actions);
+    iron_engine_core::retained_container!(retained, actions);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -215,9 +215,9 @@ impl Widget for ExpansionHeader {
         self.interactive()
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         // The header's state layer is painted with the look's corner radius.
-        iron_core::core::widget::FocusRing::Shape {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect,
             radii: [self.look.radius(); 4],
         }

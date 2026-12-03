@@ -60,23 +60,25 @@ use std::rc::Rc;
 
 use md3_design::motion::{CalendarDate, SpringPreset};
 
-use iron_core::core::accessibility::{
+use iron_engine_core::core::accessibility::{
     announce, AccessibilityRole, AccessibleLive, AccessibleNode, AccessibleSort, AccessibleToggled,
 };
-use iron_core::core::anchored::{AnchorAlign, AnchorSide};
-use iron_core::core::dirty::{Dirty, Retained, RetainedContainer};
-use iron_core::core::keyboard::KeyCode;
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, FlexContainer, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{
+use iron_engine_core::core::anchored::{AnchorAlign, AnchorSide};
+use iron_engine_core::core::dirty::{Dirty, Retained, RetainedContainer};
+use iron_engine_core::core::keyboard::KeyCode;
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{
+    EventResponse, FlexContainer, TextDrawCommand, Widget, WidgetId,
+};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{
     fill, CalendarLocale, DateFormat, Locale, NumberFormat, PluralCategory, UiStrings,
 };
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use crate::data_grid_model::{
     cell_edit_text, editor_for_value, parse_cell_text, parse_delimited, resolve_widths,
@@ -244,7 +246,7 @@ struct FilterDraft {
     max: String,
     values: Vec<(String, bool)>,
     /// State of the "set of values" checkboxes (in the order of `values`).
-    checks: Vec<iron_core::core::graph::Signal<CheckState>>,
+    checks: Vec<iron_engine_core::core::graph::Signal<CheckState>>,
     /// Indices into `values` of the checkboxes shown (in the order of `checks`).
     shown: Vec<usize>,
     /// Search within the set filter.
@@ -393,7 +395,7 @@ pub struct Md3DataGrid {
     mid_band: (f32, f32),
     label: String,
     /// The label's source when it is a signal or a computed value.
-    label_bind: Option<iron_core::core::prop::Bind<String>>,
+    label_bind: Option<iron_engine_core::core::prop::Bind<String>>,
     /// Text without occupancy; `None` uses the theme locale's text.
     empty_text: Option<String>,
     /// Builds the empty state shown when there are no rows, in
@@ -502,7 +504,7 @@ pub struct Md3DataGrid {
     toolbar_id: Option<WidgetId>,
     toggle_ids: Option<(WidgetId, WidgetId)>,
     /// Wakes the grid when a reactive provider's rows change.
-    list_changes: Option<iron_core::core::prop::Bind<u64>>,
+    list_changes: Option<iron_engine_core::core::prop::Bind<u64>>,
     /// Whole refreshes, for tests.
     refreshes: u64,
 }
@@ -735,8 +737,10 @@ impl Md3DataGrid {
         };
         if let Some(signal) = change_signal {
             grid.list_changes = Some(
-                iron_core::core::prop::Bind::new(iron_core::core::prop::Prop::Signal(signal))
-                    .marking(grid.retained.handle(), Dirty::LAYOUT | Dirty::PAINT),
+                iron_engine_core::core::prop::Bind::new(
+                    iron_engine_core::core::prop::Prop::Signal(signal),
+                )
+                .marking(grid.retained.handle(), Dirty::LAYOUT | Dirty::PAINT),
             );
         }
         grid.rebuild();
@@ -755,7 +759,7 @@ impl Md3DataGrid {
     ///   of positions rebuilds the mounted rows.
     /// * A `Reset` (the provider fell behind) refreshes the grid.
     pub(super) fn sync_list_changes(&mut self) {
-        use iron_core::core::graph::{Changes, ListPatch};
+        use iron_engine_core::core::graph::{Changes, ListPatch};
         let Some(bind) = &self.list_changes else {
             return;
         };
@@ -837,7 +841,10 @@ impl Md3DataGrid {
 
     /// Accessible name of the grid, announced by screen readers: a fixed
     /// text or a signal the grid follows.
-    pub fn with_label(mut self, label: impl Into<iron_core::core::prop::Prop<String>>) -> Self {
+    pub fn with_label(
+        mut self,
+        label: impl Into<iron_engine_core::core::prop::Prop<String>>,
+    ) -> Self {
         let (label, bind) = label.into().into_parts();
         self.label = label;
         self.label_bind = bind.map(|b| b.marking(self.retained.handle(), Dirty::PAINT));
@@ -1174,7 +1181,7 @@ impl Md3DataGrid {
     /// Turns parallel sorting on (or off); opt-in and off by default.
     /// It only takes effect with more than [`PARALLEL_SORT_THRESHOLD`] rows (20,000).
     /// The resulting order is identical to the sequential one (the sort is stable),
-    /// uses `iron_runtime::conductor::compute::par_sort_by` and **blocks the calling
+    /// uses `iron_engine_runtime::conductor::compute::par_sort_by` and **blocks the calling
     /// thread** (the UI one) while all cores help; that is why it is
     /// off by default.
     pub fn set_parallel_sort(&mut self, enabled: bool) {

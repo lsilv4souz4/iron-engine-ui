@@ -16,8 +16,8 @@
 
 use std::rc::Rc;
 
-use iron_core::core::prop::Prop;
-use iron_core::core::widget::Widget;
+use iron_engine_core::core::prop::Prop;
+use iron_engine_core::core::widget::Widget;
 
 use super::accordion::{delegate_section, section_methods, ExpansionLook, ExpansionSection};
 

@@ -22,7 +22,7 @@
 //! * the secondary button posts [`WindowRequest::ShowSystemMenu`] on Windows
 //!   and Linux.
 //!
-//! The requests go to the queue of [`iron_core::core::window_control`]; the
+//! The requests go to the queue of [`iron_engine_core::core::window_control`]; the
 //! native host applies them. Window state (maximized, active, custom title
 //! bar, leading inset) is read from [`window_chrome`] signals, so the
 //! maximize button turns into "Restore" without rebuilding anything.
@@ -49,32 +49,34 @@
 //! order, activated with Enter or Space. The inactive window dims the title to
 //! `on_surface_variant`.
 //!
-//! [`window_chrome`]: iron_core::core::window_control::window_chrome
-//! [`WindowChrome::leading_inset`]: iron_core::core::window_control::WindowChrome::leading_inset
+//! [`window_chrome`]: iron_engine_core::core::window_control::window_chrome
+//! [`WindowChrome::leading_inset`]: iron_engine_core::core::window_control::WindowChrome::leading_inset
 
 use std::collections::HashMap;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::{Argb, DynamicScheme};
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, DirtyFlags, Retained, RetainedContainer};
-use iron_core::core::graph::{DisposableSubscription, Signal};
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::prop::Prop;
-use iron_core::core::reactive::WidgetWakeBinding;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, FlexContainer, TextDrawCommand, Widget, WidgetId};
-use iron_core::core::window_control::{
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained, RetainedContainer};
+use iron_engine_core::core::graph::{DisposableSubscription, Signal};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::prop::Prop;
+use iron_engine_core::core::reactive::WidgetWakeBinding;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{
+    EventResponse, FlexContainer, TextDrawCommand, Widget, WidgetId,
+};
+use iron_engine_core::core::window_control::{
     request_window, set_maximize_button_rect, window_chrome, WindowRequest,
 };
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{frame_scale_factor, CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::time::{Duration, Instant};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{frame_scale_factor, CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::time::{Duration, Instant};
 use iron_platform::OsFamily;
 
 use super::expressive_support::{is_activation_key, shape, state_layer, InteractionFlags};
@@ -414,7 +416,7 @@ impl Drop for CaptionButton {
 }
 
 impl Widget for CaptionButton {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -696,8 +698,8 @@ impl Md3TitleBar {
         let mut center = FlexContainer::new(
             FlexDivStyle::row()
                 .with_flex_grow(1.0)
-                .with_justify_content(iron_core::layout::JustifyContent::Center)
-                .with_align_items(iron_core::layout::AlignItems::Center),
+                .with_justify_content(iron_engine_core::layout::JustifyContent::Center)
+                .with_align_items(iron_engine_core::layout::AlignItems::Center),
         );
         center.style.min_width = CssValue::Dp(0.0);
         center.style.flex_shrink = 1.0;
@@ -738,7 +740,7 @@ impl Md3TitleBar {
         let mut style = FlexDivStyle::row()
             .with_width(CssValue::Percent(100.0))
             .with_height(CssValue::Dp(self.height))
-            .with_align_items(iron_core::layout::AlignItems::Center)
+            .with_align_items(iron_engine_core::layout::AlignItems::Center)
             .with_padding(0.0, right, 0.0, left);
         style.flex_shrink = 0.0;
         style
@@ -764,7 +766,7 @@ impl Md3TitleBar {
 }
 
 impl Widget for Md3TitleBar {
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -856,12 +858,12 @@ impl Widget for Md3TitleBar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iron_core::core::coords::LogicalPoint;
-    use iron_core::core::interaction::InteractionManager;
-    use iron_core::core::theme::TextDirection;
-    use iron_core::core::widget::{render_widget_tree, tick_child, RenderOutput};
-    use iron_core::core::window_control::{take_window_requests, WindowChrome};
-    use iron_core::core::WidgetHitBox;
+    use iron_engine_core::core::coords::LogicalPoint;
+    use iron_engine_core::core::interaction::InteractionManager;
+    use iron_engine_core::core::theme::TextDirection;
+    use iron_engine_core::core::widget::{render_widget_tree, tick_child, RenderOutput};
+    use iron_engine_core::core::window_control::{take_window_requests, WindowChrome};
+    use iron_engine_core::core::WidgetHitBox;
 
     const WIDTH: f32 = 900.0;
 
@@ -1171,7 +1173,7 @@ mod tests {
         let mut button = CaptionButton::new(CaptionKind::Close, TITLE_BAR_HEIGHT);
         take_window_requests();
         let enter = DomEvent::new(DomEventKind::KeyDown {
-            key_code: iron_core::core::keyboard::KeyCode::Enter.vk(),
+            key_code: iron_engine_core::core::keyboard::KeyCode::Enter.vk(),
             shift: false,
             ctrl: false,
             alt: false,
@@ -1230,7 +1232,7 @@ mod tests {
         let window = Window::new(Md3TitleBar::new("Document").with_platform(OsFamily::Windows));
         assert!(window.captions().is_empty());
         assert_eq!(
-            iron_core::core::window_control::maximize_button_rect(),
+            iron_engine_core::core::window_control::maximize_button_rect(),
             None
         );
     }
@@ -1242,7 +1244,7 @@ mod tests {
         let rect = window.caption(CaptionKind::Maximize).map(|(_, r)| r);
         assert!(rect.is_some());
         assert_eq!(
-            iron_core::core::window_control::maximize_button_rect(),
+            iron_engine_core::core::window_control::maximize_button_rect(),
             rect
         );
     }

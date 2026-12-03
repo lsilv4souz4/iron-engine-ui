@@ -49,8 +49,9 @@ impl Md3DataGrid {
             // The totals are computed when first needed (layout or a query):
             // builder chains that regroup or re-sort right away do not pay
             // for a footer they replace.
-            self.content
-                .push(Box::new(iron_core::core::widget::FlexContainer::row()));
+            self.content.push(Box::new(
+                iron_engine_core::core::widget::FlexContainer::row(),
+            ));
             self.footer_widget_stale = true;
         }
         self.parked = None;
@@ -252,15 +253,19 @@ impl Md3DataGrid {
                     &[column.title.as_str()],
                 ))
                 .with_on_selected(move |id| {
-                    iron_core::core::reentrancy::with_mut(&queue, "data_grid.column_menu", |q| {
-                        q.push(GridCommand::Menu(dc, id.to_string()));
-                    });
+                    iron_engine_core::core::reentrancy::with_mut(
+                        &queue,
+                        "data_grid.column_menu",
+                        |q| {
+                            q.push(GridCommand::Menu(dc, id.to_string()));
+                        },
+                    );
                 });
                 menu_ids.push((dc, button.id()));
                 let mut slot = FlexContainer::row().with_child(button);
                 slot.style.width = CssValue::Dp(MENU_DP);
                 slot.style.flex_shrink = 0.0;
-                slot.style.justify_content = Some(iron_core::layout::JustifyContent::Center);
+                slot.style.justify_content = Some(iron_engine_core::layout::JustifyContent::Center);
                 cell.add_child(slot);
                 Box::new(cell)
             })
@@ -298,9 +303,13 @@ impl Md3DataGrid {
                 .with_placeholder(label)
                 .with_value(value)
                 .with_on_change(move |text| {
-                    iron_core::core::reentrancy::with_mut(&queue, "data_grid.quick_filter", |q| {
-                        q.push(GridCommand::QuickFilter(dc, text.to_string()));
-                    });
+                    iron_engine_core::core::reentrancy::with_mut(
+                        &queue,
+                        "data_grid.quick_filter",
+                        |q| {
+                            q.push(GridCommand::QuickFilter(dc, text.to_string()));
+                        },
+                    );
                 });
             field.set_inline(true);
             let mut cell = FlexContainer::new(style).with_child(field);
@@ -551,15 +560,15 @@ impl Md3DataGrid {
                     row.style.width = CssValue::Percent(100.0);
                     row.style.height = CssValue::Dp(self.row_height);
                     row.style.flex_shrink = 0.0;
-                    row.style.align_items = Some(iron_core::layout::AlignItems::Center);
+                    row.style.align_items = Some(iron_engine_core::layout::AlignItems::Center);
                     row.style.padding_left = CssValue::Dp(CELL_PAD);
                     row.style.padding_right = CssValue::Dp(CELL_PAD);
                     body = body.with_child(row);
                 }
             }
             _ => {
-                body.style.justify_content = Some(iron_core::layout::JustifyContent::Center);
-                body.style.align_items = Some(iron_core::layout::AlignItems::Center);
+                body.style.justify_content = Some(iron_engine_core::layout::JustifyContent::Center);
+                body.style.align_items = Some(iron_engine_core::layout::AlignItems::Center);
                 body.style.padding_top = CssValue::Dp(24.0);
                 body.style.padding_bottom = CssValue::Dp(24.0);
                 if let Some(build) = &self.empty_state {

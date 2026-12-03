@@ -15,10 +15,10 @@ use iron_components::widgets::{
     Md3InternalWindow, Md3MeterGroup, Md3MotionView, Md3Rating, Md3ScrollToTop, Md3Timeline, Meter,
     MotionController, MotionKind, RatingPrecision, ScrollState, TimelineEvent, WindowControl,
 };
-use iron_core::core::widget::Widget;
-use iron_core::css::values::CssContext;
-use iron_core::layout::engine::LayoutEngine;
-use iron_core::locale::{Locale, UiStrings};
+use iron_engine_core::core::widget::Widget;
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::layout::engine::LayoutEngine;
+use iron_engine_core::locale::{Locale, UiStrings};
 
 /// Lays out a widget with the given locale in the context, as the host does.
 fn layout_in(w: &mut dyn Widget, locale: Locale) -> Result<(), String> {

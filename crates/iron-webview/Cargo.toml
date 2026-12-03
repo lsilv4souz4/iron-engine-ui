@@ -20,7 +20,7 @@ security = ["dep:iron-security", "iron-security/webview"]
 
 [dependencies]
 iron-security = { version = "0.1.0", path = "../iron-security", optional = true }
-iron-core = { version = "0.1.0", path = "../iron-core" }
+iron-engine-core = { version = "0.1.0", path = "../iron-engine-core" }
 iron-components = { version = "0.1.0", path = "../iron-components", default-features = false }
 iron-webview-core = { version = "0.1.0", path = "../iron-webview-core" }
 md3-design = { version = "0.1.0", path = "../md3-design" }

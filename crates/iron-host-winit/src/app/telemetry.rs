@@ -1,11 +1,11 @@
-//! Host telemetry (stage 11): connects the `TelemetryRecorder` of `iron-core`
+//! Host telemetry (stage 11): connects the `TelemetryRecorder` of `iron-engine-core`
 //! to the points every event and every frame already pass through (input, frame,
 //! GPU initialization, recovery, warnings). Without telemetry each point costs
 //! an `Option` test; with it, nothing runs while the window is idle.
 
 use super::*;
-use iron_core::core::diagnostics::FrameCounters;
-use iron_core::core::telemetry::{
+use iron_engine_core::core::diagnostics::FrameCounters;
+use iron_engine_core::core::telemetry::{
     Area, FrameCause, FrameWait, Milestone, Severity, TelemetryGpu, TelemetryHit,
     TelemetryRecorder, TelemetryTarget,
 };
@@ -40,11 +40,11 @@ const INTERESTING_FEATURES: [(wgpu::Features, &str); 6] = [
 pub(crate) fn gpu_memory_sample(
     memory: &iron_gpu_wgpu::GpuMemoryTracker,
     governor: &iron_gpu_wgpu::GpuFrameGovernor,
-) -> iron_core::core::telemetry::TelemetryGpuMemory {
+) -> iron_engine_core::core::telemetry::TelemetryGpuMemory {
     use iron_gpu_wgpu::OsBudgetStatus as Status;
     let snapshot = memory.snapshot();
     let os = governor.stats().os_budget;
-    iron_core::core::telemetry::TelemetryGpuMemory {
+    iron_engine_core::core::telemetry::TelemetryGpuMemory {
         tracking: snapshot.tracking_enabled,
         live_bytes: snapshot.live_bytes,
         retained_bytes: snapshot.retained_bytes,
@@ -76,7 +76,7 @@ pub(crate) fn timed<R>(f: impl FnOnce() -> R) -> (R, std::time::Duration) {
 }
 
 impl WinitApp {
-    /// Records this run into `telemetry` (see `iron_core::core::telemetry`):
+    /// Records this run into `telemetry` (see `iron_engine_core::core::telemetry`):
     /// input events with their target widget, frames with cause and engine
     /// work, startup milestones, GPU information, recovery steps and host
     /// warnings. Attaches a bounded [`UiDiagnostics`] when none is attached,
@@ -106,7 +106,7 @@ impl WinitApp {
         // when a timer fires: nothing at rest.
         let timers = telemetry.clone();
         self.conductor.set_timer_observer(Some(Arc::new(
-            move |fire: &iron_runtime::conductor::timer::TimerFire| {
+            move |fire: &iron_engine_runtime::conductor::timer::TimerFire| {
                 timers.record_timer_fire(fire);
             },
         )));
@@ -115,9 +115,9 @@ impl WinitApp {
         // drag threshold, and rest frames name the widgets whose tick asked
         // for them (one `Cell` read per tick when telemetry is off).
         telemetry.set_click_slop(self.interaction_manager.drag_threshold_dp);
-        iron_core::core::dirty::set_tick_owner_tracking(true);
+        iron_engine_core::core::dirty::set_tick_owner_tracking(true);
         // And the posted job or host redraw request that woke them.
-        iron_runtime::conductor::set_job_origin_tracking(true);
+        iron_engine_runtime::conductor::set_job_origin_tracking(true);
         self.telemetry = Some(telemetry);
         self
     }
@@ -127,7 +127,7 @@ impl WinitApp {
     pub(super) fn telemetry_tick_owners(&mut self) {
         #[cfg(feature = "inspector")]
         if self.inspector_enabled() {
-            let owners = iron_core::core::dirty::take_tick_owners();
+            let owners = iron_engine_core::core::dirty::take_tick_owners();
             self.inspector_note_tick_owners(&owners);
             if let Some(t) = &self.telemetry {
                 t.note_tick_owners(&owners);
@@ -135,7 +135,7 @@ impl WinitApp {
             return;
         }
         if let Some(t) = &self.telemetry {
-            t.note_tick_owners(&iron_core::core::dirty::take_tick_owners());
+            t.note_tick_owners(&iron_engine_core::core::dirty::take_tick_owners());
         }
     }
 
@@ -146,7 +146,7 @@ impl WinitApp {
         let Some(t) = &self.telemetry else {
             return;
         };
-        let mut print = iron_core::core::telemetry::FrameFingerprint::new();
+        let mut print = iron_engine_core::core::telemetry::FrameFingerprint::new();
         print.instances(&self.instances);
         print.text(&self.text_commands);
         print.instances(&self.overlay_instances);
@@ -431,7 +431,7 @@ impl WinitApp {
             "timestamp_query"
         };
         t.set_gpu_timing(supported, source, reason.as_deref());
-        t.set_surface(iron_core::core::telemetry::TelemetrySurface {
+        t.set_surface(iron_engine_core::core::telemetry::TelemetrySurface {
             format: format!("{:?}", config.format),
             present_mode: format!("{:?}", config.present_mode),
             alpha_mode: format!("{:?}", config.alpha_mode),
@@ -465,7 +465,7 @@ impl WinitApp {
         if self.device.is_none()
             || (self.telemetry.is_none()
                 && self.diagnostics.is_none()
-                && !iron_runtime::observe::global().is_enabled())
+                && !iron_engine_runtime::observe::global().is_enabled())
         {
             return;
         }
@@ -481,7 +481,7 @@ impl WinitApp {
         if let Some(t) = &self.telemetry {
             if !samples.is_empty() {
                 t.gpu_timings(samples.iter().map(|s| (s.tag, s.elapsed_ns / 1.0e6)));
-                let mut total = iron_core::core::telemetry::TelemetryGpuProfiler::default();
+                let mut total = iron_engine_core::core::telemetry::TelemetryGpuProfiler::default();
                 let counters = self
                     .flat_profiler
                     .as_ref()

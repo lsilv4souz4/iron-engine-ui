@@ -4,7 +4,7 @@
 //! over its call rate. The lock sits in the server, so stdio, HTTP and the
 //! web transport all pass through it.
 
-use iron_core::time::Instant;
+use iron_engine_core::time::Instant;
 use std::time::Duration;
 
 /// What a tool may reach.

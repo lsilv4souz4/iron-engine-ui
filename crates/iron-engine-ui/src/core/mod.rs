@@ -1,6 +1,6 @@
 //! # Core module of iron_engine_ui
 //!
-//! Facade over `iron_core::core`: the same public paths as before
+//! Facade over `iron_engine_core::core`: the same public paths as before
 //! (`iron_engine_ui::core::widget`, `::reactive`, `::interaction`…). Only what
 //! depends on the system stays in this crate: the native accessibility bridge
 //! (accesskit + winit) and the process CPU time.
@@ -27,9 +27,9 @@ pub mod diagnostics;
 #[cfg(feature = "native-accessibility")]
 pub use iron_host_winit::native_accessibility;
 
-// Explicit list: the same names `iron_core::core::*` exposed, minus
+// Explicit list: the same names `iron_engine_core::core::*` exposed, minus
 // the two modules of this crate (`diagnostics`, `native_accessibility`).
-pub use iron_core::core::{
+pub use iron_engine_core::core::{
     accessibility, anchored, animation, batch, close, conductor, coords, cursor, dirty,
     dispatch_event_to_tree, error, file_drop, graph, grid_container, host_window, hot_state,
     interaction, keyboard, metrics, modal_order, motion_trace, paint_cache, popup_window, prop,

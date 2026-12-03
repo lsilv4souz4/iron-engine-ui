@@ -18,7 +18,7 @@
 //! this crate's model; `iron_components::widgets::rich_text` keeps the old
 //! path to that module.
 //!
-//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), and `iron-core`
+//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), and `iron-engine-core`
 //! (localized alert titles).
 
 // Wasm tests (tools/test-wasm.sh): on wasm32 every `#[test]` of the crate
@@ -413,7 +413,7 @@ impl MarkdownAlert {
     }
 
     /// Title of the alert in the language of `strings`.
-    pub fn title(self, strings: &iron_core::locale::UiStrings) -> &'static str {
+    pub fn title(self, strings: &iron_engine_core::locale::UiStrings) -> &'static str {
         match self {
             Self::Note => strings.md_alert_note,
             Self::Tip => strings.md_alert_tip,

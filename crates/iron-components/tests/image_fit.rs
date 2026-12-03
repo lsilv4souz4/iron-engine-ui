@@ -7,7 +7,7 @@
 extern crate iron_wasm_test;
 
 use iron_components::widgets::image::{fit_rect_aligned, Fit, ImageAlignment};
-use iron_core::layout::LayoutRect;
+use iron_engine_core::layout::LayoutRect;
 
 #[test]
 fn nan_or_infinite_sizes_give_an_empty_rect() {

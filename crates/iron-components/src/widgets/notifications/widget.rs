@@ -2,7 +2,7 @@
 
 use super::*;
 use iron_controls::widget_kit::expressive_support::baseline_offset;
-use iron_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
 
 /// Local override of the central focus state-layer opacity: the
 /// focused toast keeps 10 % whatever `ThemeManager::state_layers` says. Remove
@@ -10,7 +10,7 @@ use iron_core::core::dirty::{Dirty, RetainedContainer};
 const TOAST_FOCUS_OPACITY: f32 = 0.10;
 
 impl Widget for Md3ToastHost {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -77,7 +77,8 @@ impl Widget for Md3ToastHost {
         self.metrics = ctx.ui_metrics;
         if self.rtl != ctx.is_rtl() {
             self.rtl = ctx.is_rtl();
-            self.retained.mark(iron_core::core::dirty::Dirty::PAINT);
+            self.retained
+                .mark(iron_engine_core::core::dirty::Dirty::PAINT);
         }
         // Only a change of the engine's policy is applied here.
         if let Some(reduced) = self.motion_seen.take_change(engine.reduced_motion) {
@@ -218,7 +219,7 @@ impl Widget for Md3ToastHost {
             ));
             let x = t.x + PAD + ICON as f32 + 12.0;
             let text_end = icon_x - 12.0;
-            let line_x = |text: &str, style: &iron_core::core::metrics::TypeStyle| {
+            let line_x = |text: &str, style: &iron_engine_core::core::metrics::TypeStyle| {
                 if self.rtl {
                     text_end - styled_text_width(text, style)
                 } else {

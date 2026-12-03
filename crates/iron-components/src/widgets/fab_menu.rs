@@ -20,21 +20,21 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
 use md3_icons::Md3IconPaths;
 
 use crate::prelude::*;
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::interaction::{KeyboardFocusScope, WidgetHitBox};
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::{
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::interaction::{KeyboardFocusScope, WidgetHitBox};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::{
     graph::{Owner, Signal},
     reactive::WidgetWakeBinding,
 };
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::LayoutEngine;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::LayoutEngine;
 
 use super::expressive_support::{
     centered, disabled_container_with, disabled_content_with, is_activation_key, key_code, shape,
@@ -96,7 +96,7 @@ type ToggleCallback = Rc<dyn Fn(bool)>;
 /// FAB that opens a menu of items.
 pub struct Md3FabMenu {
     /// The motion policy last taken from the layout engine.
-    motion_seen: iron_core::core::animation::MotionPolicySeen,
+    motion_seen: iron_engine_core::core::animation::MotionPolicySeen,
     metrics: UiMetrics,
     /// Text direction of the last layout. In RTL the list items line
     /// up with the FAB's left edge and put their icon on the right.
@@ -666,7 +666,7 @@ impl Md3FabMenu {
 }
 
 impl Widget for Md3FabMenu {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -679,13 +679,13 @@ impl Widget for Md3FabMenu {
     fn tick_idle(&self) -> bool {
         !self.animating && !self.retained.flags().needs_tick()
     }
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         // Items paint their own focus ring in render_overlay (the central ring
         // is clipped to the FAB box), so only the FAB itself uses Shape.
         if self.focus_item.is_some() {
-            return iron_core::core::widget::FocusRing::Own;
+            return iron_engine_core::core::widget::FocusRing::Own;
         }
-        iron_core::core::widget::FocusRing::Shape {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect,
             radii: [self.corner_radius(rect.height); 4],
         }
@@ -858,7 +858,7 @@ impl Widget for Md3FabMenu {
             // Focus-visible.
             if self.focused
                 && self.focus_item == Some(i)
-                && iron_core::core::interaction::focus_visible()
+                && iron_engine_core::core::interaction::focus_visible()
             {
                 out.push(shape(
                     r.inset(-2.0, -2.0),
@@ -966,19 +966,19 @@ impl Widget for Md3FabMenu {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         if overlay && self.visible() {
             let mut commands = Vec::new();
-            iron_core::scene::paint::append_paint(&mut commands, primitives, text);
-            out.push(iron_core::scene::paint::PaintCommand::Transform {
+            iron_engine_core::scene::paint::append_paint(&mut commands, primitives, text);
+            out.push(iron_engine_core::scene::paint::PaintCommand::Transform {
                 matrix: Affine2::IDENTITY,
                 clip,
                 opacity: self.reveal.value().clamp(0.0, 1.0),
                 commands,
             });
         } else {
-            iron_core::scene::paint::append_paint(out, primitives, text);
+            iron_engine_core::scene::paint::append_paint(out, primitives, text);
         }
     }
 

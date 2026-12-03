@@ -17,7 +17,7 @@ impl Sensitivity {
         let Some(delay) = self.copy_clear.filter(|_| self.on) else {
             return;
         };
-        let Some(handle) = iron_core::core::conductor::current_main_handle() else {
+        let Some(handle) = iron_engine_core::core::conductor::current_main_handle() else {
             return;
         };
         let timer = handle.run_after(delay, move |_ctx| {

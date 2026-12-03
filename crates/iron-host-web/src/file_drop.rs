@@ -11,10 +11,10 @@
 //!
 //! One closure per event type is created here, once; nothing runs while no
 //! file is dragged.
-use iron_core::core::conductor::{MainHandle, Priority};
-use iron_core::core::coords::LogicalPoint;
-use iron_core::core::file_drop::{stash_web_file, web_drop_path};
-use iron_core::js::events::DomEventKind;
+use iron_engine_core::core::conductor::{MainHandle, Priority};
+use iron_engine_core::core::coords::LogicalPoint;
+use iron_engine_core::core::file_drop::{stash_web_file, web_drop_path};
+use iron_engine_core::js::events::DomEventKind;
 use iron_host_winit::app::host_job;
 use iron_platform_web::find_canvas;
 use std::cell::Cell;

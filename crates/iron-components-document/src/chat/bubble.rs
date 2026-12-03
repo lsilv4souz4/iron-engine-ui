@@ -31,26 +31,30 @@
 //! Zero work at rest: nothing ticks while the menu is closed and its fade has
 //! ended.
 
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::keyboard::vk;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
 
-use iron_core::core::accessibility::{announce, AccessibilityRole, AccessibleLive, AccessibleNode};
-use iron_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
-use iron_core::core::interaction::WidgetHitBox;
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, FlexContainer, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{
+    announce, AccessibilityRole, AccessibleLive, AccessibleNode,
+};
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
+use iron_engine_core::core::interaction::WidgetHitBox;
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{
+    EventResponse, FlexContainer, TextDrawCommand, Widget, WidgetId,
+};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::model::{
     reaction_label, ChatContent, ChatMessage, ChatReaction, GroupPosition, MessageState,
@@ -165,7 +169,7 @@ impl BubbleBody {
 }
 
 impl Widget for BubbleBody {
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -648,7 +652,7 @@ impl Md3ChatBubble {
         }
         let mut row = FlexContainer::row();
         row.style = FlexDivStyle::row().with_gap(4.0);
-        row.style.wrap = iron_core::layout::FlexWrap::Wrap;
+        row.style.wrap = iron_engine_core::layout::FlexWrap::Wrap;
         for reaction in &self.reactions {
             row.add_child(self.build_chip(reaction));
         }
@@ -684,7 +688,7 @@ impl Md3ChatBubble {
         let mut row = FlexContainer::row();
         row.style = FlexDivStyle::row()
             .with_gap(4.0)
-            .with_align_items(iron_core::layout::AlignItems::Center);
+            .with_align_items(iron_engine_core::layout::AlignItems::Center);
         row.style.margin_left = CssValue::Auto;
         if self.state == MessageState::Failed {
             row.add_child(self.build_retry());
@@ -879,7 +883,7 @@ impl Widget for Md3ChatBubble {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         self.host
             .ordered_popup_paint_themed(clip, theme, primitives, text, overlay, out);
@@ -996,10 +1000,10 @@ mod tests {
     use iron_controls::widget_kit::services::{
         install_widget_clipboard, widget_clipboard, ClipboardService,
     };
-    use iron_core::core::accessibility::take_announcements;
-    use iron_core::core::graph::Signal;
-    use iron_core::core::theme::TextDirection;
-    use iron_core::core::widget::tick_child;
+    use iron_engine_core::core::accessibility::take_announcements;
+    use iron_engine_core::core::graph::Signal;
+    use iron_engine_core::core::theme::TextDirection;
+    use iron_engine_core::core::widget::tick_child;
     use md3_design::motion::CalendarDate;
     use std::cell::RefCell;
 
@@ -1037,7 +1041,7 @@ mod tests {
         let _ = engine.set_children(root, &[child]);
         let _ = engine.compute_layout(root, 400.0, 600.0);
         let rect = engine
-            .get_layout_rect(child, iron_core::layout::Point { x: 0.0, y: 0.0 })
+            .get_layout_rect(child, iron_engine_core::layout::Point { x: 0.0, y: 0.0 })
             .unwrap_or_default();
         let mut boxes = HashMap::new();
         boxes.insert(bubble.id(), rect);

@@ -3,7 +3,7 @@
 //! [`DockHistoryController`] is the UI-thread handle a toolbar uses: it queues
 //! undo/redo for the workspace it is attached to and exposes `Signal`s for
 //! "can undo", "can redo" and the last [`LayoutChangeReason`]. The workspace
-//! keeps an [`iron_core::docking::DockHistory`]: commands it applies (dock, float,
+//! keeps an [`iron_engine_core::docking::DockHistory`]: commands it applies (dock, float,
 //! close) are recorded with their reason, and direct manipulation (split and
 //! window drags, projected on pointer release) becomes one step per gesture
 //! (`end_gesture` on release). Ctrl+Z / Ctrl+Shift+Z (Cmd on macOS) reach the
@@ -11,9 +11,9 @@
 //!
 //! [`DockWorkspaceView`]: super::DockWorkspaceView
 
-use iron_core::core::graph::Signal;
-use iron_core::core::widget::WidgetId;
-use iron_core::docking::LayoutChangeReason;
+use iron_engine_core::core::graph::Signal;
+use iron_engine_core::core::widget::WidgetId;
+use iron_engine_core::docking::LayoutChangeReason;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -34,7 +34,7 @@ pub(crate) struct ControllerState {
     pub(crate) wakeup: Option<Wakeup>,
     /// Marks of the bound workspace; a queued request marks its
     /// tick, so a workspace at rest is visited and serves it.
-    pub(crate) marks: Option<iron_core::core::dirty::DirtyFlags>,
+    pub(crate) marks: Option<iron_engine_core::core::dirty::DirtyFlags>,
 }
 
 /// UI-thread handle to the layout history of one workspace
@@ -105,7 +105,7 @@ impl DockHistoryController {
             let mut state = self.state.borrow_mut();
             state.request = Some(request);
             if let Some(marks) = &state.marks {
-                marks.mark(iron_core::core::dirty::Dirty::TICK);
+                marks.mark(iron_engine_core::core::dirty::Dirty::TICK);
             }
             state.wakeup.clone()
         };

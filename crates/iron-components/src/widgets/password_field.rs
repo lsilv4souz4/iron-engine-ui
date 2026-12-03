@@ -4,20 +4,20 @@
 //! show/hide button and a three-segment strength meter under the field. The
 //! value never appears in the accessibility tree: the field exposes only bullets.
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode, AccessibleRange};
-use iron_core::core::dirty::{Dirty, DirtyFlags, Retained};
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::prop::Prop;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::DomEvent;
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode, AccessibleRange};
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::prop::Prop;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::DomEvent;
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_design::motion::SpringPreset;
 
 use super::expressive_support::ExpressiveSpring;
@@ -312,8 +312,8 @@ impl Md3PasswordField {
     /// During a lockout, typing is refused (Tab passes).
     #[cfg(feature = "security")]
     fn attempt_blocks(&mut self, event: &DomEvent) -> bool {
-        use iron_core::core::keyboard::vk;
-        use iron_core::js::events::DomEventKind;
+        use iron_engine_core::core::keyboard::vk;
+        use iron_engine_core::js::events::DomEventKind;
         let Some((binding, _)) = &self.attempt else {
             return false;
         };
@@ -339,9 +339,9 @@ impl Md3PasswordField {
         self.field
             .set_supporting_text(message.clone().or_else(|| base.clone()));
         if let Some(message) = message {
-            iron_core::core::accessibility::announce(
+            iron_engine_core::core::accessibility::announce(
                 message,
-                iron_core::core::accessibility::AccessibleLive::Assertive,
+                iron_engine_core::core::accessibility::AccessibleLive::Assertive,
             );
             self.field.zeroize_value();
         }
@@ -403,9 +403,9 @@ impl Widget for Md3PasswordField {
 
     fn cursor_at(
         &self,
-        point: iron_core::core::coords::LogicalPoint,
+        point: iron_engine_core::core::coords::LogicalPoint,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
         let (field, _) = self.split(rect);
         if field.contains_point(point.x, point.y) {
             self.field.cursor_at(point, field)
@@ -430,7 +430,7 @@ impl Widget for Md3PasswordField {
         // the field is clean (the meter's height follows the metrics, which
         // are part of the context the record compares).
         let root = FlexDivStyle::col().with_width(CssValue::Percent(100.0));
-        let key = iron_core::layout::layout_key(&self.meter_height().to_bits());
+        let key = iron_engine_core::layout::layout_key(&self.meter_height().to_bits());
         if self.field.layout_clean() {
             if let Some(node) = self.retained.recall(engine, ctx, &root, key) {
                 return node;
@@ -554,7 +554,7 @@ impl Widget for Md3PasswordField {
         #[cfg(feature = "security")]
         self.sync_attempt();
         self.sync_meter();
-        let mut moving = iron_core::core::widget::tick_child(&mut self.field, dt);
+        let mut moving = iron_engine_core::core::widget::tick_child(&mut self.field, dt);
         for segment in &mut self.segments {
             moving |= segment.tick(dt);
         }

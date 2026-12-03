@@ -2,7 +2,7 @@
 //! within the limits, never panic or hang.
 #![no_main]
 
-use iron_core::svg::{parse_svg_bytes, SvgLimits};
+use iron_engine_core::svg::{parse_svg_bytes, SvgLimits};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

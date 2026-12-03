@@ -7,7 +7,7 @@
 extern crate iron_wasm_test;
 
 use iron_components::widgets::{FabMenuItem, FabMenuLayout, Md3FabMenu};
-use iron_core::layout::LayoutRect;
+use iron_engine_core::layout::LayoutRect;
 
 fn overlaps(a: &LayoutRect, b: &LayoutRect) -> bool {
     a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height

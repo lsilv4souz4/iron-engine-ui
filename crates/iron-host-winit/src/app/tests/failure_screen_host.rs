@@ -1,7 +1,7 @@
 //! The error screen of an unrecoverable GPU, through the host's
 //! own event path with a mock platform in place of the window.
 use super::*;
-use iron_core::core::widget::FlexContainer;
+use iron_engine_core::core::widget::FlexContainer;
 use winit::event::{DeviceId, TouchPhase};
 
 fn exhausted_app() -> Result<WinitApp, &'static str> {
@@ -12,11 +12,11 @@ fn exhausted_app() -> Result<WinitApp, &'static str> {
     app.height = 600;
     let generation = app
         .gpu_recovery
-        .begin_attempt(iron_core::time::Instant::now())
+        .begin_attempt(iron_engine_core::time::Instant::now())
         .ok_or("startup")?;
     assert!(app
         .gpu_recovery
-        .mark_ready(generation, iron_core::time::Instant::now()));
+        .mark_ready(generation, iron_engine_core::time::Instant::now()));
     assert!(app.simulate_gpu_exhausted());
     app.service_gpu_recovery();
     assert_eq!(
@@ -48,7 +48,7 @@ fn an_exhausted_gpu_shows_the_error_screen_and_its_button_retries() -> Result<()
     assert_eq!((frame.width, frame.height), (800, 600));
     assert_eq!(frame.rgba.len(), 800 * 600 * 4);
     let colors = failure_screen::FailureColors::of(&app.theme_manager);
-    let rgb = |c: iron_core::scene::canvas::CanvasColor| [c.r, c.g, c.b, 255];
+    let rgb = |c: iron_engine_core::scene::canvas::CanvasColor| [c.r, c.g, c.b, 255];
     assert_eq!(pixel(&frame, 2.0, 2.0), Some(rgb(colors.surface)));
     let button = app
         .failure_screen
@@ -150,12 +150,12 @@ fn a_touch_on_the_button_retries_and_a_new_fault_brings_the_screen_back() -> Res
     // The retry fails again: the screen comes back and is drawn again.
     let generation = app
         .gpu_recovery
-        .begin_attempt(iron_core::time::Instant::now())
+        .begin_attempt(iron_engine_core::time::Instant::now())
         .ok_or("retry")?;
     assert!(app.gpu_recovery.report_fault(
         generation,
         crate::GpuFault::Validation,
-        iron_core::time::Instant::now()
+        iron_engine_core::time::Instant::now()
     ));
     assert!(app.failure_screen_showing());
     app.failure_screen_event(&WindowEvent::RedrawRequested, services.window.as_ref());

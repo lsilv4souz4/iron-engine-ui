@@ -7,7 +7,7 @@
 //! 4. Atomicity and persistence of JSON snapshots
 //! 5. Convergence of the spring physics (0% consumption at rest)
 
-use iron_core::docking::{DockCommand, DockZone, PanelId, WorkspaceModel};
+use iron_engine_core::docking::{DockCommand, DockZone, PanelId, WorkspaceModel};
 use iron_engine_ui::prelude::*;
 use md3_design::motion::spring::{SpringPreset, SpringSolver};
 use std::time::Instant;

@@ -6,9 +6,9 @@
 //! consume: widget identity ([`id`]), the layout rectangle and the 2D affine
 //! transform ([`geometry`]), caret affinity ([`caret`]), the accessibility tree
 //! ([`accessibility`]) and the contract of a host that rasterizes text clusters
-//! ([`text_raster`]). They live here, apart from `iron-core`, so a platform backend such as
+//! ([`text_raster`]). They live here, apart from `iron-engine-core`, so a platform backend such as
 //! `iron-platform-web` reads the tree without depending on the core.
-//! `iron-core` re-exports every item at its old path, and adds what needs
+//! `iron-engine-core` re-exports every item at its old path, and adds what needs
 //! the widget tree or the text shaper (`AccessibilityTreeBuild`,
 //! `AccessibleTextLayout`).
 #![forbid(unsafe_code)]

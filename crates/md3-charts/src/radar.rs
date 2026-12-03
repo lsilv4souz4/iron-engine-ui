@@ -1,9 +1,9 @@
 //! Radar: one axis per category from the center, one series per
 //! polygon. The value of each axis is the y of point `i` of the series.
 
-use iron_core::core::theme::ThemeManager;
-use iron_core::locale::{fill, Locale, NumberFormat, UiStrings};
-use iron_core::scene::canvas::{CanvasColor, Path2D};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::locale::{fill, Locale, NumberFormat, UiStrings};
+use iron_engine_core::scene::canvas::{CanvasColor, Path2D};
 
 use crate::chart::Series;
 use crate::plot::{

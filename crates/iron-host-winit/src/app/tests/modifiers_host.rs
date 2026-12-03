@@ -3,7 +3,7 @@
 
 use super::input::event_modifiers;
 use super::*;
-use iron_core::js::events::EventModifiers;
+use iron_engine_core::js::events::EventModifiers;
 
 #[test]
 fn action_modifier_is_ctrl_off_macos_and_command_on_macos() {

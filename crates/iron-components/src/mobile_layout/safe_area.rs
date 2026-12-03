@@ -8,8 +8,8 @@
 //! The bands arrive in dp: convert the system ones with
 //! [`SafeAreaInsets::to_logical`].
 
-use iron_core::core::widget::FlexContainer;
-use iron_core::css::values::CssValue;
+use iron_engine_core::core::widget::FlexContainer;
+use iron_engine_core::css::values::CssValue;
 use iron_platform::SafeAreaInsets;
 
 /// Adds `insets` (in dp) to the root's own inner margin.
@@ -26,8 +26,8 @@ use iron_platform::SafeAreaInsets;
 ///
 /// ```
 /// use iron_components::mobile_layout::apply_safe_area;
-/// use iron_core::core::widget::FlexContainer;
-/// use iron_core::css::values::CssValue;
+/// use iron_engine_core::core::widget::FlexContainer;
+/// use iron_engine_core::css::values::CssValue;
 /// use iron_platform::SafeAreaInsets;
 ///
 /// let mut root = FlexContainer::col();
@@ -89,7 +89,7 @@ pub fn visible_size(window: (f32, f32), insets: SafeAreaInsets) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iron_core::css::flexbox::FlexDivStyle;
+    use iron_engine_core::css::flexbox::FlexDivStyle;
 
     fn bars() -> SafeAreaInsets {
         SafeAreaInsets {

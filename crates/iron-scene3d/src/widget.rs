@@ -25,19 +25,19 @@ use crate::orbit::OrbitControls;
 use crate::player::ClipPlayer;
 use crate::render::{CameraKey, RenderSettings, RenderTarget, SceneRenderer};
 use crate::scene::{NodeId, RaycastHit, Scene};
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::keyboard::vk;
-use iron_core::core::keyboard::KeyCode;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{frame_scale_factor, CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind, GesturePhase};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::scene::paint::PaintCommand;
-use iron_core::scene::{TextureFilter, TextureHandle};
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::core::keyboard::KeyCode;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{frame_scale_factor, CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind, GesturePhase};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::scene::paint::PaintCommand;
+use iron_engine_core::scene::{TextureFilter, TextureHandle};
 use iron_gpu_wgpu::GpuContext;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -229,7 +229,7 @@ pub struct Md3Scene3D {
     size: (f32, f32),
     label: String,
     /// The label's source when it is a signal or a computed value.
-    label_bind: Option<iron_core::core::prop::Bind<String>>,
+    label_bind: Option<iron_engine_core::core::prop::Bind<String>>,
     hint: Option<String>,
     settings: RenderSettings,
     samples: u32,
@@ -395,7 +395,10 @@ impl Md3Scene3D {
 
     /// What screen readers announce: a fixed text or a signal the view
     /// follows.
-    pub fn with_label(mut self, label: impl Into<iron_core::core::prop::Prop<String>>) -> Self {
+    pub fn with_label(
+        mut self,
+        label: impl Into<iron_engine_core::core::prop::Prop<String>>,
+    ) -> Self {
         let (label, bind) = label.into().into_parts();
         self.label = label;
         self.label_bind = bind.map(|b| b.marking(self.retained.handle(), Dirty::PAINT));
@@ -663,7 +666,7 @@ impl Widget for Md3Scene3D {
         self.id
     }
 
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
 
@@ -706,7 +709,11 @@ impl Widget for Md3Scene3D {
         self.drag.map(|_| self.id)
     }
 
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         let mut style = FlexDivStyle::col()
             .with_width(CssValue::Dp(self.size.0))
             .with_height(CssValue::Dp(self.size.1));
@@ -761,7 +768,7 @@ impl Widget for Md3Scene3D {
         _overlay: bool,
         out: &mut Vec<PaintCommand>,
     ) {
-        iron_core::scene::paint::append_paint(out, primitives, text);
+        iron_engine_core::scene::paint::append_paint(out, primitives, text);
         if rect.intersect(clip).is_empty() {
             return;
         }
@@ -953,7 +960,7 @@ impl Widget for Md3Scene3D {
         if let Some(label) = self
             .label_bind
             .as_ref()
-            .and_then(iron_core::core::prop::Bind::take)
+            .and_then(iron_engine_core::core::prop::Bind::take)
         {
             self.label = label;
         }
@@ -973,7 +980,7 @@ impl Widget for Md3Scene3D {
     }
 
     fn set_wakeup_notifier(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
-        iron_core::core::prop::Bind::wake(self.label_bind.as_ref(), &wake);
+        iron_engine_core::core::prop::Bind::wake(self.label_bind.as_ref(), &wake);
         // Hosts call this again after structural changes: each call
         // replaces this view's wake instead of adding one more.
         if let Some(player) = &self.player {

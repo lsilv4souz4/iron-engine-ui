@@ -31,7 +31,7 @@ impl SecondaryNativeWindow {
             .unwrap_or_else(|| {
                 std::mem::replace(
                     &mut self.root_widget,
-                    Box::new(iron_core::core::widget::FlexContainer::col()),
+                    Box::new(iron_engine_core::core::widget::FlexContainer::col()),
                 )
             })
     }
@@ -60,7 +60,7 @@ impl SecondaryNativeWindow {
     }
 
     /// Modifiers held in this window, by the shared rule of [`super::input::event_modifiers`].
-    pub(super) fn event_modifiers(&self) -> iron_core::js::events::EventModifiers {
+    pub(super) fn event_modifiers(&self) -> iron_engine_core::js::events::EventModifiers {
         super::input::platform_event_modifiers(
             self.ctrl_pressed,
             self.shift_pressed,
@@ -379,13 +379,13 @@ impl SecondaryNativeWindow {
                 d.accessibility_rebuilt();
             }
             let mut tree =
-                <iron_core::core::accessibility::AccessibilityTree as iron_core::core::accessibility::AccessibilityTreeBuild>::build_from_tree_with_hits(
+                <iron_engine_core::core::accessibility::AccessibilityTree as iron_engine_core::core::accessibility::AccessibilityTreeBuild>::build_from_tree_with_hits(
                     self.root_widget.as_ref(),
                     &self.box_map,
                     &self.hit_boxes,
                 );
             if let Some(scope) = self.root_widget.keyboard_focus_scope() {
-                iron_core::core::accessibility::AccessibilityTreeBuild::restrict_to_scope(
+                iron_engine_core::core::accessibility::AccessibilityTreeBuild::restrict_to_scope(
                     &mut tree, &scope,
                 );
             }
@@ -512,8 +512,8 @@ impl WinitApp {
         &mut self,
         id: WindowId,
         target: WidgetId,
-        group: Option<iron_core::docking::NodeIndex>,
-        zone: iron_core::docking::DockZone,
+        group: Option<iron_engine_core::docking::NodeIndex>,
+        zone: iron_engine_core::docking::DockZone,
     ) -> Result<(), String> {
         if self
             .native_drag
@@ -695,7 +695,7 @@ impl WinitApp {
         width: u32,
         height: u32,
         root_widget: Box<dyn Widget>,
-        panel_id: Option<iron_core::docking::PanelId>,
+        panel_id: Option<iron_engine_core::docking::PanelId>,
     ) -> Result<WindowId, Box<dyn std::error::Error>> {
         self.try_spawn_secondary_window_with_panel(
             event_loop,
@@ -721,7 +721,7 @@ impl WinitApp {
         width: u32,
         height: u32,
         root_widget: Box<dyn Widget>,
-        panel_id: Option<iron_core::docking::PanelId>,
+        panel_id: Option<iron_engine_core::docking::PanelId>,
     ) -> Result<WindowId, SpawnWindowError> {
         let attributes = Window::default_attributes()
             .with_title(title)
@@ -746,7 +746,7 @@ impl WinitApp {
         title: &str,
         attributes: winit::window::WindowAttributes,
         root_widget: Box<dyn Widget>,
-        panel_id: Option<iron_core::docking::PanelId>,
+        panel_id: Option<iron_engine_core::docking::PanelId>,
     ) -> Result<WindowId, SpawnWindowError> {
         if self.lifecycle.is_suspended() {
             return Err((root_widget, "Host suspended".into()));
@@ -870,7 +870,7 @@ impl WinitApp {
                 refresh: None,
                 pending_dt: 0.0,
                 tick_pending: true,
-                paint_cache: iron_core::core::paint_cache::PaintCache::new(),
+                paint_cache: iron_engine_core::core::paint_cache::PaintCache::new(),
                 paint_reported: Default::default(),
                 applied_cursor: None,
                 #[cfg(native_adapter)]

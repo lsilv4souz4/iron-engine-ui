@@ -16,9 +16,9 @@
 //! paginator, the tree view, the treegrid and the virtual list/grid; the
 //! containers and the keyed list are always built.
 //!
-//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-runtime` (conductors, telemetry, guardian, shared helpers), `iron-controls` (buttons, inputs, number field,
+//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-controls` (buttons, inputs, number field,
 //! menus, popover, checkboxes, lists, virtual list, text, skeleton, empty
-//! state), `iron-core` (widget trait, layout, scene, events, locale) and `md3-icons` (colors, springs and symbols), `iron-platform`
+//! state), `iron-engine-core` (widget trait, layout, scene, events, locale) and `md3-icons` (colors, springs and symbols), `iron-platform`
 //! (storage contracts of the docking UI, optional: feature `docking-ui`) and
 //! `iron-platform-detect` (user-data directory, optional: feature
 //! `persistence-fs`).
@@ -41,7 +41,7 @@ pub mod containers;
 pub mod data_grid;
 #[cfg(feature = "components-data")]
 pub mod data_grid_model;
-/// Docking UI over `iron_core::docking` (feature `docking-ui`; formerly
+/// Docking UI over `iron_engine_core::docking` (feature `docking-ui`; formerly
 /// the crate `iron-docking-ui`): workspace view, tab groups, split view,
 /// panel registry, native drag and workspace persistence.
 #[cfg(feature = "docking-ui")]

@@ -1,6 +1,6 @@
 # iron-webview-windows
 
-**Depends on:** `iron-webview-core` (web view contracts), `iron-runtime` (reentrancy guard).
+**Depends on:** `iron-webview-core` (web view contracts), `iron-engine-runtime` (reentrancy guard).
 
 WebView2 backend of `iron-webview`. It has content only on Windows; on other
 targets it compiles empty and answers `Unsupported`. It requires the Microsoft

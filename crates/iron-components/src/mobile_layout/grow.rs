@@ -6,8 +6,8 @@
 //! column, the basis is the height; in a row, the width, and the height stretches to that
 //! of the row (zeroing the height there made the child vanish).
 
-use iron_core::core::widget::FlexContainer;
-use iron_core::css::values::CssValue;
+use iron_engine_core::core::widget::FlexContainer;
+use iron_engine_core::css::values::CssValue;
 
 /// Division of free space by weights.
 pub trait Grow: Sized {

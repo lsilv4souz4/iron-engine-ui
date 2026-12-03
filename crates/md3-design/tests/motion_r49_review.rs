@@ -142,7 +142,7 @@ fn report_spring_frames_to_rest() {
             println!("{scheme:?} {preset:?} 0->1 th 0.001: rest {rest}, within {within}");
         }
     }
-    // crates/iron-core/src/core/scroll_controller/physics.rs: k = 180,
+    // crates/iron-engine-core/src/core/scroll_controller/physics.rs: k = 180,
     // critical, 0.1 dp, a 60 dp stretch going back to 0.
     for dt in [1.0 / 60.0, 1.0 / 120.0] {
         let (rest, within) = frames(spring(180.0, 1.0, 60.0, 0.0, 0.1), dt);

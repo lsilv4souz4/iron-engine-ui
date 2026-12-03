@@ -7,7 +7,7 @@
 use super::window_input::{key_code, typed_text, wheel_delta, HeldKeys, WindowInput};
 use super::*;
 use iron_components::widgets::{ButtonVariant, Md3Button, Md3TextArea, Md3TextField};
-use iron_core::core::widget::FlexContainer;
+use iron_engine_core::core::widget::FlexContainer;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use winit::event::MouseScrollDelta;
@@ -71,7 +71,7 @@ fn center(app: &WinitApp, id: WidgetId) -> Result<LogicalPoint, &'static str> {
 impl Window {
     fn outcome(&self) -> Result<Outcome, &'static str> {
         let root = self.app.root_widget.as_deref().ok_or("root")?;
-        let area = iron_core::core::widget::find_widget(root, self.area)
+        let area = iron_engine_core::core::widget::find_widget(root, self.area)
             .and_then(|w| w.as_any().downcast_ref::<Md3TextArea>())
             .ok_or("text area")?;
         Ok(Outcome {
@@ -367,7 +367,7 @@ fn the_intermediate_precision_is_chosen_by_the_app() {
 /// the keys it emits for punctuation are the ones the table names.
 #[test]
 fn every_code_the_host_emits_is_a_key_of_the_table() {
-    use iron_core::core::keyboard::KeyCode;
+    use iron_engine_core::core::keyboard::KeyCode;
     for c in (0x20u8..0x7f).map(char::from) {
         let code = key_code(&Key::Character(SmolStr::new(c.to_string())));
         assert!(

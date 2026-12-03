@@ -30,19 +30,19 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use iron_core::layout::{FlexWrap, NodeId};
+use iron_engine_core::layout::{FlexWrap, NodeId};
 use md3_design::color::Argb;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, RetainedContainer};
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::prop::Prop;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{FlexContainer, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::prop::Prop;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{FlexContainer, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_design::tokens::WindowSizeClass;
 
 use super::expressive_support::shape;
@@ -262,7 +262,7 @@ fn is_compact_width(width: f32) -> bool {
 }
 
 impl Widget for Md3DescriptionList {
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -445,7 +445,7 @@ impl DescriptionPair {
         };
         let mut style = FlexDivStyle {
             flex_shrink: 0.0,
-            align_items: Some(iron_core::layout::AlignItems::FlexStart),
+            align_items: Some(iron_engine_core::layout::AlignItems::FlexStart),
             ..base.with_width(CssValue::Percent(100.0 / columns as f32))
         };
         style.padding_top = CssValue::Dp(PAIR_PADDING_V);
@@ -455,7 +455,7 @@ impl DescriptionPair {
             style.padding_inline = [None, Some(CssValue::Dp(COLUMN_GAP))];
         }
         if compact {
-            style.align_items = Some(iron_core::layout::AlignItems::Stretch);
+            style.align_items = Some(iron_engine_core::layout::AlignItems::Stretch);
         }
         style
     }
@@ -478,7 +478,7 @@ fn restyle(widget: &mut dyn Widget, apply: impl Fn(&mut FlexDivStyle)) {
 }
 
 impl Widget for DescriptionPair {
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -560,9 +560,9 @@ impl Widget for DescriptionPair {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iron_core::core::accessibility::AccessibilityTreeBuild;
-    use iron_core::core::graph::Signal;
-    use iron_core::core::theme::TextDirection;
+    use iron_engine_core::core::accessibility::AccessibilityTreeBuild;
+    use iron_engine_core::core::graph::Signal;
+    use iron_engine_core::core::theme::TextDirection;
 
     fn texts(widget: &dyn Widget, out: &mut Vec<String>) {
         if let Some(text) = widget.as_any().downcast_ref::<Md3Text>() {
@@ -623,7 +623,7 @@ mod tests {
         boxes: &mut HashMap<WidgetId, LayoutRect>,
     ) {
         let rect = engine
-            .get_layout_rect(node, iron_core::layout::Point { x, y })
+            .get_layout_rect(node, iron_engine_core::layout::Point { x, y })
             .unwrap_or_default();
         boxes.insert(widget.id(), rect);
         for (index, child) in widget.children().iter().enumerate() {
@@ -776,7 +776,7 @@ mod tests {
 
     /// Every exposed (not hidden) node whose label mentions `needle`.
     fn exposed_with(
-        tree: &iron_core::core::accessibility::AccessibilityTree,
+        tree: &iron_engine_core::core::accessibility::AccessibilityTree,
         needle: &str,
     ) -> Vec<(AccessibilityRole, String)> {
         let mut found: Vec<_> = tree
@@ -794,7 +794,7 @@ mod tests {
 
     #[test]
     fn screen_reader_reads_each_name_and_value_once() {
-        use iron_core::core::accessibility::AccessibilityTree;
+        use iron_engine_core::core::accessibility::AccessibilityTree;
         let mut list = Md3DescriptionList::new()
             .with_entry("Name", "report.pdf")
             .with_entry_widget("Status", Md3Text::new("Synced"));

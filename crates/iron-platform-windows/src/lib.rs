@@ -3,7 +3,7 @@
 //! handles are borrowed numeric identities, never owning resources. The UI
 //! crate retains `forbid(unsafe_code)`; FFI is isolated in this crate.
 //!
-//! **Depends on:** `iron-platform` (the contracts it implements) and `iron-runtime` (the conductor creates its threads).
+//! **Depends on:** `iron-platform` (the contracts it implements) and `iron-engine-runtime` (the conductor creates its threads).
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
 mod windows {

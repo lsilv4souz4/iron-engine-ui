@@ -23,38 +23,40 @@
 //!   [`Widget::handle_global_shortcut`]); checkboxes and radios change state.
 //! - Pointer: a click opens/closes; with a menu open, hovering over another
 //!   title switches the menu; submenus open on hover with a safe triangle.
-//! - Submenus via [`Anchored::SUBMENU`](iron_core::core::anchored::Anchored)
+//! - Submenus via [`Anchored::SUBMENU`](iron_engine_core::core::anchored::Anchored)
 //!   inside the window (flips and clamps); the first level via `MENU`.
 //! - Accessibility: `MenuBar` with the titles as `MenuItem` (`has_popup`,
 //!   `expanded`), one `Menu` per open level and `MenuItem`,
 //!   `MenuItemCheckBox` and `MenuItemRadio` items; the lit item is the active descendant.
 
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::keyboard::vk;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleHasPopup, AccessibleNode};
-use iron_core::core::anchored::Anchored;
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::interaction::{
+use iron_engine_core::core::accessibility::{
+    AccessibilityRole, AccessibleHasPopup, AccessibleNode,
+};
+use iron_engine_core::core::anchored::Anchored;
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::interaction::{
     key_event_focus, request_focus, request_focus_after_layout, request_focus_clear, WidgetHitBox,
 };
-use iron_core::core::keyboard::{
+use iron_engine_core::core::keyboard::{
     KeyChord, KeyCode, RovingFocus, ShortcutRegistry, ShortcutScope, TypeAhead,
 };
-use iron_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::menu::{Md3MenuItem, MenuItemKind};
 use super::menu_cascade::{
@@ -790,7 +792,7 @@ impl Md3MenuBar {
 }
 
 impl Widget for Md3MenuBar {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -800,9 +802,9 @@ impl Widget for Md3MenuBar {
         !self.is_native_menu() && (0..self.menus.len()).any(|i| self.enabled(i))
     }
 
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         // `render` paints the 2 dp focus ring on the focused title.
-        iron_core::core::widget::FocusRing::Own
+        iron_engine_core::core::widget::FocusRing::Own
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
@@ -937,7 +939,7 @@ impl Widget for Md3MenuBar {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         _overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         crate::widget_kit::glass_chrome::paint_menu_glass(
             self.glass, clip, theme, primitives, text, out,

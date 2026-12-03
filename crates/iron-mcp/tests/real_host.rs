@@ -176,7 +176,7 @@ fn the_server_gets_the_tree_while_another_listener_keeps_it() {
 /// The session with telemetry attached (owners tracked).
 fn telemetry_session() -> Session {
     Session::with(|app| {
-        app.with_telemetry(iron_core::core::telemetry::TelemetryRecorder::new(
+        app.with_telemetry(iron_engine_core::core::telemetry::TelemetryRecorder::new(
             "test", "0",
         ))
     })

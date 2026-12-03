@@ -325,7 +325,7 @@ impl TreeShared {
 
     /// Text announced after a move: "`node` moved to `target`".
     pub(crate) fn moved_text(&self, drop: TreeDrop, strings: &UiStrings) -> String {
-        iron_core::locale::fill(
+        iron_engine_core::locale::fill(
             strings.tree_node_moved_template,
             &[
                 self.provider.label(drop.node).as_str(),

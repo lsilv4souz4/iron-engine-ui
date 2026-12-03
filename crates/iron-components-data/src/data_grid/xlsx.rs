@@ -1,10 +1,10 @@
 //! In-house XLSX writer: one sheet, the header in bold and frozen,
 //! numbers as numbers, booleans as booleans, dates as dates (serial with
 //! the built-in date format), text inline (no shared-strings part). The
-//! package is a stored ZIP ([`iron_core::archive::ZipWriter`]).
+//! package is a stored ZIP ([`iron_engine_core::archive::ZipWriter`]).
 
 use super::CellValue;
-use iron_core::archive::ZipWriter;
+use iron_engine_core::archive::ZipWriter;
 use md3_design::motion::calendar::CalendarDate;
 use std::fmt::Write as _;
 

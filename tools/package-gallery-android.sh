@@ -30,7 +30,7 @@
 #   sh tools/package-gallery-android.sh --package com.example.gallery
 #
 # Then, with the app open:
-#   cargo run -q --release -p iron -- test examples/iron-gallery/scripts \
+#   cargo run -q --release -p iron-engine-cli -- test examples/iron-gallery/scripts \
 #     --android --package com.ironengine.gallery --platform android \
 #     --report target/android/report
 # (tools/battery.sh: IRON_ANDROID_PACKAGE=com.ironengine.gallery

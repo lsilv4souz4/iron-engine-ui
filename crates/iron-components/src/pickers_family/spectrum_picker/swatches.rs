@@ -3,7 +3,7 @@
 //! `crate::widgets::spectrum_picker` path.
 
 use super::*;
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::keyboard::vk;
 
 debug_part!(Swatches);
 
@@ -167,7 +167,7 @@ impl Widget for Swatches {
     fn is_focusable(&self) -> bool {
         true
     }
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
     fn retains_paint(&self) -> bool {
         false
     }
@@ -189,7 +189,7 @@ impl Widget for Swatches {
         let (presets, recent) = self.counts();
         let mut style = FlexDivStyle::col().with_width(CssValue::Percent(100.0));
         style.flex_shrink = 0.0;
-        let key = iron_core::layout::engine::layout_key(&(presets, recent));
+        let key = iron_engine_core::layout::engine::layout_key(&(presets, recent));
         if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
             return node;
         }

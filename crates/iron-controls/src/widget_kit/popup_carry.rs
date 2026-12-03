@@ -17,7 +17,7 @@
 
 use std::cell::RefCell;
 
-use iron_core::core::widget::{layout_run, WidgetId};
+use iron_engine_core::core::widget::{layout_run, WidgetId};
 
 /// What dropped widgets left for their rebuild, by id. Every carry of
 /// a rebuilt widget (a questionnaire's step, a diff's mode, a chat's scroll)
@@ -180,7 +180,7 @@ impl OpenCarry {
         }
         let mine = label.take().map_or_else(String::new, |f| f());
         if !mine.is_empty() && mine == dropped.label {
-            iron_runtime::observe::record_fault(
+            iron_engine_runtime::observe::record_fault(
                 "open_popup_rebuilt",
                 format!(
                     "{} \"{mine}\" (widget {}) was open and the app rebuilt it as widget {}, closed: give it a stable id (with_id, or build it inside keyed) so it stays open",
@@ -233,7 +233,7 @@ impl PartialEq for OpenCarry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iron_core::core::widget::begin_layout_run;
+    use iron_engine_core::core::widget::begin_layout_run;
 
     fn label() -> String {
         "City".to_owned()

@@ -11,10 +11,10 @@
 //! (`iron_components::widgets::Md3CodeEditor`, …), so applications keep using
 //! those.
 //!
-//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-runtime` (conductors, telemetry, guardian, shared helpers), `iron-controls` (buttons, icon and copy
+//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-controls` (buttons, icon and copy
 //! buttons, text fields and caret memory, menus, virtual list, text, images),
 //! `iron-text` (highlighting and the rich-text model,
-//! Markdown), `iron-core` (widget trait, layout, scene, events, text editing,
+//! Markdown), `iron-engine-core` (widget trait, layout, scene, events, text editing,
 //! diff, locale)
 //! and `md3-icons` (colors, springs and symbols).
 #![warn(missing_docs)]

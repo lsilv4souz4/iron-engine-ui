@@ -4,21 +4,23 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 
-use iron_core::core::accessibility::{announce, AccessibilityRole, AccessibleLive, AccessibleNode};
-use iron_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
-use iron_core::core::graph::{DisposableSubscription, Owner, Signal};
-use iron_core::core::interaction::request_focus_after_layout;
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::prop::Prop;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{FlexContainer, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{fill, Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{
+    announce, AccessibilityRole, AccessibleLive, AccessibleNode,
+};
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
+use iron_engine_core::core::graph::{DisposableSubscription, Owner, Signal};
+use iron_engine_core::core::interaction::request_focus_after_layout;
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::prop::Prop;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{FlexContainer, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{fill, Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::model::{
     answers_on_path, next_index, path, scale_points, AnswerValue, Answers, Question, QuestionKind,
@@ -211,7 +213,7 @@ mod carry {
     use std::cell::RefCell;
 
     use iron_controls::widget_kit::popup_carry::RebuildSlots;
-    use iron_core::core::widget::WidgetId;
+    use iron_engine_core::core::widget::WidgetId;
 
     use super::QuestionnaireStep;
 
@@ -239,7 +241,7 @@ pub struct Md3Questionnaire {
     id: WidgetId,
     label: String,
     /// The label's source when it is a signal or a computed value.
-    label_bind: Option<iron_core::core::prop::Bind<String>>,
+    label_bind: Option<iron_engine_core::core::prop::Bind<String>>,
     shared: Rc<Shared>,
     /// Step whose page is mounted now (`None` before the first layout).
     shown: Option<QuestionnaireStep>,
@@ -529,9 +531,9 @@ fn back_button(sh: &Rc<Shared>, step: QuestionnaireStep) -> Md3Button {
 
 fn nav_row(children: Vec<Box<dyn Widget>>) -> FlexContainer {
     let justify = if children.len() > 1 {
-        iron_core::layout::JustifyContent::SpaceBetween
+        iron_engine_core::layout::JustifyContent::SpaceBetween
     } else {
-        iron_core::layout::JustifyContent::FlexEnd
+        iron_engine_core::layout::JustifyContent::FlexEnd
     };
     let mut row = FlexContainer::new(
         FlexDivStyle::row()
@@ -680,7 +682,7 @@ fn input(
                 let mut row = FlexContainer::new(
                     FlexDivStyle::row()
                         .with_gap(FIELD_GAP)
-                        .with_align_items(iron_core::layout::AlignItems::Center),
+                        .with_align_items(iron_engine_core::layout::AlignItems::Center),
                 );
                 row.add_child(
                     Md3Checkbox::new(state)
@@ -836,7 +838,7 @@ fn summary_page(sh: &Rc<Shared>) -> (Box<dyn Widget>, WidgetId) {
             FlexDivStyle::row()
                 .with_gap(FIELD_GAP)
                 .with_width(CssValue::Percent(100.0))
-                .with_align_items(iron_core::layout::AlignItems::Center),
+                .with_align_items(iron_engine_core::layout::AlignItems::Center),
         );
         row.add_child(value);
         row.add_child(edit);
@@ -853,7 +855,7 @@ fn summary_page(sh: &Rc<Shared>) -> (Box<dyn Widget>, WidgetId) {
 }
 
 impl Widget for Md3Questionnaire {
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -929,19 +931,19 @@ impl Widget for Md3Questionnaire {
         if let Some(label) = self
             .label_bind
             .as_ref()
-            .and_then(iron_core::core::prop::Bind::take)
+            .and_then(iron_engine_core::core::prop::Bind::take)
         {
             self.apply_label(label);
         }
         let mut active = false;
         for child in self.children_mut() {
-            active |= iron_core::core::widget::tick_child(child.as_mut(), dt);
+            active |= iron_engine_core::core::widget::tick_child(child.as_mut(), dt);
         }
         active
     }
 
     fn set_wakeup_notifier(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
-        iron_core::core::prop::Bind::wake(self.label_bind.as_ref(), &wake);
+        iron_engine_core::core::prop::Bind::wake(self.label_bind.as_ref(), &wake);
         for child in &mut self.children {
             child.set_wakeup_notifier(wake.clone());
         }

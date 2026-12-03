@@ -13,7 +13,10 @@ use std::rc::Rc;
 struct Host;
 
 impl McpHost for Host {
-    fn dispatch_action(&mut self, _: &iron_core::core::accessibility::SemanticAction) -> bool {
+    fn dispatch_action(
+        &mut self,
+        _: &iron_engine_core::core::accessibility::SemanticAction,
+    ) -> bool {
         true
     }
     fn inject_key(&mut self, _: u32, _: bool) -> bool {
@@ -73,7 +76,7 @@ fn a_late_request_tells_the_app_to_restart() -> Result<(), McpError> {
         &text,
         Box::new(move |r| sink.borrow_mut().push(r)),
     );
-    let tree = iron_core::core::accessibility::AccessibilityTree::new();
+    let tree = iron_engine_core::core::accessibility::AccessibilityTree::new();
     for _ in 0..10 {
         if !replies.borrow().is_empty() {
             break;

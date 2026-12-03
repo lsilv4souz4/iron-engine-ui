@@ -58,7 +58,7 @@ impl Widget for OneFrameLate {
 }
 
 fn faults_about(text: &str) -> Vec<String> {
-    iron_runtime::observe::faults()
+    iron_engine_runtime::observe::faults()
         .into_iter()
         .filter(|f| f.kind == "frame_not_settled" && f.message.contains(text))
         .map(|f| f.message)

@@ -23,22 +23,24 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::{Argb, DynamicScheme};
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode, AccessibleOrientation};
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::interaction::WidgetHitBox;
-use iron_core::core::keyboard::{KeyCode, RovingFocus};
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{
+    AccessibilityRole, AccessibleNode, AccessibleOrientation,
+};
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::interaction::WidgetHitBox;
+use iron_engine_core::core::keyboard::{KeyCode, RovingFocus};
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::actions::ButtonVariant;
 use super::expressive_support::{
@@ -234,7 +236,7 @@ const SEPARATOR_WIDTH: f32 = 1.0;
 /// Docked toolbar with overflow into a menu.
 pub struct Md3Toolbar {
     /// The motion policy last taken from the layout engine.
-    motion_seen: iron_core::core::animation::MotionPolicySeen,
+    motion_seen: iron_engine_core::core::animation::MotionPolicySeen,
     metrics: UiMetrics,
     id: WidgetId,
     name: String,
@@ -425,7 +427,7 @@ impl Md3Toolbar {
         Md3MenuButton::new(label, items)
             .with_variant(ButtonVariant::Text)
             .with_on_selected(move |id| {
-                iron_core::core::reentrancy::with_mut(&sink, "toolbar.selected", |s| {
+                iron_engine_core::core::reentrancy::with_mut(&sink, "toolbar.selected", |s| {
                     *s = Some(id.to_string());
                 });
             })
@@ -715,11 +717,11 @@ impl Md3Toolbar {
 }
 
 impl Widget for Md3Toolbar {
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Own
+    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Own
     }
 
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -824,7 +826,10 @@ impl Widget for Md3Toolbar {
                 out.push(p);
             }
             // Focus-visible.
-            if self.focused && focus_slot == i && iron_core::core::interaction::focus_visible() {
+            if self.focused
+                && focus_slot == i
+                && iron_engine_core::core::interaction::focus_visible()
+            {
                 out.push(shape(
                     r.inset(-2.0, -2.0),
                     clip,
@@ -859,7 +864,10 @@ impl Widget for Md3Toolbar {
                 out.push(p);
             }
             // Focus-visible.
-            if self.focused && focus_slot == slot && iron_core::core::interaction::focus_visible() {
+            if self.focused
+                && focus_slot == slot
+                && iron_engine_core::core::interaction::focus_visible()
+            {
                 out.push(shape(
                     r.inset(-2.0, -2.0),
                     clip,
@@ -970,7 +978,7 @@ impl Widget for Md3Toolbar {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         self.menu
             .ordered_paint(rect, clip, theme, primitives, text, overlay, out);
@@ -1207,7 +1215,7 @@ impl Widget for Md3Toolbar {
     }
 
     fn tick(&mut self, dt: f32) -> bool {
-        iron_core::core::widget::tick_child(&mut self.menu, dt)
+        iron_engine_core::core::widget::tick_child(&mut self.menu, dt)
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {

@@ -11,22 +11,22 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
 use crate::log::{log_info, log_warn};
-use iron_core::core::conductor::{
+use iron_engine_core::core::conductor::{
     CancellationToken, DrainBudget, MainConductor, MainContext, MainHandle, Priority, Reply,
     TaskScope,
 };
-use iron_core::core::coords::{LogicalPoint, PhysicalPoint};
-use iron_core::core::diagnostics::{InputClass, UiDiagnostics};
-use iron_core::core::host_window::HostWindowId;
-use iron_core::core::interaction::{InteractionManager, WidgetHitBox};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{
+use iron_engine_core::core::coords::{LogicalPoint, PhysicalPoint};
+use iron_engine_core::core::diagnostics::{InputClass, UiDiagnostics};
+use iron_engine_core::core::host_window::HostWindowId;
+use iron_engine_core::core::interaction::{InteractionManager, WidgetHitBox};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{
     render_widget_tree, EventResponse, TextDrawCommand, Widget, WidgetId,
 };
-use iron_core::css::values::CssContext;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::layout::NodeId;
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::layout::NodeId;
 use iron_gpu_wgpu::instance::GpuPrimitiveInstance;
 use iron_gpu_wgpu::pipeline::PrimitiveRenderer;
 use iron_gpu_wgpu::text_pipeline::TextRenderer;
@@ -170,7 +170,7 @@ fn winit_deadline(deadline: crate::HostInstant) -> web_time::Instant {
     web_time::Instant::now() + deadline.saturating_duration_since(crate::HostInstant::now())
 }
 
-/// winit id to the windowing-library-neutral id used by `iron-core`.
+/// winit id to the windowing-library-neutral id used by `iron-engine-core`.
 fn host_id(id: WindowId) -> HostWindowId {
     HostWindowId(u64::from(id))
 }
@@ -205,7 +205,7 @@ struct NativeGpuBackend {
     device: wgpu::Device,
     queue: wgpu::Queue,
 }
-/// GPU initialization in flight on an `iron_runtime::conductor::spawn_blocking`
+/// GPU initialization in flight on an `iron_engine_runtime::conductor::spawn_blocking`
 /// worker. The answer arrives through `reply`; the worker wakes the host's
 /// `MainHandle` when it is ready. Dropping this cancels the scope, so a
 /// suspended or discarded generation stops between adapter and device.
@@ -223,7 +223,7 @@ pub struct NativeWindowRecovery {
     /// Title of the window when its content was retained.
     pub title: String,
     /// Docking panel the content belonged to, if any.
-    pub panel_id: Option<iron_core::docking::PanelId>,
+    pub panel_id: Option<iron_engine_core::docking::PanelId>,
     /// Widget tree retained for remounting.
     pub widget: Box<dyn Widget>,
 }
@@ -270,15 +270,15 @@ pub struct SecondaryNativeWindow {
     /// Layout rectangles by widget id.
     pub box_map: HashMap<WidgetId, LayoutRect>,
     /// Docking panel shown in this window, if any.
-    pub panel_id: Option<iron_core::docking::PanelId>,
+    pub panel_id: Option<iron_engine_core::docking::PanelId>,
     /// Reusable buffer of GPU primitive instances.
     pub instances_buf: Vec<GpuPrimitiveInstance>,
     /// Reusable buffer of text draw commands.
-    pub text_commands_buf: Vec<iron_core::core::widget::TextDrawCommand>,
+    pub text_commands_buf: Vec<iron_engine_core::core::widget::TextDrawCommand>,
     /// Reusable buffer of overlay GPU primitive instances.
     pub overlay_instances_buf: Vec<GpuPrimitiveInstance>,
     /// Reusable buffer of overlay text draw commands.
-    pub overlay_text_buf: Vec<iron_core::core::widget::TextDrawCommand>,
+    pub overlay_text_buf: Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ordered_renderer: Option<iron_gpu_wgpu::OrderedRenderer>,
     gpu_memory: iron_gpu_wgpu::GpuMemoryTracker,
     gpu_governor: iron_gpu_wgpu::GpuFrameGovernor,
@@ -317,8 +317,8 @@ pub struct SecondaryNativeWindow {
     /// host step ticks it. Cleared when `tick` reports no animation left.
     tick_pending: bool,
     /// Retained paint of this window and the stats already reported.
-    paint_cache: iron_core::core::paint_cache::PaintCache,
-    paint_reported: iron_core::core::paint_cache::PaintStats,
+    paint_cache: iron_engine_core::core::paint_cache::PaintCache,
+    paint_reported: iron_engine_core::core::paint_cache::PaintStats,
     /// The cursor last set on this window (`None`: not known).
     applied_cursor: Option<winit::window::CursorIcon>,
     /// Whether the semantic tree published last is still the tree.
@@ -351,7 +351,7 @@ pub struct NativeSpawnFailure {
 /// The app's "rebuild your screen" hook for stress tests.
 type StressRebuild = Box<dyn FnMut(&mut WinitApp)>;
 /// Observer of the app lifecycle (see `WinitApp::with_lifecycle_observer`).
-pub type LifecycleObserver = Box<dyn FnMut(iron_runtime::guardian::AppPhase)>;
+pub type LifecycleObserver = Box<dyn FnMut(iron_engine_runtime::guardian::AppPhase)>;
 
 /// A one-shot change to the main window's attributes.
 pub type WindowAttributesHook =
@@ -372,7 +372,7 @@ pub struct WinitApp {
     recoverable_native_windows: Vec<NativeWindowRecovery>,
     diagnostics: Option<UiDiagnostics>,
     /// Run telemetry (etapa 11); `None` costs one test per event.
-    telemetry: Option<iron_core::core::telemetry::TelemetryRecorder>,
+    telemetry: Option<iron_engine_core::core::telemetry::TelemetryRecorder>,
     observe: observe::ObserveState,
     observe_hud: Option<observe::HudSlot>,
     /// `IRON_MOTION_CSV`: trace of the animation motion.
@@ -465,7 +465,7 @@ pub struct WinitApp {
     /// Called before the UI encodes each main-window frame.
     gpu_frame_handler: Option<GpuFrameHandler>,
     /// Files of the drop gesture in progress (main window).
-    file_drop_batcher: iron_core::core::file_drop::FileDropBatcher,
+    file_drop_batcher: iron_engine_core::core::file_drop::FileDropBatcher,
     /// Icon of every native window (taskbar, Alt+Tab, title bar).
     window_icon: Option<winit::window::Icon>,
     width: u32,
@@ -492,9 +492,9 @@ pub struct WinitApp {
     /// Secondary native windows, by window id.
     pub secondary_windows: HashMap<WindowId, SecondaryNativeWindow>,
     /// Popup windows by their core id (each is also a secondary window).
-    popup_windows: HashMap<iron_core::core::popup_window::PopupWindowId, WindowId>,
+    popup_windows: HashMap<iron_engine_core::core::popup_window::PopupWindowId, WindowId>,
     /// Windows asked for through `MainContext::open_window`.
-    window_open_requests: Vec<iron_core::core::conductor::WindowRequest>,
+    window_open_requests: Vec<iron_engine_core::core::conductor::WindowRequest>,
     /// The popup window that has keyboard focus, if any.
     popup_focused: Option<WindowId>,
     /// The main window lost focus; decide at the next frame whether
@@ -545,14 +545,14 @@ pub struct WinitApp {
     scale_override: Option<f32>,
     /// Accessibility preferences forced by a test, kept over the
     /// system's when they are read again.
-    test_preferences: Option<iron_core::core::theme::SystemUiPreferences>,
+    test_preferences: Option<iron_engine_core::core::theme::SystemUiPreferences>,
     /// Callbacks of the page host: IME focus and semantic tree.
     page_bridge: super::web_bridge::PageBridge,
     /// Told when the app comes to the foreground, goes to the
     /// background or is suspended (see `with_lifecycle_observer`).
     lifecycle_observer: Option<LifecycleObserver>,
     /// Last phase the observer heard (it is told changes only).
-    lifecycle_phase: Option<iron_runtime::guardian::AppPhase>,
+    lifecycle_phase: Option<iron_engine_runtime::guardian::AppPhase>,
     scene_commands: Vec<iron_gpu_wgpu::PaintCommand>,
     scene_overlays: Vec<iron_gpu_wgpu::PaintCommand>,
     /// Lengths of `scene_commands` and `scene_overlays` as the paint
@@ -580,9 +580,9 @@ pub struct WinitApp {
     back_press_to_platform: bool,
     was_animating: bool,
     /// Last accessibility tree published to the platform.
-    pub accessibility_tree: Option<iron_core::core::accessibility::AccessibilityTree>,
+    pub accessibility_tree: Option<iron_engine_core::core::accessibility::AccessibilityTree>,
     /// Last `announce()` message, published as a hidden Status node.
-    pub announcer: iron_core::core::accessibility::Announcer,
+    pub announcer: iron_engine_core::core::accessibility::Announcer,
     /// UI-thread mailbox. Shared so a drain can lend `self` to jobs.
     conductor: std::rc::Rc<MainConductor>,
     main_handle: MainHandle,
@@ -652,8 +652,8 @@ pub struct WinitApp {
     /// The main tree may need a `tick` (see `SecondaryNativeWindow::tick_pending`).
     main_tick_pending: bool,
     /// Retained paint of the main window and the stats already reported.
-    paint_cache: iron_core::core::paint_cache::PaintCache,
-    paint_reported: iron_core::core::paint_cache::PaintStats,
+    paint_cache: iron_engine_core::core::paint_cache::PaintCache,
+    paint_reported: iron_engine_core::core::paint_cache::PaintStats,
     /// Redraw requests issued by task draining: (all windows, target).
     #[cfg(test)]
     redraw_log: Vec<(bool, Option<WindowId>)>,
@@ -692,21 +692,21 @@ impl WinitApp {
 
     /// Creates an app with the given window title and size.
     pub fn new(title: &'static str, width: u32, height: u32) -> Self {
-        let _ = iron_runtime::observe::set_clock(observe::clock_ms);
+        let _ = iron_engine_runtime::observe::set_clock(observe::clock_ms);
         let conductor = std::rc::Rc::new(MainConductor::new(
-            iron_core::core::conductor::MAIN_MAILBOX_CAPACITY,
+            iron_engine_core::core::conductor::MAIN_MAILBOX_CAPACITY,
         ));
         let main_handle = conductor.handle();
-        iron_core::core::conductor::install_current_main_handle(main_handle.clone());
+        iron_engine_core::core::conductor::install_current_main_handle(main_handle.clone());
         // Secondary native windows only where `open_window` takes them.
-        iron_core::core::host_window::set_native_windows_supported(!matches!(
+        iron_engine_core::core::host_window::set_native_windows_supported(!matches!(
             iron_platform_detect::detect_family(),
             crate::platform::OsFamily::Web
                 | crate::platform::OsFamily::Android
                 | crate::platform::OsFamily::Ios
         ));
         // Popups may leave the window on Windows (first platform).
-        iron_core::core::popup_window::set_os_popup_windows_available(
+        iron_engine_core::core::popup_window::set_os_popup_windows_available(
             crate::platform::shared().family == crate::platform::OsFamily::Windows,
         );
         Self {
@@ -879,7 +879,7 @@ impl WinitApp {
             render_diagnostics: None,
             motion_applied: None,
             main_tick_pending: true,
-            paint_cache: iron_core::core::paint_cache::PaintCache::new(),
+            paint_cache: iron_engine_core::core::paint_cache::PaintCache::new(),
             paint_reported: Default::default(),
             #[cfg(test)]
             redraw_log: Vec::new(),
@@ -984,7 +984,7 @@ impl WinitApp {
 
     /// Set logical text scale/density for every viewport. Existing widget state is retained.
     /// Schedules one redraw per window; jobs reach it through `MainContext::set_ui_metrics`.
-    pub fn set_ui_metrics(&mut self, metrics: iron_core::core::metrics::UiMetrics) -> bool {
+    pub fn set_ui_metrics(&mut self, metrics: iron_engine_core::core::metrics::UiMetrics) -> bool {
         if self.theme_manager.ui_metrics() == metrics {
             return false;
         }
@@ -1001,7 +1001,7 @@ impl WinitApp {
         true
     }
     /// Sets the UI metrics.
-    pub fn with_ui_metrics(mut self, metrics: iron_core::core::metrics::UiMetrics) -> Self {
+    pub fn with_ui_metrics(mut self, metrics: iron_engine_core::core::metrics::UiMetrics) -> Self {
         self.theme_manager.set_ui_metrics(metrics);
         self
     }
@@ -1113,7 +1113,7 @@ impl WinitApp {
                 wake.wake()
             })
             .map_err(crate::HostError::Gpu)?;
-        iron_core::core::conductor::install_current_main_handle(self.main_handle.clone());
+        iron_engine_core::core::conductor::install_current_main_handle(self.main_handle.clone());
         // The app's saved state, once, before the first frame (the
         // dev snapshot below is newer and wins in debug).
         self.open_saved_state();
@@ -1170,9 +1170,11 @@ mod ui_stack_tests {
 }
 
 /// Close handler of the main window; see [`WinitApp::with_on_close_requested`].
-type CloseHandler = Box<dyn FnMut(&mut WinitApp) -> iron_core::core::conductor::CloseDecision>;
+type CloseHandler =
+    Box<dyn FnMut(&mut WinitApp) -> iron_engine_core::core::conductor::CloseDecision>;
 /// Handler of [`WinitApp::with_on_file_drop`].
-type FileDropHandler = Box<dyn FnMut(&mut WinitApp, iron_core::core::file_drop::FileDropBatch)>;
+type FileDropHandler =
+    Box<dyn FnMut(&mut WinitApp, iron_engine_core::core::file_drop::FileDropBatch)>;
 
 #[cfg(test)]
 #[path = "tests/window_control.rs"]
@@ -1188,7 +1190,7 @@ mod modifiers_host_tests;
 
 /// Handler of [`WinitApp::with_on_unhandled_key`].
 type UnhandledKeyHandler =
-    Box<dyn FnMut(&mut WinitApp, iron_core::core::interaction::UnhandledKey) -> bool>;
+    Box<dyn FnMut(&mut WinitApp, iron_engine_core::core::interaction::UnhandledKey) -> bool>;
 
 /// Handler of [`WinitApp::with_on_gpu_ready`].
 type GpuReadyHandler = Box<dyn FnMut(&mut WinitApp, &iron_gpu_wgpu::GpuContext)>;

@@ -1,8 +1,8 @@
 //! Ready-to-use text with shared measurement, wrapping and signal updates.
 use super::search_highlight::{self, SearchHighlight};
 use crate::widget_kit::expressive_support::baseline_offset;
-use iron_core::core::keyboard::vk;
-use iron_core::{
+use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::{
     core::{
         accessibility::{AccessibilityRole, AccessibleNode},
         dirty::{Dirty, DirtyFlags, LayoutMemo},
@@ -28,9 +28,11 @@ use std::sync::Arc;
 use std::{cell::Cell, rc::Rc};
 
 mod styled;
-pub use iron_core::text::effects::{DecorationLines, DecorationStyle, TextDecoration, TextShadow};
-pub use iron_core::text::hyphenation::{HyphenationLanguage, Hyphens};
-pub use iron_core::text::opentype::{FontFeatures, FontVariations};
+pub use iron_engine_core::text::effects::{
+    DecorationLines, DecorationStyle, TextDecoration, TextShadow,
+};
+pub use iron_engine_core::text::hyphenation::{HyphenationLanguage, Hyphens};
+pub use iron_engine_core::text::opentype::{FontFeatures, FontVariations};
 use styled::{LinesMemo, TextOptions};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -64,8 +66,8 @@ pub enum TextAlign {
 #[derive(Debug)]
 /// Text widget with MD3 style and configurable overflow and alignment.
 pub struct Md3Text {
-    metrics: iron_core::core::metrics::UiMetrics,
-    wake_binding: iron_core::core::reactive::WidgetWakeBinding,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
+    wake_binding: iron_engine_core::core::reactive::WidgetWakeBinding,
     color: Option<md3_design::color::Argb>,
     /// Color role resolved at paint time (alert on-container).
     color_role: Option<fn(&md3_design::color::DynamicScheme) -> md3_design::color::Argb>,
@@ -432,8 +434,12 @@ impl Md3Text {
         // The arrows move visually: in a right-to-left paragraph,
         // Right goes back toward its start.
         let key_code = match key_code {
-            vk::ArrowLeft if iron_core::text::layout::paragraph_is_rtl(&text) => vk::ArrowRight,
-            vk::ArrowRight if iron_core::text::layout::paragraph_is_rtl(&text) => vk::ArrowLeft,
+            vk::ArrowLeft if iron_engine_core::text::layout::paragraph_is_rtl(&text) => {
+                vk::ArrowRight
+            }
+            vk::ArrowRight if iron_engine_core::text::layout::paragraph_is_rtl(&text) => {
+                vk::ArrowLeft
+            }
             other => other,
         };
         match key_code {
@@ -453,7 +459,7 @@ impl Md3Text {
                 self.select.focus = if key_code == vk::ArrowRight {
                     text.get(f..)
                         .and_then(|r| {
-                            iron_core::text::grapheme_clusters(r)
+                            iron_engine_core::text::grapheme_clusters(r)
                                 .first()
                                 .map(|g| f + g.len())
                         })
@@ -461,7 +467,7 @@ impl Md3Text {
                 } else {
                     text.get(..f)
                         .and_then(|h| {
-                            iron_core::text::grapheme_clusters(h)
+                            iron_engine_core::text::grapheme_clusters(h)
                                 .last()
                                 .map(|g| f - g.len())
                         })
@@ -565,7 +571,7 @@ impl Md3Text {
     }
     /// Balanced lines (CSS `text-wrap: balance`) for short texts such as
     /// titles: same line count, similar line lengths (up to
-    /// [`iron_core::text::layout::BALANCE_MAX_LINES`] lines).
+    /// [`iron_engine_core::text::layout::BALANCE_MAX_LINES`] lines).
     pub fn with_balanced_lines(mut self, balance: bool) -> Self {
         self.options.balance = balance;
         self
@@ -664,12 +670,14 @@ impl Md3Text {
                 .collect(),
             TextOverflow::Clip => vec![Cow::Borrowed(text.lines().next().unwrap_or_default())],
             TextOverflow::Ellipsis => {
-                vec![Cow::Owned(iron_core::text::layout::ellipsize_weighted(
-                    text.lines().next().unwrap_or_default(),
-                    style.size,
-                    style.weight,
-                    width,
-                ))]
+                vec![Cow::Owned(
+                    iron_engine_core::text::layout::ellipsize_weighted(
+                        text.lines().next().unwrap_or_default(),
+                        style.size,
+                        style.weight,
+                        width,
+                    ),
+                )]
             }
         }
     }
@@ -716,11 +724,11 @@ impl Widget for Md3Text {
     }
     fn handle_event(
         &mut self,
-        event: &iron_core::js::events::DomEvent,
+        event: &iron_engine_core::js::events::DomEvent,
         r: LayoutRect,
-    ) -> iron_core::core::widget::EventResponse {
-        use iron_core::core::widget::EventResponse;
-        use iron_core::js::events::DomEventKind;
+    ) -> iron_engine_core::core::widget::EventResponse {
+        use iron_engine_core::core::widget::EventResponse;
+        use iron_engine_core::js::events::DomEventKind;
         if !self.select.enabled {
             return EventResponse::Ignored;
         }
@@ -760,10 +768,10 @@ impl Widget for Md3Text {
         self.flags.mark(Dirty::PAINT);
         EventResponse::Consumed
     }
-    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
         // Nothing it reads changed since the last pass (the store and the
         // binds mark it): keep the node, skip the text clone and the measure diff.
-        let key = iron_core::layout::layout_key(&(
+        let key = iron_engine_core::layout::layout_key(&(
             self.font_size,
             self.line_height.to_bits(),
             self.overflow as u8,
@@ -1018,7 +1026,7 @@ mod highlight_tests {
 #[cfg(test)]
 mod css_text_tests {
     use super::*;
-    use iron_core::core::widget::TextEffects;
+    use iron_engine_core::core::widget::TextEffects;
 
     fn roboto() {
         let roboto: &[u8] = include_bytes!("../../md3-fonts/assets/roboto/Roboto-Variable.ttf");
@@ -1217,8 +1225,8 @@ mod css_text_tests {
 #[cfg(test)]
 mod direction_tests {
     use super::*;
-    use iron_core::core::theme::TextDirection;
-    use iron_core::layout::LayoutEngine;
+    use iron_engine_core::core::theme::TextDirection;
+    use iron_engine_core::layout::LayoutEngine;
 
     fn laid_out(mut text: Md3Text, direction: TextDirection) -> Md3Text {
         let roboto: &[u8] = include_bytes!("../../md3-fonts/assets/roboto/Roboto-Variable.ttf");

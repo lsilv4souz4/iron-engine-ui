@@ -14,15 +14,15 @@
 
 use crate::document::model::FindOptions;
 use iron_controls::widget_kit::expressive_support::baseline_offset;
-use iron_core::core::keyboard::vk;
-use iron_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::TextDrawCommand;
-use iron_core::layout::engine::LayoutRect;
-use iron_core::locale::UiStrings;
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::text::grapheme_clusters;
-use iron_core::text::layout::TextLayout;
+use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::TextDrawCommand;
+use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::locale::UiStrings;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::text::grapheme_clusters;
+use iron_engine_core::text::layout::TextLayout;
 
 /// Which bar field has the keyboard focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -770,7 +770,7 @@ fn centered(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iron_core::locale::Locale;
+    use iron_engine_core::locale::Locale;
 
     const BAR: LayoutRect = LayoutRect::new(0.0, 0.0, 800.0, 96.0);
 

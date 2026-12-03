@@ -2,7 +2,7 @@
 //! # External textures in the ordered renderer
 //!
 //! One `Rgba8UnormSrgb` texture per live [`TextureHandle`]. The store's bytes
-//! (`iron_core::scene::texture`) are premultiplied RGBA8 in linear light and
+//! (`iron_engine_core::scene::texture`) are premultiplied RGBA8 in linear light and
 //! sRGB-encoded; sRGB sampling returns premultiplied linear color,
 //! the color contract of the rest of the scene, and the bilinear filter blends
 //! values that are already premultiplied (no halos). Blending is
@@ -19,8 +19,8 @@
 //! with edge coverage applied once.
 use super::memory::{Allocation, GpuMemoryKind, GpuMemoryTracker, TrackedBuffer};
 use super::pipeline::{elapsed_ms, PipelineTiming, PrimitiveUniforms};
-use iron_core::layout::LayoutRect;
-use iron_core::scene::{TextureFilter, TextureHandle};
+use iron_engine_core::layout::LayoutRect;
+use iron_engine_core::scene::{TextureFilter, TextureHandle};
 use std::borrow::Cow;
 use std::collections::HashMap;
 

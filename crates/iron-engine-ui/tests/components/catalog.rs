@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use iron_core::css::WindowSizeClass;
+use iron_engine_core::css::WindowSizeClass;
 use iron_engine_ui::catalog::{self, Platform};
 
 /// Public `Md3*` types that are deliberately absent from the catalog.

@@ -2,11 +2,11 @@
 //! the library while outside that window, preserving widget IDs and local state.
 //! Eager pages retain local state; lazy providers retain only a bounded widget cache.
 use crate::prelude::*;
-use iron_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
-use iron_core::core::keyboard::vk;
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::time::Instant;
-use iron_core::{
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
+use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::time::Instant;
+use iron_engine_core::{
     core::{
         accessibility::{AccessibilityRole, AccessibleNode},
         reactive::DisposableSubscription,
@@ -199,7 +199,7 @@ impl Drop for Pages {
 /// Material 3 style page carousel.
 pub struct Md3Carousel {
     /// The motion policy last taken from the layout engine.
-    motion_seen: iron_core::core::animation::MotionPolicySeen,
+    motion_seen: iron_engine_core::core::animation::MotionPolicySeen,
     id: WidgetId,
     strings: &'static UiStrings,
     controller: CarouselController,
@@ -462,7 +462,7 @@ impl Md3Carousel {
         self.page_width
     }
     fn pinch_event(&mut self, event: &DomEvent) -> Option<EventResponse> {
-        use iron_core::js::events::GesturePhase;
+        use iron_engine_core::js::events::GesturePhase;
         if matches!(event.kind, DomEventKind::PointerCancel | DomEventKind::Blur) {
             if let Some((width, position)) = self.pinch_start.take() {
                 self.page_width = width;
@@ -834,7 +834,7 @@ impl Widget for Md3Carousel {
         &mut self,
         engine: &mut LayoutEngine,
         context: &CssContext,
-    ) -> iron_core::layout::NodeId {
+    ) -> iron_engine_core::layout::NodeId {
         self.rtl = context.is_rtl();
         self.strings = context.strings();
         // Only a change of the engine's policy is applied here (the
@@ -866,25 +866,25 @@ impl Widget for Md3Carousel {
         for (index, page) in self.indices.iter().zip(&mut self.visible) {
             let node = page.layout(engine, context);
             if let Some(mut style) = engine.node_style(node) {
-                style.position_type = iron_core::layout::PositionType::Absolute;
+                style.position_type = iron_engine_core::layout::PositionType::Absolute;
                 // In RTL page 0 sits at the right edge and the next
                 // pages follow to its left.
                 style.inset.set(
                     if self.rtl {
-                        iron_core::layout::Edge::Right
+                        iron_engine_core::layout::Edge::Right
                     } else {
-                        iron_core::layout::Edge::Left
+                        iron_engine_core::layout::Edge::Left
                     },
-                    iron_core::layout::Length::Points(
+                    iron_engine_core::layout::Length::Points(
                         ((*index as f64 - self.origin as f64) * stride as f64) as f32,
                     ),
                 );
                 style.inset.set(
-                    iron_core::layout::Edge::Top,
-                    iron_core::layout::Length::Points(0.0),
+                    iron_engine_core::layout::Edge::Top,
+                    iron_engine_core::layout::Length::Points(0.0),
                 );
-                style.size.width = iron_core::layout::Length::Points(width);
-                style.size.height = iron_core::layout::Length::Percent(100.0);
+                style.size.width = iron_engine_core::layout::Length::Points(width);
+                style.size.height = iron_engine_core::layout::Length::Percent(100.0);
                 let _ = engine.set_style(node, style);
             }
             nodes.push(node);
@@ -927,7 +927,7 @@ impl Widget for Md3Carousel {
             // window of pages is a new layout key (see `layout_clean`).
             self.retained.mark(Dirty::PAINT | Dirty::TEXT);
         }
-        let child = iron_core::core::dirty::tick_children(&mut self.visible, dt);
+        let child = iron_engine_core::core::dirty::tick_children(&mut self.visible, dt);
         let wheel = self.wheel.tick(dt);
         changed || active || child || wheel
     }

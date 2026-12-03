@@ -2,7 +2,9 @@
 //! host input path: a divider drag is one undo step, Ctrl+Z undoes it,
 //! the controller redoes it, and closing a tab is undone with the same widget.
 use crate::support::widgets::center;
-use iron_core::docking::{DockCommand, DockZone, LayoutChangeReason, PanelId, WorkspaceModel};
+use iron_engine_core::docking::{
+    DockCommand, DockZone, LayoutChangeReason, PanelId, WorkspaceModel,
+};
 #[cfg(target_arch = "wasm32")]
 use iron_engine_ui::time::Instant;
 use iron_engine_ui::{

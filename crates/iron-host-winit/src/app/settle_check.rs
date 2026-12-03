@@ -16,8 +16,8 @@
 //! one more frame.
 
 use super::*;
-use iron_core::core::widget::TextDrawCommand;
-use iron_core::scene::GpuPrimitiveInstance;
+use iron_engine_core::core::widget::TextDrawCommand;
+use iron_engine_core::scene::GpuPrimitiveInstance;
 
 /// What a frame of the main window drew, to compare with its redraw.
 #[derive(Debug, Clone, PartialEq)]
@@ -101,14 +101,14 @@ fn shape_difference(
 /// not the marks counter: the marks of the frame under check itself are what
 /// the check looks for.
 fn external_changes() -> u64 {
-    iron_core::scene::texture::watched_texture_updates()
+    iron_engine_core::scene::texture::watched_texture_updates()
 }
 
 impl WinitApp {
     /// Turns the settled-frame check on or off (see the module): with it on,
     /// every frame the main window draws while nothing animates is drawn a
     /// second time from scratch, and a difference between the two is recorded
-    /// as a `frame_not_settled` fault (`iron_runtime::observe::faults`).
+    /// as a `frame_not_settled` fault (`iron_engine_runtime::observe::faults`).
     pub fn set_settle_check(&mut self, on: bool) {
         self.settle_check_on = on;
         self.settle_check = None;
@@ -165,7 +165,7 @@ impl WinitApp {
         // A press or drag in progress redraws by design.
         let pointer_idle = matches!(
             self.interaction_manager.pointer_state,
-            iron_core::core::interaction::PointerState::Idle
+            iron_engine_core::core::interaction::PointerState::Idle
         );
         let animating = self.is_animating();
         let was_rest = std::mem::replace(&mut self.settle_was_rest, !animating);
@@ -207,7 +207,7 @@ impl WinitApp {
                     return;
                 }
                 if let Some(difference) = first.difference(&now) {
-                    iron_runtime::observe::record_fault(
+                    iron_engine_runtime::observe::record_fault(
                         "frame_not_settled",
                         format!(
                             "a frame drawn for an event was not the settled picture: {difference}"

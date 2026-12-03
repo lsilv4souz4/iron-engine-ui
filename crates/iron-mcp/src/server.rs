@@ -6,10 +6,10 @@ use crate::auth::{tool_scope, LockRefusal, Scope, ScopeSet, SessionLock};
 use crate::json::Json;
 use iron_components::security::{AuditKind, AuditLog, SecurityProfile};
 use iron_components::widgets::command_palette::CommandRegistry;
-use iron_core::core::accessibility::{
+use iron_engine_core::core::accessibility::{
     AccessibilityTree, AccessibleNode, AccessibleToggled, SemanticAction,
 };
-use iron_core::core::widget::WidgetId;
+use iron_engine_core::core::widget::WidgetId;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -88,7 +88,7 @@ struct Pending {
     /// Frames a realistic click has held the button down (`None`: not pressed yet).
     held: Option<u32>,
     /// When this wait started (real time: see `dev::time_floor`).
-    since: Option<iron_core::time::Instant>,
+    since: Option<iron_engine_core::time::Instant>,
     /// The transport's handle on this request (0: none); a transport that
     /// gives up cancels it by this number.
     ticket: u64,
@@ -157,7 +157,7 @@ pub struct McpServer {
     idle_baseline: Option<IdleBaseline>,
     /// Trees kept by `inspect_tree` when a client gives `baseline`, for `since`
     /// (at most `tree_diff::MAX_BASELINES`). Empty unless a client asks.
-    tree_baselines: Vec<(String, iron_core::inspector::Snapshot)>,
+    tree_baselines: Vec<(String, iron_engine_core::inspector::Snapshot)>,
     lock: SessionLock,
     /// Captures kept by `capture_screenshot` for `capture_compare`.
     baselines: Vec<(String, dev::Image)>,
@@ -649,7 +649,7 @@ impl McpServer {
                     .unwrap_or_default()
                     .to_owned();
                 let Some((_, mutating, _)) = all_tools().find(|(n, _, _)| *n == name) else {
-                    let message = match iron_core::text::suggest::did_you_mean(
+                    let message = match iron_engine_core::text::suggest::did_you_mean(
                         &name,
                         all_tools().map(|(n, _, _)| *n),
                     ) {
@@ -1035,14 +1035,14 @@ impl McpServer {
             )),
             URI_OBSERVE => Ok(text(
                 "application/json",
-                iron_runtime::observe::global().to_json(),
+                iron_engine_runtime::observe::global().to_json(),
             )),
             URI_COMMANDS => {
                 let mut items = Vec::new();
                 if let Some(registry) = &self.hooks.commands {
                     registry.query_with(
                         "",
-                        iron_core::core::keyboard::KeyPlatform::Other,
+                        iron_engine_core::core::keyboard::KeyPlatform::Other,
                         &mut items,
                     );
                 }
@@ -1331,7 +1331,7 @@ impl McpServer {
                     }
                 };
                 // `values` gives named state its starting value.
-                let mut given = iron_core::core::graph::StateSnapshot::default();
+                let mut given = iron_engine_core::core::graph::StateSnapshot::default();
                 if let Some(values) = args.get("values") {
                     let Json::Object(entries) = values else {
                         return Err("values must be an object of name to value".to_owned());
@@ -1355,19 +1355,19 @@ impl McpServer {
                 host.clear_focus();
                 if state == PageState::Session && !given.is_empty() {
                     // The app keeps the live state: the values go into it.
-                    let _ = iron_core::core::graph::restore_named(&given);
+                    let _ = iron_engine_core::core::graph::restore_named(&given);
                 }
                 if !recreate(state) {
                     return Err(format!("{page} has nothing to recreate"));
                 }
                 if state == PageState::Fresh && !given.is_empty() {
                     // The new page takes them as it creates its state.
-                    iron_core::core::graph::restore_named_on_rebuild(&given);
+                    iron_engine_core::core::graph::restore_named_on_rebuild(&given);
                 }
                 if clear_caches {
                     // A first visit shapes its text and decodes its images.
-                    iron_core::text::layout::TextLayout::clear_cache();
-                    iron_core::image::clear_decode_cache();
+                    iron_engine_core::text::layout::TextLayout::clear_cache();
+                    iron_engine_core::image::clear_decode_cache();
                 }
                 host.request_frame();
                 Ok(format!(
@@ -1395,9 +1395,9 @@ impl McpServer {
                 }
             }
             "observe_snapshot" => Ok(observe_snapshot_json()),
-            "observe_trace" => Ok(iron_runtime::observe::global().to_chrome_trace()),
+            "observe_trace" => Ok(iron_engine_runtime::observe::global().to_chrome_trace()),
             "observe_control" => {
-                let observer = iron_runtime::observe::global();
+                let observer = iron_engine_runtime::observe::global();
                 if let Some(on) = args.get("enabled").and_then(Json::as_bool) {
                     observer.set_enabled(on);
                 }
@@ -1425,7 +1425,7 @@ impl McpServer {
     /// against the old tree first, then the name keeps the current one.
     fn tree_since(
         &mut self,
-        snapshot: iron_core::inspector::Snapshot,
+        snapshot: iron_engine_core::inspector::Snapshot,
         json: bool,
         since: Option<&str>,
         keep: Option<&str>,
@@ -1491,7 +1491,7 @@ impl McpServer {
         name: &str,
         args: &Json,
     ) -> Result<String, String> {
-        use iron_core::inspector::{audit, audit_scene, AuditConfig, IdleReport, Snapshot};
+        use iron_engine_core::inspector::{audit, audit_scene, AuditConfig, IdleReport, Snapshot};
         let json = args.get("format").and_then(Json::as_str) == Some("json");
         if name == "inspect_idle" {
             let action = args
@@ -1516,7 +1516,7 @@ impl McpServer {
                     let mcp_frames = self.stats.frames_seen.saturating_sub(frames_at_start);
                     // An image on its placeholder does no work, so the
                     // counters above cannot show it; at rest it is stuck.
-                    let waiting = iron_core::image::image_widgets().waiting;
+                    let waiting = iron_engine_core::image::image_widgets().waiting;
                     let images = if waiting > 0 {
                         format!("\nimages still on their placeholder: {waiting} (at rest, with no decode running, they are stuck)")
                     } else {
@@ -1573,7 +1573,7 @@ impl McpServer {
             }
             "inspect_audit" => {
                 // With the frame's colours, the contrast rules too.
-                let config = iron_core::inspector::project_audit_config();
+                let config = iron_engine_core::inspector::project_audit_config();
                 let report = match host.scene_samples() {
                     Some(samples) => audit_scene(&snapshot, &samples, config),
                     None => audit(&snapshot, config),
@@ -1636,7 +1636,7 @@ impl McpServer {
         }
         if let Some(tag) = args.get("tag").and_then(Json::as_str) {
             // The newest tagged widget that is on screen now.
-            return iron_core::core::test_tag::widgets_tagged(tag)
+            return iron_engine_core::core::test_tag::widgets_tagged(tag)
                 .iter()
                 .find_map(|id| tree.nodes.get(id))
                 .ok_or_else(|| format!("no node tagged {tag:?} on screen"));
@@ -1756,7 +1756,7 @@ pub const URI_OBSERVE: &str = "iron://ui/observe";
 
 /// Observer JSON plus the guardian report, as one JSON object.
 fn observe_snapshot_json() -> String {
-    let report = iron_runtime::guardian::report();
+    let report = iron_engine_runtime::guardian::report();
     let held = report
         .held_by_label
         .iter()
@@ -1786,7 +1786,7 @@ fn observe_snapshot_json() -> String {
             Json::Number(report.purged_bytes_total as f64),
         ),
     ]);
-    let observer = iron_runtime::observe::global().to_json();
+    let observer = iron_engine_runtime::observe::global().to_json();
     let observer = Json::parse(&observer).unwrap_or_else(|_| Json::str(observer));
     Json::object([("observe", observer), ("guardian", guardian)]).to_text()
 }
@@ -1800,7 +1800,7 @@ fn has_target(args: &Json) -> bool {
 
 /// `inspect_idle` start point: counters, frames seen, rest owners.
 type IdleBaseline = (
-    iron_core::core::diagnostics::FrameCounters,
+    iron_engine_core::core::diagnostics::FrameCounters,
     u64,
     Option<Vec<(&'static str, u64, u64)>>,
 );

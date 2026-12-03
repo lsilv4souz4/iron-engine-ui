@@ -1,9 +1,9 @@
 //! Box plot: quartiles (linear interpolation, type 7), whiskers up to the
 //! most extreme value within 1.5 × IQR, and outliers beyond them.
 
-use iron_core::layout::engine::LayoutRect;
-use iron_core::locale::{fill, Locale, NumberFormat, UiStrings};
-use iron_core::scene::canvas::CanvasColor;
+use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::locale::{fill, Locale, NumberFormat, UiStrings};
+use iron_engine_core::scene::canvas::CanvasColor;
 
 use crate::plot::{
     count_phrase, extent, palette_color, DataTable, DrawCtx, Md3Plot, PlotAxes, PlotAxis,

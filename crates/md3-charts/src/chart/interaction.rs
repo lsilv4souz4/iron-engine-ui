@@ -1,7 +1,7 @@
 //! Interaction: tooltip, hit testing, zoom, pan and keyboard.
 
 use super::*;
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::keyboard::vk;
 
 impl Md3Chart {
     pub(super) fn tooltip_rect(
@@ -350,7 +350,7 @@ impl Md3Chart {
     }
 
     pub(super) fn key(&mut self, key_code: u32, shift: bool) -> bool {
-        use iron_core::core::keyboard::KeyCode;
+        use iron_engine_core::core::keyboard::KeyCode;
         // '+', '=', numpad + and OEM plus; '-', numpad - and OEM minus.
         match key_code {
             vk::Execute | vk::FirefoxEqual | vk::NumpadAdd | vk::Equal => return self.zoom_in(),

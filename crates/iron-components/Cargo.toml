@@ -19,15 +19,15 @@ components-data = ["iron-controls/components-data", "iron-components-data/compon
 # Media widgets (carousel). `image` stays built: `Md3Avatar` embeds `Md3Image`.
 components-media = []
 # Docking UI (workspace view, tab groups, split view, native drag, workspace
-# persistence over the serde snapshot of `iron_core::docking`): everything under
+# persistence over the serde snapshot of `iron_engine_core::docking`): everything under
 # `iron_components::docking`. The widgets never depend on it. Implies the
-# `docking-persistence` feature of `iron-core` (the model/serde half of persistence).
-docking = ["iron-components-data/docking-ui", "iron-core/docking-persistence"]
+# `docking-persistence` feature of `iron-engine-core` (the model/serde half of persistence).
+docking = ["iron-components-data/docking-ui", "iron-engine-core/docking-persistence"]
 # Adds `FileWorkspaceStorage`, the only part of docking persistence that
 # touches the file system (`std::fs`, user-data directory).
 persistence-fs = ["docking", "iron-components-data/persistence-fs"]
 # PNG/BMP sources of `Md3Image`; raw RGBA and textures need no feature.
-image-png = ["iron-core/image-png", "iron-controls/image-png"]
+image-png = ["iron-engine-core/image-png", "iron-controls/image-png"]
 # Security policies (`iron_components::security`): profiles, brute-force
 # protection, rate limiter, idle lock, sensitive fields, audit log. Off by default.
 security = ["dep:iron-security"]
@@ -35,13 +35,13 @@ security = ["dep:iron-security"]
 devtools = []
 
 [dependencies]
-iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
 iron-text = { version = "0.1.0", path = "../iron-text" }
 iron-controls = { version = "0.1.0", path = "../iron-controls", default-features = false }
 iron-components-data = { version = "0.1.0", path = "../iron-components-data", default-features = false }
 iron-components-document = { version = "0.1.0", path = "../iron-components-document" }
 iron-security = { version = "0.1.0", path = "../iron-security", optional = true }
-iron-core = { version = "0.1.0", path = "../iron-core" }
+iron-engine-core = { version = "0.1.0", path = "../iron-engine-core" }
 md3-design = { version = "0.1.0", path = "../md3-design" }
 iron-platform = { version = "0.1.0", path = "../iron-platform" }
 iron-platform-detect = { version = "0.1.0", path = "../iron-platform-detect" }

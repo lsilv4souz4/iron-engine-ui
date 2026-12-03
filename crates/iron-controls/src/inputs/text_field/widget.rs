@@ -1,33 +1,33 @@
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 
-use iron_core::core::accessibility::AccessibleTextLayout;
-use iron_core::core::dirty::{Dirty, DirtyFlags};
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::prop::Bind;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, Widget, WidgetId};
-use iron_core::css::values::CssContext;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::text::edit::{key_commands, EditCommand, EditOutcome};
-use iron_core::text::layout::{wrap_lines, TextLayout};
+use iron_engine_core::core::accessibility::AccessibleTextLayout;
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::prop::Bind;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, Widget, WidgetId};
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::text::edit::{key_commands, EditCommand, EditOutcome};
+use iron_engine_core::text::layout::{wrap_lines, TextLayout};
 
 use super::*;
 
 impl Widget for Md3TextField {
     fn cursor_at(
         &self,
-        point: iron_core::core::coords::LogicalPoint,
+        point: iron_engine_core::core::coords::LogicalPoint,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
         let cursor = self.cursor.resolve(self.disabled);
         // The trailing action (clear, show password, icon) is a button.
         if !self.disabled
             && self.trailing_visible()
             && self.trailing_rect(rect).contains_point(point.x, point.y)
         {
-            return Some(iron_core::core::cursor::CursorIcon::Default);
+            return Some(iron_engine_core::core::cursor::CursorIcon::Default);
         }
         cursor
     }
@@ -46,14 +46,14 @@ impl Widget for Md3TextField {
         !self.disabled
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         // The outlined field paints its focused outline itself (the theme's
         // ring color and width) with the label's notch; a central ring on
         // the same edge would cross the floating label.
         if self.variant == TextFieldVariant::Outlined && !self.grouped {
-            return iron_core::core::widget::FocusRing::Own;
+            return iron_engine_core::core::widget::FocusRing::Own;
         }
-        iron_core::core::widget::FocusRing::Shape {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect: self.body_rect(rect),
             radii: self.shape_radii(),
         }
@@ -255,7 +255,7 @@ impl Widget for Md3TextField {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        text_commands: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        text_commands: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         self.paint_body_text(rect, clip, theme, text_commands);
         // Supporting or error text and counter (in a group, the group paints them).
@@ -555,7 +555,7 @@ impl Widget for Md3TextField {
                             // (also the numeric keypad and punctuation).
                             None if !*ctrl
                                 && !*alt
-                                && iron_core::core::keyboard::vk_types_text(*key_code) =>
+                                && iron_engine_core::core::keyboard::vk_types_text(*key_code) =>
                             {
                                 EventResponse::Consumed
                             }
@@ -590,10 +590,10 @@ impl Widget for Md3TextField {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
-        let mut node = iron_core::core::accessibility::AccessibleNode::new(
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
+        let mut node = iron_engine_core::core::accessibility::AccessibleNode::new(
             self.id,
-            iron_core::core::accessibility::AccessibilityRole::TextField,
+            iron_engine_core::core::accessibility::AccessibilityRole::TextField,
             rect,
         )
         .with_label(self.label.clone())
@@ -602,15 +602,15 @@ impl Widget for Md3TextField {
         .with_required(self.is_required)
         .with_invalid(self.error_text.is_some())
         .with_value(if self.is_password {
-            "•".repeat(iron_core::text::grapheme_count(&self.value))
+            "•".repeat(iron_engine_core::text::grapheme_count(&self.value))
         } else {
             self.value.clone()
         })
         .with_focusable(!self.disabled)
         .with_disabled(self.disabled)
         .with_focused(self.is_focused && !self.disabled);
-        let count = iron_core::text::grapheme_count(&self.value);
-        node.text = Some(iron_core::core::accessibility::AccessibleText {
+        let count = iron_engine_core::text::grapheme_count(&self.value);
+        node.text = Some(iron_engine_core::core::accessibility::AccessibleText {
             run: self.text_run,
             value: node.value.clone().unwrap_or_default(),
             anchor: self.selection_anchor.unwrap_or(self.cursor_pos).min(count),
@@ -642,13 +642,13 @@ impl Widget for Md3TextField {
     fn virtual_accessibility_nodes(
         &self,
         rect: LayoutRect,
-    ) -> Vec<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Vec<iron_engine_core::core::accessibility::AccessibleNode> {
         if !self.trailing_visible() {
             return Vec::new();
         }
-        let mut node = iron_core::core::accessibility::AccessibleNode::new(
+        let mut node = iron_engine_core::core::accessibility::AccessibleNode::new(
             self.trailing_id,
-            iron_core::core::accessibility::AccessibilityRole::Button,
+            iron_engine_core::core::accessibility::AccessibilityRole::Button,
             self.trailing_rect(rect),
         )
         .with_label(self.trailing_label().unwrap_or_default())

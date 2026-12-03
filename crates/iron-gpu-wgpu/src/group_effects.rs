@@ -22,10 +22,10 @@
 //! nothing. Parameters and bind groups are cached by value: a steady scene
 //! creates no buffer and no bind group per frame.
 //!
-//! [`PaintCommand::Effects`]: iron_core::scene::PaintCommand::Effects
+//! [`PaintCommand::Effects`]: iron_engine_core::scene::PaintCommand::Effects
 use super::memory::TrackedBuffer;
 use super::GpuMemoryTracker;
-use iron_core::scene::{BlendMode, BoxMask, ColorMatrix};
+use iron_engine_core::scene::{BlendMode, BoxMask, ColorMatrix};
 use std::cell::RefCell;
 
 /// Most cached parameter buffers / bind groups (a group uses one per pass).
@@ -107,7 +107,7 @@ impl EffectParams {
         roi: [u32; 4],
         blend: BlendMode,
         opacity: f32,
-        mask: Option<(&BoxMask, [f32; 2], iron_core::scene::Affine2, f32)>,
+        mask: Option<(&BoxMask, [f32; 2], iron_engine_core::scene::Affine2, f32)>,
     ) -> Self {
         let mut p = Self::new(roi, MODE_COMPOSITE);
         p.mode[1] = blend.code() as f32;

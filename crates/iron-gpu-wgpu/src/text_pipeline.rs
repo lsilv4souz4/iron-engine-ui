@@ -8,7 +8,7 @@ use bytemuck::{Pod, Zeroable};
 use std::borrow::Cow;
 
 use crate::pipeline::PrimitiveUniforms;
-use iron_core::text::atlas::GlyphAtlas;
+use iron_engine_core::text::atlas::GlyphAtlas;
 
 /// WGSL source of the glyph (text) shader.
 pub const TEXT_SHADER_WGSL: &str = r#"
@@ -138,7 +138,7 @@ struct RunGlyph {
     x_offset: f32,
     y_offset: f32,
     advance: f32,
-    glyph: Option<iron_core::text::CachedGlyph>,
+    glyph: Option<iron_engine_core::text::CachedGlyph>,
 }
 
 /// Places a run's glyphs at the pen position, snapped to the physical pixel grid.
@@ -313,7 +313,7 @@ impl TextRenderer {
             device
                 .limits()
                 .max_texture_dimension_2d
-                .min(iron_core::text::atlas::DEFAULT_ATLAS_MAX_SIZE),
+                .min(iron_engine_core::text::atlas::DEFAULT_ATLAS_MAX_SIZE),
         );
 
         let shader_started = crate::HostInstant::now();
@@ -542,7 +542,7 @@ impl TextRenderer {
             1.0
         };
         self.atlas.prepare_scene();
-        let revision = iron_core::text::layout::TextLayout::synced_font_revision();
+        let revision = iron_engine_core::text::layout::TextLayout::synced_font_revision();
         if revision != self.run_cache_revision || self.run_cache_len > RUN_CACHE_MAX_RUNS {
             self.clear_run_cache();
             self.run_cache_revision = revision;
@@ -616,7 +616,8 @@ impl TextRenderer {
             );
             return;
         }
-        let layout = iron_core::text::layout::TextLayout::shape_weighted(text, size_pt, weight);
+        let layout =
+            iron_engine_core::text::layout::TextLayout::shape_weighted(text, size_pt, weight);
         let overflows = self.atlas.stats().overflow_events;
         let run: Box<[RunGlyph]> = layout
             .glyphs
@@ -663,7 +664,7 @@ impl TextRenderer {
     /// moving rasters (their UVs would be invalidated); the next scene then
     /// makes room. Glyphs that still do not fit are counted in
     /// `atlas.stats().dropped_glyphs`.
-    pub fn queue_commands(&mut self, commands: &[iron_core::core::widget::TextDrawCommand]) {
+    pub fn queue_commands(&mut self, commands: &[iron_engine_core::core::widget::TextDrawCommand]) {
         let fresh_frame = self.glyph_instances.is_empty();
         let before = self.atlas.stats().overflow_events;
         let epoch = self.atlas.cache_epoch();
@@ -686,7 +687,7 @@ impl TextRenderer {
     }
     pub(crate) fn queue_commands_once(
         &mut self,
-        commands: &[iron_core::core::widget::TextDrawCommand],
+        commands: &[iron_engine_core::core::widget::TextDrawCommand],
     ) {
         for cmd in commands {
             if let Some(symbol) = cmd.material_symbol {
@@ -842,7 +843,7 @@ impl TextRenderer {
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
     ) -> (u64, u64) {
-        let size = iron_core::text::atlas::COLOR_PAGE_SIZE;
+        let size = iron_engine_core::text::atlas::COLOR_PAGE_SIZE;
         let Some(pixels) = self.atlas.color_pixels() else {
             return (0, 0);
         };

@@ -29,20 +29,20 @@
 
 use std::sync::Arc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::{Argb, Hct};
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, RetainedContainer};
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{fill, Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{fill, Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_design::tokens::shape::ShapeCorner;
 
 use super::badge::{BadgeContent, BADGE_LARGE_DP, BADGE_PADDING_DP, BADGE_SMALL_DP};
@@ -374,7 +374,7 @@ impl Widget for Md3Avatar {
         self.id
     }
 
-    iron_core::retained_container!(retained, image);
+    iron_engine_core::retained_container!(retained, image);
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
@@ -539,7 +539,7 @@ impl Widget for Md3Avatar {
         }
         let mut active = false;
         for child in &mut self.image {
-            active |= iron_core::core::widget::tick_child(child.as_mut(), dt);
+            active |= iron_engine_core::core::widget::tick_child(child.as_mut(), dt);
         }
         active
     }
@@ -683,7 +683,7 @@ impl Widget for Md3AvatarGroup {
         self.id
     }
 
-    iron_core::retained_container!(retained, shown);
+    iron_engine_core::retained_container!(retained, shown);
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.strings = ctx.strings();
@@ -752,7 +752,7 @@ impl Widget for Md3AvatarGroup {
         }
         let mut active = false;
         for child in &mut self.shown {
-            active |= iron_core::core::widget::tick_child(child.as_mut(), dt);
+            active |= iron_engine_core::core::widget::tick_child(child.as_mut(), dt);
         }
         active
     }

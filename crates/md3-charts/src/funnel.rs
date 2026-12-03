@@ -2,10 +2,10 @@
 //! (the largest takes the full width), with trapezoidal links and the conversion
 //! relative to the first stage and to the previous one.
 
-use iron_core::core::theme::ThemeManager;
-use iron_core::layout::engine::LayoutRect;
-use iron_core::locale::{fill, Locale, NumberFormat, UiStrings};
-use iron_core::scene::canvas::{CanvasColor, Path2D};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::locale::{fill, Locale, NumberFormat, UiStrings};
+use iron_engine_core::scene::canvas::{CanvasColor, Path2D};
 
 use crate::plot::{
     count_phrase, on_color, palette_color, pct, DataTable, DrawCtx, Md3Plot, Measure, PlotLabel,
@@ -282,7 +282,7 @@ impl PlotSpec for Funnel {
             };
             // In the layout's locale (it was pt-BR here).
             let text = format!("{name}: {}", self.value_text(i, fmt, strings));
-            let w = measure(&text, iron_core::core::metrics::TypeRole::LabelSmall);
+            let w = measure(&text, iron_engine_core::core::metrics::TypeRole::LabelSmall);
             let (x, color) = if w + 12.0 <= b.width {
                 (b.x + b.width * 0.5, on_color(palette_color(theme, i)))
             } else {

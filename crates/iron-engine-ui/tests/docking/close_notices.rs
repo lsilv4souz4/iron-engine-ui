@@ -1,10 +1,10 @@
 //! Close notices in the dock: a closed panel tells its ancestors up to the
 //! workspace, and a component inside a panel that announces a close reaches
 //! the workspace through the host frame.
-use iron_core::core::close::{
+use iron_engine_core::core::close::{
     announce_close, on_close_notice, remove_close_observer, CloseNotice, CloseReach, CloseReason,
 };
-use iron_core::docking::{DockCommand, DockZone, PanelId, WorkspaceModel};
+use iron_engine_core::docking::{DockCommand, DockZone, PanelId, WorkspaceModel};
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::{
     docking::{DockWorkspaceView, PanelMetadata, PanelRegistry},
@@ -213,7 +213,7 @@ fn a_failing_panel_becomes_a_card_and_the_dock_hears_it() -> Result<(), String> 
 /// the source was not in its tree, and the dock that holds it heard nothing.
 #[test]
 fn a_notice_from_another_window_reaches_its_own_dock() -> Result<(), String> {
-    use iron_core::core::close::deliver_close_notices_to;
+    use iron_engine_core::core::close::deliver_close_notices_to;
     let seen = Seen::default();
     let mut other = host(workspace(&seen, None)?);
     let dock = other.root_widget_mut().ok_or("dock")?;

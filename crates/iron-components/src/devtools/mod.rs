@@ -31,22 +31,22 @@
 //! boxes (`update_layout_boxes`). Only the performance panel requests continuous
 //! frames (to show live numbers), and only while it is visible.
 
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::keyboard::vk;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use iron_core::core::accessibility::AccessibleNode;
-use iron_core::core::diagnostics::UiDiagnostics;
-use iron_core::core::dirty::{Dirty, DirtyFlags};
-use iron_core::core::interaction::{KeyboardFocusScope, WidgetHitBox};
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, FocusRing, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::values::CssContext;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect, LayoutStabilization};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::AccessibleNode;
+use iron_engine_core::core::diagnostics::UiDiagnostics;
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags};
+use iron_engine_core::core::interaction::{KeyboardFocusScope, WidgetHitBox};
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, FocusRing, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect, LayoutStabilization};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::{
     animations_paused, global_time_scale, list_animations, pause_all_animations,
@@ -763,13 +763,13 @@ impl Widget for Md3Inspector {
     fn child_paint_offset(&self) -> (f32, f32) {
         self.inner.child_paint_offset()
     }
-    fn paint_transform(&self, rect: LayoutRect) -> iron_core::scene::Affine2 {
+    fn paint_transform(&self, rect: LayoutRect) -> iron_engine_core::scene::Affine2 {
         self.inner.paint_transform(rect)
     }
     fn paint_opacity(&self) -> f32 {
         self.inner.paint_opacity()
     }
-    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_core::scene::GroupEffects>> {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         self.inner.paint_effects()
     }
     fn ordered_paint(
@@ -780,7 +780,7 @@ impl Widget for Md3Inspector {
         p: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         self.inner.ordered_paint(r, c, t, p, text, overlay, out);
     }
@@ -790,7 +790,7 @@ impl Widget for Md3Inspector {
     fn visit_children_mut<'a>(&'a mut self, visit: &mut dyn FnMut(&'a mut (dyn Widget + 'static))) {
         visit(self.inner.as_mut());
     }
-    fn last_paint_transform(&self) -> Option<iron_core::scene::Affine2> {
+    fn last_paint_transform(&self) -> Option<iron_engine_core::scene::Affine2> {
         self.inner.last_paint_transform()
     }
     fn has_open_popup(&self) -> bool {
@@ -807,12 +807,16 @@ impl Widget for Md3Inspector {
     }
     fn cursor_at(
         &self,
-        point: ::iron_core::core::coords::LogicalPoint,
-        rect: ::iron_core::layout::engine::LayoutRect,
-    ) -> Option<::iron_core::core::cursor::CursorIcon> {
+        point: ::iron_engine_core::core::coords::LogicalPoint,
+        rect: ::iron_engine_core::layout::engine::LayoutRect,
+    ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
         self.inner.cursor_at(point, rect)
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         self.metrics = ctx.ui_metrics;
         self.inner.layout(engine, ctx)
     }
@@ -1075,7 +1079,7 @@ impl Widget for Md3Inspector {
         self.inner.set_reduced_motion(reduced);
     }
     fn tick(&mut self, dt: f32) -> bool {
-        let active = iron_core::core::widget::tick_child(self.inner.as_mut(), dt);
+        let active = iron_engine_core::core::widget::tick_child(self.inner.as_mut(), dt);
         if let Some(state) = self
             .open
             .as_mut()

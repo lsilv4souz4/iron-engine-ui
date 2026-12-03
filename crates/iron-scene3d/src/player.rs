@@ -12,7 +12,7 @@
 
 use crate::animation::AnimationClip;
 use crate::widget::{set_keyed_wake, SceneHandle};
-use iron_core::core::widget::WidgetId;
+use iron_engine_core::core::widget::WidgetId;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 type Wake = Arc<dyn Fn() + Send + Sync>;

@@ -367,7 +367,7 @@ fn new_mdi_window_blurs_previously_focused_covered_control() -> Result<(), Strin
 }
 #[test]
 fn ctrl_tab_remains_a_docking_shortcut_instead_of_keyboard_traversal() -> Result<(), String> {
-    use iron_core::docking::{DockNode, TabGroupModel};
+    use iron_engine_core::docking::{DockNode, TabGroupModel};
     let mut model = WorkspaceModel::new();
     let gid = model.next_id();
     let a = PanelId::new("a");

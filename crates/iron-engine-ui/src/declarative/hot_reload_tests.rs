@@ -201,7 +201,7 @@ fn theme_loads_from_json_and_toml_and_rejects_bad_input() -> Result<(), String> 
 #[test]
 fn hot_reload_is_compiled_out_of_release_and_idle_at_rest() {
     assert_eq!(
-        iron_core::core::hot_state::SLOTS_ENABLED,
+        iron_engine_core::core::hot_state::SLOTS_ENABLED,
         cfg!(debug_assertions),
         "dev slots exist only in debug builds"
     );

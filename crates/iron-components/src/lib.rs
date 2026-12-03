@@ -1,10 +1,10 @@
 //! # iron-components
 //!
-//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-runtime` (conductors, telemetry, guardian, shared helpers), `iron-controls` (basic controls and the widget kit),
+//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-controls` (basic controls and the widget kit),
 //! `iron-components-data` (data, docking UI and virtual widgets),
 //! `iron-components-document` (document, code, rich-text and chat widgets),
 //! `iron-text` (rich text and syntax highlighting re-exports)
-//! (shared helpers), `iron-core` (widget trait, layout, scene, events, docking
+//! (shared helpers), `iron-engine-core` (widget trait, layout, scene, events, docking
 //! model), `iron-platform` (platform contracts), `iron-platform-detect`
 //! (current platform services) and
 //! `md3-icons` (colors, tokens, springs, symbols), `iron-security` (security
@@ -13,10 +13,10 @@
 //! Material Design 3 components of Iron Engine UI, the platform services
 //! they use (clipboard, dialogs, open URL) and, behind the
 //! `docking` feature, the docking interface over the pure model of
-//! `iron_core::docking`.
+//! `iron_engine_core::docking`.
 //!
 //! This crate does **not** depend on `wgpu`, `winit`, `accesskit` or the host:
-//! a widget only describes geometry, neutral painting (`iron_core::scene`),
+//! a widget only describes geometry, neutral painting (`iron_engine_core::scene`),
 //! semantics and events. `iron-gpu-wgpu` does the drawing; `iron-host-winit`
 //! creates the window; `iron-engine-ui` ties everything together for the application.
 //!
@@ -25,7 +25,7 @@
 //! | [`widgets`] | buttons, fields, selection, menus, navigation, sheets, pickers… | always |
 //! | [`services`] | `ClipboardService`, `FileDialogService`, `OpenUrlService` | always |
 //! | `docking` | `DockWorkspaceView`, `DockTabGroup`, `PanelRegistry`, native drag | `docking` |
-//! | `docking::persistence` | `WorkspaceStorage`, `DockPersistenceController` (serde snapshot of `iron_core::docking`) | `docking` |
+//! | `docking::persistence` | `WorkspaceStorage`, `DockPersistenceController` (serde snapshot of `iron_engine_core::docking`) | `docking` |
 //! | `docking::FileWorkspaceStorage` | file storage (`std::fs`) | `persistence-fs` |
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]

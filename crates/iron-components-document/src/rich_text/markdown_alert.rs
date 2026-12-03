@@ -13,15 +13,15 @@
 use super::{MarkdownAlert, Md3RichText};
 use iron_controls::text::Md3Text;
 use iron_controls::widget_kit::primitives::Md3Icon;
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, RetainedContainer};
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{FlexContainer, Widget, WidgetId};
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{FlexContainer, Widget, WidgetId};
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::paint::{
     ALERT_BORDER, ALERT_GAP, ALERT_HEADER_GAP, ALERT_ICON as ICON, ALERT_PAD_X, ALERT_PAD_Y,
@@ -56,7 +56,7 @@ impl MarkdownAlertBox {
         .with_color_role(kind.color_role());
         let mut header = FlexContainer::row();
         header.style.gap_col = CssValue::Dp(ALERT_GAP);
-        header.style.align_items = Some(iron_core::layout::AlignItems::Center);
+        header.style.align_items = Some(iron_engine_core::layout::AlignItems::Center);
         header.style.flex_shrink = 0.0;
         header.add_child(icon);
         header.add_child(Self::title_text(kind, strings));
@@ -110,7 +110,7 @@ impl MarkdownAlertBox {
 }
 
 impl Widget for MarkdownAlertBox {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -126,14 +126,14 @@ impl Widget for MarkdownAlertBox {
     fn id(&self) -> WidgetId {
         self.inner.id()
     }
-    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_core::scene::GroupEffects>> {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         self.inner.paint_effects()
     }
     fn cursor_at(
         &self,
-        point: ::iron_core::core::coords::LogicalPoint,
-        rect: ::iron_core::layout::engine::LayoutRect,
-    ) -> Option<::iron_core::core::cursor::CursorIcon> {
+        point: ::iron_engine_core::core::coords::LogicalPoint,
+        rect: ::iron_engine_core::layout::engine::LayoutRect,
+    ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
         self.inner.cursor_at(point, rect)
     }
 
@@ -141,7 +141,7 @@ impl Widget for MarkdownAlertBox {
         false
     }
 
-    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
         let strings = c.strings();
         if !std::ptr::eq(strings, self.strings) {
             self.strings = strings;

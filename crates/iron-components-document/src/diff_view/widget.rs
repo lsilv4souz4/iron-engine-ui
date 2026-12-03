@@ -187,7 +187,7 @@ impl Widget for Md3DiffView {
         self.poll_job();
         let mut active = self.poll_long_press();
         for child in &mut self.children {
-            active |= iron_core::core::widget::tick_child(child.as_mut(), dt);
+            active |= iron_engine_core::core::widget::tick_child(child.as_mut(), dt);
         }
         active
     }

@@ -6,7 +6,7 @@ impl Md3ToastHost {
     /// Creates the toast host for `controller`, with `content` underneath.
     pub fn new(controller: NotificationController, content: impl Widget + 'static) -> Self {
         let mut host = Self {
-            max_width: iron_core::css::MaxWidth::dp(TOAST_MAX_WIDTH),
+            max_width: iron_engine_core::css::MaxWidth::dp(TOAST_MAX_WIDTH),
             motion_seen: Default::default(),
             id: WidgetId::next(),
             controller,
@@ -24,7 +24,7 @@ impl Md3ToastHost {
             last_rect: Cell::new(LayoutRect::default()),
             strings: UiStrings::of(Locale::default()),
             rtl: false,
-            retained: iron_core::core::dirty::RetainedContainer::new(),
+            retained: iron_engine_core::core::dirty::RetainedContainer::new(),
         };
         host.sync(false);
         host.register_waker();
@@ -38,13 +38,13 @@ impl Md3ToastHost {
     /// not at `set_wakeup_notifier`, so a tree with no host (tests, a
     /// headless run) sees the change too.
     ///
-    /// [`OutsideMarks`]: iron_core::core::dirty::OutsideMarks
+    /// [`OutsideMarks`]: iron_engine_core::core::dirty::OutsideMarks
     fn register_waker(&mut self) {
         if std::mem::replace(&mut self.registered, true) {
             return;
         }
         let slot = self.wake_slot.clone();
-        let outside = iron_core::core::dirty::OutsideMarks::of_this_thread();
+        let outside = iron_engine_core::core::dirty::OutsideMarks::of_this_thread();
         self.controller.add_waker(
             self.waker_token,
             Arc::new(move || {
@@ -110,7 +110,7 @@ impl Md3ToastHost {
 
     pub(super) fn message_lines(&self, width: f32, n: &Notification) -> Vec<String> {
         let body = self.metrics.type_style(TypeRole::BodyMedium);
-        iron_core::text::layout::wrap_lines_weighted(
+        iron_engine_core::text::layout::wrap_lines_weighted(
             &n.message,
             body.size,
             body.weight,

@@ -14,7 +14,7 @@ readme = "README.md"
 workspace = true
 
 [dependencies]
-iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
 iron-webview-core = { version = "0.1.0", path = "../iron-webview-core" }
 
 [target.'cfg(target_os = "windows")'.dependencies]

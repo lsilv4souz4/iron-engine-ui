@@ -6,7 +6,7 @@
 //! and the size-class test
 //! matrix read this list. It is static data: no allocation, no runtime cost.
 
-use iron_core::css::WindowSizeClass;
+use iron_engine_core::css::WindowSizeClass;
 
 /// Platform a component is designed for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

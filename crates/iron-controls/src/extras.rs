@@ -3,17 +3,17 @@
 //! Md3LinearProgress, Md3CircularProgress and Md3FileDropZone.
 
 use crate::widget_kit::expressive_support::baseline_offset;
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::motion::MorphPathEngine;
 
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::UiStrings;
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::UiStrings;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use crate::widget_kit::progress_support::{advance_phase, progress_bar, progress_dot};
 
@@ -90,7 +90,7 @@ impl Md3LinearProgress {
 }
 
 impl Widget for Md3LinearProgress {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -268,7 +268,7 @@ impl Md3CircularProgress {
 }
 
 impl Widget for Md3CircularProgress {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -350,7 +350,7 @@ impl Widget for Md3CircularProgress {
 /// File drag-and-drop zone (FileDropZone).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Md3FileDropZone {
-    metrics: iron_core::core::metrics::UiMetrics,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     /// Widget identifier.
     pub id: WidgetId,
     // The drag highlight and the dropped list are private and
@@ -451,7 +451,7 @@ impl Md3FileDropZone {
 }
 
 impl Widget for Md3FileDropZone {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -470,10 +470,10 @@ impl Widget for Md3FileDropZone {
 
     fn handle_event(
         &mut self,
-        event: &iron_core::js::events::DomEvent,
+        event: &iron_engine_core::js::events::DomEvent,
         rect: LayoutRect,
-    ) -> iron_core::core::widget::EventResponse {
-        use iron_core::{core::widget::EventResponse, js::events::DomEventKind};
+    ) -> iron_engine_core::core::widget::EventResponse {
+        use iron_engine_core::{core::widget::EventResponse, js::events::DomEventKind};
         // Drag state and the dropped list (the label wraps) change the look.
         if matches!(
             event.kind,
@@ -509,12 +509,12 @@ impl Widget for Md3FileDropZone {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        out: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        out: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         let body = self
             .metrics
-            .type_style(iron_core::core::metrics::TypeRole::BodyMedium);
-        let lines = iron_core::text::layout::wrap_lines_weighted(
+            .type_style(iron_engine_core::core::metrics::TypeRole::BodyMedium);
+        let lines = iron_engine_core::text::layout::wrap_lines_weighted(
             &self.label(UiStrings::of_theme(theme)),
             body.size,
             body.weight,
@@ -523,7 +523,7 @@ impl Widget for Md3FileDropZone {
         let lh = body.line_height;
         let top = rect.y + (rect.height - lines.len() as f32 * lh) * 0.5;
         for (i, line) in lines.iter().enumerate() {
-            out.push(iron_core::core::widget::TextDrawCommand::styled(
+            out.push(iron_engine_core::core::widget::TextDrawCommand::styled(
                 line,
                 rect.x + 24.0,
                 top + (i as f32 + 0.5) * lh + baseline_offset(body.size),
@@ -542,11 +542,11 @@ impl Widget for Md3FileDropZone {
         self.metrics = ctx.ui_metrics;
         let label = self.label(ctx.strings());
         let metrics = self.metrics;
-        let body = metrics.type_style(iron_core::core::metrics::TypeRole::BodyMedium);
+        let body = metrics.type_style(iron_engine_core::core::metrics::TypeRole::BodyMedium);
         let mut style = self.flex_style();
         style.height = CssValue::Auto;
         // Key = everything the closure captures (metrics stay with the engine).
-        let key = iron_core::layout::layout_key(&label);
+        let key = iron_engine_core::layout::layout_key(&label);
         // The label (dropped files) is the only input beside `style` and `ctx`.
         if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
             return node;
@@ -555,7 +555,7 @@ impl Widget for Md3FileDropZone {
         let node = engine
             .create_keyed_height_node(&style, ctx, key, || {
                 move |width| {
-                    (iron_core::text::layout::wrap_lines_weighted(
+                    (iron_engine_core::text::layout::wrap_lines_weighted(
                         &label,
                         body.size,
                         body.weight,

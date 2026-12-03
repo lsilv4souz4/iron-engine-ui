@@ -12,18 +12,18 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::keyboard::KeyCode;
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{fill, Locale, NumberFormat, PluralCategory, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::keyboard::KeyCode;
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{fill, Locale, NumberFormat, PluralCategory, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use iron_controls::widget_kit::expressive_support::{
     state_layer, styled_label_command, styled_text_width,
@@ -422,7 +422,7 @@ impl Md3Paginator {
 }
 
 impl Widget for Md3Paginator {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -430,11 +430,15 @@ impl Widget for Md3Paginator {
     fn is_focusable(&self) -> bool {
         true
     }
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         // `render_overlay` paints the focus ring around the focused part.
-        iron_core::core::widget::FocusRing::Own
+        iron_engine_core::core::widget::FocusRing::Own
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         self.metrics = ctx.ui_metrics;
         let strings = ctx.strings();
         if !std::ptr::eq(self.strings, strings) {
@@ -490,7 +494,7 @@ impl Widget for Md3Paginator {
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         // Focus-visible.
-        if !self.focused || !iron_core::core::interaction::focus_visible() {
+        if !self.focused || !iron_engine_core::core::interaction::focus_visible() {
             return;
         }
         if let Some(r) = self.part_rects(rect).get(self.focus) {

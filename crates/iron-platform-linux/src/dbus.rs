@@ -162,7 +162,7 @@ mod imp {
         let stopped = stop.clone();
         // A counted thread of the conductor.
         let thread =
-            iron_runtime::conductor::spawn_dedicated("iron-preferences-portal", move || {
+            iron_engine_runtime::conductor::spawn_dedicated("iron-preferences-portal", move || {
                 let _keep = settings;
                 for message in signals {
                     if stopped.load(Ordering::Acquire) {
@@ -296,23 +296,26 @@ mod imp {
         };
         let (answer, answered) = mpsc::channel();
         let wanted = handle.as_str().to_owned();
-        let spawned = iron_runtime::conductor::spawn_dedicated("iron-portal-answer", move || {
-            let outcome = loop {
-                match responses.next() {
-                    Some(Ok(message)) => {
-                        let header = message.header();
-                        if header.path().is_some_and(|path| path.as_str() == wanted) {
-                            break response(&message);
+        let spawned =
+            iron_engine_runtime::conductor::spawn_dedicated("iron-portal-answer", move || {
+                let outcome = loop {
+                    match responses.next() {
+                        Some(Ok(message)) => {
+                            let header = message.header();
+                            if header.path().is_some_and(|path| path.as_str() == wanted) {
+                                break response(&message);
+                            }
+                        }
+                        Some(Err(_)) | None => {
+                            break ChooserOutcome::Broken(
+                                "the portal closed without answering".into(),
+                            )
                         }
                     }
-                    Some(Err(_)) | None => {
-                        break ChooserOutcome::Broken("the portal closed without answering".into())
-                    }
-                }
-            };
-            // The caller may have given up: nobody to tell is fine.
-            let _ = answer.send(outcome);
-        });
+                };
+                // The caller may have given up: nobody to tell is fine.
+                let _ = answer.send(outcome);
+            });
         if let Err(e) = spawned {
             close_request(&conn, &handle);
             return ChooserOutcome::Broken(format!("portal answer thread: {e}"));

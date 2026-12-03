@@ -71,7 +71,7 @@ struct Rest {
 fn wait_for_executors() {
     let end = std::time::Instant::now() + Duration::from_secs(10);
     while std::time::Instant::now() < end {
-        let executors = iron_runtime::conductor::executor_stats();
+        let executors = iron_engine_runtime::conductor::executor_stats();
         let busy = [&executors.compute, &executors.io]
             .iter()
             .any(|e| e.queued > 0 || e.running > 0);

@@ -1,7 +1,7 @@
 //! A menu that does not fit the window may leave it as an OS popup
 //! window (opt-in `with_os_windows(true)`, when the host says it can). The
 //! widget side is headless here: the request queue of
-//! `iron_core::core::popup_window` stands in for the host.
+//! `iron_engine_core::core::popup_window` stands in for the host.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

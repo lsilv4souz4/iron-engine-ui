@@ -1,7 +1,7 @@
 //! Native host text input (Android hidden field path): the app focuses a text
 //! field, the IME observer hears about it, and injected committed or
 //! composed text lands in the focused field.
-use iron_core::core::accessibility::SemanticAction;
+use iron_engine_core::core::accessibility::SemanticAction;
 use iron_engine_ui::prelude::*;
 #[cfg(target_arch = "wasm32")]
 use iron_engine_ui::time::Instant;

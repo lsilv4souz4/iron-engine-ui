@@ -1,5 +1,5 @@
 //! Widget identity (the core re-exports it as
-//! `iron_core::core::widget::{keyed, WidgetId}`).
+//! `iron_engine_core::core::widget::{keyed, WidgetId}`).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 

@@ -1,5 +1,5 @@
 //! Probe tests for the engine UI and docking APIs.
-use iron_core::docking::{NodeIndex, PanelId, SplitAxis, WorkspaceModel};
+use iron_engine_core::docking::{NodeIndex, PanelId, SplitAxis, WorkspaceModel};
 use iron_engine_ui::core::widget::Widget;
 use iron_engine_ui::css::CssContext;
 use iron_engine_ui::docking::{DockSplitView, DockTabGroup, DockWorkspaceView, PanelRegistry};

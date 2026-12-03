@@ -22,7 +22,7 @@ fn a_suspend_without_resumed_recovers_once_the_app_and_scene_are_active() {
 
     // winit Suspended, as in the device trail; no Resumed follows.
     app.suspend_native_windows();
-    app.note_phase(iron_runtime::guardian::AppPhase::Suspending);
+    app.note_phase(iron_engine_runtime::guardian::AppPhase::Suspending);
     app.redraw_invalidated = false;
 
     // Not enough to resume: no native data, a banner (runningForeground for
@@ -51,7 +51,7 @@ fn a_suspend_without_resumed_recovers_once_the_app_and_scene_are_active() {
     assert!(!app.native_lifecycle().is_suspended());
     assert_eq!(
         app.lifecycle_phase,
-        Some(iron_runtime::guardian::AppPhase::Foreground)
+        Some(iron_engine_runtime::guardian::AppPhase::Foreground)
     );
     assert!(
         app.redraw_invalidated,
@@ -60,8 +60,8 @@ fn a_suspend_without_resumed_recovers_once_the_app_and_scene_are_active() {
     assert_eq!(
         *phases.borrow(),
         vec![
-            iron_runtime::guardian::AppPhase::Suspending,
-            iron_runtime::guardian::AppPhase::Foreground
+            iron_engine_runtime::guardian::AppPhase::Suspending,
+            iron_engine_runtime::guardian::AppPhase::Foreground
         ],
         "the app's lifecycle observer hears the return once"
     );

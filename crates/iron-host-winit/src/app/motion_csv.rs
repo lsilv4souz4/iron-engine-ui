@@ -1,5 +1,5 @@
 //! `IRON_MOTION_CSV=<file>`: records the trace of the animation motion
-//! ([`iron_core::core::motion_trace`]) of the main window, one line per spring
+//! ([`iron_engine_core::core::motion_trace`]) of the main window, one line per spring
 //! step, to analyze the pace of the motion outside the app.
 //!
 //! Columns: `frame,ms,interval_ms,dt_ms,track,value,target,velocity,settled`
@@ -27,7 +27,7 @@ impl MotionCsv {
             "frame,ms,interval_ms,dt_ms,track,value,target,velocity,settled"
         )
         .ok()?;
-        iron_core::core::motion_trace::set_enabled(true);
+        iron_engine_core::core::motion_trace::set_enabled(true);
         Some(Self {
             out,
             start: Instant::now(),
@@ -38,7 +38,7 @@ impl MotionCsv {
 
     /// Records the steps of the tick that just ran.
     pub(super) fn frame(&mut self) {
-        let samples = iron_core::core::motion_trace::take();
+        let samples = iron_engine_core::core::motion_trace::take();
         let now = Instant::now();
         let interval = self
             .last

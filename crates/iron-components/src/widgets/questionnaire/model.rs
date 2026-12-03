@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use iron_core::locale::{fill, UiStrings};
+use iron_engine_core::locale::{fill, UiStrings};
 
 /// Kind of a question, and the input the questionnaire mounts for it.
 #[derive(Debug, Clone, PartialEq)]

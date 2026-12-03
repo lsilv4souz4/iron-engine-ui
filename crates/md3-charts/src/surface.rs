@@ -22,12 +22,12 @@ use std::sync::Arc;
 
 use md3_design::ThemeManager;
 
-use iron_core::core::conductor::{spawn_with_token, Reply, TaskScope, Traits};
+use iron_engine_core::core::conductor::{spawn_with_token, Reply, TaskScope, Traits};
 
-use iron_core::layout::LayoutRect;
-use iron_core::scene::canvas::{Canvas2D, CanvasStats};
-use iron_core::scene::paint::PaintCommand;
-use iron_core::scene::{CanvasBackend, TextureHandle, VectorHandle};
+use iron_engine_core::layout::LayoutRect;
+use iron_engine_core::scene::canvas::{Canvas2D, CanvasStats};
+use iron_engine_core::scene::paint::PaintCommand;
+use iron_engine_core::scene::{CanvasBackend, TextureHandle, VectorHandle};
 
 use crate::chart::RasterInfo;
 
@@ -41,7 +41,7 @@ pub(crate) fn raster_scale(plot: LayoutRect) -> f32 {
     let area = (plot.width * plot.height).max(1.0);
     let max = (MAX_RASTER_PIXELS / area).sqrt();
     crate::chart::RASTER_SCALE
-        .max(iron_core::css::values::frame_scale_factor())
+        .max(iron_engine_core::css::values::frame_scale_factor())
         .min(max)
         .max(0.25)
 }
@@ -264,7 +264,7 @@ impl WakeCell {
         if let Some(wake) = &self.0 {
             return Some(Arc::clone(wake));
         }
-        let main = iron_core::core::conductor::current_main_handle()?;
+        let main = iron_engine_core::core::conductor::current_main_handle()?;
         Some(Arc::new(move || {
             let _ = main.post(|ctx| ctx.request_redraw());
         }))
@@ -461,7 +461,7 @@ impl SurfaceSlot {
             Traits::compute().user_visible(),
             scope.token(),
             move || {
-                let start = iron_core::time::Instant::now();
+                let start = iron_engine_core::time::Instant::now();
                 let mut canvas = Canvas2D::new(width, height, scale);
                 let value = draw(&mut canvas);
                 Drawn {
@@ -584,7 +584,7 @@ impl SurfaceSlot {
                 return self.cached(backend);
             }
         }
-        let start = iron_core::time::Instant::now();
+        let start = iron_engine_core::time::Instant::now();
         // The same drawing, rasterized (CPU) or recorded (GPU).
         let done = self.render(backend, width, height, scale, in_place)?;
         *kept = key;

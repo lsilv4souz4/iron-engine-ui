@@ -4,10 +4,10 @@
 
 use super::{BackGesture, FileInput, McpHost, McpServer, PointerButton, PointerInput, TouchPhase};
 use crate::json::Json;
-use iron_core::core::accessibility::SemanticAction;
-use iron_core::core::keyboard::KeyCode;
-use iron_core::core::user_input::{UserInput, UserTouch};
-use iron_core::core::widget::WidgetId;
+use iron_engine_core::core::accessibility::SemanticAction;
+use iron_engine_core::core::keyboard::KeyCode;
+use iron_engine_core::core::user_input::{UserInput, UserTouch};
+use iron_engine_core::core::widget::WidgetId;
 
 /// Steps a recording keeps (the rest is dropped and reported).
 pub(super) const MAX_RECORDED: usize = 500;
@@ -42,7 +42,7 @@ struct Down {
     target: Json,
     moved: bool,
     /// When the button or finger went down (a long press keeps its length).
-    at: iron_core::time::Instant,
+    at: iron_engine_core::time::Instant,
 }
 
 /// A press held this long without moving is replayed as a long press.
@@ -235,7 +235,7 @@ impl McpServer {
                     y: *y,
                     target: target.unwrap_or(Json::Null),
                     moved: false,
-                    at: iron_core::time::Instant::now(),
+                    at: iron_engine_core::time::Instant::now(),
                 });
             }
             UserInput::PointerButton {
@@ -389,7 +389,7 @@ impl McpServer {
         let Some(tree) = &self.tree else {
             return at;
         };
-        let snapshot = iron_core::inspector::Snapshot::capture(tree);
+        let snapshot = iron_engine_core::inspector::Snapshot::capture(tree);
         let Some(node) = snapshot.pick(x, y) else {
             return at;
         };
@@ -825,7 +825,7 @@ fn read_faults(args: &Json) -> Result<String, String> {
     let none = faults.as_array().is_none_or(<[Json]>::is_empty);
     let expect_none = args.get("expect_none").and_then(Json::as_bool) == Some(true);
     if args.get("clear").and_then(Json::as_bool) == Some(true) {
-        iron_runtime::observe::clear_faults();
+        iron_engine_runtime::observe::clear_faults();
     }
     let text = Json::object([("faults", faults)]).to_text();
     if expect_none && !none {
@@ -838,7 +838,7 @@ fn read_faults(args: &Json) -> Result<String, String> {
 /// The faults as JSON, for `read_logs`.
 pub(super) fn faults_json() -> Json {
     Json::Array(
-        iron_runtime::observe::faults()
+        iron_engine_runtime::observe::faults()
             .into_iter()
             .map(|f| {
                 Json::object([
@@ -922,7 +922,7 @@ fn record_touch(rec: &mut Recording, phase: UserTouch, x: f32, y: f32, target: O
                 y,
                 target: target.unwrap_or(Json::Null),
                 moved: false,
-                at: iron_core::time::Instant::now(),
+                at: iron_engine_core::time::Instant::now(),
             });
         }
         UserTouch::Move => {
@@ -1143,7 +1143,7 @@ impl McpServer {
 impl McpServer {
     /// `read_notices`: what the app tells the user right now.
     pub(super) fn read_notices(&self) -> Result<String, String> {
-        use iron_core::core::accessibility::AccessibleLive;
+        use iron_engine_core::core::accessibility::AccessibleLive;
         let tree = self.tree.as_ref().ok_or("no frame yet")?;
         let notices: Vec<Json> =
             super::tree_order(tree)

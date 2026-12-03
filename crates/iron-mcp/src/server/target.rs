@@ -2,7 +2,7 @@
 //!
 //! Two ways to point at a node reach the same tree:
 //!
-//! - `selector`: text in the grammar of [`iron_core::core::selector`];
+//! - `selector`: text in the grammar of [`iron_engine_core::core::selector`];
 //! - the older fields `role`, `label` and `label_exact`, turned into selectors
 //!   by [`legacy_selectors`] so there is one label match in the workspace
 //!   ([`NameMatch`]). Two things have no form in the grammar and keep their own
@@ -14,8 +14,8 @@
 //! that reads it next: what happened, and what to do.
 
 use super::*;
-use iron_core::core::accessibility::AccessibilityRole;
-use iron_core::core::selector::{NameMatch, Segment, Selector};
+use iron_engine_core::core::accessibility::AccessibilityRole;
+use iron_engine_core::core::selector::{NameMatch, Segment, Selector};
 
 /// Older fields that name a node; they cannot be mixed with `selector`.
 const OLD_FIELDS: [&str; 5] = ["id", "tag", "label", "label_exact", "role"];

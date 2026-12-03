@@ -40,7 +40,7 @@ pub trait PaletteSource {
 
 impl PaletteSource for CommandRegistry {
     fn query(&self, text: &str, out: &mut Vec<PaletteItem>) {
-        self.query_with(text, iron_core::core::keyboard::key_platform(), out);
+        self.query_with(text, iron_engine_core::core::keyboard::key_platform(), out);
     }
     fn run(&self, item: &PaletteItem) -> bool {
         CommandRegistry::run(self, &item.id)

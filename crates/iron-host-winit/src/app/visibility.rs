@@ -14,8 +14,8 @@ impl WinitApp {
 
     /// Reports `phase` to the guardian (memory) and, when it changed, to the
     /// lifecycle observer.
-    pub(super) fn note_phase(&mut self, phase: iron_runtime::guardian::AppPhase) {
-        iron_runtime::guardian::app_phase(phase);
+    pub(super) fn note_phase(&mut self, phase: iron_engine_runtime::guardian::AppPhase) {
+        iron_engine_runtime::guardian::app_phase(phase);
         if self.lifecycle_phase.replace(phase) != Some(phase) {
             if let Some(observer) = &mut self.lifecycle_observer {
                 observer(phase);
@@ -47,7 +47,7 @@ impl WinitApp {
                 self.save_state_in_background();
                 self.touch_router.clear();
                 // Minimized or hidden: the app is in the background.
-                self.note_phase(iron_runtime::guardian::AppPhase::Background);
+                self.note_phase(iron_engine_runtime::guardian::AppPhase::Background);
                 park_ordered(&mut self.ordered_renderer, self.device.as_ref());
                 self.ctrl_pressed = false;
                 self.shift_pressed = false;
@@ -60,7 +60,7 @@ impl WinitApp {
                 self.box_map.clear();
             }
             if !active && self.lifecycle.is_active() {
-                self.note_phase(iron_runtime::guardian::AppPhase::Foreground);
+                self.note_phase(iron_engine_runtime::guardian::AppPhase::Foreground);
             }
             restored |= (!active || resized) && self.lifecycle.is_active();
         }

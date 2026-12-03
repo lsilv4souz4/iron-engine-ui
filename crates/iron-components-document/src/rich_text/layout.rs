@@ -8,9 +8,9 @@
 
 use super::paint::{alert_header_height, ALERT_BORDER, ALERT_HEADER_GAP, ALERT_PAD_X, ALERT_PAD_Y};
 use super::{Block, BlockKind, RichPos, RichText};
-use iron_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
-use iron_core::layout::engine::LayoutRect;
-use iron_core::text::layout::{
+use iron_engine_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
+use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::text::layout::{
     is_clean_start, wrap_line_ranges_in_pieces, wrap_line_ranges_weighted, CaretAffinity,
     TextLayout,
 };
@@ -1087,7 +1087,7 @@ mod tests {
         assert!(!clean_start(text, at("fi"), 16, 400), "inside the ligature");
         assert!(clean_start(text, at("AV"), 16, 400), "kerned pair");
         assert!(
-            !iron_core::text::layout::is_clean_cut(text, at("AV"), 16, 400),
+            !iron_engine_core::text::layout::is_clean_cut(text, at("AV"), 16, 400),
             "both sides"
         );
         assert!(clean_start(text, at("xy"), 16, 400));

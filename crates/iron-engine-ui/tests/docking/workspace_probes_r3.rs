@@ -1,5 +1,5 @@
 //! Probe tests for workspace snapshots.
-use iron_core::docking::{NodeIndex, PanelId, WorkspaceModel, WorkspaceSnapshot};
+use iron_engine_core::docking::{NodeIndex, PanelId, WorkspaceModel, WorkspaceSnapshot};
 use iron_engine_ui::docking::{DockTabGroup, DockWorkspaceView, PanelRegistry};
 use iron_engine_ui::widgets::{Md3InternalWindow, Md3Surface};
 
@@ -258,7 +258,7 @@ fn native_undock_preserves_siblings_and_rolls_back_or_redocks_same_instance(
 
 #[test]
 fn empty_floating_windows_with_same_title_and_allocator_exhaustion() {
-    use iron_core::docking::InvariantError;
+    use iron_engine_core::docking::InvariantError;
 
     let mut view = DockWorkspaceView::new(WorkspaceModel::new(), PanelRegistry::new())
         .with_floating_window(Md3InternalWindow::new("Editor", 0.0, 0.0, 300.0, 200.0))

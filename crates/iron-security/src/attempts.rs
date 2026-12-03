@@ -143,7 +143,7 @@ pub(crate) fn audit_label(normalized: &str) -> String {
 
 /// Equality that takes the same time whatever the first differing byte.
 /// Different lengths answer at once (the length is not hidden). Same rule as
-/// `iron_runtime::conductor::distributed::auth::constant_time_eq`, kept here
+/// `iron_engine_runtime::conductor::distributed::auth::constant_time_eq`, kept here
 /// because that module needs the `distributed` feature.
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
@@ -463,8 +463,11 @@ impl AttemptBinding {
     }
 
     /// Message for `state` in the UI language (`None` when there is nothing to say).
-    pub fn message(state: AttemptState, strings: &iron_core::locale::UiStrings) -> Option<String> {
-        use iron_core::locale::fill;
+    pub fn message(
+        state: AttemptState,
+        strings: &iron_engine_core::locale::UiStrings,
+    ) -> Option<String> {
+        use iron_engine_core::locale::fill;
         match state {
             AttemptState::Idle | AttemptState::Accepted => None,
             AttemptState::Rejected { attempts_left } => Some(fill(
@@ -496,7 +499,7 @@ mod tests {
         assert!(matches!(b.submit("1234"), AttemptState::Locked(_)));
         clock.advance(Duration::from_secs(1));
         assert_eq!(b.submit("1234"), AttemptState::Accepted);
-        let pt = iron_core::locale::UiStrings::of(iron_core::locale::Locale::PtBr);
+        let pt = iron_engine_core::locale::UiStrings::of(iron_engine_core::locale::Locale::PtBr);
         assert!(
             AttemptBinding::message(AttemptState::Rejected { attempts_left: 2 }, pt)
                 .is_some_and(|m| m.contains('2'))

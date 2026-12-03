@@ -1,7 +1,7 @@
 //! Structure of `Md3TimePicker`, selection callback, debug output, equality and default.
 
 use super::*;
-use iron_core::core::dirty::Retained;
+use iron_engine_core::core::dirty::Retained;
 
 /// Time selection callback: `(hours, minutes, is PM)`.
 pub type TimeSelectedCallback = Arc<dyn Fn(u32, u32, bool)>;
@@ -15,7 +15,7 @@ pub type TimeSelectedCallback = Arc<dyn Fn(u32, u32, bool)>;
 #[derive(Clone)]
 pub struct Md3TimePicker {
     /// The widest the picker gets.
-    pub(super) max_width: iron_core::css::MaxWidth,
+    pub(super) max_width: iron_engine_core::css::MaxWidth,
     pub(super) metrics: UiMetrics,
     /// Whether the picker has focus.
     pub is_focused: bool,

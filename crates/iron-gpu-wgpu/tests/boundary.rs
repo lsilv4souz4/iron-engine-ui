@@ -1,5 +1,5 @@
 //! Boundary guard: the wgpu renderer sits below the window host and the
-//! widgets. It may depend on `iron-core`, `md3-design`, the platform
+//! widgets. It may depend on `iron-engine-core`, `md3-design`, the platform
 //! contracts and `wgpu`, never on `winit`, accessibility adapters, the widget
 //! crate, the host or the facade.
 

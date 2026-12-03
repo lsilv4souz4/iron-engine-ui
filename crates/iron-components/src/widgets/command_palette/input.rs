@@ -38,14 +38,14 @@ impl Widget for PaletteInput {
     // One delegation for every method the input does not write (it
     // is the field's node: id, layout, marks, paint and focus are the
     // field's). Before, a hand-written list forwarded only some of them.
-    iron_core::delegate_widget! {
+    iron_engine_core::delegate_widget! {
         field;
         fn tick_idle(&self) -> bool {
             self.field.tick_idle()
         }
 
         fn tick(&mut self, dt: f32) -> bool {
-            iron_core::core::widget::tick_child(&mut self.field, dt)
+            iron_engine_core::core::widget::tick_child(&mut self.field, dt)
         }
 
         fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {

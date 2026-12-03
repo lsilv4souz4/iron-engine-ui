@@ -84,7 +84,7 @@ impl Md3PanelMenu {
 }
 
 impl Widget for Md3PanelMenu {
-    iron_core::delegate_widget! {
+    iron_engine_core::delegate_widget! {
         inner;
         fn retained_layout(&self) -> bool {
             self.inner.retained_layout()

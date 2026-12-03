@@ -55,21 +55,21 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
 use md3_design::motion::SpringPreset;
 
 use crate::prelude::*;
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, DirtyFlags, Retained};
-use iron_core::core::interaction::{KeyboardFocusScope, WidgetHitBox};
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::prop::Watch;
-use iron_core::core::subtree::SubtreeLayout;
-use iron_core::core::{graph::Signal, reactive::WidgetWakeBinding};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::LayoutEngine;
-use iron_core::locale::{Locale, UiStrings};
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_engine_core::core::interaction::{KeyboardFocusScope, WidgetHitBox};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::prop::Watch;
+use iron_engine_core::core::subtree::SubtreeLayout;
+use iron_engine_core::core::{graph::Signal, reactive::WidgetWakeBinding};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::LayoutEngine;
+use iron_engine_core::locale::{Locale, UiStrings};
 
 /// Panel title: the explicit one (`with_title`) or the locale default.
 fn sheet_title<'a>(side: bool, title: &'a Option<String>, s: &'static UiStrings) -> &'a str {
@@ -214,7 +214,7 @@ struct SheetCore {
     partial_height: Option<f32>,
     side_width: Option<f32>,
     /// A limit of the app, over the one of the theme.
-    max_width: Option<iron_core::css::MaxWidth>,
+    max_width: Option<iron_engine_core::css::MaxWidth>,
     /// Text direction of the last layout. In RTL the side sheet is
     /// anchored to the left edge and the close buttons sit on the left.
     rtl: bool,
@@ -253,7 +253,7 @@ struct SheetCore {
     /// `false` keeps the current state (unsaved changes, for instance).
     confirm: Option<Rc<dyn Fn(SheetState) -> bool>>,
     /// Open order among modals: the last opened is on top.
-    stamp: iron_core::core::modal_order::ModalStamp,
+    stamp: iron_engine_core::core::modal_order::ModalStamp,
     /// Predictive Back progress (0 to 1): the panel shrinks toward its edge.
     back: f32,
     /// Glass on the navigation layer (bottom sheet), read from the layout
@@ -337,9 +337,9 @@ macro_rules! delegate_sheet_widget {
             }
             fn cursor_at(
                 &self,
-                point: ::iron_core::core::coords::LogicalPoint,
-                rect: ::iron_core::layout::engine::LayoutRect,
-            ) -> Option<::iron_core::core::cursor::CursorIcon> {
+                point: ::iron_engine_core::core::coords::LogicalPoint,
+                rect: ::iron_engine_core::layout::engine::LayoutRect,
+            ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
                 self.core.cursor_at(point, rect)
             }
             fn active_capture_widget(&self) -> Option<WidgetId> {
@@ -411,7 +411,7 @@ macro_rules! delegate_sheet_widget {
                 p: &[GpuPrimitiveInstance],
                 x: &[TextDrawCommand],
                 overlay: bool,
-                out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+                out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
             ) {
                 self.core.ordered_paint(r, c, t, p, x, overlay, out)
             }
@@ -473,11 +473,14 @@ macro_rules! delegate_sheet_widget {
                 self.core.set_wakeup_notifier(wakeup)
             }
             fn tick(&mut self, dt: f32) -> bool {
-                iron_core::core::widget::tick_child(&mut self.core, dt)
+                iron_engine_core::core::widget::tick_child(&mut self.core, dt)
             }
             fn collect_layout_diagnostics(
                 &self,
-                out: &mut Vec<(WidgetId, iron_core::layout::engine::LayoutStabilization)>,
+                out: &mut Vec<(
+                    WidgetId,
+                    iron_engine_core::layout::engine::LayoutStabilization,
+                )>,
             ) {
                 self.core.collect_layout_diagnostics(out)
             }

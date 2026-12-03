@@ -22,7 +22,9 @@ impl Md3CommandPalette {
         with_widget(&mut self.modal, input, &mut |w| {
             if let Some(input) = w.as_any_mut().downcast_mut::<PaletteInput>() {
                 input.field.set_value(owned.clone());
-                input.field.set_cursor_pos(iron_core::text::grapheme_count(&owned));
+                input
+                    .field
+                    .set_cursor_pos(iron_engine_core::text::grapheme_count(&owned));
                 input.field.set_selection_anchor(None);
             }
         });

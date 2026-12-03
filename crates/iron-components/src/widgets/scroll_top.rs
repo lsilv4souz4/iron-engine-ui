@@ -12,16 +12,16 @@
 //! The back-to-top request is applied on the view's next measure, which with
 //! scrolling is never "clean" for the retained layout, so the click triggers the
 //! next measure.
-use iron_core::core::dirty::{Dirty, RetainedContainer};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::DomEvent;
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::scene::transform::Affine2;
+use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::DomEvent;
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::scene::transform::Affine2;
 use md3_design::motion::{SpringPreset, SpringSolver};
 
 use crate::widgets::actions::Md3Fab;
@@ -122,7 +122,7 @@ impl Md3ScrollToTop {
 }
 
 impl Widget for Md3ScrollToTop {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -154,7 +154,11 @@ impl Widget for Md3ScrollToTop {
 
     /// Hidden and still, the button takes no space (0×0 node, no
     /// child in layout or paint); while it appears or disappears, it measures the FAB.
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         // The FAB label follows the locale; the child is rewritten only when the text changes.
         let strings = ctx.strings();
         if self.strings.back_to_top != strings.back_to_top {
@@ -260,7 +264,7 @@ impl Widget for Md3ScrollToTop {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
         if !self.is_shown() {
             return None;
         }
@@ -290,7 +294,7 @@ impl Widget for Md3ScrollToTop {
         if self.is_collapsed() != self.laid_collapsed {
             self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
         }
-        let child = iron_core::core::dirty::tick_children(&mut self.content, dt);
+        let child = iron_engine_core::core::dirty::tick_children(&mut self.content, dt);
         moving || child
     }
 }

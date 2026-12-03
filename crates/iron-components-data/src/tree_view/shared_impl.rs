@@ -41,7 +41,7 @@ impl TreeShared {
                 return cached.output.clone();
             }
         }
-        let start = iron_core::time::Instant::now();
+        let start = iron_engine_core::time::Instant::now();
         let input = ids.clone();
         let mut keyed: Vec<(CellValue, NodeId)> = ids
             .into_iter()

@@ -10,9 +10,9 @@
 extern crate iron_wasm_test;
 
 use iron_components::security::SecurityProfile;
-use iron_core::core::accessibility::{AccessibilityRole, AccessibilityTree, AccessibleNode};
-use iron_core::core::widget::WidgetId;
-use iron_core::layout::engine::LayoutRect;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibilityTree, AccessibleNode};
+use iron_engine_core::core::widget::WidgetId;
+use iron_engine_core::layout::engine::LayoutRect;
 use iron_mcp::json::Json;
 use iron_mcp::{AppHooks, LifecycleEvent, McpConfig, McpError, McpHost, McpServer, SystemChange};
 use std::cell::RefCell;
@@ -51,7 +51,10 @@ struct FakeHost {
 }
 
 impl McpHost for FakeHost {
-    fn dispatch_action(&mut self, _: &iron_core::core::accessibility::SemanticAction) -> bool {
+    fn dispatch_action(
+        &mut self,
+        _: &iron_engine_core::core::accessibility::SemanticAction,
+    ) -> bool {
         true
     }
     fn inject_key(&mut self, _: u32, _: bool) -> bool {
@@ -123,7 +126,7 @@ impl McpHost for FakeHost {
     fn secondary_action(
         &mut self,
         window: u64,
-        action: &iron_core::core::accessibility::SemanticAction,
+        action: &iron_engine_core::core::accessibility::SemanticAction,
     ) -> bool {
         self.secondary_actions.push(format!("{window} {action:?}"));
         true
@@ -296,10 +299,10 @@ fn the_clock_freezes_advances_with_animations_and_resumes() -> Result<(), McpErr
     let mut c = Client::new()?;
     let (r, _) = c.call("clock", args(&[("action", Json::str("freeze"))]));
     assert!(!is_error(&r), "{}", text(&r));
-    assert!(iron_runtime::conductor::time_frozen());
-    let before = iron_core::time::Instant::now();
+    assert!(iron_engine_runtime::conductor::time_frozen());
+    let before = iron_engine_core::time::Instant::now();
     std::thread::sleep(Duration::from_millis(20));
-    assert_eq!(iron_core::time::Instant::now(), before, "frozen");
+    assert_eq!(iron_engine_core::time::Instant::now(), before, "frozen");
     // 500 ms = 30 frames of animation; the answer waits for them.
     let (r, frames) = c.call(
         "clock",
@@ -312,14 +315,14 @@ fn the_clock_freezes_advances_with_animations_and_resumes() -> Result<(), McpErr
     assert!(frames >= 30, "{frames}");
     assert_eq!(c.host.log, ["advance 500ms"]);
     assert_eq!(
-        iron_core::time::Instant::now(),
+        iron_engine_core::time::Instant::now(),
         before + Duration::from_millis(500)
     );
     let (r, _) = c.call("clock", args(&[("action", Json::str("status"))]));
     assert!(text(&r).contains("frozen"), "{}", text(&r));
     let (r, _) = c.call("clock", args(&[("action", Json::str("resume"))]));
     assert!(!is_error(&r));
-    assert!(!iron_runtime::conductor::time_frozen());
+    assert!(!iron_engine_runtime::conductor::time_frozen());
     let (r, _) = c.call(
         "clock",
         args(&[("action", Json::str("advance")), ("ms", Json::Number(-1.0))]),
@@ -451,11 +454,11 @@ fn dialog_answers_queue_for_the_next_native_dialogs() -> Result<(), McpError> {
 #[test]
 fn a_long_press_is_recorded_with_its_duration() -> Result<(), McpError> {
     let _clock = clock_lock();
-    use iron_core::core::user_input::{UserInput, UserTouch};
+    use iron_engine_core::core::user_input::{UserInput, UserTouch};
     let mut c = Client::new()?;
     let (r, _) = c.call("record", args(&[("action", Json::str("start"))]));
     assert!(!is_error(&r), "{}", text(&r));
-    iron_runtime::conductor::freeze_time();
+    iron_engine_runtime::conductor::freeze_time();
     let touch = |phase| UserInput::Touch {
         finger: 1,
         phase,
@@ -463,11 +466,11 @@ fn a_long_press_is_recorded_with_its_duration() -> Result<(), McpError> {
         y: 60.0,
     };
     c.server.record_user_input(&touch(UserTouch::Down));
-    iron_runtime::conductor::advance_time(Duration::from_millis(800));
+    iron_engine_runtime::conductor::advance_time(Duration::from_millis(800));
     c.server.record_user_input(&touch(UserTouch::Up));
     // A short tap stays a tap.
     c.server.record_user_input(&touch(UserTouch::Down));
-    iron_runtime::conductor::advance_time(Duration::from_millis(100));
+    iron_engine_runtime::conductor::advance_time(Duration::from_millis(100));
     c.server.record_user_input(&touch(UserTouch::Up));
     // A mouse button held down too.
     c.server.record_user_input(&UserInput::PointerButton {
@@ -476,14 +479,14 @@ fn a_long_press_is_recorded_with_its_duration() -> Result<(), McpError> {
         x: 10.0,
         y: 10.0,
     });
-    iron_runtime::conductor::advance_time(Duration::from_millis(600));
+    iron_engine_runtime::conductor::advance_time(Duration::from_millis(600));
     c.server.record_user_input(&UserInput::PointerButton {
         pressed: false,
         button: 0,
         x: 10.0,
         y: 10.0,
     });
-    iron_runtime::conductor::resume_time();
+    iron_engine_runtime::conductor::resume_time();
     let (r, _) = c.call("record", args(&[("action", Json::str("stop"))]));
     let out = Json::parse(&text(&r)).unwrap_or(Json::Null);
     let steps: Vec<String> = out

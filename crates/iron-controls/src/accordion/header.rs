@@ -107,7 +107,7 @@ impl ExpansionHeader {
     /// Width of the legend patch of a fieldset (text plus 4 dp each side).
     pub(super) fn legend_width(&self) -> f32 {
         let style = self.metrics.type_style(self.look.title_role());
-        iron_core::text::layout::TextLayout::shape_styled(&self.title, &style)
+        iron_engine_core::text::layout::TextLayout::shape_styled(&self.title, &style)
             .width
             .ceil()
             + 8.0

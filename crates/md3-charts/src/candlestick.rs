@@ -3,10 +3,10 @@
 //! aggregated (first open, highest high, lowest low, last
 //! close), so 10,000 periods draw at most one candle per pixel.
 
-use iron_core::core::theme::ThemeManager;
-use iron_core::layout::engine::LayoutRect;
-use iron_core::locale::{fill, Locale, NumberFormat, UiStrings};
-use iron_core::scene::canvas::CanvasColor;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::locale::{fill, Locale, NumberFormat, UiStrings};
+use iron_engine_core::scene::canvas::CanvasColor;
 use md3_design::color::Argb;
 
 use crate::plot::{
@@ -240,7 +240,7 @@ impl PlotSpec for Candlestick {
 
     fn table(&self) -> DataTable {
         self.table_fmt(&NumberFormat::for_locale(
-            iron_core::locale::Locale::default(),
+            iron_engine_core::locale::Locale::default(),
         ))
     }
 

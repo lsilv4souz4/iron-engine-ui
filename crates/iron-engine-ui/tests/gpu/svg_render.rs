@@ -1,4 +1,4 @@
-//! A static SVG parsed by `iron_core::svg` and drawn by the GPU
+//! A static SVG parsed by `iron_engine_core::svg` and drawn by the GPU
 //! vector pipeline (`PaintCommand::Vector`) on a real wgpu device. The
 //! pixels are read back and checked at known spots (solid rect, circle,
 //! linear gradient, clip path, group opacity), and the bulk is compared
@@ -7,7 +7,7 @@
 #![allow(clippy::indexing_slicing)]
 
 use crate::support::gpu::{block_on, gpu_lock, pixel};
-use iron_core::svg::{parse_svg, SvgLimits};
+use iron_engine_core::svg::{parse_svg, SvgLimits};
 use iron_engine_ui::layout::LayoutRect;
 use iron_engine_ui::render::{Canvas2D, GpuMemoryTracker, OrderedFrame, OrderedRenderer};
 use std::time::Duration;

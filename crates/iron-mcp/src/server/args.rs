@@ -155,10 +155,12 @@ fn check(schema: &Json, value: &Json, path: &str, problems: &mut Vec<String>) {
                             Some(Json::Object(p)) => p.keys().map(String::as_str).collect(),
                             _ => Vec::new(),
                         };
-                        let hint =
-                            iron_core::text::suggest::did_you_mean(name, known.iter().copied())
-                                .map(|near| format!(" (did you mean \"{near}\"?)"))
-                                .unwrap_or_default();
+                        let hint = iron_engine_core::text::suggest::did_you_mean(
+                            name,
+                            known.iter().copied(),
+                        )
+                        .map(|near| format!(" (did you mean \"{near}\"?)"))
+                        .unwrap_or_default();
                         problems.push(format!("unknown field {child}{hint}"));
                     }
                     None => {}

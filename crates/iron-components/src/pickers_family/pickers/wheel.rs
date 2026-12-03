@@ -12,7 +12,7 @@
 use super::*;
 use iron_controls::widget_kit::expressive_support::baseline_offset;
 
-use iron_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::dirty::{Dirty, Retained};
 use md3_design::motion::{SpringPreset, SpringSolver};
 
 /// Item-change callback of a wheel: the chosen index.
@@ -82,7 +82,7 @@ pub struct Md3Wheel {
     cyclic: bool,
     label: String,
     /// The label's source when it is a signal or a computed value.
-    label_bind: Option<iron_core::core::prop::Bind<String>>,
+    label_bind: Option<iron_engine_core::core::prop::Bind<String>>,
     on_change: Option<WheelChangeCallback>,
     metrics: UiMetrics,
     spring: SpringSolver,
@@ -139,7 +139,10 @@ impl Md3Wheel {
 
     /// Accessible label of the wheel: a fixed text or a signal the wheel
     /// follows.
-    pub fn with_label(mut self, label: impl Into<iron_core::core::prop::Prop<String>>) -> Self {
+    pub fn with_label(
+        mut self,
+        label: impl Into<iron_engine_core::core::prop::Prop<String>>,
+    ) -> Self {
         let (label, bind) = label.into().into_parts();
         self.label = label;
         self.label_bind = bind.map(|b| b.marking(self.retained.handle(), Dirty::PAINT));
@@ -277,8 +280,8 @@ impl Md3Wheel {
             .collect()
     }
 
-    fn accessible_range(&self) -> iron_core::core::accessibility::AccessibleRange {
-        iron_core::core::accessibility::AccessibleRange::new(
+    fn accessible_range(&self) -> iron_engine_core::core::accessibility::AccessibleRange {
+        iron_engine_core::core::accessibility::AccessibleRange::new(
             self.selected as f64,
             0.0,
             self.len().saturating_sub(1) as f64,
@@ -286,8 +289,8 @@ impl Md3Wheel {
         .with_step(1.0)
     }
 
-    fn node_at(&self, rect: LayoutRect) -> iron_core::core::accessibility::AccessibleNode {
-        use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+    fn node_at(&self, rect: LayoutRect) -> iron_engine_core::core::accessibility::AccessibleNode {
+        use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
         AccessibleNode::new(self.id, AccessibilityRole::Slider, rect)
             .with_label(self.label.clone())
             .with_value(self.selected_text().unwrap_or_default().to_string())
@@ -536,8 +539,8 @@ impl Widget for Md3Wheel {
     fn is_focusable(&self) -> bool {
         true
     }
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Shape {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect,
             radii: [12.0; 4],
         }
@@ -545,7 +548,7 @@ impl Widget for Md3Wheel {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
         Some(self.node_at(rect))
     }
     fn active_capture_widget(&self) -> Option<WidgetId> {
@@ -558,7 +561,7 @@ impl Widget for Md3Wheel {
             self.jump_to(self.spring.target);
         }
     }
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -596,13 +599,13 @@ impl Widget for Md3Wheel {
         self.paint_text(rect, clip, theme, text_commands);
     }
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
-        iron_core::core::prop::Bind::wake(self.label_bind.as_ref(), &wake);
+        iron_engine_core::core::prop::Bind::wake(self.label_bind.as_ref(), &wake);
     }
     fn tick(&mut self, dt: f32) -> bool {
         if let Some(label) = self
             .label_bind
             .as_ref()
-            .and_then(iron_core::core::prop::Bind::take)
+            .and_then(iron_engine_core::core::prop::Bind::take)
         {
             self.label = label;
         }
@@ -705,7 +708,7 @@ impl WheelRow {
     fn virtual_nodes(
         &self,
         rect: LayoutRect,
-    ) -> Vec<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Vec<iron_engine_core::core::accessibility::AccessibleNode> {
         self.wheels
             .iter()
             .zip(self.col_rects(rect))
@@ -1044,8 +1047,8 @@ impl Widget for Md3DateWheel {
     fn is_focusable(&self) -> bool {
         true
     }
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Shape {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect,
             radii: [12.0; 4],
         }
@@ -1053,8 +1056,8 @@ impl Widget for Md3DateWheel {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
-        use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
+        use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
         Some(
             AccessibleNode::new(self.id, AccessibilityRole::Group, rect)
                 .with_label(self.calendar.picker_label.clone())
@@ -1066,7 +1069,7 @@ impl Widget for Md3DateWheel {
     fn virtual_accessibility_nodes(
         &self,
         rect: LayoutRect,
-    ) -> Vec<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Vec<iron_engine_core::core::accessibility::AccessibleNode> {
         self.row.virtual_nodes(rect)
     }
     fn active_capture_widget(&self) -> Option<WidgetId> {
@@ -1076,7 +1079,7 @@ impl Widget for Md3DateWheel {
         self.row.set_reduced_motion(reduced);
         self.retained.mark(Dirty::PAINT | Dirty::TEXT);
     }
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -1312,8 +1315,8 @@ impl Widget for Md3TimeWheel {
     fn is_focusable(&self) -> bool {
         true
     }
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Shape {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect,
             radii: [12.0; 4],
         }
@@ -1321,8 +1324,8 @@ impl Widget for Md3TimeWheel {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
-        use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
+        use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
         let value = if self.h24 {
             format!("{:02}:{:02}", self.hours_24, self.minutes)
         } else {
@@ -1344,7 +1347,7 @@ impl Widget for Md3TimeWheel {
     fn virtual_accessibility_nodes(
         &self,
         rect: LayoutRect,
-    ) -> Vec<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Vec<iron_engine_core::core::accessibility::AccessibleNode> {
         self.row.virtual_nodes(rect)
     }
     fn active_capture_widget(&self) -> Option<WidgetId> {
@@ -1354,7 +1357,7 @@ impl Widget for Md3TimeWheel {
         self.row.set_reduced_motion(reduced);
         self.retained.mark(Dirty::PAINT | Dirty::TEXT);
     }
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -1667,7 +1670,7 @@ mod tests {
 
     #[test]
     fn wheel_accessibility_is_a_slider_with_value_text() {
-        use iron_core::core::accessibility::AccessibilityRole;
+        use iron_engine_core::core::accessibility::AccessibilityRole;
         let mut w = Md3Wheel::new(vec!["a".into(), "b".into(), "c".into()]).with_label("Letter");
         w.set_selected(1);
         let node = w.accessibility_node(rect()).unwrap();

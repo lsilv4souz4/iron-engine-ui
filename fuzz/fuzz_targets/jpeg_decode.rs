@@ -2,7 +2,7 @@
 //! and never decode more pixels than the limits allow.
 #![no_main]
 
-use iron_core::image::{decode_jpeg, DecodeLimits};
+use iron_engine_core::image::{decode_jpeg, DecodeLimits};
 use libfuzzer_sys::fuzz_target;
 
 const LIMITS: DecodeLimits = DecodeLimits {

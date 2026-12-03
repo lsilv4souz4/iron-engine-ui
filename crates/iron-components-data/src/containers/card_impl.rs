@@ -26,7 +26,7 @@ impl Md3Card {
     /// elevation) — and applies the style's subtree effects (filters, blend
     /// mode, mask, opacity) to the card and its children. What the style
     /// leaves unset keeps the card's own look.
-    pub fn with_box_style(mut self, style: iron_core::scene::BoxStyle) -> Self {
+    pub fn with_box_style(mut self, style: iron_engine_core::scene::BoxStyle) -> Self {
         self.box_style = Some(Box::new(style));
         self
     }
@@ -115,8 +115,8 @@ impl Md3Card {
     /// Internal anatomy of the card as a column: [header_row, media_box, body_col, actions_row]
     pub fn flex_style(&self) -> FlexDivStyle {
         FlexDivStyle::col()
-            .with_width(iron_core::css::values::CssValue::Percent(100.0))
-            .with_height(iron_core::css::values::CssValue::Percent(100.0))
+            .with_width(iron_engine_core::css::values::CssValue::Percent(100.0))
+            .with_height(iron_engine_core::css::values::CssValue::Percent(100.0))
             .with_flex_grow(1.0)
             .with_padding_all(16.0)
             .with_gap(12.0)

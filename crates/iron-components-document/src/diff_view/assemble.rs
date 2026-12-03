@@ -212,7 +212,7 @@ impl Md3DiffView {
                 .with_width(CssValue::Percent(100.0))
                 .with_gap(4.0)
                 .with_padding_all(4.0)
-                .with_align_items(iron_core::layout::AlignItems::Center);
+                .with_align_items(iron_engine_core::layout::AlignItems::Center);
             bar.style.flex_shrink = 0.0;
             for button in self.toolbar_buttons(strings) {
                 bar.add_child_box(button);
@@ -286,7 +286,7 @@ impl Md3DiffView {
             if let Some(wake) = self.wake.clone() {
                 self.scope.renew();
                 let spawned = self.scope.spawn(
-                    iron_runtime::conductor::Traits::compute(),
+                    iron_engine_runtime::conductor::Traits::compute(),
                     move |token| compute_until(input, language, endings, || token.is_cancelled()),
                     move || wake(),
                 );

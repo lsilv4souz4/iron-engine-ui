@@ -1,5 +1,5 @@
 //! Probe tests for the workspace model.
-use iron_core::docking::{PanelId, WorkspaceModel};
+use iron_engine_core::docking::{PanelId, WorkspaceModel};
 use iron_engine_ui::core::coords::LogicalPoint;
 use iron_engine_ui::core::widget::Widget;
 use iron_engine_ui::docking::{DockWorkspaceView, PanelMetadata, PanelRegistry};

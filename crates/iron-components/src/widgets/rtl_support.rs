@@ -7,7 +7,7 @@
 //! rectangles, so they cannot disagree. In LTR every function returns its
 //! input unchanged (no arithmetic at all), so LTR stays pixel-identical.
 
-use iron_core::layout::engine::LayoutRect;
+use iron_engine_core::layout::engine::LayoutRect;
 
 /// `r` reflected across the vertical axis of `container` when `rtl`:
 /// the distance from the container's left edge becomes the distance from

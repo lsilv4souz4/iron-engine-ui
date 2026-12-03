@@ -18,23 +18,23 @@
 //! `aria-hidden` in the model); a descendant with its own layer above the
 //! child's (a pop-up the content opened) is not covered.
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 use std::collections::HashMap;
 
-use iron_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
-use iron_core::core::interaction::WidgetHitBox;
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::CssContext;
-use iron_core::js::events::DomEvent;
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
+use iron_engine_core::core::interaction::WidgetHitBox;
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::js::events::DomEvent;
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::expressive_support::{label_command, shape};
 use super::loading_indicator::{Md3LoadingIndicator, LOADING_CONTAINER_DP};
@@ -52,9 +52,9 @@ const SCRIM_ALPHA: u8 = 0x66;
 #[derive(Debug)]
 pub struct Md3BlockUi {
     /// The widest the card gets.
-    max_width: iron_core::css::MaxWidth,
+    max_width: iron_engine_core::css::MaxWidth,
     /// The motion policy last taken from the layout engine.
-    motion_seen: iron_core::core::animation::MotionPolicySeen,
+    motion_seen: iron_engine_core::core::animation::MotionPolicySeen,
     /// Widget identifier.
     pub id: WidgetId,
     children: Vec<Box<dyn Widget>>,
@@ -73,7 +73,7 @@ impl Md3BlockUi {
     /// Wraps `child`; unblocked by default, with an indicator.
     pub fn new(child: impl Widget + 'static) -> Self {
         Self {
-            max_width: iron_core::css::MaxWidth::dp(CARD_MAX_WIDTH),
+            max_width: iron_engine_core::css::MaxWidth::dp(CARD_MAX_WIDTH),
             motion_seen: Default::default(),
             id: WidgetId::next(),
             children: vec![Box::new(child)],
@@ -332,7 +332,7 @@ impl Widget for Md3BlockUi {
 
     fn tick(&mut self, dt: f32) -> bool {
         if !self.is_blocked() {
-            return iron_core::core::dirty::tick_children(&mut self.children, dt);
+            return iron_engine_core::core::dirty::tick_children(&mut self.children, dt);
         }
         self.indicator && self.spinner.tick(dt)
     }

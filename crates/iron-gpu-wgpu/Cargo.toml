@@ -6,13 +6,13 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 readme = "README.md"
-description = "wgpu renderer of Iron Engine UI: primitive and text pipelines, material composer, ordered renderer, damage, upload ring and GPU memory budget; depends on iron-core, not on winit or the widgets"
+description = "wgpu renderer of Iron Engine UI: primitive and text pipelines, material composer, ordered renderer, damage, upload ring and GPU memory budget; depends on iron-engine-core, not on winit or the widgets"
 
 [lints]
 workspace = true
 
 [dependencies]
-iron-core = { version = "0.1.0", path = "../iron-core", features = ["gpu-pod"] }
+iron-engine-core = { version = "0.1.0", path = "../iron-engine-core", features = ["gpu-pod"] }
 md3-design = { version = "0.1.0", path = "../md3-design" }
 iron-platform = { version = "0.1.0", path = "../iron-platform" }
 iron-platform-detect = { version = "0.1.0", path = "../iron-platform-detect" }
@@ -21,7 +21,7 @@ wgpu = "30.0.1"
 bytemuck = { version = "1.25.2", features = ["derive"] }
 
 [dev-dependencies]
-iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
 iron-gpu-cache = { version = "0.1.0", path = "../iron-gpu-cache" }
 
 # Wasm tests (tools/test-wasm.sh): the unit tests run on Node through

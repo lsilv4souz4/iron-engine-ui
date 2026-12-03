@@ -27,17 +27,17 @@ use md3_design::tokens::Elevation;
 use std::sync::Arc;
 use std::time::Duration;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::anchored::Anchored;
-use iron_core::core::conductor::{current_main_handle, Clock, TaskHandle};
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::values::CssContext;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::anchored::Anchored;
+use iron_engine_core::core::conductor::{current_main_handle, Clock, TaskHandle};
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::expressive_support::{
     key_code, shape, styled_text_width, with_opacity, ExpressiveSpring, KEY_ESCAPE,
@@ -116,7 +116,7 @@ struct PendingShow {
 /// Wraps an anchor widget with a delayed tooltip.
 pub struct Md3TooltipBox {
     /// A limit of the app, over the one of the kind of content.
-    max_width: Option<iron_core::css::MaxWidth>,
+    max_width: Option<iron_engine_core::css::MaxWidth>,
     child: Box<dyn Widget>,
     content: TooltipContent,
     delay: f32,
@@ -275,7 +275,7 @@ impl Md3TooltipBox {
                 let style = m.type_style(TypeRole::BodySmall);
                 let max_width = self.effective_max_width().or(UNLIMITED_WIDTH_DP);
                 let max_text = (max_width - 16.0).max(1.0);
-                let lines = iron_core::text::layout::wrap_lines_weighted(
+                let lines = iron_engine_core::text::layout::wrap_lines_weighted(
                     text,
                     style.size,
                     style.weight,
@@ -298,14 +298,14 @@ impl Md3TooltipBox {
                 let title_style = m.type_style(TypeRole::TitleSmall);
                 let max_width = self.effective_max_width().or(UNLIMITED_WIDTH_DP);
                 let max_text = (max_width - 32.0).max(1.0);
-                let lines = iron_core::text::layout::wrap_lines_weighted(
+                let lines = iron_engine_core::text::layout::wrap_lines_weighted(
                     text,
                     body.size,
                     body.weight,
                     max_text,
                 );
                 let title = title.as_ref().map(|t| {
-                    iron_core::text::layout::ellipsize_weighted(
+                    iron_engine_core::text::layout::ellipsize_weighted(
                         t,
                         title_style.size,
                         title_style.weight,
@@ -385,10 +385,10 @@ impl Md3TooltipBox {
 impl Widget for Md3TooltipBox {
     // One delegation for every method the tooltip does not write (it
     // is its anchor's node), instead of the hand-written structural list.
-    iron_core::delegate_widget! {
+    iron_engine_core::delegate_widget! {
         child;
 
-        fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+        fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
             Some(self.retained.flags())
         }
 
@@ -416,7 +416,7 @@ impl Widget for Md3TooltipBox {
             self.child.set_wakeup_notifier(wake);
         }
 
-        fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+        fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_engine_core::layout::NodeId {
             self.metrics = ctx.ui_metrics;
             self.rtl = ctx.is_rtl();
             if let Some(reduced) = engine.reduced_motion {
@@ -610,7 +610,7 @@ impl Widget for Md3TooltipBox {
                 }
             }
             let fading = self.fade.tick(dt);
-            let child = iron_core::core::widget::tick_child(self.child.as_mut(), dt);
+            let child = iron_engine_core::core::widget::tick_child(self.child.as_mut(), dt);
             waiting || fading || child
         }
 

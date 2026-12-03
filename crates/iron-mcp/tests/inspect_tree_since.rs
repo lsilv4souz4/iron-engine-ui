@@ -14,11 +14,11 @@
 extern crate iron_wasm_test;
 
 use iron_components::security::SecurityProfile;
-use iron_core::core::accessibility::SemanticAction;
-use iron_core::core::accessibility::{AccessibilityRole, AccessibilityTree, AccessibleNode};
-use iron_core::core::diagnostics::FrameCounters;
-use iron_core::core::widget::WidgetId;
-use iron_core::layout::engine::LayoutRect;
+use iron_engine_core::core::accessibility::SemanticAction;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibilityTree, AccessibleNode};
+use iron_engine_core::core::diagnostics::FrameCounters;
+use iron_engine_core::core::widget::WidgetId;
+use iron_engine_core::layout::engine::LayoutRect;
 use iron_mcp::json::Json;
 use iron_mcp::{AppHooks, McpConfig, McpHost, McpServer};
 use std::cell::RefCell;

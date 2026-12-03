@@ -7,18 +7,18 @@ use crate::widgets::segmented_button::{
 use crate::widgets::{
     ButtonVariant, Md3Button, Md3NumberField, Md3PasswordField, Md3Switch, Md3Text,
 };
-use iron_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
-use iron_core::core::graph::{Owner, Signal};
-use iron_core::core::prop::Watch;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::tick_child;
-use iron_core::core::widget::{EventResponse, FlexContainer, Widget, WidgetId};
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::DomEvent;
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::layout::NodeId;
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
+use iron_engine_core::core::graph::{Owner, Signal};
+use iron_engine_core::core::prop::Watch;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::tick_child;
+use iron_engine_core::core::widget::{EventResponse, FlexContainer, Widget, WidgetId};
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::DomEvent;
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::layout::NodeId;
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use iron_security::IdleLock;
 use iron_security::{AttemptBinding, AttemptGuard};
 use iron_security::{AuditKind, AuditLog};
@@ -54,9 +54,9 @@ macro_rules! delegate_container {
         }
         fn cursor_at(
             &self,
-            point: ::iron_core::core::coords::LogicalPoint,
-            rect: ::iron_core::layout::engine::LayoutRect,
-        ) -> Option<::iron_core::core::cursor::CursorIcon> {
+            point: ::iron_engine_core::core::coords::LogicalPoint,
+            rect: ::iron_engine_core::layout::engine::LayoutRect,
+        ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
             self.$field.cursor_at(point, rect)
         }
         fn dirty_flags(&self) -> Option<&DirtyFlags> {
@@ -195,7 +195,7 @@ fn setting_label(key: SettingKey, s: &UiStrings) -> String {
         SettingKey::IdleLockEnabled => s.security_idle_lock_label.to_owned(),
         SettingKey::IdleMinutes => s.security_idle_minutes.to_owned(),
         SettingKey::ClipboardClearSecs => {
-            iron_core::locale::fill(s.security_clipboard_clear, &["N"])
+            iron_engine_core::locale::fill(s.security_clipboard_clear, &["N"])
         }
         SettingKey::CaptureProtection => s.security_capture_protection.to_owned(),
         SettingKey::Audit => s.security_audit_label.to_owned(),
@@ -444,9 +444,9 @@ impl Md3LockScreen {
                     let strings = UiStrings::of(click_locale.get());
                     let message = AttemptBinding::message(state, strings).unwrap_or_default();
                     if !message.is_empty() {
-                        iron_core::core::accessibility::announce(
+                        iron_engine_core::core::accessibility::announce(
                             message.clone(),
-                            iron_core::core::accessibility::AccessibleLive::Assertive,
+                            iron_engine_core::core::accessibility::AccessibleLive::Assertive,
                         );
                     }
                     status.set_if_changed(message);
@@ -508,7 +508,7 @@ pub struct Md3IdleLockGate {
     lock: IdleLock,
     /// `[content, lock screen]`.
     children: Vec<Box<dyn Widget>>,
-    timer: RefCell<Option<iron_core::core::conductor::TaskHandle>>,
+    timer: RefCell<Option<iron_engine_core::core::conductor::TaskHandle>>,
     /// Which child the last layout showed (0 content, 1 lock screen).
     shown: usize,
     /// Advanced by the timer when it fires.
@@ -577,7 +577,7 @@ impl Md3IdleLockGate {
         let Some(remaining) = self.lock.remaining() else {
             return;
         };
-        let Some(handle) = iron_core::core::conductor::current_main_handle() else {
+        let Some(handle) = iron_engine_core::core::conductor::current_main_handle() else {
             return;
         };
         let fired = self.fired.remote(&handle);
@@ -640,8 +640,8 @@ impl Widget for Md3IdleLockGate {
             self.rearm = true;
             self.retained.mark(Dirty::ALL);
         }
-        let style =
-            iron_core::css::flexbox::FlexDivStyle::col().with_width(CssValue::Percent(100.0));
+        let style = iron_engine_core::css::flexbox::FlexDivStyle::col()
+            .with_width(CssValue::Percent(100.0));
         let key = RetainedContainer::children_key(self.shown_children());
         if self.retained.clean(self.shown_children()) {
             if let Some(node) = self.retained.recall(engine, ctx, &style, key) {

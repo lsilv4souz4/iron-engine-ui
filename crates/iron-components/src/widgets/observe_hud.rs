@@ -1,5 +1,5 @@
 //! `ObserveHud`: a translucent developer overlay that shows what an
-//! [`iron_runtime::observe::Observer`] knows (CPU, GPU, frames, actions, queues, issues).
+//! [`iron_engine_runtime::observe::Observer`] knows (CPU, GPU, frames, actions, queues, issues).
 //!
 //! * Closed (the default) it paints nothing, takes no layout space and does not
 //!   tick: `tick_idle` is `true`, so a closed HUD costs nothing while idle.
@@ -29,17 +29,17 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use iron_core::core::dirty::{Dirty, DirtyFlags, Retained};
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::DomEvent;
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::layout::NodeId;
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_runtime::observe::{Health, Observer, Severity, Snapshot};
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::DomEvent;
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::layout::NodeId;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_runtime::observe::{Health, Observer, Severity, Snapshot};
 use md3_design::color::Argb;
 use md3_design::tokens::Elevation;
 
@@ -553,7 +553,7 @@ impl ObserveHud {
 }
 
 impl Widget for ObserveHud {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -576,7 +576,7 @@ impl Widget for ObserveHud {
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
         let mut style = FlexDivStyle::col()
-            .with_position(iron_core::css::flexbox::LayoutPosition::Absolute)
+            .with_position(iron_engine_core::css::flexbox::LayoutPosition::Absolute)
             .with_width(CssValue::Dp(1.0))
             .with_height(CssValue::Dp(1.0));
         style.inset_left = CssValue::Dp(0.0);

@@ -7,7 +7,7 @@
 //! same boxes), so with the same focus and nothing else new the tree is
 //! neither rebuilt nor published again.
 
-use iron_core::core::widget::WidgetId;
+use iron_engine_core::core::widget::WidgetId;
 
 /// Per window: the focus of the tree published last (`None` while nothing
 /// listened, or before the first publication).

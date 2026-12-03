@@ -204,7 +204,7 @@ fn a_key_between_the_rebuild_and_the_layout_is_not_a_shortcut() {
         );
     }
     // The out-of-sync instance is reported.
-    let reported = iron_runtime::observe::faults()
+    let reported = iron_engine_runtime::observe::faults()
         .iter()
         .any(|f| f.kind == "shortcut_while_typing" && f.message.contains(&id.0.to_string()));
     assert!(reported, "shortcut_while_typing fault");
@@ -272,7 +272,7 @@ fn a_button_rebuilt_between_press_and_release_is_reported() {
     root = screen();
     f.draw(&mut root);
     m.on_pointer_up(at, 0, &f.hits, &mut root, &f.boxes);
-    let reported = iron_runtime::observe::faults()
+    let reported = iron_engine_runtime::observe::faults()
         .iter()
         .any(|f| f.kind == "target_rebuilt" && f.message.contains(&id.0.to_string()));
     assert!(reported, "target_rebuilt fault");
@@ -298,7 +298,7 @@ fn a_focused_field_recreated_with_another_id_is_reported() {
     root = screen();
     f.draw(&mut root);
     m.reconcile_keyboard_focus(&mut root, &f.hits, &f.boxes);
-    let reported = iron_runtime::observe::faults()
+    let reported = iron_engine_runtime::observe::faults()
         .iter()
         .any(|f| f.kind == "focus_lost_on_rebuild" && f.message.contains(&old.0.to_string()));
     assert!(reported, "focus_lost_on_rebuild fault");
@@ -451,7 +451,7 @@ fn rebuilt_editors_keep_selection_and_composition() {
 }
 
 fn faults_of(kind: &str, mark: &str) -> Vec<String> {
-    iron_runtime::observe::faults()
+    iron_engine_runtime::observe::faults()
         .into_iter()
         .filter(|f| f.kind == kind && f.message.contains(mark))
         .map(|f| f.message)

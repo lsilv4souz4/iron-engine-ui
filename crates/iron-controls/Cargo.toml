@@ -17,15 +17,15 @@ default = ["components-data"]
 # `iron-components`.
 components-data = []
 # PNG/BMP sources of `Md3Image`; raw RGBA and textures need no feature.
-image-png = ["iron-core/image-png"]
+image-png = ["iron-engine-core/image-png"]
 
 [dependencies]
-iron-core = { version = "0.1.0", path = "../iron-core" }
+iron-engine-core = { version = "0.1.0", path = "../iron-engine-core" }
 md3-design = { version = "0.1.0", path = "../md3-design" }
 iron-platform = { version = "0.1.0", path = "../iron-platform" }
 # `widget_kit`: platform services, async dialog replies, popup faults.
 iron-platform-detect = { version = "0.1.0", path = "../iron-platform-detect" }
-iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
 raw-window-handle = "0.6.2"
 md3-icons = { version = "0.1.0", path = "../md3-icons", default-features = false }
 

@@ -489,7 +489,7 @@ fn focus_requests_share_one_slot_with_a_timing() {
 
 #[test]
 fn ctrl_f6_still_reaches_the_docking_workspace_inside_a_toast_host() {
-    use iron_core::docking::{DockCommand, DockZone, PanelId, WorkspaceModel};
+    use iron_engine_core::docking::{DockCommand, DockZone, PanelId, WorkspaceModel};
     use iron_engine_ui::docking::{DockWorkspaceView, PanelRegistry};
     use iron_engine_ui::widgets::Md3InternalWindow;
     let _rt = TestRuntime::new();

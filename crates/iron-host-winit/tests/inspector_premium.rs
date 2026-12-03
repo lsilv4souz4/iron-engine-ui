@@ -11,7 +11,7 @@ extern crate iron_wasm_test;
 
 use std::collections::HashMap;
 
-use iron_core::core::{FlexContainer, Widget};
+use iron_engine_core::core::{FlexContainer, Widget};
 use iron_host_winit::inspector::{
     background_at, blend, check_contrast, contrast_ratio, estimate_text_rect, minimum_ratio,
     percentile, short_type_name, FrameSummary, PaintedRect, Rect, TextSample, WidgetRow,

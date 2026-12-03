@@ -10,8 +10,8 @@
     clippy::indexing_slicing
 )]
 
-use iron_core::docking::{DockZone, WorkspaceSnapshot};
-use iron_core::locale::{Locale, UiStrings};
+use iron_engine_core::docking::{DockZone, WorkspaceSnapshot};
+use iron_engine_core::locale::{Locale, UiStrings};
 use iron_engine_ui::prelude::*;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},

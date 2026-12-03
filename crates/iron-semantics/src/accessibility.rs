@@ -127,7 +127,7 @@ macro_rules! accessibility_roles {
 }
 
 /// Native role of the role table, independent of any accessibility library
-/// (`iron-core` does not know AccessKit). A host converts it with a `match`
+/// (`iron-engine-core` does not know AccessKit). A host converts it with a `match`
 /// that has no wildcard arm, so a new native role does not compile until
 /// every host knows how to convert it. The enum is not `#[non_exhaustive]`
 /// on purpose.
@@ -1554,7 +1554,7 @@ impl Announcer {
 /// Semantic action requested by an assistive technology or by a DOM mirror
 /// independent of any native adapter. Hosts without AccessKit
 /// (browser) deliver these actions to the engine; the engine remains the single
-/// source of truth. `iron_core::core::semantic_dispatch::dispatch_semantic_action`
+/// source of truth. `iron_engine_core::core::semantic_dispatch::dispatch_semantic_action`
 /// delivers it.
 ///
 /// Non-exhaustive: new actions may be added, so a `match` on it

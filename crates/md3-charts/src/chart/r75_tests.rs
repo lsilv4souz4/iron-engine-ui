@@ -26,8 +26,8 @@ fn the_plot_is_kept_for_a_clone_of_the_theme_and_redrawn_for_a_change() {
 /// settled chart.
 #[test]
 fn an_event_that_changes_nothing_marks_no_paint() {
-    use iron_core::core::widget::Widget;
-    use iron_core::js::events::{DomEvent, DomEventKind};
+    use iron_engine_core::core::widget::Widget;
+    use iron_engine_core::js::events::{DomEvent, DomEventKind};
     let mut c = line().without_entry_animation();
     let r = super::entry_style_tests::rect();
     frame(&c, &ThemeManager::default());
@@ -245,11 +245,11 @@ fn a_pie_smaller_than_its_margin_has_no_slice() {
 /// every pass threw it away, and the next paint computed it again.
 #[test]
 fn a_layout_with_the_same_metrics_keeps_the_geometry() {
-    use iron_core::core::widget::Widget;
+    use iron_engine_core::core::widget::Widget;
     let mut c = line().without_entry_animation();
     let theme = ThemeManager::default();
-    let mut engine = iron_core::layout::engine::LayoutEngine::new();
-    let ctx = iron_core::css::values::CssContext::default();
+    let mut engine = iron_engine_core::layout::engine::LayoutEngine::new();
+    let ctx = iron_engine_core::css::values::CssContext::default();
     c.layout(&mut engine, &ctx);
     frame(&c, &theme);
     let n = c.geometry_count();
@@ -283,8 +283,8 @@ fn the_draw_entry_does_not_overshoot_the_data() {
 /// was only drawn.
 #[test]
 fn the_legend_is_a_list_of_the_series() {
-    use iron_core::core::accessibility::AccessibilityRole;
-    use iron_core::core::widget::Widget;
+    use iron_engine_core::core::accessibility::AccessibilityRole;
+    use iron_engine_core::core::widget::Widget;
     let c = line().without_entry_animation();
     let nodes = c.virtual_accessibility_nodes(plot_rect());
     let items: Vec<_> = nodes
@@ -300,8 +300,8 @@ fn the_legend_is_a_list_of_the_series() {
 /// claimed the cell of its row header.
 #[test]
 fn a_table_row_claims_no_cell() {
-    use iron_core::core::accessibility::AccessibilityRole;
-    use iron_core::core::widget::Widget;
+    use iron_engine_core::core::accessibility::AccessibilityRole;
+    use iron_engine_core::core::widget::Widget;
     let c = line().without_entry_animation();
     let nodes = c.virtual_accessibility_nodes(plot_rect());
     let rows: Vec<_> = nodes
@@ -332,7 +332,7 @@ fn a_summary_of_many_slices_is_capped() {
 /// nothing of it).
 #[test]
 fn the_zoom_window_is_described() {
-    use iron_core::core::widget::Widget;
+    use iron_engine_core::core::widget::Widget;
     let pts: Vec<(f64, f64)> = (0..100).map(|i| (i as f64, i as f64)).collect();
     let mut c = Md3Chart::line(vec![Series::new("s", pts)]);
     assert!(c.zoom_in());
@@ -347,9 +347,9 @@ fn the_zoom_window_is_described() {
 /// pointer, the keyboard or new data change it.
 #[test]
 fn the_active_point_is_published_to_a_signal() {
-    use iron_core::core::graph::Signal;
-    use iron_core::core::widget::Widget;
-    use iron_core::js::events::{DomEvent, DomEventKind};
+    use iron_engine_core::core::graph::Signal;
+    use iron_engine_core::core::widget::Widget;
+    use iron_engine_core::js::events::{DomEvent, DomEventKind};
     let active = Signal::new(None);
     let mut c = line().without_entry_animation().with_active_signal(active);
     let r = plot_rect();
@@ -414,10 +414,11 @@ fn drawing_by_cell_looks_like_a_circle_per_point() -> Result<(), &'static str> {
 
 /// A chart laid out right to left after `layout`.
 fn laid_out_rtl(mut c: Md3Chart) -> Md3Chart {
-    use iron_core::core::theme::TextDirection;
-    use iron_core::core::widget::Widget;
-    let mut engine = iron_core::layout::engine::LayoutEngine::new();
-    let ctx = iron_core::css::values::CssContext::default().with_direction(TextDirection::Rtl);
+    use iron_engine_core::core::theme::TextDirection;
+    use iron_engine_core::core::widget::Widget;
+    let mut engine = iron_engine_core::layout::engine::LayoutEngine::new();
+    let ctx =
+        iron_engine_core::css::values::CssContext::default().with_direction(TextDirection::Rtl);
     c.layout(&mut engine, &ctx);
     c
 }
@@ -427,9 +428,9 @@ fn laid_out_rtl(mut c: Md3Chart) -> Md3Chart {
 /// the left arrow moves to the next point. Nothing was mirrored.
 #[test]
 fn a_chart_is_mirrored_right_to_left() -> Result<(), &'static str> {
-    use iron_core::core::keyboard::vk;
-    use iron_core::core::widget::Widget;
-    use iron_core::js::events::{DomEvent, DomEventKind};
+    use iron_engine_core::core::keyboard::vk;
+    use iron_engine_core::core::widget::Widget;
+    use iron_engine_core::js::events::{DomEvent, DomEventKind};
     let make = || {
         Md3Chart::bar(
             vec!["a".into(), "b".into(), "c".into()],
@@ -490,11 +491,11 @@ fn a_smooth_line_from_the_right_is_still_smooth() {
 /// format. They were pt-BR whatever the locale; what the app set stays.
 #[test]
 fn the_texts_follow_the_locale() {
-    use iron_core::core::accessibility::AccessibilityRole;
-    use iron_core::core::widget::Widget;
-    use iron_core::locale::Locale;
-    let mut engine = iron_core::layout::engine::LayoutEngine::new();
-    let mut ctx = iron_core::css::values::CssContext::default();
+    use iron_engine_core::core::accessibility::AccessibilityRole;
+    use iron_engine_core::core::widget::Widget;
+    use iron_engine_core::locale::Locale;
+    let mut engine = iron_engine_core::layout::engine::LayoutEngine::new();
+    let mut ctx = iron_engine_core::css::values::CssContext::default();
     ctx.locale = Locale::EnUs;
     let mut c = Md3Chart::pie(vec!["a".into(), "b".into()], &[1.5, 2.5]);
     c.layout(&mut engine, &ctx);
@@ -522,8 +523,8 @@ fn the_texts_follow_the_locale() {
 /// chart, and the rest is one "+N" entry (also in the accessible list).
 #[test]
 fn a_legend_of_many_slices_wraps_and_sums_up() -> Result<(), &'static str> {
-    use iron_core::core::accessibility::AccessibilityRole;
-    use iron_core::core::widget::Widget;
+    use iron_engine_core::core::accessibility::AccessibilityRole;
+    use iron_engine_core::core::widget::Widget;
     let values: Vec<f64> = (0..5000).map(|i| (i % 7) as f64 + 1.0).collect();
     let labels = (0..5000).map(|i| format!("slice {i}")).collect();
     let c = Md3Chart::pie(labels, &values);
@@ -557,8 +558,8 @@ fn a_legend_of_many_slices_wraps_and_sums_up() -> Result<(), &'static str> {
 /// leaves the tick idle.
 #[test]
 fn the_chart_follows_a_point_the_app_writes_to_the_signal() {
-    use iron_core::core::graph::Signal;
-    use iron_core::core::widget::Widget;
+    use iron_engine_core::core::graph::Signal;
+    use iron_engine_core::core::widget::Widget;
     let active = Signal::new(None);
     let mut c = line().without_entry_animation().with_active_signal(active);
     assert!(!c.tick(1.0 / 60.0), "nothing to do at rest");
@@ -602,7 +603,7 @@ fn the_wipe_entry_starts_at_the_right_right_to_left() -> Result<(), &'static str
 /// one entry left over "+1 outras".
 #[test]
 fn a_count_of_one_reads_in_the_singular() {
-    use iron_core::locale::Locale;
+    use iron_engine_core::locale::Locale;
     let mut fails = Vec::new();
     let cases: [(Locale, &[&str], &str); 2] = [
         (
@@ -613,8 +614,8 @@ fn a_count_of_one_reads_in_the_singular() {
         (Locale::EnUs, &["1 slices", "1 points"], "with 2 slices"),
     ];
     for (locale, plurals, two_slices) in cases {
-        let mut engine = iron_core::layout::engine::LayoutEngine::new();
-        let mut ctx = iron_core::css::values::CssContext::default();
+        let mut engine = iron_engine_core::layout::engine::LayoutEngine::new();
+        let mut ctx = iron_engine_core::css::values::CssContext::default();
         ctx.locale = locale;
         let mut pie = Md3Chart::pie(vec!["a".into()], &[2.0]);
         pie.layout(&mut engine, &ctx);
@@ -649,20 +650,20 @@ fn a_count_of_one_reads_in_the_singular() {
 /// singular form went through `n == 1`.
 #[test]
 fn the_plural_rule_is_the_locales() {
-    use iron_core::core::widget::Widget;
-    use iron_core::locale::{Locale, UiStrings};
+    use iron_engine_core::core::widget::Widget;
+    use iron_engine_core::locale::{Locale, UiStrings};
     let fr = UiStrings::of(Locale::FrFr);
     let pt = UiStrings::of(Locale::PtBr);
     assert!(fr.is_singular(0.0) && fr.is_singular(1.0) && fr.is_singular(1.5));
     assert!(!fr.is_singular(2.0));
     assert!(!pt.is_singular(0.0) && pt.is_singular(1.0) && !pt.is_singular(1.5));
-    let mut engine = iron_core::layout::engine::LayoutEngine::new();
-    let mut ctx = iron_core::css::values::CssContext::default();
+    let mut engine = iron_engine_core::layout::engine::LayoutEngine::new();
+    let mut ctx = iron_engine_core::css::values::CssContext::default();
     ctx.locale = Locale::FrFr;
     let mut c = Md3Chart::pie(Vec::new(), &[]);
     c.layout(&mut engine, &ctx);
     let summary = c.summary();
-    let one = iron_core::locale::fill(
+    let one = iron_engine_core::locale::fill(
         fr.chart_summary_pie_one,
         &[fr.chart_pie, "0", &c.format_value(0.0)],
     );

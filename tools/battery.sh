@@ -79,7 +79,7 @@ SUMMARY="$OUT/SUMMARY.md"
 FAILED=0
 START_ALL=$(date +%s)
 
-WASM_CRATES="iron-runtime iron-semantics iron-core iron-layout iron-text iron-controls iron-components iron-components-data iron-components-document md3-design md3-charts md3-icons iron-scene3d iron-platform iron-platform-web iron-platform-detect iron-security iron-gpu-cache iron-gpu-wgpu iron-webview-core iron-webview-web iron-webview iron-js md3-fonts iron-router iron-mcp iron-host-web iron-web iron-host-winit iron-engine-ui"
+WASM_CRATES="iron-engine-runtime iron-semantics iron-engine-core iron-layout iron-text iron-controls iron-components iron-components-data iron-components-document md3-design md3-charts md3-icons iron-scene3d iron-platform iron-platform-web iron-platform-detect iron-security iron-gpu-cache iron-gpu-wgpu iron-webview-core iron-webview-web iron-webview iron-js md3-fonts iron-router iron-mcp iron-host-web iron-web iron-host-winit iron-engine-ui"
 ANDROID_CRATES="iron-platform-android iron-platform-detect iron-video iron-host-winit iron-engine-ui"
 
 {
@@ -138,7 +138,7 @@ step "clippy (Windows)" clippy cargo clippy --workspace --all-targets -- -D warn
 step "clippy (wasm32, tests)" clippy-wasm cargo clippy --keep-going --target wasm32-unknown-unknown $P --tests -- -D warnings
 # missing_const_for_thread_local is a clippy false positive on targets without
 # native thread-local storage: it flags declarations that already use
-# `const { ... }` (iron-runtime's conductor). Only that lint is turned off.
+# `const { ... }` (iron-engine-runtime's conductor). Only that lint is turned off.
 # shellcheck disable=SC2086
 step "clippy (Android)" clippy-android cargo clippy --target aarch64-linux-android $A --all-targets -- -D warnings -A clippy::missing_const_for_thread_local
 step "tests (debug)" test-debug cargo test --workspace --no-fail-fast
@@ -152,12 +152,12 @@ else
   step "time budgets (release, serial)" time-budgets env IRON_TIME_BUDGETS=1 cargo test --release -p iron-engine-ui --features charts,declarative --lib --test charts --test docking --test grid --test perf --test text --test gpu -- --test-threads=1
   # The same budgets in the tests of the other crates (the engine's own
   # are in the step above).
-  step "time budgets, other crates (release, serial)" time-budgets-crates env IRON_TIME_BUDGETS=1 cargo test --release -p iron-components-document -p iron-controls -p iron-core -p iron-layout -p iron-mcp -p iron-router -p iron-runtime -p iron-scene3d -p md3-design -p iron-gallery -- --test-threads=1
+  step "time budgets, other crates (release, serial)" time-budgets-crates env IRON_TIME_BUDGETS=1 cargo test --release -p iron-components-document -p iron-controls -p iron-engine-core -p iron-layout -p iron-mcp -p iron-router -p iron-engine-runtime -p iron-scene3d -p md3-design -p iron-gallery -- --test-threads=1
   # The gallery scripts on the desktop, in release, with a data folder
   # of the run (`iron test` gives the launched app its own; the user's saved
   # profile, capture protection on, refused the captures). Only Android ran
   # them before, and an MCP wait that hung on the desktop went unseen.
-  step "desktop (gallery scripts)" desktop sh -c 'cargo build -q --release -p iron-gallery && cargo run -q --release -p iron -- test examples/iron-gallery/scripts --launch target/release/iron-gallery.exe --platform desktop --report "$1"' _ "$OUT"
+  step "desktop (gallery scripts)" desktop sh -c 'cargo build -q --release -p iron-gallery && cargo run -q --release -p iron-engine-cli -- test examples/iron-gallery/scripts --launch target/release/iron-gallery.exe --platform desktop --report "$1"' _ "$OUT"
 fi
 # The checks of the old GitHub workflow.
 step "features: facade without defaults" feat-facade cargo test -p iron-engine-ui --no-default-features
@@ -221,10 +221,10 @@ if ! has_device; then
   skip "Android (gallery scripts)" "no device or emulator attached (--android starts the emulator)"
 elif [ -n "${IRON_ANDROID_PACKAGE:-}" ]; then
   # Another app, already open on the device.
-  step "Android scripts (${IRON_ANDROID_PACKAGE})" android cargo run -q --release -p iron -- test     "${IRON_ANDROID_SCRIPTS:-examples/iron-gallery/scripts}"     --android --package "$IRON_ANDROID_PACKAGE" --platform android --report "$OUT/android"
+  step "Android scripts (${IRON_ANDROID_PACKAGE})" android cargo run -q --release -p iron-engine-cli -- test     "${IRON_ANDROID_SCRIPTS:-examples/iron-gallery/scripts}"     --android --package "$IRON_ANDROID_PACKAGE" --platform android --report "$OUT/android"
 else
   step "Android (gallery package)" android-package sh tools/package-gallery-android.sh --install
-  step "Android (gallery scripts)" android cargo run -q --release -p iron -- test     "${IRON_ANDROID_SCRIPTS:-examples/iron-gallery/scripts}"     --android --package com.ironengine.gallery --platform android --report "$OUT/android"
+  step "Android (gallery scripts)" android cargo run -q --release -p iron-engine-cli -- test     "${IRON_ANDROID_SCRIPTS:-examples/iron-gallery/scripts}"     --android --package com.ironengine.gallery --platform android --report "$OUT/android"
 fi
 if [ -n "$STARTED_EMULATOR" ]; then
   "$ADB" emu kill > /dev/null 2>&1

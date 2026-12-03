@@ -1,6 +1,6 @@
 # iron-platform-unix
 
-**Depends on:** `iron-platform` (the contracts it implements) and, on Linux and macOS only, `iron-runtime` (the conductor creates the socket's thread).
+**Depends on:** `iron-platform` (the contracts it implements) and, on Linux and macOS only, `iron-engine-runtime` (the conductor creates the socket's thread).
 
 What Linux and macOS (and iOS, for `getrusage`) have in common in the contracts of
 [`iron-platform`](../iron-platform/README.md), so that no system crate

@@ -2,8 +2,8 @@
 
 use super::*;
 use iron_controls::widget_kit::expressive_support::baseline_offset;
-use iron_core::core::dirty::Dirty;
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::dirty::Dirty;
+use iron_engine_core::core::keyboard::vk;
 
 /// Month/year selector: `LabelLarge`, per the MD3 date picker.
 pub(super) fn header_style(metrics: &UiMetrics) -> TypeStyle {
@@ -65,7 +65,7 @@ impl Md3DatePicker {
     /// Everything the height measure reads besides the style and the metrics:
     /// both titles (year, month and locale) and the cell height.
     fn layout_key(&self) -> u64 {
-        iron_core::layout::layout_key(&(
+        iron_engine_core::layout::layout_key(&(
             self.title(false),
             self.title(true),
             self.cell_height().to_bits(),
@@ -74,7 +74,7 @@ impl Md3DatePicker {
 
     /// The public fields that are drawn (they change with no mark).
     fn paint_key(&self) -> u64 {
-        iron_core::layout::layout_key(&(
+        iron_engine_core::layout::layout_key(&(
             (self.is_focused, self.year, self.month),
             (self.selected_date, self.today),
             (
@@ -225,8 +225,8 @@ impl Widget for Md3DatePicker {
     fn virtual_accessibility_nodes(
         &self,
         rect: LayoutRect,
-    ) -> Vec<iron_core::core::accessibility::AccessibleNode> {
-        use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+    ) -> Vec<iron_engine_core::core::accessibility::AccessibleNode> {
+        use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
         // The header (title and wrap) is measured once per pass.
         let header = self.header_height(rect.width);
         let mut title_bounds = self.title_bounds(rect);
@@ -331,7 +331,7 @@ impl Widget for Md3DatePicker {
             )
             .intersect(rect);
             let mut node = AccessibleNode::new(
-                iron_core::core::widget::WidgetId::from_key((self.id.0, "weekday", column)),
+                iron_engine_core::core::widget::WidgetId::from_key((self.id.0, "weekday", column)),
                 AccessibilityRole::ColumnHeader,
                 bounds,
             )
@@ -360,15 +360,15 @@ impl Widget for Md3DatePicker {
     fn is_focusable(&self) -> bool {
         true
     }
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         // `render` paints the focus ring around the focused date cell.
-        iron_core::core::widget::FocusRing::Own
+        iron_engine_core::core::widget::FocusRing::Own
     }
     fn accessibility_node(
         &self,
         r: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
-        use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
+        use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
         let mut node = AccessibleNode::new(self.id, AccessibilityRole::Group, r)
             .with_label(self.locale.picker_label.clone())
             // The long form, as the day cells' labels.
@@ -404,7 +404,7 @@ impl Widget for Md3DatePicker {
         self.id
     }
 
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
 
@@ -514,7 +514,9 @@ impl Widget for Md3DatePicker {
                     });
                 }
                 // Focus-visible.
-                if self.is_focused && cell.focused && iron_core::core::interaction::focus_visible()
+                if self.is_focused
+                    && cell.focused
+                    && iron_engine_core::core::interaction::focus_visible()
                 {
                     instances.push(GpuPrimitiveInstance {
                         bounds: [
@@ -581,7 +583,9 @@ impl Widget for Md3DatePicker {
             }
             // Keyboard focus ring on the focused date.
             // Focus-visible.
-            if self.is_focused && *cell == focused && iron_core::core::interaction::focus_visible()
+            if self.is_focused
+                && *cell == focused
+                && iron_engine_core::core::interaction::focus_visible()
             {
                 instances.push(GpuPrimitiveInstance {
                     bounds: [dot.x - 2.0, dot.y - 2.0, dot.width + 4.0, dot.height + 4.0],

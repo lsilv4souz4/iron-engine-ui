@@ -8,17 +8,17 @@
 
 use crate::WebView;
 use iron_components::widgets::text::Md3Text;
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, RetainedContainer};
-use iron_core::core::graph::{Owner, Signal};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::layout::NodeId;
-use iron_core::locale::{fill, Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::core::graph::{Owner, Signal};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::layout::NodeId;
+use iron_engine_core::locale::{fill, Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 /// Embedded web page (mode 2). See the crate documentation.
 pub struct Md3WebView {
@@ -33,10 +33,10 @@ pub struct Md3WebView {
     shared_strings: std::rc::Rc<std::cell::Cell<&'static UiStrings>>,
     label: Option<String>,
     /// The label's source when it is a signal or a computed value.
-    label_bind: Option<iron_core::core::prop::Bind<String>>,
+    label_bind: Option<iron_engine_core::core::prop::Bind<String>>,
     /// Retained layout and tick scheduling state.
     retained: RetainedContainer,
-    _subscriptions: Vec<iron_core::core::reactive::DisposableSubscription>,
+    _subscriptions: Vec<iron_engine_core::core::reactive::DisposableSubscription>,
 }
 
 impl std::fmt::Debug for Md3WebView {
@@ -96,7 +96,10 @@ impl Md3WebView {
 
     /// Accessible name (defaults to the page title, then the localized web
     /// page label): a fixed text or a signal the view follows.
-    pub fn with_label(mut self, label: impl Into<iron_core::core::prop::Prop<String>>) -> Self {
+    pub fn with_label(
+        mut self,
+        label: impl Into<iron_engine_core::core::prop::Prop<String>>,
+    ) -> Self {
         let (label, bind) = label.into().into_parts();
         self.label = Some(label);
         self.label_bind = bind.map(|b| b.marking(self.retained.handle(), Dirty::PAINT));
@@ -153,7 +156,7 @@ impl Widget for Md3WebView {
         self.id
     }
 
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     /// System Back walks the page's own history first, as a browser
     /// tab does, while the page is on screen; then the app decides (closes
@@ -234,19 +237,19 @@ impl Widget for Md3WebView {
         if let Some(label) = self
             .label_bind
             .as_ref()
-            .and_then(iron_core::core::prop::Bind::take)
+            .and_then(iron_engine_core::core::prop::Bind::take)
         {
             self.label = Some(label);
         }
         let mut active = false;
         for child in &mut self.children {
-            active |= iron_core::core::widget::tick_child(child.as_mut(), dt);
+            active |= iron_engine_core::core::widget::tick_child(child.as_mut(), dt);
         }
         active
     }
 
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
-        iron_core::core::prop::Bind::wake(self.label_bind.as_ref(), &wake);
+        iron_engine_core::core::prop::Bind::wake(self.label_bind.as_ref(), &wake);
         for child in &mut self.children {
             child.set_wakeup_notifier(wake.clone());
         }

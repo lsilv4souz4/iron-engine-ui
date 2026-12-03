@@ -9,11 +9,11 @@
 extern crate iron_wasm_test;
 
 use iron_components::security::SecurityProfile;
-use iron_core::core::accessibility::SemanticAction;
-use iron_core::core::accessibility::{AccessibilityRole, AccessibilityTree, AccessibleNode};
-use iron_core::core::diagnostics::FrameCounters;
-use iron_core::core::widget::WidgetId;
-use iron_core::layout::engine::LayoutRect;
+use iron_engine_core::core::accessibility::SemanticAction;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibilityTree, AccessibleNode};
+use iron_engine_core::core::diagnostics::FrameCounters;
+use iron_engine_core::core::widget::WidgetId;
+use iron_engine_core::layout::engine::LayoutRect;
 use iron_mcp::json::Json;
 use iron_mcp::{AppHooks, McpConfig, McpError, McpHost, McpServer};
 use std::cell::RefCell;
@@ -23,11 +23,11 @@ use std::rc::Rc;
 struct FakeHost {
     counters: Option<FrameCounters>,
     /// What the fake frame painted, when a test gives it.
-    samples: Option<iron_core::inspector::SceneSamples>,
+    samples: Option<iron_engine_core::inspector::SceneSamples>,
 }
 
 impl McpHost for FakeHost {
-    fn scene_samples(&self) -> Option<iron_core::inspector::SceneSamples> {
+    fn scene_samples(&self) -> Option<iron_engine_core::inspector::SceneSamples> {
         self.samples.clone()
     }
     fn dispatch_action(&mut self, _action: &SemanticAction) -> bool {
@@ -264,7 +264,7 @@ fn inspect_audit_finds_unlabeled_small_button() -> Result<(), McpError> {
 /// grey text on white (3:1) and a pale border (1.5:1).
 #[test]
 fn inspect_audit_reports_low_contrast_from_the_frame() -> Result<(), McpError> {
-    use iron_core::inspector::{
+    use iron_engine_core::inspector::{
         estimate_text_rect, MarkKind, MarkSample, Rect, SceneSamples, TextSample,
     };
     let config = McpConfig::from_profile(&allowed_profile())?;

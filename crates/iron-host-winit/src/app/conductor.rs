@@ -82,8 +82,8 @@ impl MainContext for WinitApp {
     /// can be created. The web page and phones have one surface: refused.
     fn open_window(
         &mut self,
-        request: iron_core::core::conductor::WindowRequest,
-    ) -> Result<(), iron_core::core::conductor::WindowRequest> {
+        request: iron_engine_core::core::conductor::WindowRequest,
+    ) -> Result<(), iron_engine_core::core::conductor::WindowRequest> {
         // One surface on the web page and on phones: asked of the single
         // place that knows the platform, as the GPU backend choice does.
         if matches!(
@@ -161,7 +161,7 @@ impl MainContext for WinitApp {
     fn theme(&self) -> &ThemeManager {
         &self.theme_manager
     }
-    fn set_ui_metrics(&mut self, metrics: iron_core::core::metrics::UiMetrics) -> bool {
+    fn set_ui_metrics(&mut self, metrics: iron_engine_core::core::metrics::UiMetrics) -> bool {
         if !self.conductor.is_draining() {
             return WinitApp::set_ui_metrics(self, metrics);
         }
@@ -175,7 +175,7 @@ impl MainContext for WinitApp {
         self.drain_redraw_all = true;
         true
     }
-    fn set_font_settings(&mut self, settings: iron_core::core::theme::FontSettings) -> bool {
+    fn set_font_settings(&mut self, settings: iron_engine_core::core::theme::FontSettings) -> bool {
         if !self.theme_manager.set_font_settings(settings) {
             return false;
         }
@@ -236,7 +236,10 @@ impl MainContext for WinitApp {
         self.theme_changed_by_job();
         true
     }
-    fn set_text_direction(&mut self, direction: iron_core::core::theme::TextDirection) -> bool {
+    fn set_text_direction(
+        &mut self,
+        direction: iron_engine_core::core::theme::TextDirection,
+    ) -> bool {
         if self.theme_manager.text_direction() == direction {
             return false;
         }
@@ -380,7 +383,7 @@ impl WinitApp {
     /// `wheel`, `type`) starts now: the next frame records its latency, as a
     /// real press does. `kind` is `click`, `key`, `scroll` or `touch`.
     pub fn observe_injected_action(&self, kind: &'static str) {
-        self.observe_action(kind, iron_runtime::observe::now_ms());
+        self.observe_action(kind, iron_engine_runtime::observe::now_ms());
     }
 
     /// Runs pending UI-thread jobs, including the ones they post, within the
@@ -406,7 +409,7 @@ impl WinitApp {
             ..budget
         };
         let conductor = self.conductor.clone();
-        let drain_started = iron_runtime::observe::now_ms();
+        let drain_started = iron_engine_runtime::observe::now_ms();
         let instrumentation = self.instrumentation_jobs;
         let inert = self.inert_jobs;
         let report = conductor.drain_until_idle(self, budget);
@@ -422,7 +425,7 @@ impl WinitApp {
         let origins = conductor.take_job_origins();
         if !instrumentation_only {
             for origin in origins {
-                iron_core::core::dirty::note_wake_site("job", origin);
+                iron_engine_core::core::dirty::note_wake_site("job", origin);
             }
         }
         self.drained_timer_deadline = report.next_deadline;
@@ -437,7 +440,7 @@ impl WinitApp {
                     t.note_instrumentation_frame();
                 }
             } else {
-                self.telemetry_cause(iron_core::core::telemetry::FrameCause::Job);
+                self.telemetry_cause(iron_engine_core::core::telemetry::FrameCause::Job);
             }
             // A job (a signal write, a wake, a posted change) may have started an animation.
             // From rest the next host step ticks at once; while animating it
@@ -510,7 +513,7 @@ impl WinitApp {
         // passes, makes the tick pass ask the widgets again instead of
         // answering from a record taken before the change. A widget no
         // longer has to remember it.
-        iron_core::core::dirty::OutsideMarks::of_this_thread().mark();
+        iron_engine_core::core::dirty::OutsideMarks::of_this_thread().mark();
         if !self.drain_targets.contains(&target) {
             self.drain_targets.push(target);
         }
@@ -621,7 +624,7 @@ impl WinitApp {
     /// Never called on web: the browser closes the tab without a `CloseRequested` event.
     pub fn with_on_close_requested(
         mut self,
-        handler: impl FnMut(&mut WinitApp) -> iron_core::core::conductor::CloseDecision + 'static,
+        handler: impl FnMut(&mut WinitApp) -> iron_engine_core::core::conductor::CloseDecision + 'static,
     ) -> Self {
         self.close_handler = Some(Box::new(handler));
         self
@@ -636,7 +639,7 @@ impl WinitApp {
         if self.close_handler.is_none() {
             self.close_handler = Some(handler);
         }
-        decision == iron_core::core::conductor::CloseDecision::Cancel
+        decision == iron_engine_core::core::conductor::CloseDecision::Cancel
     }
 
     /// Title of the main window; on web winit writes it to `document.title`.

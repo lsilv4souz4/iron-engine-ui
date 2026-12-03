@@ -8,11 +8,11 @@
 #[macro_use]
 extern crate iron_wasm_test;
 
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, Widget};
-use iron_core::js::events::{DomEvent, DomEventKind, GesturePhase};
-use iron_core::layout::engine::LayoutRect;
-use iron_core::scene::paint::PaintCommand;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, Widget};
+use iron_engine_core::js::events::{DomEvent, DomEventKind, GesturePhase};
+use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::scene::paint::PaintCommand;
 use iron_gpu_wgpu::GpuContext;
 use iron_scene3d::{
     Aabb, Camera, GpuJob, GpuSource, Light, Material, Md3Scene3D, Mesh, Node, OrbitControls,
@@ -313,20 +313,16 @@ async fn real_gpu_draw_reaches_the_texture_and_is_painted() {
         w.fetch_add(1, Ordering::Relaxed);
     }));
     // First paint: placeholder only, one job queued.
-    assert!(
-        !paint(&view)
-            .iter()
-            .any(|c| matches!(c, PaintCommand::ExternalTexture { .. }))
-    );
+    assert!(!paint(&view)
+        .iter()
+        .any(|c| matches!(c, PaintCommand::ExternalTexture { .. })));
     assert_eq!(run(&gpu), 1);
     assert!(woke.load(Ordering::Relaxed) >= 1, "the draw wakes the UI");
     // Next paint shows the texture, and asks for nothing more.
     let painted = paint(&view);
-    assert!(
-        painted
-            .iter()
-            .any(|c| matches!(c, PaintCommand::ExternalTexture { .. }))
-    );
+    assert!(painted
+        .iter()
+        .any(|c| matches!(c, PaintCommand::ExternalTexture { .. })));
     assert_eq!(run(&gpu), 0);
     let generation = view.texture().and_then(|t| t.generation()).unwrap();
     for _ in 0..5 {

@@ -1,7 +1,7 @@
 // Test/example code: an out-of-range index fails the test, it is not a user-facing crash.
 //! Tests for native MDI windows.
 #![allow(clippy::indexing_slicing)]
-use iron_core::docking::DockZone;
+use iron_engine_core::docking::DockZone;
 use iron_engine_ui::core::accessibility::AccessibilityTreeBuild;
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::{

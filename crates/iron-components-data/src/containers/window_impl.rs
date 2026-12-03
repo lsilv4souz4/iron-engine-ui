@@ -160,7 +160,7 @@ impl Md3InternalWindow {
         y: f32,
         color: [f32; 4],
         clip: [f32; 4],
-    ) -> iron_core::core::widget::TextDrawCommand {
+    ) -> iron_engine_core::core::widget::TextDrawCommand {
         let (symbol, path) = match control {
             WindowControl::Close => ("close", md3_icons::Md3IconPaths::CLOSE),
             WindowControl::Maximize if self.is_maximized => {
@@ -171,7 +171,7 @@ impl Md3InternalWindow {
         };
         let style = md3_icons::MaterialSymbolStyle::Outlined;
         match md3_icons::find_symbol(symbol).filter(|_| style.is_available()) {
-            Some(symbol) => iron_core::core::widget::TextDrawCommand::symbol(
+            Some(symbol) => iron_engine_core::core::widget::TextDrawCommand::symbol(
                 symbol.codepoint,
                 style,
                 x,
@@ -180,7 +180,9 @@ impl Md3InternalWindow {
                 color,
                 clip,
             ),
-            None => iron_core::core::widget::TextDrawCommand::icon(path, x, y, 18, color, clip),
+            None => {
+                iron_engine_core::core::widget::TextDrawCommand::icon(path, x, y, 18, color, clip)
+            }
         }
     }
 
@@ -192,13 +194,13 @@ impl Md3InternalWindow {
     }
 
     /// Associates the window with a floating node of the model.
-    pub fn with_floating_id(mut self, id: iron_core::docking::NodeIndex) -> Self {
+    pub fn with_floating_id(mut self, id: iron_engine_core::docking::NodeIndex) -> Self {
         self.floating_id = Some(id);
         self.retained.mark(Dirty::PAINT);
         self
     }
     /// Associates the window with a panel.
-    pub fn with_panel_id(mut self, id: iron_core::docking::PanelId) -> Self {
+    pub fn with_panel_id(mut self, id: iron_engine_core::docking::PanelId) -> Self {
         self.content_panel_id = Some(id);
         self
     }
@@ -291,7 +293,9 @@ impl Md3InternalWindow {
     /// Flex style of the title bar.
     pub fn titlebar_flex_style(&self) -> FlexDivStyle {
         FlexDivStyle::space_between()
-            .with_height(iron_core::css::values::CssValue::Dp(self.titlebar_height()))
+            .with_height(iron_engine_core::css::values::CssValue::Dp(
+                self.titlebar_height(),
+            ))
             .with_padding(0.0, 12.0, 0.0, 16.0)
     }
 
@@ -315,7 +319,7 @@ impl Md3InternalWindow {
         &self,
         r: LayoutRect,
         c: LayoutRect,
-        hits: &mut Vec<iron_core::core::interaction::WidgetHitBox>,
+        hits: &mut Vec<iron_engine_core::core::interaction::WidgetHitBox>,
         boxes: &mut std::collections::HashMap<WidgetId, LayoutRect>,
     ) {
         if self.is_minimized {
@@ -340,7 +344,7 @@ impl Md3InternalWindow {
                     10.0f32.min(r.height),
                 ),
             ] {
-                hits.push(iron_core::core::interaction::WidgetHitBox {
+                hits.push(iron_engine_core::core::interaction::WidgetHitBox {
                     geometry: None,
                     id: self.id,
                     rect: edge,

@@ -42,7 +42,7 @@ pub struct Md3Card {
     pub(super) hover_lift: bool,
     /// Box style over the card's own paint (see
     /// [`Md3Card::with_box_style`]).
-    pub(super) box_style: Option<Box<iron_core::scene::BoxStyle>>,
+    pub(super) box_style: Option<Box<iron_engine_core::scene::BoxStyle>>,
 }
 
 impl PartialEq for Md3Card {

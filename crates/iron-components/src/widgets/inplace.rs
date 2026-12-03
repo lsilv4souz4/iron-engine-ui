@@ -13,17 +13,17 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use iron_core::core::accessibility::AccessibleNode;
-use iron_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
-use iron_core::core::interaction::request_focus;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::CssContext;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{fill, Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::AccessibleNode;
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
+use iron_engine_core::core::interaction::request_focus;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{fill, Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use crate::widgets::actions::{ButtonVariant, Md3Button};
 use crate::widgets::inputs::Md3TextField;
@@ -163,13 +163,17 @@ impl Md3Inplace {
 }
 
 impl Widget for Md3Inplace {
-    iron_core::retained_container!(retained, content);
+    iron_engine_core::retained_container!(retained, content);
 
     fn id(&self) -> WidgetId {
         self.content.first().map_or(WidgetId(0), |child| child.id())
     }
 
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         let strings = ctx.strings();
         if !std::ptr::eq(self.strings, strings) {
             self.strings = strings;
@@ -218,7 +222,7 @@ impl Widget for Md3Inplace {
     }
 
     fn tick(&mut self, dt: f32) -> bool {
-        iron_core::core::dirty::tick_children(&mut self.content, dt)
+        iron_engine_core::core::dirty::tick_children(&mut self.content, dt)
     }
 
     fn set_reduced_motion(&mut self, reduced: bool) {
@@ -265,18 +269,22 @@ impl Widget for DisplayButton {
     fn id(&self) -> WidgetId {
         self.inner.id()
     }
-    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_core::scene::GroupEffects>> {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         self.inner.paint_effects()
     }
     fn cursor_at(
         &self,
-        point: ::iron_core::core::coords::LogicalPoint,
-        rect: ::iron_core::layout::engine::LayoutRect,
-    ) -> Option<::iron_core::core::cursor::CursorIcon> {
+        point: ::iron_engine_core::core::coords::LogicalPoint,
+        rect: ::iron_engine_core::layout::engine::LayoutRect,
+    ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
         self.inner.cursor_at(point, rect)
     }
 
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         let template = ctx.strings().edit_template;
         if !std::ptr::eq(self.template, template) {
             self.template = template;
@@ -300,7 +308,7 @@ impl Widget for DisplayButton {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        out: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        out: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         self.inner.render_text(rect, clip, theme, out);
     }
@@ -309,7 +317,7 @@ impl Widget for DisplayButton {
         self.inner.is_focusable()
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         self.inner.focus_ring(rect)
     }
 
@@ -318,7 +326,7 @@ impl Widget for DisplayButton {
     }
 
     fn tick(&mut self, dt: f32) -> bool {
-        iron_core::core::widget::tick_child(&mut self.inner, dt)
+        iron_engine_core::core::widget::tick_child(&mut self.inner, dt)
     }
 
     fn set_reduced_motion(&mut self, reduced: bool) {

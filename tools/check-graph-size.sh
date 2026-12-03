@@ -1,8 +1,8 @@
 #!/usr/bin/env sh
-# Size budget of the reactive graph (iron_core::core::graph) in a
+# Size budget of the reactive graph (iron_engine_core::core::graph) in a
 # browser build (release-wasm).
 #
-# Builds crates/iron-core/examples/graph_wasm_size.rs (signal, computed,
+# Builds crates/iron-engine-core/examples/graph_wasm_size.rs (signal, computed,
 # effect, owner, batch) for wasm32-unknown-unknown with the release-wasm
 # profile and measures the whole program, raw and with `gzip -9`. Fails over
 #   64 KiB raw, 24 KiB gzip   (measured: 56 285 / 21 058)
@@ -24,7 +24,7 @@ LOCKED="${LOCKED---locked}"
 STRIP="--config profile.release-wasm.strip=\"symbols\""
 
 cargo build $LOCKED $STRIP --profile release-wasm --target wasm32-unknown-unknown \
-    -p iron-core --example graph_wasm_size
+    -p iron-engine-core --example graph_wasm_size
 raw=$(wc -c < "$OUT/graph_wasm_size.wasm" | tr -d ' ')
 gz=$(gzip -9 -c "$OUT/graph_wasm_size.wasm" | wc -c | tr -d ' ')
 

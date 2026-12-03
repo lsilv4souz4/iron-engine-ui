@@ -1,6 +1,6 @@
 //! The `Widget` trait does not know docking; the docking layer finds its
 //! points through generic introspection (`as_any` + children visitor).
-use iron_core::docking::{PanelId, WorkspaceModel};
+use iron_engine_core::docking::{PanelId, WorkspaceModel};
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::{
     docking::{

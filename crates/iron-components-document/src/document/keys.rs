@@ -1,9 +1,9 @@
 //! Keyboard and clipboard of `Md3DocumentEditor`.
 
 use super::*;
-use iron_core::core::keyboard::vk;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::text::edit::{key_commands, EditCommand, Motion};
+use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::text::edit::{key_commands, EditCommand, Motion};
 
 impl Md3DocumentEditor {
     // ------------------------------------------------------------ keyboard

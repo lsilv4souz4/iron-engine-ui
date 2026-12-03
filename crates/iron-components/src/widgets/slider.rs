@@ -8,23 +8,23 @@
 use iron_controls::widget_kit::expressive_support::baseline_offset;
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::{Argb, DynamicScheme};
 
-use iron_core::core::accessibility::{
+use iron_engine_core::core::accessibility::{
     AccessibilityRole, AccessibleNode, AccessibleOrientation, AccessibleRange,
 };
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::NumberFormat;
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::NumberFormat;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::expressive_support::{
     disabled_container_with, disabled_content_with, key_code, shape, styled_text_width,
@@ -310,7 +310,7 @@ impl TrackPaint<'_> {
 /// Horizontal slider. `on_change` fires once per distinct value produced by
 /// pointer, keyboard or assistive input; `set_value` is silent.
 pub struct Md3Slider {
-    metrics: iron_core::core::metrics::UiMetrics,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     /// Widget id of the slider.
     pub id: WidgetId,
     // The name and the disabled state are private and changed through
@@ -739,7 +739,7 @@ pub(crate) struct SliderColors {
 /// Vertical slider box (touch target thickness, fixed length).
 pub(crate) fn vertical_style(
     thickness: f32,
-    metrics: &iron_core::core::metrics::UiMetrics,
+    metrics: &iron_engine_core::core::metrics::UiMetrics,
 ) -> FlexDivStyle {
     let length = SLIDER_VERTICAL_LENGTH.max(metrics.components().touch_target * 2.0);
     let mut style = FlexDivStyle::row()
@@ -756,7 +756,7 @@ impl Widget for Md3Slider {
         self.id
     }
 
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
     /// The slider paints again on every painted frame. Its setters
     /// mark, but copying a retained paint of four shapes costs
     /// more than drawing them: measured on 200 sliders, a hover took about
@@ -1011,7 +1011,7 @@ impl Widget for Md3Slider {
         !self.disabled
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         // The focus ring follows the painted handle (a pill of the handle width).
         let w = handle_width_for(self.dragging || self.flags.pressed);
         let handle = if self.orientation == SliderOrientation::Vertical {
@@ -1026,7 +1026,7 @@ impl Widget for Md3Slider {
                 SLIDER_HANDLE_HEIGHT,
             )
         };
-        iron_core::core::widget::FocusRing::Shape {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect: handle,
             radii: [w * 0.5; 4],
         }

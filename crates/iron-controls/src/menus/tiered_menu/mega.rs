@@ -186,7 +186,7 @@ impl Md3MegaMenu {
 }
 
 impl Widget for Md3MegaMenu {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -196,9 +196,9 @@ impl Widget for Md3MegaMenu {
         (0..self.categories.len()).any(|i| self.enabled(i))
     }
 
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         // `render` paints the 2 dp focus ring on the focused title.
-        iron_core::core::widget::FocusRing::Own
+        iron_engine_core::core::widget::FocusRing::Own
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
@@ -298,7 +298,7 @@ impl Widget for Md3MegaMenu {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         _overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         crate::widget_kit::glass_chrome::paint_menu_glass(
             self.glass, clip, theme, primitives, text, out,

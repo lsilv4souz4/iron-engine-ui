@@ -76,7 +76,7 @@ fn recent_pickers_through_the_prelude() {
 
 /// An app built only on the facade reaches the whole docking model: the
 /// zone of a drop (`DockZone`) and its error in the prelude, every other
-/// model type under `iron_engine_ui::docking_model`, with no `iron-core`
+/// model type under `iron_engine_ui::docking_model`, with no `iron-engine-core`
 /// dependency of its own.
 #[cfg(feature = "docking")]
 #[test]

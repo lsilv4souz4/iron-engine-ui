@@ -11,7 +11,7 @@ pub(super) struct DiffRowView {
     pub(super) id: WidgetId,
     pub(super) row: Row,
     pub(super) model: Rc<RefCell<Model>>,
-    pub(super) retained: iron_core::core::dirty::Retained,
+    pub(super) retained: iron_engine_core::core::dirty::Retained,
 }
 
 impl std::fmt::Debug for DiffRowView {
@@ -441,7 +441,7 @@ impl DiffRowView {
 }
 
 impl Widget for DiffRowView {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
         self.id

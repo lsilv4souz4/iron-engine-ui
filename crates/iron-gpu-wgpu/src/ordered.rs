@@ -1,7 +1,7 @@
 #![allow(clippy::indexing_slicing)] // Hot per-frame path: indices come from the same loop over buffers built together.
 //! Native scene executor. All passes share one encoder and one host submission.
 use super::*;
-pub use iron_core::scene::{CompositionStats, FlatDamageState, FlatWholeReason};
+pub use iron_engine_core::scene::{CompositionStats, FlatDamageState, FlatWholeReason};
 
 /// Stack for building the executor's pipelines. The executor is created
 /// lazily, deep inside a UI frame, the first time a scene needs it; shader
@@ -20,7 +20,7 @@ pub(crate) fn with_pipeline_stack<T: Send>(build: impl FnOnce() -> T + Send) -> 
         let take = || slot.lock().unwrap_or_else(|e| e.into_inner()).take();
         // The conductor makes the thread (counted, named); a panic
         // in the build resumes here.
-        let ran = iron_core::core::conductor::run_on_stack(
+        let ran = iron_engine_core::core::conductor::run_on_stack(
             "iron-pipeline-build",
             PIPELINE_BUILD_STACK,
             || take().map(|f| f()),
@@ -131,7 +131,7 @@ struct DrawRun<'r> {
     scissors: &'r [[u32; 4]],
     /// Bounds of each op's draws (merged ops included), to skip ops outside
     /// a tile.
-    draw_bounds: &'r [iron_core::layout::LayoutRect],
+    draw_bounds: &'r [iron_engine_core::layout::LayoutRect],
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct SceneKey {
@@ -146,7 +146,7 @@ struct SceneCache {
     key: SceneKey,
     hash: u64,
     ops: Vec<super::damage::OpDigest>,
-    bounds: Vec<iron_core::layout::LayoutRect>,
+    bounds: Vec<iron_engine_core::layout::LayoutRect>,
     bytes: usize,
 }
 impl std::fmt::Debug for SceneCache {
@@ -716,7 +716,7 @@ impl OrderedRenderer {
             size: frame.size,
             scale: frame.scale,
             clear: frame.clear,
-            font_revision: iron_core::text::layout::TextLayout::font_revision(),
+            font_revision: iron_engine_core::text::layout::TextLayout::font_revision(),
         };
         // Recognize an unchanged scene by its structural hash.
         let hash = (self.cache_enabled && self.composer.is_some())
@@ -735,7 +735,7 @@ impl OrderedRenderer {
         }
         let mut commands = Vec::new();
         flatten(frame.commands, Affine2::IDENTITY, &[], &mut commands);
-        let viewport = iron_core::layout::LayoutRect::new(
+        let viewport = iron_engine_core::layout::LayoutRect::new(
             0.0,
             0.0,
             frame.size[0] as f32,
@@ -820,7 +820,7 @@ impl OrderedRenderer {
                 .as_ref()
                 .is_some_and(|c| c.can_cache_scene(max_depth, materials));
         let mut region = viewport;
-        let mut tiles: Option<Vec<iron_core::layout::LayoutRect>> = None;
+        let mut tiles: Option<Vec<iron_engine_core::layout::LayoutRect>> = None;
         if cacheable {
             // The previous frame's digest was computed when it was planned;
             // it is neither re-flattened nor re-bounded here.
@@ -850,7 +850,7 @@ impl OrderedRenderer {
             // tile rectangle is then cleared and drawn under its own scissor.
             region = tiles
                 .iter()
-                .fold(iron_core::layout::LayoutRect::default(), |a, b| {
+                .fold(iron_engine_core::layout::LayoutRect::default(), |a, b| {
                     super::damage::union(a, *b)
                 });
         }
@@ -896,7 +896,7 @@ impl OrderedRenderer {
         let mut primitive_ranges = Vec::new();
         // Tiled damage: tight bounds of what each op really draws this frame.
         let mut tight = vec![
-            iron_core::layout::LayoutRect::default();
+            iron_engine_core::layout::LayoutRect::default();
             if scissors.len() > 1 {
                 commands.len()
             } else {
@@ -1331,8 +1331,9 @@ impl OrderedRenderer {
                 // nothing to draw.
                 PaintCommand::Transform { .. } | PaintCommand::Effects { .. } => {}
                 PaintCommand::Material { rect, clip, style } => {
-                    let physical =
-                        |r: &iron_core::layout::LayoutRect| r.to_array().map(|v| v * frame.scale);
+                    let physical = |r: &iron_engine_core::layout::LayoutRect| {
+                        r.to_array().map(|v| v * frame.scale)
+                    };
                     let applied = self.composer.as_mut().is_some_and(|composer| {
                         composer
                             .apply_transformed(
@@ -1516,7 +1517,7 @@ impl OrderedRenderer {
                 // Tiled damage: an op outside this tile draws nothing in it.
                 let outside = data.scissors.len() > 1
                     && data.draw_bounds[index]
-                        .intersect(iron_core::layout::LayoutRect::new(
+                        .intersect(iron_engine_core::layout::LayoutRect::new(
                             x as f32, y as f32, w as f32, h as f32,
                         ))
                         .is_empty();
@@ -1578,7 +1579,7 @@ impl OrderedRenderer {
         &mut self,
         previous: Option<SceneCache>,
         mut retained: SceneCache,
-        bounds: Vec<iron_core::layout::LayoutRect>,
+        bounds: Vec<iron_engine_core::layout::LayoutRect>,
         keep: bool,
     ) {
         drop(previous);
@@ -1608,8 +1609,8 @@ pub(super) enum OrderedOp<'a> {
 /// force where it was opened.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct EffectGroup<'a> {
-    pub(super) effects: &'a iron_core::scene::GroupEffects,
-    pub(super) rect: iron_core::layout::LayoutRect,
+    pub(super) effects: &'a iron_engine_core::scene::GroupEffects,
+    pub(super) rect: iron_engine_core::layout::LayoutRect,
     pub(super) matrix: Affine2,
     pub(super) clips: Vec<TransformClip>,
 }
@@ -1695,7 +1696,8 @@ pub(super) fn flatten<'a>(
         } = command
         {
             let opacity = effects.clamped_opacity();
-            if opacity == 0.0 && effects.blend.code() == iron_core::scene::BlendMode::SrcOver.code()
+            if opacity == 0.0
+                && effects.blend.code() == iron_engine_core::scene::BlendMode::SrcOver.code()
             {
                 continue;
             }

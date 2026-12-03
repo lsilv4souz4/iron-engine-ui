@@ -340,7 +340,7 @@ fn native_text_runs_use_grapheme_indices_and_validate_action_ownership() -> Resu
 
 #[test]
 fn mounted_tab_transfer_validates_both_models_before_moving_content() -> Result<(), String> {
-    use iron_core::docking::{DockZone, NodeIndex, PanelId, WorkspaceModel};
+    use iron_engine_core::docking::{DockZone, NodeIndex, PanelId, WorkspaceModel};
     use iron_engine_ui::{
         core::coords::LogicalPoint,
         docking::{DockDragSession, DockWorkspaceView, PanelMetadata, PanelRegistry},

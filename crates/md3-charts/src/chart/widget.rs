@@ -7,7 +7,7 @@ impl Widget for Md3Chart {
         self.id
     }
 
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         // The geometry measures text, so only other metrics
@@ -61,7 +61,7 @@ impl Widget for Md3Chart {
     fn set_wakeup_notifier(&mut self, wakeup: Arc<dyn Fn() + Send + Sync>) {
         // With a host to wake it, the plot is rasterized by the
         // conductor's compute executor.
-        iron_core::core::prop::Bind::wake(self.active_bind.as_ref(), &wakeup);
+        iron_engine_core::core::prop::Bind::wake(self.active_bind.as_ref(), &wakeup);
         self.wake = WakeCell(Some(wakeup));
     }
 
@@ -314,7 +314,7 @@ impl Widget for Md3Chart {
         out: &mut Vec<PaintCommand>,
     ) {
         if overlay {
-            iron_core::scene::paint::append_paint(out, primitives, text);
+            iron_engine_core::scene::paint::append_paint(out, primitives, text);
             return;
         }
         // Background and legend, then the plot, then marker, tooltip and texts.
@@ -322,7 +322,11 @@ impl Widget for Md3Chart {
         let visible = !geo.plot.intersect(clip).is_empty();
         let legend = geo.legend.len() + usize::from(self.focused);
         let split = legend.min(primitives.len());
-        iron_core::scene::paint::append_paint(out, primitives.get(..split).unwrap_or(&[]), &[]);
+        iron_engine_core::scene::paint::append_paint(
+            out,
+            primitives.get(..split).unwrap_or(&[]),
+            &[],
+        );
         if visible {
             let settled = self.entry_settled();
             if !settled && self.kind == ChartKind::Bar {
@@ -351,7 +355,11 @@ impl Widget for Md3Chart {
                 }
             }
         }
-        iron_core::scene::paint::append_paint(out, primitives.get(split..).unwrap_or(&[]), text);
+        iron_engine_core::scene::paint::append_paint(
+            out,
+            primitives.get(split..).unwrap_or(&[]),
+            text,
+        );
     }
 
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {

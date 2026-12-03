@@ -14,7 +14,7 @@ pub(super) struct GpuBitmap {
 /// Atlas view and rectangles of each level.
 pub(super) type BitmapView = (wgpu::TextureView, Vec<[f32; 4]>);
 
-pub(super) fn premul_unit(c: iron_core::scene::CanvasColor) -> [f32; 4] {
+pub(super) fn premul_unit(c: iron_engine_core::scene::CanvasColor) -> [f32; 4] {
     let a = f32::from(c.a) / 255.0;
     // Premultiplied bytes rounded like the CPU `premul`.
     let p = |v: u8| ((f32::from(v) * a).round()) / 255.0;

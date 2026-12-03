@@ -19,13 +19,14 @@ fn clearing_the_pipeline_cache_lets_its_device_go() -> Result<(), String> {
         backends: wgpu::Backends::VULKAN,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
-    let adapter = iron_runtime::conductor::block_on(instance.request_adapter(&Default::default()))
-        .map_err(|e| format!("this test needs a Vulkan adapter: {e}"))?;
+    let adapter =
+        iron_engine_runtime::conductor::block_on(instance.request_adapter(&Default::default()))
+            .map_err(|e| format!("this test needs a Vulkan adapter: {e}"))?;
     if !adapter.features().contains(wgpu::Features::PIPELINE_CACHE) {
         return Err("the Vulkan adapter has no PIPELINE_CACHE: this test needs it".into());
     }
     let (device, queue) =
-        iron_runtime::conductor::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        iron_engine_runtime::conductor::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             required_features: wgpu::Features::PIPELINE_CACHE,
             ..Default::default()
         }))

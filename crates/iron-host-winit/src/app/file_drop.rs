@@ -12,7 +12,7 @@ impl WinitApp {
     /// (`Md3FileDropZone`, `FileDropTarget`).
     pub fn with_on_file_drop(
         mut self,
-        handler: impl FnMut(&mut WinitApp, iron_core::core::file_drop::FileDropBatch) + 'static,
+        handler: impl FnMut(&mut WinitApp, iron_engine_core::core::file_drop::FileDropBatch) + 'static,
     ) -> Self {
         self.file_drop_handler = Some(Box::new(handler));
         self
@@ -20,7 +20,7 @@ impl WinitApp {
     /// Extensions accepted by [`on_file_drop`](Self::with_on_file_drop) (empty: all).
     pub fn with_file_drop_filter(
         mut self,
-        filter: iron_core::core::file_drop::ExtensionFilter,
+        filter: iron_engine_core::core::file_drop::ExtensionFilter,
     ) -> Self {
         self.file_drop_batcher.set_filter(filter);
         self
@@ -28,8 +28,8 @@ impl WinitApp {
     /// Page hosts: delivers a file drag event to the main window as the
     /// native `HoveredFile`/`HoveredFileCancelled`/`DroppedFile` do. For a
     /// browser file, stash its bytes first with
-    /// [`iron_core::core::file_drop::stash_web_file`] under a
-    /// [`iron_core::core::file_drop::web_drop_path`]. `position` updates the
+    /// [`iron_engine_core::core::file_drop::stash_web_file`] under a
+    /// [`iron_engine_core::core::file_drop::web_drop_path`]. `position` updates the
     /// last pointer position (logical pixels).
     pub fn inject_file_event(&mut self, kind: DomEventKind, position: Option<LogicalPoint>) {
         if let Some(position) = position {
@@ -44,7 +44,7 @@ impl WinitApp {
         // the bytes while the event is handled), so what is still stashed
         // now has no reader and would stay for the life of the page.
         if let Some(path) = released {
-            iron_core::core::file_drop::release_web_file(&path);
+            iron_engine_core::core::file_drop::release_web_file(&path);
         }
         // As the native file events do (and the other injections of
         // the page hosts): the tree gets a tick visit, where a drop target

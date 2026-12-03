@@ -737,7 +737,7 @@ impl InstanceChannel for PipeInstanceChannel {
         );
         let thread = {
             let stop = stop.clone();
-            iron_runtime::conductor::spawn_dedicated("iron-instance-pipe", move || {
+            iron_engine_runtime::conductor::spawn_dedicated("iron-instance-pipe", move || {
                 serve(pipe, stop, sink);
             })
             .map_err(|error| PlatformError::Failed(error.to_string()))?

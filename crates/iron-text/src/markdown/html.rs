@@ -172,8 +172,8 @@ pub(super) fn html_blocks(blocks: &[MdBlock], tight: bool, out: &mut String) {
                 cr(out);
                 out.push_str("<p class=\"markdown-alert-title\">");
                 esc(
-                    kind.title(iron_core::locale::UiStrings::of(
-                        iron_core::locale::Locale::EnUs,
+                    kind.title(iron_engine_core::locale::UiStrings::of(
+                        iron_engine_core::locale::Locale::EnUs,
                     )),
                     out,
                 );

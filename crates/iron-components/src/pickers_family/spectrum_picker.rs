@@ -35,21 +35,23 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode, AccessibleRange};
-use iron_core::core::dirty::{Dirty, DirtyFlags, Retained};
-use iron_core::core::graph::Signal;
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::prop::Watch;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, FlexContainer, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{frame_scale_factor, CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::layout::NodeId;
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::scene::{
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode, AccessibleRange};
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_engine_core::core::graph::Signal;
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::prop::Watch;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{
+    EventResponse, FlexContainer, TextDrawCommand, Widget, WidgetId,
+};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{frame_scale_factor, CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::layout::NodeId;
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::scene::{
     Canvas2D, CanvasColor, GradientStop, PaintCommand, Path2D, VectorHandle, VectorPaint,
     VectorScene,
 };
@@ -238,7 +240,7 @@ type ColorCallback = Rc<dyn Fn(Argb)>;
 /// Spectrum color picker (see the module).
 pub struct Md3SpectrumPicker {
     /// The widest the picker gets.
-    max_width: iron_core::css::MaxWidth,
+    max_width: iron_engine_core::css::MaxWidth,
     inner: FlexContainer,
     shared: Shared,
     pending: Rc<Pending>,
@@ -311,7 +313,7 @@ impl Md3SpectrumPicker {
             fixed: None,
         }));
         let mut picker = Self {
-            max_width: iron_core::css::MaxWidth::dp(320.0),
+            max_width: iron_engine_core::css::MaxWidth::dp(320.0),
             inner: FlexContainer::col(),
             shared,
             pending: Rc::new(Pending::default()),
@@ -409,7 +411,7 @@ impl Md3SpectrumPicker {
         self.inner
             .children()
             .iter()
-            .find_map(|c| iron_core::core::widget::find_widget(c.as_ref(), self.hex_id))
+            .find_map(|c| iron_engine_core::core::widget::find_widget(c.as_ref(), self.hex_id))
             .and_then(|w| w.downcast_ref::<Md3TextField>())
             .map(|f| f.value().to_owned())
             .unwrap_or_default()
@@ -420,7 +422,7 @@ impl Md3SpectrumPicker {
         self.inner
             .children()
             .iter()
-            .find_map(|c| iron_core::core::widget::find_widget(c.as_ref(), self.hex_id))
+            .find_map(|c| iron_engine_core::core::widget::find_widget(c.as_ref(), self.hex_id))
             .and_then(|w| w.downcast_ref::<Md3TextField>())
             .and_then(|f| f.error_text().map(str::to_owned))
     }
@@ -488,7 +490,7 @@ impl Md3SpectrumPicker {
         field.set_cursor_pos(field.value().len());
         self.hex_id = field.id;
         let mut row_style = FlexDivStyle::row().with_gap(12.0);
-        row_style.align_items = Some(iron_core::layout::AlignItems::Center);
+        row_style.align_items = Some(iron_engine_core::layout::AlignItems::Center);
         inner.add_child(
             FlexContainer::new(row_style)
                 .with_child(preview)
@@ -639,14 +641,14 @@ impl Widget for Md3SpectrumPicker {
     fn id(&self) -> WidgetId {
         self.inner.id()
     }
-    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_core::scene::GroupEffects>> {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         self.inner.paint_effects()
     }
     fn cursor_at(
         &self,
-        point: ::iron_core::core::coords::LogicalPoint,
-        rect: ::iron_core::layout::engine::LayoutRect,
-    ) -> Option<::iron_core::core::cursor::CursorIcon> {
+        point: ::iron_engine_core::core::coords::LogicalPoint,
+        rect: ::iron_engine_core::layout::engine::LayoutRect,
+    ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
         self.inner.cursor_at(point, rect)
     }
     fn dirty_flags(&self) -> Option<&DirtyFlags> {
@@ -662,7 +664,7 @@ impl Widget for Md3SpectrumPicker {
         self.inner.tick_idle()
     }
     fn tick(&mut self, dt: f32) -> bool {
-        let active = iron_core::core::widget::tick_child(&mut self.inner, dt);
+        let active = iron_engine_core::core::widget::tick_child(&mut self.inner, dt);
         self.sync();
         active
     }

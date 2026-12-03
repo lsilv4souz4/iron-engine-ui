@@ -1,7 +1,7 @@
 //! Finds where a schema error's path (`pages[1].root.type`) is written in the
 //! source text, so every error can say line and column.
 //!
-//! The shared JSON reader (`iron_runtime::common::json`) hands the schema a
+//! The shared JSON reader (`iron_engine_runtime::common::json`) hands the schema a
 //! finished value without offsets, so the position is looked up here, only
 //! when there is an error to report: [`json_position`] walks text that the
 //! reader already accepted (it skips values, it does not validate), and TOML

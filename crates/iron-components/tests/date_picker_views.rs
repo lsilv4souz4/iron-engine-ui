@@ -11,9 +11,9 @@ use std::rc::Rc;
 
 use iron_components::widgets::pickers::DatePickerView;
 use iron_components::widgets::Md3DatePicker;
-use iron_core::core::widget::Widget;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::LayoutRect;
+use iron_engine_core::core::widget::Widget;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::LayoutRect;
 use md3_design::motion::CalendarDate;
 
 const RECT: LayoutRect = LayoutRect {
@@ -90,7 +90,7 @@ fn escape_and_title_return_to_days_unchanged() {
     assert_eq!(p.view(), DatePickerView::Months);
     assert_eq!(
         p.handle_event(&key(27), RECT),
-        iron_core::core::widget::EventResponse::Consumed
+        iron_engine_core::core::widget::EventResponse::Consumed
     );
     assert_eq!(p.view(), DatePickerView::Days);
     assert_eq!((p.year, p.month), (2026, 10));

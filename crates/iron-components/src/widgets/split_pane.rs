@@ -26,24 +26,24 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
 
-use iron_core::core::accessibility::{
+use iron_engine_core::core::accessibility::{
     AccessibilityRole, AccessibleNode, AccessibleOrientation, AccessibleRange,
 };
-use iron_core::core::dirty::{Dirty, RetainedContainer};
-use iron_core::core::interaction::WidgetHitBox;
-use iron_core::core::keyboard::KeyCode;
-use iron_core::core::metrics::UiMetrics;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{fill, Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::core::interaction::WidgetHitBox;
+use iron_engine_core::core::keyboard::KeyCode;
+use iron_engine_core::core::metrics::UiMetrics;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{fill, Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::expressive_support::shape;
 use super::rtl_support::mirrored;
@@ -577,46 +577,46 @@ impl Md3SplitPane {
             if let Some(mut style) = engine.node_style(node) {
                 let (min, max) = (self.min_of(i), self.max_of(i));
                 let max = if max.is_finite() {
-                    iron_core::layout::Length::Points(max)
+                    iron_engine_core::layout::Length::Points(max)
                 } else {
-                    iron_core::layout::Length::Auto
+                    iron_engine_core::layout::Length::Auto
                 };
-                let min = iron_core::layout::Length::Points(min);
+                let min = iron_engine_core::layout::Length::Points(min);
                 if horizontal {
-                    style.size.width = iron_core::layout::Length::Auto;
-                    style.size.height = iron_core::layout::Length::Percent(100.0);
+                    style.size.width = iron_engine_core::layout::Length::Auto;
+                    style.size.height = iron_engine_core::layout::Length::Percent(100.0);
                     style.min_size.width = min;
                     style.max_size.width = max;
                 } else {
-                    style.size.width = iron_core::layout::Length::Percent(100.0);
-                    style.size.height = iron_core::layout::Length::Auto;
+                    style.size.width = iron_engine_core::layout::Length::Percent(100.0);
+                    style.size.height = iron_engine_core::layout::Length::Auto;
                     style.min_size.height = min;
                     style.max_size.height = max;
                 }
                 style.flex_grow = self.ratio_at(i);
                 style.flex_shrink = 1.0;
-                style.flex_basis = iron_core::layout::Length::Points(0.0);
+                style.flex_basis = iron_engine_core::layout::Length::Points(0.0);
                 let _ = engine.set_style(node, style);
             }
             nodes.push(node);
         }
-        let gap = iron_core::layout::Length::Points(self.line());
-        let none = iron_core::layout::Length::Points(0.0);
-        let style = iron_core::layout::LayoutStyle {
-            display: iron_core::layout::Display::Flex,
-            position_type: iron_core::layout::PositionType::Relative,
+        let gap = iron_engine_core::layout::Length::Points(self.line());
+        let none = iron_engine_core::layout::Length::Points(0.0);
+        let style = iron_engine_core::layout::LayoutStyle {
+            display: iron_engine_core::layout::Display::Flex,
+            position_type: iron_engine_core::layout::PositionType::Relative,
             flex_direction: if horizontal {
-                iron_core::layout::FlexDirection::Row
+                iron_engine_core::layout::FlexDirection::Row
             } else {
-                iron_core::layout::FlexDirection::Column
+                iron_engine_core::layout::FlexDirection::Column
             },
-            gap: iron_core::layout::Gap {
+            gap: iron_engine_core::layout::Gap {
                 column: if horizontal { gap } else { none },
                 row: if horizontal { none } else { gap },
             },
-            size: iron_core::layout::Size {
-                width: iron_core::layout::Length::Percent(100.0),
-                height: iron_core::layout::Length::Percent(100.0),
+            size: iron_engine_core::layout::Size {
+                width: iron_engine_core::layout::Length::Percent(100.0),
+                height: iron_engine_core::layout::Length::Percent(100.0),
             },
             ..Default::default()
         };
@@ -627,10 +627,10 @@ impl Md3SplitPane {
 impl Widget for Md3SplitPane {
     fn cursor_at(
         &self,
-        point: iron_core::core::coords::LogicalPoint,
+        point: iron_engine_core::core::coords::LogicalPoint,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
-        use iron_core::core::cursor::CursorIcon;
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
+        use iron_engine_core::core::cursor::CursorIcon;
         let rect = self.known_rect(rect);
         let on_divider = self.drag.is_some() || self.hit_handle(rect, point.x, point.y).is_some();
         on_divider.then_some(match self.axis {
@@ -642,7 +642,7 @@ impl Widget for Md3SplitPane {
         self.id
     }
 
-    iron_core::retained_container!(retained, panes);
+    iron_engine_core::retained_container!(retained, panes);
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
@@ -678,8 +678,8 @@ impl Widget for Md3SplitPane {
 
     /// The active handle paints its own pill ring; the central one is skipped
     /// so no layout-box ring is drawn around the grab band.
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Own
+    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Own
     }
 
     fn collect_overlay_hit_boxes(
@@ -729,7 +729,7 @@ impl Widget for Md3SplitPane {
                 || self.hovered == Some(h)
                 || (self.focused
                     && self.active == h
-                    && iron_core::core::interaction::focus_visible());
+                    && iron_engine_core::core::interaction::focus_visible());
             out.push(shape(line, clip, [0.0; 4], s.outline_variant, none, 0.0));
             let handle = self.drag_handle_rect(line);
             let color = if lit { s.on_surface } else { s.outline };
@@ -742,7 +742,10 @@ impl Widget for Md3SplitPane {
                 0.0,
             ));
             // Focus-visible.
-            if self.focused && self.active == h && iron_core::core::interaction::focus_visible() {
+            if self.focused
+                && self.active == h
+                && iron_engine_core::core::interaction::focus_visible()
+            {
                 let ring = handle.inset(-3.0, -3.0);
                 out.push(shape(
                     ring,

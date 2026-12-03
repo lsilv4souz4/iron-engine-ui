@@ -1,6 +1,6 @@
 //! Logical GPU payload lifetimes, independent of allocator reservation/residency.
 //! Pending means encoded work whose completion/discard has not been observed.
-pub use iron_core::scene::GpuMemorySnapshot;
+pub use iron_engine_core::scene::GpuMemorySnapshot;
 use std::{
     collections::HashMap,
     ops::Deref,
@@ -33,7 +33,7 @@ pub enum GpuMemoryKind {
 // The snapshot has one slot per kind, and the last kind takes the
 // last slot.
 const _: () =
-    assert!(GpuMemoryKind::FrameTexture as usize + 1 == iron_core::scene::GPU_MEMORY_KINDS);
+    assert!(GpuMemoryKind::FrameTexture as usize + 1 == iron_engine_core::scene::GPU_MEMORY_KINDS);
 #[derive(Debug, Clone, Copy)]
 struct Record {
     bytes: u64,

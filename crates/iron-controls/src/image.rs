@@ -1,7 +1,7 @@
 //! # Raster image (on top of the texture)
 //!
 //! [`Md3Image`] shows an [`ImageSource`]: raw RGBA, PNG, BMP, JPEG or WebP
-//! (feature `image-png`, own decoders from `iron_core::image`; JPEG and WebP
+//! (feature `image-png`, own decoders from `iron_engine_core::image`; JPEG and WebP
 //! through `ImageSource::encoded`) or an application
 //! [`TextureHandle`] (video frames, previews updated in
 //! place). Drawing is a [`PaintCommand::ExternalTexture`]: the GPU keeps one
@@ -19,7 +19,7 @@
 //!   `1` shows 1:1 and `F` toggles between the two; Esc, the close button or a click
 //!   outside the image close it. Focus stays trapped in the preview.
 //! * **One decode per content**: PNG/BMP go through
-//!   `iron_core::image::decode_cached` (content hash) and widgets with the
+//!   `iron_engine_core::image::decode_cached` (content hash) and widgets with the
 //!   same bytes share a single texture.
 //! * **Decoding off the UI thread**: PNG/BMP decode and raw RGBA
 //!   is premultiplied on the compute executor (`spawn_with(Traits::compute())`),
@@ -48,7 +48,7 @@
 //!   for a box that takes the image's own size). The widget shows the
 //!   candidate with the smallest effective density `>=` the device scale
 //!   factor ([`CssContext::scale_factor`] in `layout`,
-//!   [`frame_scale_factor`](iron_core::css::values::frame_scale_factor) in
+//!   [`frame_scale_factor`](iron_engine_core::css::values::frame_scale_factor) in
 //!   paint), or the densest one when none reaches it ([`ImageSet::select`]).
 //!   The choice is redone only when the scale factor (or, for sets with `w`
 //!   candidates, the slot) differs from the last choice: one float comparison
@@ -65,30 +65,32 @@
 //! application texture that changes every frame needs something to request the frames (in the
 //! gallery, the animated pattern).
 
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::keyboard::vk;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-use iron_core::image::{note_image_shown, ImageShown};
-use iron_core::layout::NodeId;
+use iron_engine_core::image::{note_image_shown, ImageShown};
+use iron_engine_core::layout::NodeId;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleHasPopup, AccessibleNode};
-use iron_core::core::dirty::{Dirty, DirtyFlags, Retained};
-use iron_core::core::interaction::{KeyboardFocusScope, WidgetHitBox};
-use iron_core::core::keyboard::KeyCode;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::visibility::PaintVisibility;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind, GesturePhase};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{fill, Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::scene::paint::PaintCommand;
-use iron_core::scene::{TextureFilter, TextureHandle};
+use iron_engine_core::core::accessibility::{
+    AccessibilityRole, AccessibleHasPopup, AccessibleNode,
+};
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_engine_core::core::interaction::{KeyboardFocusScope, WidgetHitBox};
+use iron_engine_core::core::keyboard::KeyCode;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::visibility::PaintVisibility;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind, GesturePhase};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{fill, Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::scene::paint::PaintCommand;
+use iron_engine_core::scene::{TextureFilter, TextureHandle};
 use md3_design::tokens::shape::ShapeCorner;
 
 /// Where the pixels come from.
@@ -109,7 +111,7 @@ pub enum ImageSource {
     /// A BMP file (24/32-bit; decoded once per content).
     #[cfg(feature = "image-png")]
     Bmp(Arc<[u8]>),
-    /// An encoded file of any format `iron_core::image::decode` recognizes
+    /// An encoded file of any format `iron_engine_core::image::decode` recognizes
     /// by its signature: PNG, BMP, JPEG or WebP (decoded once per content).
     #[cfg(feature = "image-png")]
     Encoded(Arc<[u8]>),
@@ -179,7 +181,7 @@ impl ImageSource {
             #[cfg(feature = "image-png")]
             Self::Bmp(b) => Some((le(b, 18)?.unsigned_abs(), le(b, 22)?.unsigned_abs())),
             #[cfg(feature = "image-png")]
-            Self::Encoded(b) => iron_core::image::probe_dimensions(b),
+            Self::Encoded(b) => iron_engine_core::image::probe_dimensions(b),
             Self::Texture(t) => {
                 let _ = (be, le);
                 t.size()
@@ -584,17 +586,17 @@ fn start_decode(key: u64, job: impl FnOnce() -> Decoded + Send + 'static) -> Sha
     let weak = Arc::downgrade(&slot);
     // detached: several widgets share one decode; the job checks the weak
     // slot itself and stops when none of them wants the result any more.
-    let spawned = iron_core::core::conductor::spawn_with(
-        iron_core::core::conductor::Traits::compute(),
+    let spawned = iron_engine_core::core::conductor::spawn_with(
+        iron_engine_core::core::conductor::Traits::compute(),
         move || {
             // Every interested widget was dropped: cancel.
             let Some(slot) = weak.upgrade() else {
                 DECODE_CANCELLED.fetch_add(1, Ordering::Relaxed);
-                iron_core::image::note_decode_cancelled();
+                iron_engine_core::image::note_decode_cancelled();
                 return;
             };
             DECODE_JOBS.fetch_add(1, Ordering::Relaxed);
-            iron_core::image::note_decode_job();
+            iron_engine_core::image::note_decode_job();
             let result = job();
             let wakers = {
                 let mut s = lock(&slot);
@@ -706,15 +708,18 @@ fn load(source: &ImageSource, wake: Option<&Wake>) -> Load {
             height,
             bytes,
         } => {
-            let key = iron_core::image::content_hash(bytes) ^ 0x5247_4241;
+            let key = iron_engine_core::image::content_hash(bytes) ^ 0x5247_4241;
             let (width, height, bytes) = (*width, *height, bytes.clone());
             (
                 key,
                 Box::new(move || {
-                    let image =
-                        iron_core::image::RgbaImage::from_rgba(width, height, bytes.to_vec())
-                            .map_err(|e| e.to_string())?
-                            .premultiplied();
+                    let image = iron_engine_core::image::RgbaImage::from_rgba(
+                        width,
+                        height,
+                        bytes.to_vec(),
+                    )
+                    .map_err(|e| e.to_string())?
+                    .premultiplied();
                     note_premultiply_thread();
                     Ok((image.width, image.height, Arc::new(image.pixels)))
                 }),
@@ -722,12 +727,12 @@ fn load(source: &ImageSource, wake: Option<&Wake>) -> Load {
         }
         #[cfg(feature = "image-png")]
         ImageSource::Png(bytes) | ImageSource::Bmp(bytes) | ImageSource::Encoded(bytes) => {
-            let key = iron_core::image::content_hash(bytes);
+            let key = iron_engine_core::image::content_hash(bytes);
             let bytes = bytes.clone();
             (
                 key,
                 Box::new(move || {
-                    iron_core::image::decode_cached(&bytes)
+                    iron_engine_core::image::decode_cached(&bytes)
                         .map(|i| (i.width, i.height, i.pixels))
                         .map_err(|e| e.to_string())
                 }),
@@ -1585,7 +1590,7 @@ impl Widget for Md3Image {
         // A scale change (window moved to another monitor) picks
         // another candidate; at rest this is one comparison.
         self.painted_width.set(Some(rect.width));
-        self.repick(iron_core::css::values::frame_scale_factor());
+        self.repick(iron_engine_core::css::values::frame_scale_factor());
         // First visible paint: request the load (one background job per
         // content; never decoded here) or adopt a finished one.
         #[cfg(not(target_arch = "wasm32"))]
@@ -1639,7 +1644,7 @@ impl Widget for Md3Image {
         out: &mut Vec<PaintCommand>,
     ) {
         if !overlay {
-            iron_core::scene::paint::append_paint(out, primitives, text);
+            iron_engine_core::scene::paint::append_paint(out, primitives, text);
             if let Some((iw, ih)) = self.image_size() {
                 let dest = fit_rect_aligned(self.fit, self.alignment, rect, iw, ih);
                 if let Some(command) =
@@ -1651,7 +1656,7 @@ impl Widget for Md3Image {
             return;
         }
         if !self.preview.open {
-            iron_core::scene::paint::append_paint(out, primitives, text);
+            iron_engine_core::scene::paint::append_paint(out, primitives, text);
             return;
         }
         // `render_overlay` emitted [scrim, close button]: the image goes
@@ -1663,11 +1668,19 @@ impl Widget for Md3Image {
             TextureFilter::Linear
         };
         let split = primitives.len().saturating_sub(1);
-        iron_core::scene::paint::append_paint(out, primitives.get(..split).unwrap_or(&[]), &[]);
+        iron_engine_core::scene::paint::append_paint(
+            out,
+            primitives.get(..split).unwrap_or(&[]),
+            &[],
+        );
         if let Some(command) = self.texture_command(image, image, [0.0; 4], clip, filter) {
             out.push(command);
         }
-        iron_core::scene::paint::append_paint(out, primitives.get(split..).unwrap_or(&[]), text);
+        iron_engine_core::scene::paint::append_paint(
+            out,
+            primitives.get(split..).unwrap_or(&[]),
+            text,
+        );
     }
 
     fn render_overlay(
@@ -1987,7 +2000,7 @@ mod tests {
         let node = image.layout(&mut engine, &ctx);
         assert!(engine.compute_layout(node, 800.0, 600.0).is_ok());
         engine
-            .get_layout_rect(node, iron_core::layout::Point::ZERO)
+            .get_layout_rect(node, iron_engine_core::layout::Point::ZERO)
             .unwrap_or_default()
     }
 
@@ -2025,7 +2038,7 @@ mod tests {
         let mut image = Md3Image::with_sources(x_set()).with_size(40.0, 40.0);
         let theme = ThemeManager::default();
         let r = lay_out(&mut image, 1.0);
-        iron_core::css::values::set_frame_scale_factor(1.0);
+        iron_engine_core::css::values::set_frame_scale_factor(1.0);
         image.render(r, r, &theme, &mut Vec::new());
         assert_eq!(image.chosen_source(), Some(0));
         let picks = image_source_picks();
@@ -2038,7 +2051,7 @@ mod tests {
         let r = lay_out(&mut image, 2.5);
         assert_eq!(image.chosen_source(), Some(2));
         assert_eq!(image_source_picks(), picks + 1);
-        iron_core::css::values::set_frame_scale_factor(2.5);
+        iron_engine_core::css::values::set_frame_scale_factor(2.5);
         image.render(r, r, &theme, &mut Vec::new());
         assert_eq!(
             image_source_picks(),
@@ -2046,21 +2059,21 @@ mod tests {
             "paint agrees: no new choice"
         );
         // Paint alone also catches a change (no layout in between).
-        iron_core::css::values::set_frame_scale_factor(1.5);
+        iron_engine_core::css::values::set_frame_scale_factor(1.5);
         image.render(r, r, &theme, &mut Vec::new());
         assert_eq!(image.chosen_source(), Some(1));
         assert_eq!(image_source_picks(), picks + 2);
-        iron_core::css::values::set_frame_scale_factor(1.0);
+        iron_engine_core::css::values::set_frame_scale_factor(1.0);
     }
 
     #[cfg(feature = "image-png")]
     #[test]
     fn encoded_sources_read_jpeg_and_webp_sizes_and_decode() {
-        let webp: &[u8] = include_bytes!("../../iron-core/tests/data/webp/lossy_alpha.webp");
-        let jpeg: &[u8] = include_bytes!("../../iron-core/tests/data/jpeg/baseline_420.jpg");
+        let webp: &[u8] = include_bytes!("../../iron-engine-core/tests/data/webp/lossy_alpha.webp");
+        let jpeg: &[u8] = include_bytes!("../../iron-engine-core/tests/data/jpeg/baseline_420.jpg");
         assert_eq!(ImageSource::webp(webp).intrinsic_size(), Some((37, 29)));
         assert_eq!(ImageSource::jpeg(jpeg).intrinsic_size(), Some((37, 29)));
-        let decoded = iron_core::image::decode_cached(webp).map(|i| (i.width, i.height));
+        let decoded = iron_engine_core::image::decode_cached(webp).map(|i| (i.width, i.height));
         assert_eq!(decoded, Ok((37, 29)));
     }
 }

@@ -16,7 +16,7 @@
 //!
 //! **Depends on:** `iron-controls` (context
 //! menu, failure boundary), `iron-components-data` (internal MDI windows),
-//! `iron-core` (widget trait, layout, scene, events, locale), `md3-design`
+//! `iron-engine-core` (widget trait, layout, scene, events, locale), `md3-design`
 //! (metrics), `iron-conductor` (background persistence), `iron-docking`
 //! (docking model and serde snapshot), `iron-platform` (storage contracts)
 //! and, with `persistence-fs`, `iron-platform-detect` (platform family of the

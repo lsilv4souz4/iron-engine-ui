@@ -34,7 +34,7 @@ use crate::server::{
     negotiate, token_matches, unknown_method, Era, RequestHeaders, PROTOCOL_VERSIONS,
 };
 use iron_components::security::{AuditKind, AuditLog};
-use iron_core::core::conductor::MainHandle;
+use iron_engine_core::core::conductor::MainHandle;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -339,7 +339,7 @@ fn write_line(text: &str) {
 /// `Err` when the thread could not be started (it is a counted
 /// thread of the conductor).
 pub fn start_stdio(handle: MainHandle) -> std::io::Result<std::thread::JoinHandle<()>> {
-    iron_runtime::conductor::spawn_dedicated("iron-mcp-stdio", move || {
+    iron_engine_runtime::conductor::spawn_dedicated("iron-mcp-stdio", move || {
         let stdin = std::io::stdin();
         let mut input = stdin.lock();
         let gone = Arc::new(AtomicBool::new(false));
@@ -432,7 +432,7 @@ pub fn start_stdio(handle: MainHandle) -> std::io::Result<std::thread::JoinHandl
             let stream =
                 is_method(&parsed, "subscriptions/listen").then(|| Arc::new(Outbox::default()));
             let headers = headers.clone();
-            let spawned = iron_runtime::conductor::spawn_dedicated_with_stack(
+            let spawned = iron_engine_runtime::conductor::spawn_dedicated_with_stack(
                 "iron-mcp-stdio-request",
                 Some(CONNECTION_STACK),
                 move || {
@@ -507,7 +507,7 @@ fn open_stdio_push(handle: &MainHandle, channel: u64, open: Arc<AtomicBool>) {
     );
     let reset = open.clone();
     let spawned = posted
-        && iron_runtime::conductor::spawn_dedicated_with_stack(
+        && iron_engine_runtime::conductor::spawn_dedicated_with_stack(
             "iron-mcp-stdio-push",
             Some(CONNECTION_STACK),
             move || {
@@ -550,7 +550,7 @@ pub fn start_http_with(
     let lease = IdleLease::new(limits.idle_release);
     if !limits.idle_release.is_zero() {
         let (handle, lease) = (handle.clone(), lease.clone());
-        iron_runtime::conductor::spawn_dedicated("iron-mcp-idle", move || {
+        iron_engine_runtime::conductor::spawn_dedicated("iron-mcp-idle", move || {
             lease.run(|| crate::runtime::end_session_of(&handle, channel));
         })?;
     }
@@ -568,7 +568,7 @@ pub fn start_http_with(
         sessions: Sessions::default(),
         resume: ResumeLog::default(),
     });
-    let thread = iron_runtime::conductor::spawn_dedicated("iron-mcp-http", move || {
+    let thread = iron_engine_runtime::conductor::spawn_dedicated("iron-mcp-http", move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else {
                 // A persistent accept error (no handles left) must not spin.
@@ -590,7 +590,7 @@ pub fn start_http_with(
             let (handle, site) = (handle.clone(), site.clone());
             // A thread that cannot start drops the closure, and its guard
             // gives the slot back.
-            let _ = iron_runtime::conductor::spawn_dedicated_with_stack(
+            let _ = iron_engine_runtime::conductor::spawn_dedicated_with_stack(
                 "iron-mcp-http-connection",
                 Some(CONNECTION_STACK),
                 move || {

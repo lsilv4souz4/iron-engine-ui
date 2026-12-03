@@ -191,7 +191,7 @@ fn a_switch_to_the_gpu_drops_a_pending_cpu_job() {
     let (c, _woke) = hosted(line().without_entry_animation());
     let _ = frame(&c, &theme);
     assert!(c.is_rasterizing(), "the drawing is on the executor");
-    let c = c.with_canvas_backend(iron_core::scene::CanvasBackend::Gpu);
+    let c = c.with_canvas_backend(iron_engine_core::scene::CanvasBackend::Gpu);
     let _ = frame(&c, &theme);
     assert!(!c.is_rasterizing(), "the GPU recording replaced the job");
 }

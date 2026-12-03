@@ -120,7 +120,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Other threads ask; the UI thread runs the queue.
     let handle = nav.handle();
     // (the conductor makes the thread: it is named and counted)
-    if let Ok(thread) = iron_runtime::conductor::spawn_dedicated("router-guide", move || {
+    if let Ok(thread) = iron_engine_runtime::conductor::spawn_dedicated("router-guide", move || {
         handle.push(Route::Camera { id: 9 })
     }) {
         thread.join().ok();

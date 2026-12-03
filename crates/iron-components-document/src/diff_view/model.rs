@@ -312,6 +312,6 @@ impl Model {
     }
 
     pub(super) fn fold_label(&self, len: usize) -> String {
-        iron_core::locale::fill(self.strings.diff_unchanged_template, &[&len.to_string()])
+        iron_engine_core::locale::fill(self.strings.diff_unchanged_template, &[&len.to_string()])
     }
 }

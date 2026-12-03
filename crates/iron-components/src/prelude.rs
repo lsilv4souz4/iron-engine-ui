@@ -2,34 +2,34 @@
 #![allow(unused_imports)]
 
 // Application and windows
-pub use iron_core::core::animation::{InteractiveTransition, SpringTrack};
-pub use iron_core::core::coords::{LogicalPoint, LogicalSize, PhysicalPoint, PhysicalSize};
-pub use iron_core::core::metrics::{UiDensity, UiMetrics};
-pub use iron_core::core::theme::{SystemUiPreferences, ThemeManager};
-pub use iron_core::text::layout::{CaretAffinity, TextCacheStats, TextCaret};
+pub use iron_engine_core::core::animation::{InteractiveTransition, SpringTrack};
+pub use iron_engine_core::core::coords::{LogicalPoint, LogicalSize, PhysicalPoint, PhysicalSize};
+pub use iron_engine_core::core::metrics::{UiDensity, UiMetrics};
+pub use iron_engine_core::core::theme::{SystemUiPreferences, ThemeManager};
+pub use iron_engine_core::text::layout::{CaretAffinity, TextCacheStats, TextCaret};
 pub use md3_design::color::DynamicScheme;
 pub use md3_design::{ComponentMetrics, DesignConfig, DesignTokens};
 
 // Reactivity and tasks
-pub use iron_core::core::conductor::{
+pub use iron_engine_core::core::conductor::{
     current_main_handle, CancellationToken, MainContext, MainHandle, MainJob, RemoteSignal, Reply,
     TaskScope,
 };
 // Unified reactivity: a single `Signal`, the graph's.
-pub use iron_core::core::graph::{
+pub use iron_engine_core::core::graph::{
     self, batch, restore_named, snapshot_named, untrack, Computed, DisposableSubscription, Effect,
     Owner, Signal, StateCodec, StateSnapshot,
 };
-pub use iron_core::core::prop::{Bind, Prop, Watch};
+pub use iron_engine_core::core::prop::{Bind, Prop, Watch};
 // Dirty marks and retained layout.
-pub use iron_core::core::dirty::{Dirty, DirtyFlags, Retained, RetainedContainer};
+pub use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained, RetainedContainer};
 
 // Core UI trait and structures
-pub use iron_core::core::widget::{
+pub use iron_engine_core::core::widget::{
     render_widget_tree, DrawText, EventResponse, FlexContainer, IntoText, TextDrawCommand, Widget,
     WidgetId,
 };
-pub use iron_core::layout::engine::LayoutRect;
+pub use iron_engine_core::layout::engine::LayoutRect;
 
 // Material Design 3 components
 pub use crate::widgets::{
@@ -78,7 +78,7 @@ pub use crate::widgets::{
 };
 pub use crate::widgets::{Md3Text, TextAlign, TextOverflow};
 pub use crate::widgets::{Md3Transform, TransformPose};
-pub use iron_core::core::file_drop::{DroppedFile, ExtensionFilter, FileDropBatch};
+pub use iron_engine_core::core::file_drop::{DroppedFile, ExtensionFilter, FileDropBatch};
 // M3 Expressive components, batch 1
 pub use crate::widgets::{
     IconButtonSize, IconButtonVariant, IconButtonWidth, Md3IconButton, Md3RadioButton,
@@ -120,14 +120,14 @@ pub use crate::widgets::{
 
 pub use md3_icons::{find_symbol, MaterialSymbol, MaterialSymbolStyle, MATERIAL_SYMBOLS};
 
-// Neutral scene (iron-core) used by widget painting.
-pub use iron_core::css::{
+// Neutral scene (iron-engine-core) used by widget painting.
+pub use iron_engine_core::css::{
     flexbox::{FlexDivStyle, LayoutPosition},
     values::{CssContext, CssValue},
 };
-pub use iron_core::scene::instance::GpuPrimitiveInstance;
-pub use iron_core::scene::material::{GlassOptics, GlassVariant, MaterialStyle};
-pub use iron_core::scene::transform::{Affine2, TransformClip};
+pub use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+pub use iron_engine_core::scene::material::{GlassOptics, GlassVariant, MaterialStyle};
+pub use iron_engine_core::scene::transform::{Affine2, TransformClip};
 pub use md3_design::shape::CornerGeometry;
 
 // Additional widgets

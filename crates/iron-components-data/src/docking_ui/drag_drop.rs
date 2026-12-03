@@ -5,13 +5,13 @@
 //! preview on the GPU before the atomic commit on drop.
 
 use iron_controls::widget_kit::expressive_support::baseline_offset;
-use iron_core::core::coords::LogicalPoint;
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::TextDrawCommand;
-use iron_core::docking::{DockZone, NodeIndex, PanelId};
-use iron_core::layout::engine::LayoutRect;
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::coords::LogicalPoint;
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::TextDrawCommand;
+use iron_engine_core::docking::{DockZone, NodeIndex, PanelId};
+use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 /// Material 3 default from IronDesign `ComponentMetrics::dock`.
 pub const OUTER_EDGE_THRESHOLD_DP: f32 = md3_design::ComponentMetrics::MATERIAL3
@@ -239,12 +239,14 @@ impl DockDragSession {
         // 2. Floating chip that follows the user's cursor
         let metrics = theme.ui_metrics();
         let chip_label = metrics.type_style(TypeRole::LabelMedium);
-        let chip_w =
-            (iron_core::text::layout::TextLayout::shape_styled(&self.panel_title, &chip_label)
-                .width
-                + 28.0)
-                .max(140.0)
-                .min(workspace_rect.width.max(0.0));
+        let chip_w = (iron_engine_core::text::layout::TextLayout::shape_styled(
+            &self.panel_title,
+            &chip_label,
+        )
+        .width
+            + 28.0)
+            .max(140.0)
+            .min(workspace_rect.width.max(0.0));
         let chip_h = metrics.row_height(metrics.components().control.chip_height, 20.0, 6.0);
         let chip_x = self.current_pos.x + 12.0;
         let chip_y = self.current_pos.y + 12.0;
@@ -266,7 +268,7 @@ impl DockDragSession {
         });
 
         text_commands.push(TextDrawCommand::styled(
-            iron_core::text::layout::ellipsize_weighted(
+            iron_engine_core::text::layout::ellipsize_weighted(
                 &self.panel_title,
                 chip_label.size,
                 chip_label.weight,

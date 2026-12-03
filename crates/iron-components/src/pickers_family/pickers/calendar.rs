@@ -34,12 +34,12 @@ pub(crate) fn month_grid(year: i32, month: u8, first_weekday: u8) -> MonthGrid {
     }
 }
 
-/// UTC date from the system clock ([`iron_core::time::unix_time`], which a
-/// host or a test can install with `iron_core::time::set_wall_clock`). The
+/// UTC date from the system clock ([`iron_engine_core::time::unix_time`], which a
+/// host or a test can install with `iron_engine_core::time::set_wall_clock`). The
 /// core has no local time zone: the date fields and `Md3DateWheel::default`
 /// use it as "today", and an app gives its local date with `with_today`
 /// (fields and pickers).
 pub(crate) fn utc_today() -> CalendarDate {
-    let days = (iron_core::time::unix_time().as_secs() / 86_400) as i64;
+    let days = (iron_engine_core::time::unix_time().as_secs() / 86_400) as i64;
     CalendarDate::from_days(days).clamp(FIRST_DATE, LAST_DATE)
 }

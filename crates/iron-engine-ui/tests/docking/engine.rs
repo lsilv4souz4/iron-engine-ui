@@ -3,7 +3,7 @@
 //! Validates the integration of PanelRegistry, DockSplitView, DockTabGroup, DockDragSession
 //! and DockWorkspaceView with the layout engine, ThemeManager and mouse/keyboard interaction.
 
-use iron_core::docking::{DockCommand, DockZone, NodeIndex, PanelId, WorkspaceModel};
+use iron_engine_core::docking::{DockCommand, DockZone, NodeIndex, PanelId, WorkspaceModel};
 use iron_engine_ui::core::coords::LogicalPoint;
 use iron_engine_ui::core::theme::ThemeManager;
 use iron_engine_ui::core::widget::{render_widget_tree, EventResponse, RenderOutput, Widget};
@@ -55,7 +55,8 @@ fn test_dock_split_view_resizing() {
     let btn2 = Box::new(Md3Button::new("Right", ButtonVariant::Tonal));
 
     let mut split =
-        DockSplitView::new(iron_core::docking::SplitAxis::Horizontal, btn1, btn2).with_ratio(0.3);
+        DockSplitView::new(iron_engine_core::docking::SplitAxis::Horizontal, btn1, btn2)
+            .with_ratio(0.3);
 
     let total_rect = LayoutRect::new(0.0, 0.0, 1000.0, 600.0);
     let s_rect = split.compute_splitter_rect(total_rect);
@@ -301,7 +302,7 @@ fn test_dock_workspace_full_layout_and_render() {
 #[test]
 #[cfg_attr(target_arch = "wasm32", ignore = "needs a process id; wasm32 has none")]
 fn test_workspace_floating_window_and_persistence() {
-    use iron_core::docking::WorkspaceSnapshot;
+    use iron_engine_core::docking::WorkspaceSnapshot;
     use iron_engine_ui::widgets::Md3InternalWindow;
 
     let mut ws = WorkspaceModel::new();
@@ -342,7 +343,7 @@ fn test_workspace_floating_window_and_persistence() {
 
 #[test]
 fn test_dock_tab_keyboard_shortcuts_and_cycling() {
-    use iron_core::docking::{DockNode, NodeIndex, PanelId, TabGroupModel, WorkspaceModel};
+    use iron_engine_core::docking::{DockNode, NodeIndex, PanelId, TabGroupModel, WorkspaceModel};
     use iron_engine_ui::core::{EventResponse, Widget};
     use iron_engine_ui::docking::{DockTabGroup, DockWorkspaceView, PanelMetadata, PanelRegistry};
     use iron_engine_ui::js::events::{DomEvent, DomEventKind};
@@ -431,7 +432,7 @@ fn test_dock_tab_keyboard_shortcuts_and_cycling() {
 
 #[test]
 fn test_tab_bar_wheel_scroll_context_menu_and_ellipsis() {
-    use iron_core::docking::{NodeIndex, PanelId};
+    use iron_engine_core::docking::{NodeIndex, PanelId};
     use iron_engine_ui::core::{EventResponse, Widget};
     use iron_engine_ui::docking::tab_group::{truncate_with_ellipsis, DockTabGroup};
     use iron_engine_ui::js::events::{DomEvent, DomEventKind};
@@ -498,7 +499,7 @@ fn test_tab_bar_wheel_scroll_context_menu_and_ellipsis() {
 
 #[test]
 fn test_interaction_manager_mdi_window_z_order_precedence() {
-    use iron_core::docking::{DockCommand, DockZone, PanelId, WorkspaceModel};
+    use iron_engine_core::docking::{DockCommand, DockZone, PanelId, WorkspaceModel};
     use iron_engine_ui::core::coords::LogicalPoint;
     use iron_engine_ui::core::interaction::InteractionManager;
     use iron_engine_ui::core::theme::ThemeManager;
@@ -607,7 +608,7 @@ fn test_interaction_manager_mdi_window_z_order_precedence() {
 
 #[test]
 fn test_interaction_manager_tab_drag_and_drop_docking() {
-    use iron_core::docking::{DockCommand, DockZone, PanelId, WorkspaceModel};
+    use iron_engine_core::docking::{DockCommand, DockZone, PanelId, WorkspaceModel};
     use iron_engine_ui::core::coords::LogicalPoint;
     use iron_engine_ui::core::interaction::InteractionManager;
     use iron_engine_ui::core::theme::ThemeManager;

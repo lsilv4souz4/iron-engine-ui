@@ -9,8 +9,8 @@
 //!
 //! Nothing here runs per frame: it only reacts to keys.
 
-use iron_core::core::keyboard::{KeyCode, TypeAhead};
-use iron_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::core::keyboard::{KeyCode, TypeAhead};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
 
 use super::menu::Md3MenuItem;
 use super::menu_cascade::parse_mnemonic;
@@ -29,7 +29,7 @@ pub(crate) fn search_labels<'a>(
     enabled: impl Fn(usize) -> bool,
 ) -> Option<usize> {
     let labels: Vec<String> = labels.map(|l| parse_mnemonic(l).text).collect();
-    typeahead.push(c, iron_core::time::Instant::now());
+    typeahead.push(c, iron_engine_core::time::Instant::now());
     typeahead.find_map(labels.len(), current, |i| {
         enabled(i).then(|| labels.get(i)).flatten()
     })

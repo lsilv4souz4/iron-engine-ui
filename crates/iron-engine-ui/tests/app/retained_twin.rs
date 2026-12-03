@@ -5,7 +5,7 @@
 //! every widget). Every input goes to both; a missed mark shows as a
 //! difference.
 //!
-//! The mark counter (`iron_core::core::dirty::marks`) is shared by every
+//! The mark counter (`iron_engine_core::core::dirty::marks`) is shared by every
 //! window on the thread, and the fresh window marks something on every frame.
 //! A retained container remembers a clean or idle subtree keyed by that
 //! counter, until something is marked. So if the fresh window ran between the

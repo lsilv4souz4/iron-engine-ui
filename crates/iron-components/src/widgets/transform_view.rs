@@ -1,24 +1,24 @@
 //! Paint transforms retain layout allocation, focus IDs and live child state.
 use crate::prelude::*;
-use iron_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::dirty::{Dirty, Retained};
 use std::{cell::Cell, collections::HashMap};
 
 #[derive(Debug)]
 /// Wraps a child and applies an affine transform, opacity and pivot without changing the layout.
 pub struct Md3Transform {
     /// The motion policy last taken from the layout engine.
-    motion_seen: iron_core::core::animation::MotionPolicySeen,
-    wake_binding: iron_core::core::reactive::WidgetWakeBinding,
+    motion_seen: iron_engine_core::core::animation::MotionPolicySeen,
+    wake_binding: iron_engine_core::core::reactive::WidgetWakeBinding,
     container: FlexContainer,
     /// Affine transform applied to the content.
-    pub transform: iron_core::scene::transform::Affine2,
+    pub transform: iron_engine_core::scene::transform::Affine2,
     /// Content opacity, from 0.0 (invisible) to 1.0 (opaque).
     pub opacity: f32,
     /// Fractional layout pivot; [0.5, 0.5] follows the center on resize.
     pub pivot: [f32; 2],
     animation: Option<TransformAnimation>,
     rect: Cell<LayoutRect>,
-    layout_boxes: iron_core::core::widget::SubtreeBoxes,
+    layout_boxes: iron_engine_core::core::widget::SubtreeBoxes,
     /// Retained layout; the container keeps its own record, the transform is paint.
     retained: Retained,
     /// The last `tick` reported the animation or the content still moving.
@@ -27,7 +27,7 @@ pub struct Md3Transform {
 impl Md3Transform {
     /// Creates the view with the `transform` transform over the `content` content; opacity 1.0 and pivot at the origin.
     pub fn new(
-        transform: iron_core::scene::transform::Affine2,
+        transform: iron_engine_core::scene::transform::Affine2,
         content: impl Widget + 'static,
     ) -> Self {
         Self {
@@ -39,7 +39,7 @@ impl Md3Transform {
             pivot: [0.0; 2],
             animation: None,
             rect: Cell::new(LayoutRect::default()),
-            layout_boxes: iron_core::core::widget::SubtreeBoxes::new(),
+            layout_boxes: iron_engine_core::core::widget::SubtreeBoxes::new(),
             retained: Retained::new(),
             animating: false,
         }
@@ -100,7 +100,7 @@ impl Md3Transform {
     }
 }
 impl Widget for Md3Transform {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -140,21 +140,21 @@ impl Widget for Md3Transform {
     fn id(&self) -> WidgetId {
         self.container.id()
     }
-    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_core::scene::GroupEffects>> {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         self.container.paint_effects()
     }
     fn cursor_at(
         &self,
-        point: ::iron_core::core::coords::LogicalPoint,
-        rect: ::iron_core::layout::engine::LayoutRect,
-    ) -> Option<::iron_core::core::cursor::CursorIcon> {
+        point: ::iron_engine_core::core::coords::LogicalPoint,
+        rect: ::iron_engine_core::layout::engine::LayoutRect,
+    ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
         self.container.cursor_at(point, rect)
     }
     fn layout(
         &mut self,
-        engine: &mut iron_core::layout::LayoutEngine,
+        engine: &mut iron_engine_core::layout::LayoutEngine,
         ctx: &CssContext,
-    ) -> iron_core::layout::NodeId {
+    ) -> iron_engine_core::layout::NodeId {
         // Only a change of the engine's policy is applied here (the
         // tree pushes it too). Under reduced motion a pose asked between the
         // tick and this layout still lands now; only the animation is
@@ -190,7 +190,7 @@ impl Widget for Md3Transform {
         _: &mut Vec<GpuPrimitiveInstance>,
     ) {
     }
-    fn paint_transform(&self, rect: LayoutRect) -> iron_core::scene::transform::Affine2 {
+    fn paint_transform(&self, rect: LayoutRect) -> iron_engine_core::scene::transform::Affine2 {
         self.rect.set(rect);
         self.matrix_at(rect)
     }
@@ -205,7 +205,7 @@ impl Widget for Md3Transform {
         self.container.set_reduced_motion(reduced);
     }
     fn tick(&mut self, dt: f32) -> bool {
-        let mut active = iron_core::core::widget::tick_child(&mut self.container, dt);
+        let mut active = iron_engine_core::core::widget::tick_child(&mut self.container, dt);
         active |= self.advance_pose(dt);
         self.animating = active;
         active
@@ -234,16 +234,16 @@ impl Widget for Md3Transform {
     }
     /// Spatial queries outside the frame (cross-window drop targets) map
     /// points through the inverse of the last painted matrix.
-    fn last_paint_transform(&self) -> Option<iron_core::scene::transform::Affine2> {
+    fn last_paint_transform(&self) -> Option<iron_engine_core::scene::transform::Affine2> {
         Some(self.matrix_at(self.rect.get()))
     }
     fn dispatch_event_to_target(
         &mut self,
         target: WidgetId,
-        event: &iron_core::js::events::DomEvent,
+        event: &iron_engine_core::js::events::DomEvent,
         rect: LayoutRect,
     ) -> EventResponse {
-        use iron_core::js::events::DomEventKind;
+        use iron_engine_core::js::events::DomEventKind;
         // Only events with coordinates need the inverse.
         // Keyboard, focus, blur, cancel and accessible actions go to the
         // content even with a singular matrix (scale 0 in a pop-in), otherwise the

@@ -1,4 +1,4 @@
-//! First consumers of `iron_core::locale` (the `Md3Slider` label via
+//! First consumers of `iron_engine_core::locale` (the `Md3Slider` label via
 //! `NumberFormat`, `Md3DatePicker` via `DateFormat`) and compatibility of the
 //! old `CalendarLocale` paths.
 

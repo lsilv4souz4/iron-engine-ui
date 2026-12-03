@@ -333,7 +333,7 @@ fn every_crate_documents_its_workspace_dependencies() -> TestResult {
 /// this table fails the test, so a new crate gets a layer when it is added.
 const LAYERS: &[(&str, u8)] = &[
     // 0 Foundation
-    ("iron-runtime", 0),
+    ("iron-engine-runtime", 0),
     ("iron-semantics", 0),
     ("md3-design", 0),
     ("md3-icons", 0),
@@ -355,7 +355,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("iron-webview-linux", 1),
     ("iron-webview-web", 1),
     // 2 Core
-    ("iron-core", 2),
+    ("iron-engine-core", 2),
     ("iron-layout", 2),
     ("iron-text", 2),
     ("iron-security", 2),
@@ -453,7 +453,7 @@ fn parser_reads_path_dependencies_of_every_table_kind() {
 name = "demo"
 
 [dependencies]
-iron-core = { path = "../iron-core", version = "0.1" } # comment
+iron-engine-core = { path = "../iron-engine-core", version = "0.1" } # comment
 serde = { version = "1" }
 renamed = { package = "md3-color", path = "../md3-color", optional = true }
 
@@ -469,7 +469,7 @@ iron-design = { path = "../iron-design" }
     let package = parse_package(manifest);
     assert_eq!(package.name, "demo");
     let expected: BTreeSet<String> = [
-        "iron-core",
+        "iron-engine-core",
         "md3-color",
         "iron-platform-android",
         "iron-platform-windows",
@@ -485,7 +485,7 @@ fn depends_sentence_stops_at_the_first_full_stop() {
     let lines: Vec<String> = [
         "Intro.",
         "",
-        "**Depends on:** `iron-core` (scene, see `a.b`), `md3-color`",
+        "**Depends on:** `iron-engine-core` (scene, see `a.b`), `md3-color`",
         "(colors). Moved out of `iron-components`.",
     ]
     .into_iter()
@@ -493,7 +493,7 @@ fn depends_sentence_stops_at_the_first_full_stop() {
     .collect();
     let sentence = depends_sentence(&lines).unwrap_or_default();
     let names = code_spans(&sentence);
-    assert!(names.contains("iron-core") && names.contains("md3-color"));
+    assert!(names.contains("iron-engine-core") && names.contains("md3-color"));
     assert!(!names.contains("iron-components"), "{sentence}");
 }
 

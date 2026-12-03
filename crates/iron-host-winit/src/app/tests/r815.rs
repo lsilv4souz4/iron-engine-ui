@@ -1,8 +1,8 @@
 use super::*;
 use iron_components::widgets::{Md3MotionView, Md3Text, MotionController, MotionKind};
-use iron_core::core::graph::Signal;
+use iron_engine_core::core::graph::Signal;
 #[cfg(target_arch = "wasm32")]
-use iron_core::time::Instant;
+use iron_engine_core::time::Instant;
 use std::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
@@ -348,7 +348,7 @@ fn main_context_exposes_windows_theme_and_exit() {
         let metrics = ctx
             .theme()
             .ui_metrics()
-            .with_density(iron_core::core::metrics::UiDensity::Compact);
+            .with_density(iron_engine_core::core::metrics::UiDensity::Compact);
         let changed = ctx.set_ui_metrics(metrics);
         ctx.request_exit();
         (ctx.window_ids().len(), changed, ctx.exit_requested())
@@ -370,12 +370,12 @@ fn main_context_exposes_windows_theme_and_exit() {
 fn ordinary_scenes_keep_the_ordered_executor_alive() -> Result<(), String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let Ok(adapter) =
-        iron_runtime::conductor::block_on(instance.request_adapter(&Default::default()))
+        iron_engine_runtime::conductor::block_on(instance.request_adapter(&Default::default()))
     else {
         return Ok(()); // No adapter available: nothing to retain.
     };
     let (device, queue) =
-        iron_runtime::conductor::block_on(adapter.request_device(&Default::default()))
+        iron_engine_runtime::conductor::block_on(adapter.request_device(&Default::default()))
             .map_err(|e| e.to_string())?;
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let output = device.create_texture(&wgpu::TextureDescriptor {

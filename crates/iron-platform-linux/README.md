@@ -1,6 +1,6 @@
 # iron-platform-linux
 
-**Depends on:** `iron-platform` (the contracts it implements) and `iron-runtime` (the conductor creates its threads).
+**Depends on:** `iron-platform` (the contracts it implements) and `iron-engine-runtime` (the conductor creates its threads).
 
 Linux implementation of the [`iron-platform`](../iron-platform/README.md) contracts,
 with no FFI and no `unsafe`. The XDG portal is spoken directly over the session bus

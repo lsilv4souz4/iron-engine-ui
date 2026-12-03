@@ -54,7 +54,7 @@ impl DockWorkspaceView {
         )?;
         let mut model = self.model.clone();
         model
-            .apply(iron_core::docking::DockCommand::DockPanel {
+            .apply(iron_engine_core::docking::DockCommand::DockPanel {
                 source_panel: panel.clone(),
                 target_group: candidate.target_group,
                 zone: candidate.zone,
@@ -116,14 +116,14 @@ impl DockWorkspaceView {
     }
 
     /// Indicates whether the panel has affinity with this workspace.
-    pub fn has_panel_affinity(&self, panel_id: &iron_core::docking::PanelId) -> bool {
+    pub fn has_panel_affinity(&self, panel_id: &iron_engine_core::docking::PanelId) -> bool {
         self.registry.get_meta(panel_id).is_some() || self.model.contains_panel(panel_id)
     }
 
     /// Re-docks a panel from a native window into the workspace.
     pub fn redock_native_panel(
         &mut self,
-        panel_id: iron_core::docking::PanelId,
+        panel_id: iron_engine_core::docking::PanelId,
         title: String,
         widget: Box<dyn Widget>,
     ) -> bool {
@@ -134,7 +134,7 @@ impl DockWorkspaceView {
     /// Tries to re-dock a panel from a native window into the workspace.
     pub fn try_redock_native_panel(
         &mut self,
-        panel_id: iron_core::docking::PanelId,
+        panel_id: iron_engine_core::docking::PanelId,
         title: String,
         widget: Box<dyn Widget>,
     ) -> Result<(), Box<dyn Widget>> {
@@ -152,7 +152,7 @@ impl DockWorkspaceView {
     /// Tries to close a native panel window.
     pub fn try_close_native_panel(
         &mut self,
-        panel_id: iron_core::docking::PanelId,
+        panel_id: iron_engine_core::docking::PanelId,
         title: String,
         widget: Box<dyn Widget>,
     ) -> Result<(), Box<dyn Widget>> {

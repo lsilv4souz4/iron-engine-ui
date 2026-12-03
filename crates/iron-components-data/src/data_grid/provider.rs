@@ -102,7 +102,7 @@ pub trait RowProvider {
     /// A signal whose value changes whenever the rows change, for a
     /// provider over a reactive collection ([`ListRowProvider`]). The grid
     /// then wakes by itself and asks [`take_changes`](Self::take_changes).
-    fn change_signal(&self) -> Option<iron_core::core::graph::Signal<u64>> {
+    fn change_signal(&self) -> Option<iron_engine_core::core::graph::Signal<u64>> {
         None
     }
     /// What changed since the last call (`None`: nothing pending). Rows
@@ -110,7 +110,8 @@ pub trait RowProvider {
     /// grid.
     fn take_changes(
         &mut self,
-    ) -> Option<iron_core::core::graph::Changes<iron_core::core::graph::ListPatch>> {
+    ) -> Option<iron_engine_core::core::graph::Changes<iron_engine_core::core::graph::ListPatch>>
+    {
         None
     }
 }
@@ -118,14 +119,14 @@ pub trait RowProvider {
 type CellOf<T> = Box<dyn Fn(&T) -> CellValue>;
 type CellSetter<T> = Box<dyn Fn(&mut T, &str, CellValue) -> Result<(), String>>;
 
-/// [`RowProvider`] over a [`ListSignal`](iron_core::core::graph::ListSignal):
+/// [`RowProvider`] over a [`ListSignal`](iron_engine_core::core::graph::ListSignal):
 /// one row per item, one closure per column. The grid follows the list by
 /// itself; an item changed in place redraws only its row (with the grid's
 /// totals), while inserting, removing or moving items refreshes the grid
 /// (filter, sort and pages).
 /// ```
 /// use iron_components_data::data_grid::{CellValue, Column, ListRowProvider, Md3DataGrid};
-/// use iron_core::core::graph::ListSignal;
+/// use iron_engine_core::core::graph::ListSignal;
 ///
 /// #[derive(Clone)]
 /// struct Plate { id: u64, code: String }
@@ -140,7 +141,7 @@ type CellSetter<T> = Box<dyn Fn(&mut T, &str, CellValue) -> Result<(), String>>;
 /// plates.update_key(1, |p| p.code = "XYZ9K87".into()); // the grid redraws that row
 /// ```
 pub struct ListRowProvider<T: 'static> {
-    list: iron_core::core::graph::ListSignal<T>,
+    list: iron_engine_core::core::graph::ListSignal<T>,
     columns: Vec<(String, CellOf<T>)>,
     setter: Option<CellSetter<T>>,
     revision: u64,
@@ -164,7 +165,7 @@ impl<T: 'static> std::fmt::Debug for ListRowProvider<T> {
 
 impl<T: 'static> ListRowProvider<T> {
     /// Rows of `list`; add columns with [`column`](Self::column).
-    pub fn new(list: iron_core::core::graph::ListSignal<T>) -> Self {
+    pub fn new(list: iron_engine_core::core::graph::ListSignal<T>) -> Self {
         let revision = list.revision();
         Self {
             list,
@@ -195,19 +196,19 @@ impl<T: 'static> ListRowProvider<T> {
 
 impl<T: 'static> RowProvider for ListRowProvider<T> {
     fn len(&self) -> usize {
-        iron_core::core::graph::untrack(|| self.list.len())
+        iron_engine_core::core::graph::untrack(|| self.list.len())
     }
     fn key(&self, row: usize) -> u64 {
-        iron_core::core::graph::untrack(|| self.list.key_at(row)).unwrap_or(row as u64)
+        iron_engine_core::core::graph::untrack(|| self.list.key_at(row)).unwrap_or(row as u64)
     }
     fn row_of_key(&self, key: u64) -> Option<usize> {
-        iron_core::core::graph::untrack(|| self.list.index_of(key))
+        iron_engine_core::core::graph::untrack(|| self.list.index_of(key))
     }
     fn cell(&self, row: usize, column: &str) -> CellValue {
         let Some((_, value)) = self.columns.iter().find(|(id, _)| id == column) else {
             return CellValue::Empty;
         };
-        iron_core::core::graph::untrack(|| self.list.with_index(row, |item| value(item)))
+        iron_engine_core::core::graph::untrack(|| self.list.with_index(row, |item| value(item)))
             .unwrap_or(CellValue::Empty)
     }
     fn columns(&self) -> Option<Vec<String>> {
@@ -230,16 +231,17 @@ impl<T: 'static> RowProvider for ListRowProvider<T> {
     fn move_row(&mut self, from: usize, to: usize) -> bool {
         self.list.move_item(from, to)
     }
-    fn change_signal(&self) -> Option<iron_core::core::graph::Signal<u64>> {
+    fn change_signal(&self) -> Option<iron_engine_core::core::graph::Signal<u64>> {
         Some(self.list.revision_signal())
     }
     fn take_changes(
         &mut self,
-    ) -> Option<iron_core::core::graph::Changes<iron_core::core::graph::ListPatch>> {
+    ) -> Option<iron_engine_core::core::graph::Changes<iron_engine_core::core::graph::ListPatch>>
+    {
         let (now, changes) = self.list.changes_since(self.revision);
         self.revision = now;
         match &changes {
-            iron_core::core::graph::Changes::Patches(p) if p.is_empty() => None,
+            iron_engine_core::core::graph::Changes::Patches(p) if p.is_empty() => None,
             _ => Some(changes),
         }
     }

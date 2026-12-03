@@ -14,9 +14,9 @@
 //! Nothing here runs per frame beyond what the callers already did.
 
 use crate::widget_kit::prelude::*;
-use iron_core::core::interaction::KeyboardFocusScope;
-use iron_core::core::keyboard::KeyCode;
-use iron_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::core::interaction::KeyboardFocusScope;
+use iron_engine_core::core::keyboard::KeyCode;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
 
 /// A pointer hover event (move, enter, leave).
 // Shared with iron-components.
@@ -98,7 +98,7 @@ pub fn trap_scope(
     content: &dyn Widget,
     include_owner: bool,
 ) -> KeyboardFocusScope {
-    let mut scope = iron_core::core::keyboard::FocusTrap::new(owner).scope(content);
+    let mut scope = iron_engine_core::core::keyboard::FocusTrap::new(owner).scope(content);
     if include_owner && scope.owner == owner {
         scope.members.insert(0, owner);
     }
@@ -127,7 +127,7 @@ pub fn route_below_modal(
     // A target outside the page the modal covers sits beside it (a
     // snackbar on the overlay above the modals, which won the hit test):
     // the event goes on to it instead of being swallowed here.
-    if iron_core::core::widget::find_widget(base, target).is_none() {
+    if iron_engine_core::core::widget::find_widget(base, target).is_none() {
         return EventResponse::Ignored;
     }
     EventResponse::Consumed

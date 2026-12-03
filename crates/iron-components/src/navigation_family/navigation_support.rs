@@ -9,14 +9,14 @@ use std::rc::Rc;
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, WidgetId};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::LayoutRect;
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, WidgetId};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use iron_controls::badge::{
     BadgeContent, BADGE_DEFAULT_MAX, BADGE_LARGE_DP, BADGE_PADDING_DP, BADGE_SMALL_DP,
@@ -548,7 +548,7 @@ impl NavCore {
             }
             if let Some((x, row)) = g.label {
                 let max = label_max_width(g, x, self.rtl_labels);
-                let text = iron_core::text::layout::ellipsize_weighted(
+                let text = iron_engine_core::text::layout::ellipsize_weighted(
                     &d.label,
                     label.size,
                     label.weight,

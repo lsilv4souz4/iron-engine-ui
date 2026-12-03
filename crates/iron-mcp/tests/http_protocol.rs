@@ -7,7 +7,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use iron_components::security::AuditLog;
-use iron_core::core::conductor::HeadlessHost;
+use iron_engine_core::core::conductor::HeadlessHost;
 use iron_mcp::json::Json;
 use std::io::{Read, Write};
 use std::net::TcpStream;

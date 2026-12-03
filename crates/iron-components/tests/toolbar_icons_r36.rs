@@ -18,13 +18,13 @@ extern crate iron_wasm_test;
 use iron_components::widgets::{
     resolve_toolbar_icon, Md3Toolbar, ToolbarIcon, ToolbarItem, ToolbarSlot,
 };
-use iron_core::core::accessibility::AccessibilityTreeBuild;
-use iron_core::core::accessibility::{AccessibilityRole, AccessibilityTree};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{TextDrawCommand, Widget};
-use iron_core::css::values::CssContext;
-use iron_core::layout::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::AccessibilityTreeBuild;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibilityTree};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{TextDrawCommand, Widget};
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::layout::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_icons::Md3IconPaths;
 
 fn layout(bar: &mut Md3Toolbar, width: f32) -> LayoutRect {
@@ -33,7 +33,7 @@ fn layout(bar: &mut Md3Toolbar, width: f32) -> LayoutRect {
     let node = bar.layout(&mut engine, &ctx);
     engine.compute_layout(node, width, 200.0).expect("layout");
     engine
-        .get_layout_rect(node, iron_core::layout::Point { x: 0.0, y: 0.0 })
+        .get_layout_rect(node, iron_engine_core::layout::Point { x: 0.0, y: 0.0 })
         .expect("rect")
 }
 

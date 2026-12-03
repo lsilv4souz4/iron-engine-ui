@@ -71,24 +71,26 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 
-use iron_core::core::accessibility::{announce, AccessibleLive};
-use iron_core::core::dirty::{Dirty, RetainedContainer};
-use iron_core::core::graph::Signal;
-use iron_core::core::interaction::{
+use iron_engine_core::core::accessibility::{announce, AccessibleLive};
+use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::core::graph::Signal;
+use iron_engine_core::core::interaction::{
     key_event_focus, next_undo_group, request_dictated_text_in_group,
 };
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{tick_child, EventResponse, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::DomEvent;
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::text::edit::{key_command, EditCommand, EditOutcome, FixedAdvance, TextEditState};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{tick_child, EventResponse, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::DomEvent;
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::text::edit::{
+    key_command, EditCommand, EditOutcome, FixedAdvance, TextEditState,
+};
 use iron_platform::{SpeechError, SpeechEvent, SpeechInbox, SpeechOptions};
 
 use super::icon_button::{IconButtonVariant, Md3IconButton};
@@ -176,7 +178,7 @@ pub fn dictation_error_text(strings: &UiStrings, error: &SpeechError) -> &'stati
 /// ```
 pub struct Md3DictationButton {
     /// The motion policy last taken from the layout engine.
-    motion_seen: iron_core::core::animation::MotionPolicySeen,
+    motion_seen: iron_engine_core::core::animation::MotionPolicySeen,
     id: WidgetId,
     /// Id of the inner icon button (fixed at the first assembly).
     inner_id: Option<WidgetId>,
@@ -684,7 +686,7 @@ impl Md3DictationButton {
 
     fn flex_style(&self) -> FlexDivStyle {
         let mut style = FlexDivStyle::row();
-        style.align_items = Some(iron_core::layout::AlignItems::Center);
+        style.align_items = Some(iron_engine_core::layout::AlignItems::Center);
         style.gap_col = CssValue::Dp(GAP);
         style.flex_shrink = 0.0;
         style
@@ -706,7 +708,7 @@ impl Md3DictationButton {
 }
 
 impl Widget for Md3DictationButton {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
 

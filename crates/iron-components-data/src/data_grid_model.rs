@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 
 use md3_design::motion::CalendarDate;
 
-use iron_core::locale::{fill, CalendarLocale, DateFormat, Locale, UiStrings};
+use iron_engine_core::locale::{fill, CalendarLocale, DateFormat, Locale, UiStrings};
 
 use crate::data_grid::{number_edit_text, parse_number, CellValue, SortDirection, SortKey};
 

@@ -4,8 +4,8 @@
 //! `iron_components::widgets::sheet` path.
 
 use super::*;
-use iron_core::core::dirty::RetainedContainer;
-use iron_core::core::widget::tick_child;
+use iron_engine_core::core::dirty::RetainedContainer;
+use iron_engine_core::core::widget::tick_child;
 
 impl Widget for SheetCore {
     fn dirty_flags(&self) -> Option<&DirtyFlags> {
@@ -237,7 +237,7 @@ impl Widget for SheetCore {
     /// answered, so a popup of the page under a standard sheet was not seen.
     fn has_open_popup(&self) -> bool {
         (self.modal && self.controller.is_open())
-            || iron_core::core::widget::child_has_open_popup(self)
+            || iron_engine_core::core::widget::child_has_open_popup(self)
     }
 
     fn overlay_uses_window_viewport(&self) -> bool {
@@ -332,7 +332,7 @@ impl Widget for SheetCore {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         if overlay && self.visible() {
             let g = self.geo(clip);
@@ -350,16 +350,16 @@ impl Widget for SheetCore {
                 if self.modal && matrix != Affine2::IDENTITY {
                     // Predictive Back: the scrim stays, the panel shrinks.
                     let (scrim, panel) = own.split_at(own.len().min(1));
-                    iron_core::scene::paint::append_paint(out, scrim, &[]);
+                    iron_engine_core::scene::paint::append_paint(out, scrim, &[]);
                     let mut commands = Vec::new();
-                    iron_core::scene::paint::append_paint(
+                    iron_engine_core::scene::paint::append_paint(
                         &mut commands,
                         panel,
                         text.get(..text.len().saturating_sub(scene.text.len()))
                             .unwrap_or_default(),
                     );
                     commands.extend(scene.commands.iter().cloned());
-                    out.push(iron_core::scene::paint::PaintCommand::Transform {
+                    out.push(iron_engine_core::scene::paint::PaintCommand::Transform {
                         matrix,
                         clip,
                         opacity: 1.0,
@@ -379,7 +379,7 @@ impl Widget for SheetCore {
                     theme,
                 );
                 commands.extend(scene.commands.iter().cloned());
-                out.push(iron_core::scene::paint::PaintCommand::Transform {
+                out.push(iron_engine_core::scene::paint::PaintCommand::Transform {
                     matrix: Affine2::IDENTITY,
                     clip,
                     opacity: 1.0,
@@ -392,7 +392,7 @@ impl Widget for SheetCore {
             self.paint_own(out, primitives, text, clip, theme);
             return;
         }
-        iron_core::scene::paint::append_paint(out, primitives, text);
+        iron_engine_core::scene::paint::append_paint(out, primitives, text);
     }
 
     fn render_overlay(
@@ -543,7 +543,7 @@ impl Widget for SheetCore {
                 (g.close.x - (g.header.x + pad)).max(1.0)
             };
             let title_text = sheet_title(true, &self.title, UiStrings::of_theme(theme));
-            let title = iron_core::text::layout::ellipsize_weighted(
+            let title = iron_engine_core::text::layout::ellipsize_weighted(
                 title_text,
                 style.size,
                 style.weight,
@@ -633,16 +633,16 @@ impl Widget for SheetCore {
         // control revealed there for the keyboard must end above the panel.
         // Only the page: the panel content is laid out on its own boxes.
         match self.cover_line() {
-            Some(y) => {
-                iron_core::core::widget::with_obscured_from(y, || self.base.prepare_layout(boxes))
-            }
+            Some(y) => iron_engine_core::core::widget::with_obscured_from(y, || {
+                self.base.prepare_layout(boxes)
+            }),
             None => self.base.prepare_layout(boxes),
         }
     }
 
     fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
         match self.cover_line() {
-            Some(y) => iron_core::core::widget::with_obscured_from(y, || {
+            Some(y) => iron_engine_core::core::widget::with_obscured_from(y, || {
                 self.base.update_layout_boxes(boxes)
             }),
             None => self.base.update_layout_boxes(boxes),
@@ -759,7 +759,10 @@ impl Widget for SheetCore {
 
     fn collect_layout_diagnostics(
         &self,
-        out: &mut Vec<(WidgetId, iron_core::layout::engine::LayoutStabilization)>,
+        out: &mut Vec<(
+            WidgetId,
+            iron_engine_core::layout::engine::LayoutStabilization,
+        )>,
     ) {
         self.base.collect_layout_diagnostics(out);
         if self.controller.is_open() {

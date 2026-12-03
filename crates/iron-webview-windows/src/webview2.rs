@@ -788,7 +788,7 @@ fn configure(
         // This runs inside a COM completion handler; a busy engine
         // (re-entered from a handler that holds it) is skipped, not a panic.
         let Some((pending, page, visible)) =
-            iron_runtime::reentrancy::with_mut(engine, "webview.configure", |e| {
+            iron_engine_runtime::reentrancy::with_mut(engine, "webview.configure", |e| {
                 e.controller = Some(controller.clone());
                 e.webview = Some(webview.clone());
                 (std::mem::take(&mut e.pending), e.page, e.visible)

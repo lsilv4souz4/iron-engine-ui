@@ -4,8 +4,8 @@ use super::menu_cascade::{MenuIds, MENU_NODE};
 use crate::actions::{ButtonVariant, Md3Button};
 use crate::popup_host::PopupHost;
 use crate::prelude::*;
-use iron_core::core::keyboard::vk;
-use iron_core::{
+use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::{
     core::{
         accessibility::{AccessibilityRole, AccessibleHasPopup, AccessibleNode},
         dirty::{Dirty, DirtyFlags},
@@ -136,7 +136,7 @@ impl Md3MenuButton {
         self
     }
     /// The OS popup window holding the menu now, if any.
-    pub fn os_popup_window(&self) -> Option<iron_core::core::popup_window::PopupWindowId> {
+    pub fn os_popup_window(&self) -> Option<iron_engine_core::core::popup_window::PopupWindowId> {
         self.host.os_window()
     }
     fn visible(&self) -> bool {
@@ -323,7 +323,7 @@ impl Md3MenuButton {
     }
 }
 impl Widget for Md3MenuButton {
-    iron_core::delegate_widget! {
+    iron_engine_core::delegate_widget! {
         host;
         // Retained layout and idle `tick` borrowed from the trigger button: the
         // layout is only the trigger's (the menu lives in the overlay layer).
@@ -369,7 +369,7 @@ impl Widget for Md3MenuButton {
             primitives: &[GpuPrimitiveInstance],
             text: &[TextDrawCommand],
             overlay: bool,
-            out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+            out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
         ) {
             self.host
                 .ordered_popup_paint_themed(clip, theme, primitives, text, overlay, out);
@@ -384,11 +384,11 @@ impl Widget for Md3MenuButton {
             !self.button().is_disabled() && !self.menu().items().is_empty()
         }
 
-        fn focus_ring(&self, _rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+        fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
             // `render` paints the focus ring around the button (radius 20).
-            iron_core::core::widget::FocusRing::Own
+            iron_engine_core::core::widget::FocusRing::Own
         }
-        fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_core::layout::NodeId {
+        fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
             self.host.service_carry();
             self.metrics = c.ui_metrics;
             self.host.popup_mut().set_ui_metrics(c.ui_metrics);

@@ -7,8 +7,8 @@ use crate::server::{
     AppHooks, BackGesture, EnvironmentChange, FileInput, KeyModifiers, LifecycleEvent, McpConfig,
     McpHost, PointerButton, PointerInput, SystemChange, TouchPhase,
 };
-use iron_core::core::accessibility::SemanticAction;
-use iron_core::core::conductor::MainContext;
+use iron_engine_core::core::accessibility::SemanticAction;
+use iron_engine_core::core::conductor::MainContext;
 use iron_host_winit::WinitApp;
 
 impl McpHost for WinitApp {
@@ -18,7 +18,7 @@ impl McpHost for WinitApp {
     fn note_inert_job(&mut self) {
         WinitApp::note_inert_job(self);
     }
-    fn scene_samples(&self) -> Option<iron_core::inspector::SceneSamples> {
+    fn scene_samples(&self) -> Option<iron_engine_core::inspector::SceneSamples> {
         Some(self.frame_scene_samples())
     }
     // What the server does for the user is an action of the user:
@@ -40,7 +40,7 @@ impl McpHost for WinitApp {
         self.observe_injected_action("scroll");
         WinitApp::inject_wheel(
             self,
-            iron_core::core::coords::LogicalPoint::new(x, y),
+            iron_engine_core::core::coords::LogicalPoint::new(x, y),
             0.0,
             dy,
         )
@@ -72,7 +72,7 @@ impl McpHost for WinitApp {
     }
     fn telemetry_reset(&mut self) -> bool {
         self.telemetry()
-            .map(iron_core::core::telemetry::TelemetryRecorder::reset_measurements)
+            .map(iron_engine_core::core::telemetry::TelemetryRecorder::reset_measurements)
             .is_some()
     }
     fn capture_rgba(&mut self) -> Result<(u32, u32, Vec<u8>), String> {
@@ -89,14 +89,14 @@ impl McpHost for WinitApp {
     }
     fn rest_owners(&self) -> Option<Vec<(&'static str, u64, u64)>> {
         self.telemetry()
-            .map(iron_core::core::telemetry::TelemetryRecorder::rest_owner_totals)
+            .map(iron_engine_core::core::telemetry::TelemetryRecorder::rest_owner_totals)
     }
-    fn frame_counters(&self) -> Option<iron_core::core::diagnostics::FrameCounters> {
+    fn frame_counters(&self) -> Option<iron_engine_core::core::diagnostics::FrameCounters> {
         self.ui_diagnostics()
-            .map(iron_core::core::diagnostics::UiDiagnostics::frame_counters)
+            .map(iron_engine_core::core::diagnostics::UiDiagnostics::frame_counters)
     }
     fn inject_pointer(&mut self, input: PointerInput, x: f32, y: f32) -> bool {
-        let at = iron_core::core::coords::LogicalPoint::new(x, y);
+        let at = iron_engine_core::core::coords::LogicalPoint::new(x, y);
         match input {
             PointerInput::Move => {
                 self.pointer_moved(at);
@@ -110,12 +110,12 @@ impl McpHost for WinitApp {
                 self.pointer_moved(at);
                 let response = self.pointer_button(input == PointerInput::Press, 0);
                 MainContext::request_redraw(self);
-                response != iron_core::core::widget::EventResponse::Ignored
+                response != iron_engine_core::core::widget::EventResponse::Ignored
             }
         }
     }
     fn set_environment(&mut self, change: &EnvironmentChange) -> Result<String, String> {
-        use iron_core::core::theme::TextDirection;
+        use iron_engine_core::core::theme::TextDirection;
         let mut done = Vec::new();
         if let Some(dark) = change.dark {
             self.set_dark_mode(dark);
@@ -162,7 +162,7 @@ impl McpHost for WinitApp {
             PointerButton::Middle => 1,
             PointerButton::Secondary => 2,
         };
-        let at = iron_core::core::coords::LogicalPoint::new(x, y);
+        let at = iron_engine_core::core::coords::LogicalPoint::new(x, y);
         let took = match input {
             PointerInput::Move => {
                 self.pointer_moved(at);
@@ -177,7 +177,7 @@ impl McpHost for WinitApp {
                 }
                 self.pointer_moved(at);
                 let took = self.pointer_button(press, code)
-                    != iron_core::core::widget::EventResponse::Ignored;
+                    != iron_engine_core::core::widget::EventResponse::Ignored;
                 if !press {
                     self.hold_pointer_for_automation(false);
                 }
@@ -195,7 +195,7 @@ impl McpHost for WinitApp {
         self.observe_injected_action("scroll");
         WinitApp::inject_wheel(
             self,
-            iron_core::core::coords::LogicalPoint::new(x, y),
+            iron_engine_core::core::coords::LogicalPoint::new(x, y),
             dx,
             dy,
         )
@@ -204,14 +204,14 @@ impl McpHost for WinitApp {
         self.inject_ime_preedit(text, cursor)
     }
     fn inject_touch(&mut self, finger: u64, phase: TouchPhase, x: f32, y: f32) -> bool {
-        use iron_core::js::events::GesturePhase as G;
+        use iron_engine_core::js::events::GesturePhase as G;
         let phase = match phase {
             TouchPhase::Down => G::Started,
             TouchPhase::Move => G::Moved,
             TouchPhase::Up => G::Ended,
             TouchPhase::Cancel => G::Cancelled,
         };
-        let at = iron_core::core::coords::LogicalPoint::new(x, y);
+        let at = iron_engine_core::core::coords::LogicalPoint::new(x, y);
         let took = WinitApp::inject_touch(self, finger, phase, at);
         MainContext::request_redraw(self);
         took
@@ -220,13 +220,13 @@ impl McpHost for WinitApp {
         stash_file(name, bytes)
     }
     fn inject_file(&mut self, input: FileInput, x: f32, y: f32) -> bool {
-        use iron_core::js::events::DomEventKind;
+        use iron_engine_core::js::events::DomEventKind;
         let kind = match input {
             FileInput::Hover(_) => DomEventKind::FileDragEnter,
             FileInput::Drop(path) => DomEventKind::FileDrop(path),
             FileInput::Cancel => DomEventKind::FileDragLeave,
         };
-        let at = iron_core::core::coords::LogicalPoint::new(x, y);
+        let at = iron_engine_core::core::coords::LogicalPoint::new(x, y);
         self.inject_file_event(kind, Some(at));
         MainContext::request_redraw(self);
         true
@@ -242,7 +242,7 @@ impl McpHost for WinitApp {
         // Work on the conductor's executors is part of what the
         // screen is about to show (a decode, a plot rasterization): the
         // window is not settled while a job is queued or running.
-        let executors = iron_runtime::conductor::executor_stats();
+        let executors = iron_engine_runtime::conductor::executor_stats();
         let busy = [&executors.compute, &executors.io]
             .iter()
             .any(|e| e.queued > 0 || e.running > 0);
@@ -276,7 +276,7 @@ impl McpHost for WinitApp {
     }
     fn set_system(&mut self, change: &SystemChange) -> Result<String, String> {
         let mut done = Vec::new();
-        let preferences = iron_core::core::theme::SystemUiPreferences {
+        let preferences = iron_engine_core::core::theme::SystemUiPreferences {
             high_contrast: change.high_contrast,
             animations: change.animations,
             transparency: change.reduced_transparency.map(|reduced| !reduced),
@@ -357,7 +357,7 @@ impl McpHost for WinitApp {
         WinitApp::set_keyboard_inset(self, height);
         Ok(format!("keyboard_inset={}", WinitApp::keyboard_inset(self)))
     }
-    fn reveal(&mut self, id: iron_core::core::widget::WidgetId) -> bool {
+    fn reveal(&mut self, id: iron_engine_core::core::widget::WidgetId) -> bool {
         self.reveal_widget(id)
     }
     fn secondary_windows(&self) -> Vec<(u64, String)> {
@@ -366,7 +366,7 @@ impl McpHost for WinitApp {
     fn secondary_tree(
         &self,
         window: u64,
-    ) -> Option<iron_core::core::accessibility::AccessibilityTree> {
+    ) -> Option<iron_engine_core::core::accessibility::AccessibilityTree> {
         self.secondary_window_tree(window)
     }
     fn secondary_action(&mut self, window: u64, action: &SemanticAction) -> bool {

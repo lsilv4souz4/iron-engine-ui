@@ -315,9 +315,9 @@ fn a_wrapper_sharing_its_childs_node_keeps_the_childs_box() -> Result<(), String
     let mut col = FlexContainer::col();
     col.add_child(w);
     let mut root: Box<dyn Widget> = Box::new(col);
-    iron_runtime::observe::clear_faults();
+    iron_engine_runtime::observe::clear_faults();
     let frame = Frame::draw(&mut root, 400.0, 300.0);
-    let duplicate = iron_runtime::observe::faults()
+    let duplicate = iron_engine_runtime::observe::faults()
         .into_iter()
         .any(|f| f.kind == "duplicate_widget_id" && f.message.contains(&format!(" {},", field.0)));
     assert!(!duplicate, "the wrapper and its field are one widget");

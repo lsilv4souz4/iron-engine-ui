@@ -1,9 +1,9 @@
 //! Adaptive tonal picker. Layout, paint and input share the same cell geometry.
 use iron_controls::widget_kit::expressive_support::baseline_offset;
-use iron_core::core::keyboard::vk;
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::{
+use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::{
     core::{
         accessibility::{AccessibilityRole, AccessibleNode, AccessibleRange},
         dirty::{Dirty, Retained},
@@ -127,7 +127,7 @@ const MAX_CHROMA: f64 = 150.0;
 /// Material 3 HCT-based color picker.
 pub struct Md3ColorPicker {
     /// The widest the picker gets.
-    max_width: iron_core::css::MaxWidth,
+    max_width: iron_engine_core::css::MaxWidth,
     metrics: UiMetrics,
     /// Widget identifier.
     pub id: WidgetId,
@@ -190,7 +190,7 @@ impl Md3ColorPicker {
         style.max_width = CssValue::Dp(640.0);
         style.flex_shrink = 0.0;
         Self {
-            max_width: iron_core::css::MaxWidth::dp(640.0),
+            max_width: iron_engine_core::css::MaxWidth::dp(640.0),
             metrics: UiMetrics::default(),
             id: WidgetId::next(),
             current_hct: color,
@@ -215,7 +215,7 @@ impl Md3ColorPicker {
 
     /// The public fields the picker lays out and draws.
     fn paint_key(&self) -> u64 {
-        iron_core::layout::layout_key(&(
+        iron_engine_core::layout::layout_key(&(
             self.current_hct.hue().to_bits(),
             self.current_hct.chroma().to_bits(),
             self.current_hct.tone().to_bits(),
@@ -445,8 +445,8 @@ impl Md3ColorPicker {
 const PICKER_CORNER_RADIUS: f32 = 12.0;
 
 impl Widget for Md3ColorPicker {
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Shape {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect,
             radii: [PICKER_CORNER_RADIUS; 4],
         }
@@ -458,7 +458,7 @@ impl Widget for Md3ColorPicker {
     fn is_focusable(&self) -> bool {
         true
     }
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -482,7 +482,7 @@ impl Widget for Md3ColorPicker {
         Bind::sync(self.disabled_bind.as_ref(), &mut self.disabled)
     }
 
-    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
         self.metrics = c.ui_metrics;
         if self.painted.note(self.paint_key()) {
             self.retained.mark(Dirty::PAINT | Dirty::TEXT);

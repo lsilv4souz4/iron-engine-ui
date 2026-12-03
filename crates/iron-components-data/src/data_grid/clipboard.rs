@@ -99,7 +99,7 @@ impl Md3DataGrid {
     /// skipped; invalid values are counted and not written. A single batch
     /// in the history.
     pub fn paste_text(&mut self, text: &str) -> PasteReport {
-        let start = iron_core::time::Instant::now();
+        let start = iron_engine_core::time::Instant::now();
         let mut report = PasteReport::default();
         if self.focus_row == 0 || self.editing.is_some() {
             return report;

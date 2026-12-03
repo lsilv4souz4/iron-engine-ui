@@ -3,7 +3,9 @@
 use crate::i18n::{is_pt, tr};
 use crate::presentation::Label;
 
-use iron_core::docking::{DockCommand, DockZone, LayoutChangeReason, PanelId, WorkspaceModel};
+use iron_engine_core::docking::{
+    DockCommand, DockZone, LayoutChangeReason, PanelId, WorkspaceModel,
+};
 use iron_engine_ui::core::prop::Prop;
 use iron_engine_ui::core::widget::{FlexContainer, Widget};
 use iron_engine_ui::css::values::CssValue;

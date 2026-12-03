@@ -12,7 +12,7 @@
 //! default banner is then not shown. A notice is shown once per kind.
 //!
 //! Nothing here runs at rest: it only runs when a failure is reported.
-use iron_core::locale::{Locale, UiStrings};
+use iron_engine_core::locale::{Locale, UiStrings};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;

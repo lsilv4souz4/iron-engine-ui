@@ -1,9 +1,9 @@
 //! Workspace-scoped asynchronous persistence. Widgets never perform disk I/O in layout.
 use super::DockWorkspaceView;
-use iron_core::core::{graph::Signal, widget::WidgetId};
-use iron_core::docking::{WorkspaceModel, WorkspaceSnapshot};
-use iron_core::locale::{fill, Locale, UiStrings};
-use iron_runtime::conductor::{Reply, TaskScope};
+use iron_engine_core::core::{graph::Signal, widget::WidgetId};
+use iron_engine_core::docking::{WorkspaceModel, WorkspaceSnapshot};
+use iron_engine_core::locale::{fill, Locale, UiStrings};
+use iron_engine_runtime::conductor::{Reply, TaskScope};
 #[cfg(feature = "persistence-fs")]
 use std::path::{Path, PathBuf};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
@@ -72,11 +72,11 @@ impl PersistenceProblem {
     /// Classifies a file error of `action` on `path`.
     #[cfg(feature = "persistence-fs")]
     fn from_file_error(
-        error: &iron_core::docking::PersistenceError,
+        error: &iron_engine_core::docking::PersistenceError,
         action: PersistenceAction,
         path: &Path,
     ) -> Self {
-        use iron_core::docking::PersistenceErrorKind as Kind;
+        use iron_engine_core::docking::PersistenceErrorKind as Kind;
         let file = path.display().to_string();
         match (error.kind(), action) {
             (Kind::NotFound, PersistenceAction::Load) => Self::NoSavedLayout,
@@ -180,7 +180,7 @@ impl WorkspaceStorage for KeyValueWorkspaceStorage {
         WorkspaceSnapshot::from_json_validated(&json).map_err(|e| e.to_string())
     }
     fn load_checked(&self) -> Result<WorkspaceSnapshot, PersistenceProblem> {
-        use iron_core::docking::PersistenceErrorKind as Kind;
+        use iron_engine_core::docking::PersistenceErrorKind as Kind;
         let bytes = self
             .store
             .read(&self.key)
@@ -279,7 +279,7 @@ struct State {
     factory_applied: bool,
     /// Marks of the bound workspace; a queued request marks its
     /// tick, so a workspace at rest is visited and serves it.
-    marks: Option<iron_core::core::dirty::DirtyFlags>,
+    marks: Option<iron_engine_core::core::dirty::DirtyFlags>,
 }
 /// UI-thread command handle scoped to exactly one live workspace. Requests while
 /// busy are rejected (false), so queues and worker count cannot grow unbounded.
@@ -433,14 +433,14 @@ impl DockPersistenceController {
         true
     }
     /// Marks of the bound workspace (`None` when unbound).
-    pub(crate) fn bind_marks(&self, marks: Option<iron_core::core::dirty::DirtyFlags>) {
+    pub(crate) fn bind_marks(&self, marks: Option<iron_engine_core::core::dirty::DirtyFlags>) {
         self.state.borrow_mut().marks = marks;
     }
     /// The bound workspace must serve a request on its next tick.
     fn mark_owner(&self) {
         let marks = self.state.borrow().marks.clone();
         if let Some(marks) = marks {
-            marks.mark(iron_core::core::dirty::Dirty::TICK);
+            marks.mark(iron_engine_core::core::dirty::Dirty::TICK);
         }
     }
     /// Call from UI events or the host task queue so the host is invalidated.
@@ -455,7 +455,7 @@ impl DockPersistenceController {
 type Wakeup = Arc<dyn Fn() + Send + Sync>;
 type Completion = Result<Option<WorkspaceSnapshot>, PersistenceProblem>;
 /// Workspace side of persistence: each operation runs on an
-/// `iron_runtime::conductor::spawn_blocking` worker and answers through a `Reply`.
+/// `iron_engine_runtime::conductor::spawn_blocking` worker and answers through a `Reply`.
 /// The binding lives in the workspace widget and owns a `TaskScope`, so
 /// unmounting the workspace cancels its pending work: a save that has not
 /// started writing is skipped and any late answer is discarded.
@@ -615,7 +615,7 @@ impl DockPersistenceBinding {
                         // Snapshots read from JSON are already migrated; only a custom
                         // storage can hand over another version, and only a newer
                         // one means "update the app".
-                        if snapshot.version > iron_core::docking::CURRENT_VERSION {
+                        if snapshot.version > iron_engine_core::docking::CURRENT_VERSION {
                             return Err(PersistenceProblem::NewerVersion);
                         }
                         snapshot
@@ -633,7 +633,7 @@ impl DockPersistenceBinding {
                     wakeup();
                 }
             };
-            match iron_runtime::conductor::spawn_blocking("iron-workspace-io", job, then) {
+            match iron_engine_runtime::conductor::spawn_blocking("iron-workspace-io", job, then) {
                 Ok(reply) => self.pending = Some(reply),
                 Err(error) => {
                     self.controller

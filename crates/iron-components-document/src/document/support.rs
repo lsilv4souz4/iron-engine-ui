@@ -65,7 +65,7 @@ pub(super) fn is_word_grapheme(grapheme: &str) -> bool {
 pub(super) fn word_range(text: &str, offset: usize) -> (usize, usize) {
     let mut start = 0;
     let mut spans = Vec::new();
-    for g in iron_core::text::grapheme_clusters(text) {
+    for g in iron_engine_core::text::grapheme_clusters(text) {
         spans.push((start, start + g.len(), is_word_grapheme(g)));
         start += g.len();
     }

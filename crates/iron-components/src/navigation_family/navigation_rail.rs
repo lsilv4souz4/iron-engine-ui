@@ -18,19 +18,19 @@
 //! Measurements from `ComponentMetrics::navigation` (`NavigationRail*` tokens of
 //! Compose). `surface` container; the destination colors are those of the bar.
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_design::color::Argb;
 use md3_design::motion::SpringPreset;
 use md3_icons::Md3IconPaths;
@@ -481,7 +481,7 @@ impl Widget for Md3NavigationRail {
         self.id
     }
 
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn overlay_uses_window_viewport(&self) -> bool {
         self.compact
@@ -714,10 +714,10 @@ impl Widget for Md3NavigationRail {
         self.core.is_focusable() || (self.menu_button && !self.core.disabled)
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         if self.menu_focus {
             if let Some(m) = self.menu_rect(rect) {
-                return iron_core::core::widget::FocusRing::Shape {
+                return iron_engine_core::core::widget::FocusRing::Shape {
                     rect: m,
                     radii: [m.height * 0.5; 4],
                 };
@@ -725,9 +725,9 @@ impl Widget for Md3NavigationRail {
         }
         match self.core.focus_indicator(&self.geometry(rect)) {
             Some((shape, radii)) => {
-                iron_core::core::widget::FocusRing::Shape { rect: shape, radii }
+                iron_engine_core::core::widget::FocusRing::Shape { rect: shape, radii }
             }
-            None => iron_core::core::widget::FocusRing::Own,
+            None => iron_engine_core::core::widget::FocusRing::Own,
         }
     }
 

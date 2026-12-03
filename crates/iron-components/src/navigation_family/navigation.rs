@@ -4,21 +4,21 @@
 //! depending on the width. Those modes are not separate public components.
 
 use iron_controls::widget_kit::expressive_support::baseline_offset;
-use iron_core::core::dirty::{Dirty, Retained, RetainedContainer};
-use iron_core::layout::NodeId;
+use iron_engine_core::core::dirty::{Dirty, Retained, RetainedContainer};
+use iron_engine_core::layout::NodeId;
 use md3_design::tokens::WindowSizeClass;
 use std::cell::Cell;
 
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::widget::{EventResponse, Widget, WidgetId};
-use iron_core::core::{metrics::UiMetrics, theme::ThemeManager};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::DomEvent;
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::text::layout::{wrap_lines_weighted, TextLayout};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::widget::{EventResponse, Widget, WidgetId};
+use iron_engine_core::core::{metrics::UiMetrics, theme::ThemeManager};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::DomEvent;
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::text::layout::{wrap_lines_weighted, TextLayout};
 
 use crate::navigation_family::navigation_support::{NavCore, NavDestination};
 use iron_controls::status_bar::Md3StatusBar;
@@ -109,7 +109,7 @@ impl Md3TopAppBar {
         } else {
             0.0
         };
-        iron_core::layout::layout_key(&(&self.title, icon_space.to_bits()))
+        iron_engine_core::layout::layout_key(&(&self.title, icon_space.to_bits()))
     }
 
     /// Layout style of the bar.
@@ -137,11 +137,11 @@ impl Widget for Md3TopAppBar {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
         Some(
-            iron_core::core::accessibility::AccessibleNode::new(
+            iron_engine_core::core::accessibility::AccessibleNode::new(
                 self.id,
-                iron_core::core::accessibility::AccessibilityRole::Toolbar,
+                iron_engine_core::core::accessibility::AccessibilityRole::Toolbar,
                 rect,
             )
             .with_label(self.title.clone()),
@@ -151,7 +151,7 @@ impl Widget for Md3TopAppBar {
     fn virtual_accessibility_nodes(
         &self,
         rect: LayoutRect,
-    ) -> Vec<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Vec<iron_engine_core::core::accessibility::AccessibleNode> {
         if self.title.is_empty() {
             return Vec::new();
         }
@@ -163,9 +163,9 @@ impl Widget for Md3TopAppBar {
             rect.x + start
         };
         let bounds = LayoutRect::new(x, rect.y, (rect.width - start - 24.0).max(0.0), rect.height);
-        let mut heading = iron_core::core::accessibility::AccessibleNode::new(
+        let mut heading = iron_engine_core::core::accessibility::AccessibleNode::new(
             WidgetId::from_key((self.id.0, "top-app-bar-title")),
-            iron_core::core::accessibility::AccessibilityRole::Heading,
+            iron_engine_core::core::accessibility::AccessibilityRole::Heading,
             bounds,
         )
         .with_label(self.title.clone());
@@ -173,7 +173,7 @@ impl Widget for Md3TopAppBar {
         vec![heading]
     }
 
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
 
@@ -195,9 +195,9 @@ impl Widget for Md3TopAppBar {
         clip: LayoutRect,
         theme: &ThemeManager,
         primitives: &[GpuPrimitiveInstance],
-        text: &[iron_core::core::widget::TextDrawCommand],
+        text: &[iron_engine_core::core::widget::TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         if self.glass && !overlay {
             iron_controls::widget_kit::glass_chrome::paint_glass_chrome(
@@ -209,7 +209,7 @@ impl Widget for Md3TopAppBar {
                 out,
             );
         } else {
-            iron_core::scene::paint::append_paint(out, primitives, text);
+            iron_engine_core::scene::paint::append_paint(out, primitives, text);
         }
     }
 
@@ -294,7 +294,7 @@ impl Widget for Md3TopAppBar {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        text_commands: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        text_commands: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         let fg = theme.scheme().on_surface.to_linear_f32_rgba();
         let icon_space: f32 = if self.leading_icon.is_some() {
@@ -311,7 +311,7 @@ impl Widget for Md3TopAppBar {
         };
         let title_end = rect.x + rect.width - 24.0 - icon_space;
         if let Some(icon) = self.leading_icon {
-            text_commands.push(iron_core::core::widget::TextDrawCommand::icon(
+            text_commands.push(iron_engine_core::core::widget::TextDrawCommand::icon(
                 icon,
                 icon_x,
                 rect.y + (rect.height - 24.0) * 0.5,
@@ -339,7 +339,7 @@ impl Widget for Md3TopAppBar {
             } else {
                 rect.x + 24.0 + icon_space
             };
-            text_commands.push(iron_core::core::widget::TextDrawCommand::styled(
+            text_commands.push(iron_engine_core::core::widget::TextDrawCommand::styled(
                 line,
                 x,
                 top + (i as f32 + 0.5) * h + baseline_offset(title_style.size),
@@ -420,10 +420,10 @@ impl From<WindowSizeClass> for NavigationMode {
 /// change made by the user.
 pub struct Md3AdaptiveScaffold {
     /// The motion policy last taken from the layout engine.
-    motion_seen: iron_core::core::animation::MotionPolicySeen,
+    motion_seen: iron_engine_core::core::animation::MotionPolicySeen,
     metrics: UiMetrics,
     strings: &'static UiStrings,
-    indicator_motion: iron_core::core::animation::SpringTrack,
+    indicator_motion: iron_engine_core::core::animation::SpringTrack,
     reduced_motion: bool,
     animated_navigation: bool,
     /// Widget identifier.
@@ -497,7 +497,7 @@ impl Clone for Md3AdaptiveScaffold {
             strings: self.strings,
             id: WidgetId::next(),
             items: self.items.clone(),
-            indicator_motion: iron_core::core::animation::SpringTrack::new(
+            indicator_motion: iron_engine_core::core::animation::SpringTrack::new(
                 self.selected_index as f32,
                 md3_design::motion::SpringPreset::DefaultSpatial,
             ),
@@ -529,7 +529,7 @@ impl Md3AdaptiveScaffold {
         let selected_index = items.iter().position(|i| i.is_selected).unwrap_or(0);
         Self {
             motion_seen: Default::default(),
-            indicator_motion: iron_core::core::animation::SpringTrack::new(
+            indicator_motion: iron_engine_core::core::animation::SpringTrack::new(
                 selected_index as f32,
                 md3_design::motion::SpringPreset::DefaultSpatial,
             ),
@@ -879,13 +879,13 @@ impl Widget for Md3AdaptiveScaffold {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
         // The destinations, with the current one as the active descendant.
         // `Navigation` role with `selected` buttons, like the `NavCore`
         // of the bar, the rail and the drawer.
-        let mut node = iron_core::core::accessibility::AccessibleNode::new(
+        let mut node = iron_engine_core::core::accessibility::AccessibleNode::new(
             self.id,
-            iron_core::core::accessibility::AccessibilityRole::Navigation,
+            iron_engine_core::core::accessibility::AccessibilityRole::Navigation,
             rect,
         )
         .with_label(self.strings.navigation)
@@ -902,15 +902,15 @@ impl Widget for Md3AdaptiveScaffold {
     fn virtual_accessibility_nodes(
         &self,
         rect: LayoutRect,
-    ) -> Vec<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Vec<iron_engine_core::core::accessibility::AccessibleNode> {
         self.items
             .iter()
             .zip(&self.nav.ids)
             .enumerate()
             .map(|(i, (item, id))| {
-                iron_core::core::accessibility::AccessibleNode::new(
+                iron_engine_core::core::accessibility::AccessibleNode::new(
                     *id,
-                    iron_core::core::accessibility::AccessibilityRole::Button,
+                    iron_engine_core::core::accessibility::AccessibilityRole::Button,
                     self.item_bounds(rect, i),
                 )
                 .with_label(item.label.clone())
@@ -922,7 +922,7 @@ impl Widget for Md3AdaptiveScaffold {
     fn id(&self) -> WidgetId {
         self.id
     }
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -1041,13 +1041,13 @@ impl Widget for Md3AdaptiveScaffold {
     }
     /// The ring follows the selected destination's 16dp pill (selection
     /// follows focus), not the whole scaffold box.
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         match self.indicator_rect(rect) {
-            Some(item) => iron_core::core::widget::FocusRing::Shape {
+            Some(item) => iron_engine_core::core::widget::FocusRing::Shape {
                 rect: item,
                 radii: [16.0; 4],
             },
-            None => iron_core::core::widget::FocusRing::Shape {
+            None => iron_engine_core::core::widget::FocusRing::Shape {
                 rect,
                 radii: [4.0; 4],
             },
@@ -1058,14 +1058,14 @@ impl Widget for Md3AdaptiveScaffold {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        out: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        out: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         for (i, item) in self.items.iter().enumerate() {
             let r = self.item_bounds(rect, i);
             let color = theme.scheme().on_surface.to_linear_f32_rgba();
             let c = clip.intersect(r).to_array();
             let drawer = self.navigation_mode(rect.width) == NavigationMode::Drawer;
-            out.push(iron_core::core::widget::TextDrawCommand::icon(
+            out.push(iron_engine_core::core::widget::TextDrawCommand::icon(
                 item.icon_path,
                 r.x + 12.0,
                 r.y + 8.0,
@@ -1089,7 +1089,7 @@ impl Widget for Md3AdaptiveScaffold {
                 } else {
                     r.x + (r.width - TextLayout::shape_styled(line, &label).width) * 0.5
                 };
-                out.push(iron_core::core::widget::TextDrawCommand::styled(
+                out.push(iron_engine_core::core::widget::TextDrawCommand::styled(
                     line,
                     x,
                     top + (line_index as f32 + 0.5) * lh + baseline_offset(label.size),
@@ -1101,7 +1101,7 @@ impl Widget for Md3AdaptiveScaffold {
         }
     }
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
-        use iron_core::js::events::DomEventKind;
+        use iron_engine_core::js::events::DomEventKind;
         // Focus, selection and the indicator target change what is painted.
         self.retained.mark(Dirty::PAINT | Dirty::TEXT);
         match event.kind {
@@ -1192,7 +1192,7 @@ impl Widget for Md3AdaptiveScaffold {
         let content = self
             .content
             .as_mut()
-            .is_some_and(|c| iron_core::core::widget::tick_child(c.as_mut(), dt));
+            .is_some_and(|c| iron_engine_core::core::widget::tick_child(c.as_mut(), dt));
         dirty || content || self.indicator_motion.is_active()
     }
     fn set_reduced_motion(&mut self, reduced: bool) {
@@ -1292,7 +1292,7 @@ impl Widget for StatusBarFrame {
         self.id
     }
 
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         let style = FlexDivStyle::col()

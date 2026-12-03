@@ -7,7 +7,7 @@ impl<S: PlotSpec + 'static> Widget for Md3Plot<S> {
         self.id
     }
 
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.follow_locale(ctx);
@@ -57,7 +57,7 @@ impl<S: PlotSpec + 'static> Widget for Md3Plot<S> {
     fn set_wakeup_notifier(&mut self, wakeup: Arc<dyn Fn() + Send + Sync>) {
         // With a host to wake it, the plot is rasterized by the
         // conductor's compute executor.
-        iron_core::core::prop::Bind::wake(self.active_bind.as_ref(), &wakeup);
+        iron_engine_core::core::prop::Bind::wake(self.active_bind.as_ref(), &wakeup);
         self.wake = WakeCell(Some(wakeup));
     }
 
@@ -293,13 +293,17 @@ impl<S: PlotSpec + 'static> Widget for Md3Plot<S> {
         out: &mut Vec<PaintCommand>,
     ) {
         if overlay {
-            iron_core::scene::paint::append_paint(out, primitives, text);
+            iron_engine_core::scene::paint::append_paint(out, primitives, text);
             return;
         }
         let geo = self.geo(rect);
         let visible = !geo.plot.intersect(clip).is_empty();
         let split = (geo.legend.len() + usize::from(self.focused)).min(primitives.len());
-        iron_core::scene::paint::append_paint(out, primitives.get(..split).unwrap_or(&[]), &[]);
+        iron_engine_core::scene::paint::append_paint(
+            out,
+            primitives.get(..split).unwrap_or(&[]),
+            &[],
+        );
         if visible {
             let settled = self.entry_settled();
             if !settled && self.paint_styled_entry(&geo, clip, theme, out) {
@@ -320,7 +324,11 @@ impl<S: PlotSpec + 'static> Widget for Md3Plot<S> {
                 }
             }
         }
-        iron_core::scene::paint::append_paint(out, primitives.get(split..).unwrap_or(&[]), text);
+        iron_engine_core::scene::paint::append_paint(
+            out,
+            primitives.get(split..).unwrap_or(&[]),
+            text,
+        );
     }
 
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {

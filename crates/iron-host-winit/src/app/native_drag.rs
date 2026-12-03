@@ -90,7 +90,7 @@ impl WinitApp {
         &self,
         source: WindowId,
         screen: [f64; 2],
-        panel: &iron_core::docking::PanelId,
+        panel: &iron_engine_core::docking::PanelId,
         origin: WidgetId,
     ) -> Option<(WindowId, iron_components::docking::NativeDockTarget)> {
         let find = |window: &Window, root: &dyn Widget, hits: &[WidgetHitBox]| {
@@ -215,7 +215,7 @@ impl WinitApp {
             self.secondary_windows.get_mut(&source).map(|window| {
                 std::mem::replace(
                     &mut window.root_widget,
-                    Box::new(iron_core::core::widget::FlexContainer::col()),
+                    Box::new(iron_engine_core::core::widget::FlexContainer::col()),
                 )
             })
         }) else {

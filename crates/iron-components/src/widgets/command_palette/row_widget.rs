@@ -125,7 +125,11 @@ impl Widget for PaletteRowWidget {
         false
     }
 
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         self.metrics = ctx.ui_metrics;
         self.sync_kbd();
         if self.kbd.is_empty() {
@@ -141,10 +145,10 @@ impl Widget for PaletteRowWidget {
         let style = FlexDivStyle::row()
             .with_width(CssValue::Percent(100.0))
             .with_height(CssValue::Percent(100.0))
-            .with_justify_content(iron_core::layout::JustifyContent::FlexEnd)
-            .with_align_items(iron_core::layout::AlignItems::Center)
+            .with_justify_content(iron_engine_core::layout::JustifyContent::FlexEnd)
+            .with_align_items(iron_engine_core::layout::AlignItems::Center)
             .with_padding(0.0, 16.0, 0.0, 16.0);
-        let children: Vec<iron_core::layout::NodeId> = self
+        let children: Vec<iron_engine_core::layout::NodeId> = self
             .kbd
             .iter_mut()
             .map(|child| child.layout(engine, ctx))
@@ -255,7 +259,8 @@ impl Widget for PaletteRowWidget {
                 }
                 for text in trailing {
                     let width =
-                        iron_core::text::layout::TextLayout::shape_styled(text, &small).width;
+                        iron_engine_core::text::layout::TextLayout::shape_styled(text, &small)
+                            .width;
                     right -= width;
                     out.push(TextDrawCommand::styled(
                         text.to_owned(),
@@ -283,7 +288,7 @@ impl Widget for PaletteRowWidget {
                         color,
                         title_clip.to_array(),
                     ));
-                    x += iron_core::text::layout::TextLayout::shape_styled(text, st).width;
+                    x += iron_engine_core::text::layout::TextLayout::shape_styled(text, st).width;
                 }
             }
         }

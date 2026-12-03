@@ -2,7 +2,7 @@
 
 use super::*;
 use iron_controls::widget_kit::expressive_support::baseline_offset;
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::keyboard::vk;
 
 impl Md3InternalWindow {
     /// The resize handle under `(x, y)` for the window at `rect`, if any
@@ -27,7 +27,7 @@ impl Md3InternalWindow {
 }
 
 impl Widget for Md3InternalWindow {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -52,10 +52,10 @@ impl Widget for Md3InternalWindow {
     }
     fn cursor_at(
         &self,
-        point: iron_core::core::coords::LogicalPoint,
+        point: iron_engine_core::core::coords::LogicalPoint,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
-        use iron_core::core::cursor::CursorIcon;
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
+        use iron_engine_core::core::cursor::CursorIcon;
         let corner = if self.is_resizing {
             self.resize_corner
         } else {
@@ -69,7 +69,10 @@ impl Widget for Md3InternalWindow {
     }
     fn collect_layout_diagnostics(
         &self,
-        out: &mut Vec<(WidgetId, iron_core::layout::engine::LayoutStabilization)>,
+        out: &mut Vec<(
+            WidgetId,
+            iron_engine_core::layout::engine::LayoutStabilization,
+        )>,
     ) {
         if !self.is_minimized {
             if let Some(child) = &self.child {
@@ -88,11 +91,11 @@ impl Widget for Md3InternalWindow {
     fn accessibility_node(
         &self,
         r: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
         Some(
-            iron_core::core::accessibility::AccessibleNode::new(
+            iron_engine_core::core::accessibility::AccessibleNode::new(
                 self.id,
-                iron_core::core::accessibility::AccessibilityRole::Window,
+                iron_engine_core::core::accessibility::AccessibilityRole::Window,
                 r,
             )
             .with_label(&self.title),
@@ -102,14 +105,14 @@ impl Widget for Md3InternalWindow {
     fn virtual_accessibility_nodes(
         &self,
         r: LayoutRect,
-    ) -> Vec<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Vec<iron_engine_core::core::accessibility::AccessibleNode> {
         let tb = self.titlebar_rect(r);
         WindowControl::ALL
             .into_iter()
             .map(|control| {
-                iron_core::core::accessibility::AccessibleNode::new(
+                iron_engine_core::core::accessibility::AccessibleNode::new(
                     self.control_id(control),
-                    iron_core::core::accessibility::AccessibilityRole::Button,
+                    iron_engine_core::core::accessibility::AccessibilityRole::Button,
                     self.control_target(control, tb),
                 )
                 .with_label(self.control_label_in(control, self.strings))
@@ -155,7 +158,7 @@ impl Widget for Md3InternalWindow {
         &self,
         r: LayoutRect,
         c: LayoutRect,
-        hits: &mut Vec<iron_core::core::interaction::WidgetHitBox>,
+        hits: &mut Vec<iron_engine_core::core::interaction::WidgetHitBox>,
         boxes: &mut std::collections::HashMap<WidgetId, LayoutRect>,
     ) {
         let start = hits.len();
@@ -213,7 +216,7 @@ impl Widget for Md3InternalWindow {
             && self
                 .child
                 .as_mut()
-                .is_some_and(|child| iron_core::core::widget::tick_child(child.as_mut(), dt))
+                .is_some_and(|child| iron_engine_core::core::widget::tick_child(child.as_mut(), dt))
     }
     fn id(&self) -> WidgetId {
         self.id
@@ -222,7 +225,7 @@ impl Widget for Md3InternalWindow {
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
         // A touch window gives the title bar buttons 48 dp cells.
-        self.touch = ctx.size_class() == iron_core::css::WindowSizeClass::Compact;
+        self.touch = ctx.size_class() == iron_engine_core::css::WindowSizeClass::Compact;
         self.strings = ctx.strings();
         self.content_layout.set_context(ctx);
         let titlebar_height = self.titlebar_height();
@@ -258,33 +261,33 @@ impl Widget for Md3InternalWindow {
             }
         }
 
-        let style = iron_core::layout::LayoutStyle {
-            display: iron_core::layout::Display::Flex,
-            flex_direction: iron_core::layout::FlexDirection::Column,
-            size: iron_core::layout::Size {
-                width: iron_core::layout::Length::Points(self.width),
+        let style = iron_engine_core::layout::LayoutStyle {
+            display: iron_engine_core::layout::Display::Flex,
+            flex_direction: iron_engine_core::layout::FlexDirection::Column,
+            size: iron_engine_core::layout::Size {
+                width: iron_engine_core::layout::Length::Points(self.width),
                 height: if self.is_minimized {
-                    iron_core::layout::Length::Points(self.titlebar_height())
+                    iron_engine_core::layout::Length::Points(self.titlebar_height())
                 } else {
-                    iron_core::layout::Length::Points(self.height)
+                    iron_engine_core::layout::Length::Points(self.height)
                 },
             },
-            padding: iron_core::layout::Edges::new()
+            padding: iron_engine_core::layout::Edges::new()
                 .with(
-                    iron_core::layout::Edge::Top,
-                    iron_core::layout::Length::Points(self.titlebar_height()),
+                    iron_engine_core::layout::Edge::Top,
+                    iron_engine_core::layout::Length::Points(self.titlebar_height()),
                 )
                 .with(
-                    iron_core::layout::Edge::Right,
-                    iron_core::layout::Length::Points(0.0),
+                    iron_engine_core::layout::Edge::Right,
+                    iron_engine_core::layout::Length::Points(0.0),
                 )
                 .with(
-                    iron_core::layout::Edge::Bottom,
-                    iron_core::layout::Length::Points(0.0),
+                    iron_engine_core::layout::Edge::Bottom,
+                    iron_engine_core::layout::Length::Points(0.0),
                 )
                 .with(
-                    iron_core::layout::Edge::Left,
-                    iron_core::layout::Length::Points(0.0),
+                    iron_engine_core::layout::Edge::Left,
+                    iron_engine_core::layout::Length::Points(0.0),
                 ),
             ..Default::default()
         };
@@ -403,7 +406,7 @@ impl Widget for Md3InternalWindow {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        text_commands: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        text_commands: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         let s = theme.scheme();
         let tb = self.titlebar_rect(rect);
@@ -411,8 +414,8 @@ impl Widget for Md3InternalWindow {
 
         // Window title
         let title_style = self.metrics.type_style(TypeRole::TitleSmall);
-        text_commands.push(iron_core::core::widget::TextDrawCommand::styled(
-            iron_core::text::layout::ellipsize_weighted(
+        text_commands.push(iron_engine_core::core::widget::TextDrawCommand::styled(
+            iron_engine_core::text::layout::ellipsize_weighted(
                 &self.title,
                 title_style.size,
                 title_style.weight,
@@ -477,9 +480,9 @@ impl Widget for Md3InternalWindow {
         clip: LayoutRect,
         theme: &ThemeManager,
         primitives: &[GpuPrimitiveInstance],
-        text: &[iron_core::core::widget::TextDrawCommand],
+        text: &[iron_engine_core::core::widget::TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         if !overlay && !self.is_minimized {
             if let Some(child) = &self.child {
@@ -506,7 +509,7 @@ impl Widget for Md3InternalWindow {
                         if primitives.get(p..) == Some(&scene.primitives[..])
                             && text.get(t..) == Some(&scene.text[..])
                         {
-                            iron_core::scene::paint::append_paint(
+                            iron_engine_core::scene::paint::append_paint(
                                 out,
                                 primitives.get(..p).unwrap_or_default(),
                                 text.get(..t).unwrap_or_default(),
@@ -518,7 +521,7 @@ impl Widget for Md3InternalWindow {
                 }
             }
         }
-        iron_core::scene::paint::append_paint(out, primitives, text);
+        iron_engine_core::scene::paint::append_paint(out, primitives, text);
     }
     fn children(&self) -> &[Box<dyn Widget>] {
         if let Some(child) = &self.child {

@@ -22,23 +22,23 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
 use md3_design::motion::SpringPreset;
 
-use iron_core::core::accessibility::AccessibleNode;
-use iron_core::core::animation::InteractiveTransition;
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::interaction::{KeyboardFocusScope, WidgetHitBox};
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::core::{graph::Signal, reactive::WidgetWakeBinding};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::AccessibleNode;
+use iron_engine_core::core::animation::InteractiveTransition;
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::interaction::{KeyboardFocusScope, WidgetHitBox};
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::core::{graph::Signal, reactive::WidgetWakeBinding};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use crate::navigation_family::navigation_support::{ItemGeometry, NavCore, NavDestination};
 use iron_controls::badge::BadgeContent;
@@ -108,9 +108,9 @@ pub enum DrawerEntry {
 /// Navigation drawer.
 pub struct Md3NavigationDrawer {
     /// The motion policy last taken from the layout engine.
-    motion_seen: iron_core::core::animation::MotionPolicySeen,
+    motion_seen: iron_engine_core::core::animation::MotionPolicySeen,
     /// Open order among modals: the last opened is on top.
-    stamp: iron_core::core::modal_order::ModalStamp,
+    stamp: iron_engine_core::core::modal_order::ModalStamp,
     /// Asked before the modal drawer closes itself (Escape, Back, a click
     /// outside): `false` keeps it open.
     confirm: Option<std::rc::Rc<dyn Fn() -> bool>>,
@@ -180,7 +180,7 @@ impl Md3NavigationDrawer {
         }
         Self {
             motion_seen: Default::default(),
-            stamp: iron_core::core::modal_order::ModalStamp::new(),
+            stamp: iron_engine_core::core::modal_order::ModalStamp::new(),
             confirm: None,
             metrics: UiMetrics::default(),
             id: WidgetId::next(),
@@ -577,7 +577,7 @@ impl Md3NavigationDrawer {
         for (i, r) in others {
             if let Some(DrawerEntry::Header(title)) = self.entries.get(i) {
                 let x = r.x + (self.inset() + self.sizes().item_padding);
-                let text = iron_core::text::layout::ellipsize_weighted(
+                let text = iron_engine_core::text::layout::ellipsize_weighted(
                     title,
                     header.size,
                     header.weight,
@@ -697,7 +697,7 @@ impl Md3NavigationDrawer {
 }
 
 impl Widget for Md3NavigationDrawer {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
 
@@ -747,7 +747,7 @@ impl Widget for Md3NavigationDrawer {
                 // Absolute anchor of 1 dp: an empty node would suppress the window
                 // overlay, and the parent's flow must not change.
                 style = style
-                    .with_position(iron_core::css::flexbox::LayoutPosition::Absolute)
+                    .with_position(iron_engine_core::css::flexbox::LayoutPosition::Absolute)
                     .with_width(CssValue::Dp(1.0))
                     .with_height(CssValue::Dp(1.0));
                 style.inset_left = CssValue::Dp(0.0);
@@ -951,7 +951,7 @@ impl Widget for Md3NavigationDrawer {
         }
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         // Items are laid out in the panel `draw` paints (slid for the modal).
         let panel = match self.variant {
             DrawerVariant::Standard => rect,
@@ -960,9 +960,9 @@ impl Widget for Md3NavigationDrawer {
         let (geos, _) = self.layout_entries(panel);
         match self.core.focus_indicator(&geos) {
             Some((shape, radii)) => {
-                iron_core::core::widget::FocusRing::Shape { rect: shape, radii }
+                iron_engine_core::core::widget::FocusRing::Shape { rect: shape, radii }
             }
-            None => iron_core::core::widget::FocusRing::Own,
+            None => iron_engine_core::core::widget::FocusRing::Own,
         }
     }
 
@@ -1015,7 +1015,7 @@ impl Widget for Md3NavigationDrawer {
             nodes.push(
                 AccessibleNode::new(
                     self.close_id,
-                    iron_core::core::accessibility::AccessibilityRole::Button,
+                    iron_engine_core::core::accessibility::AccessibilityRole::Button,
                     self.close_rect(panel),
                 )
                 .with_label(self.core.strings.close),

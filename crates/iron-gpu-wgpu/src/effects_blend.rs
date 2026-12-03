@@ -1,4 +1,4 @@
-//! WGSL port of `iron_core::scene::blend` (24 modes), used by the GPU effect compositor.
+//! WGSL port of `iron_engine_core::scene::blend` (24 modes), used by the GPU effect compositor.
 //! Values are premultiplied RGBA in 0..1 in the same (sRGB-encoded) space as the CPU bytes / 255.
 
 /// WGSL source: `fn blend_px(s: vec4<f32>, d: vec4<f32>, mode: u32, opacity: f32) -> vec4<f32>`.
@@ -167,7 +167,7 @@ fn blend_px(s: vec4<f32>, d: vec4<f32>, mode: u32, opacity: f32) -> vec4<f32> {
 #[cfg(test)]
 mod tests {
     use super::BLEND_WGSL;
-    use iron_core::scene::BlendMode;
+    use iron_engine_core::scene::BlendMode;
 
     #[test]
     fn wgsl_has_entry_and_a_case_per_mode() {

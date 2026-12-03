@@ -2,21 +2,21 @@
 
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::RetainedContainer;
-use iron_core::core::graph::{Owner, Signal};
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::prop::Prop;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{FlexContainer, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::css::WindowSizeClass;
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::UiStrings;
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::RetainedContainer;
+use iron_engine_core::core::graph::{Owner, Signal};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::prop::Prop;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{FlexContainer, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::css::WindowSizeClass;
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::UiStrings;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_icons::Md3IconPaths;
 
 use super::schema::{
@@ -154,7 +154,7 @@ impl SectionInfo {
 /// use iron_components::widgets::settings::{
 ///     Md3SettingsPage, SettingItem, SettingsSchema, SettingsSection,
 /// };
-/// use iron_core::core::graph::Signal;
+/// use iron_engine_core::core::graph::Signal;
 ///
 /// let dark = Signal::new(false);
 /// let schema = SettingsSchema::new().with_section(
@@ -348,7 +348,7 @@ impl Md3SettingsPage {
         let header = Slot::row()
             .with_style(
                 FlexDivStyle::row()
-                    .with_align_items(iron_core::layout::AlignItems::Center)
+                    .with_align_items(iron_engine_core::layout::AlignItems::Center)
                     .with_gap(8.0)
                     .with_padding(0.0, 0.0, PAD, 0.0),
             )
@@ -403,7 +403,7 @@ impl Md3SettingsPage {
                 });
             let mut footer = FlexContainer::row();
             footer.style = FlexDivStyle::row()
-                .with_justify_content(iron_core::layout::JustifyContent::FlexEnd);
+                .with_justify_content(iron_engine_core::layout::JustifyContent::FlexEnd);
             footer.add_child(reset);
             content.add_child(footer);
         }
@@ -471,7 +471,7 @@ impl Md3SettingsPage {
     fn flex_style(&self) -> FlexDivStyle {
         let style = FlexDivStyle::row()
             .with_width(CssValue::Percent(100.0))
-            .with_align_items(iron_core::layout::AlignItems::FlexStart);
+            .with_align_items(iron_engine_core::layout::AlignItems::FlexStart);
         if !self.scroll {
             return style;
         }
@@ -630,7 +630,7 @@ fn build_row(item: &SettingItem, state: PageState) -> Slot {
     let description = item.description.clone().unwrap_or_default();
     let mut row = Slot::row().with_style(
         FlexDivStyle::row()
-            .with_align_items(iron_core::layout::AlignItems::Center)
+            .with_align_items(iron_engine_core::layout::AlignItems::Center)
             .with_gap(8.0)
             .with_padding(PAD * 0.5, 0.0, PAD * 0.5, 0.0),
     );
@@ -734,7 +734,7 @@ fn find_mut<'a>(
 }
 
 impl Widget for Md3SettingsPage {
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -799,7 +799,7 @@ impl Widget for Md3SettingsPage {
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
         let s = self
             .strings
-            .unwrap_or_else(|| UiStrings::of(iron_core::locale::Locale::default()));
+            .unwrap_or_else(|| UiStrings::of(iron_engine_core::locale::Locale::default()));
         Some(
             AccessibleNode::new(self.id, AccessibilityRole::Group, rect)
                 .with_label(s.settings_label),

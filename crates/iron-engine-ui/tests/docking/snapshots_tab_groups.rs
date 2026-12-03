@@ -1,5 +1,5 @@
 //! Completion tests for docking snapshots and tab groups.
-use iron_core::docking::{DockNode, TabGroupModel, WorkspaceSnapshot};
+use iron_engine_core::docking::{DockNode, TabGroupModel, WorkspaceSnapshot};
 use iron_engine_ui::core::accessibility::AccessibilityTreeBuild;
 #[cfg(feature = "native-accessibility")]
 use iron_engine_ui::core::native_accessibility::AccessKitExt;
@@ -677,7 +677,7 @@ fn native_transfer_to_explicit_workspace_preserves_widget_and_releases_original_
             &mut root,
             destination_id,
             None,
-            iron_core::docking::DockZone::CenterTab,
+            iron_engine_core::docking::DockZone::CenterTab,
         )
         .map_err(|_| "dock rejected")?;
     assert!(root.children()[0]
@@ -772,7 +772,7 @@ fn native_workspace_lookup_reaches_modal_and_floating_mdi_without_changing_ident
                 &mut root,
                 WidgetId::next(),
                 None,
-                iron_core::docking::DockZone::CenterTab,
+                iron_engine_core::docking::DockZone::CenterTab,
             )
             .err()
             .ok_or("invalid target must preserve payload")?;
@@ -782,7 +782,7 @@ fn native_workspace_lookup_reaches_modal_and_floating_mdi_without_changing_ident
                 &mut root,
                 destination_id,
                 None,
-                iron_core::docking::DockZone::CenterTab,
+                iron_engine_core::docking::DockZone::CenterTab,
             )
             .map_err(|_| "nested transfer rejected")?;
         assert!(
@@ -854,7 +854,7 @@ fn tab_bar_names_follow_the_layout_locale() {
     let a = PanelId::new("a");
     let b = PanelId::new("b");
     let mut group = iron_engine_ui::docking::DockTabGroup::new(
-        iron_core::docking::NodeIndex(1),
+        iron_engine_core::docking::NodeIndex(1),
         vec![a.clone(), b.clone()],
     );
     group.set_title(a.clone(), "Alpha");
@@ -868,7 +868,7 @@ fn tab_bar_names_follow_the_layout_locale() {
     );
     let r = LayoutRect::new(0.0, 0.0, 400.0, 300.0);
     let mut engine = LayoutEngine::default();
-    let ctx = CssContext::new(400.0, 300.0).with_locale(iron_core::locale::Locale::EnUs);
+    let ctx = CssContext::new(400.0, 300.0).with_locale(iron_engine_core::locale::Locale::EnUs);
     let _ = Widget::layout(&mut group, &mut engine, &ctx);
     assert_eq!(
         group.accessibility_node(r).and_then(|n| n.label).as_deref(),
@@ -892,12 +892,12 @@ fn tab_bar_names_follow_the_layout_locale() {
 fn tab_context_menu_follows_the_layout_locale() {
     // The tab's context menu uses the locale of the layout context.
     let mut group = iron_engine_ui::docking::DockTabGroup::new(
-        iron_core::docking::NodeIndex(1),
+        iron_engine_core::docking::NodeIndex(1),
         vec![PanelId::new("a"), PanelId::new("b")],
     );
     let r = LayoutRect::new(0.0, 0.0, 400.0, 300.0);
     let mut engine = LayoutEngine::default();
-    let ctx = CssContext::new(400.0, 300.0).with_locale(iron_core::locale::Locale::EnUs);
+    let ctx = CssContext::new(400.0, 300.0).with_locale(iron_engine_core::locale::Locale::EnUs);
     let _ = Widget::layout(&mut group, &mut engine, &ctx);
     group.handle_event(&DomEvent::new(DomEventKind::Focus), r);
     group.handle_event(&bar_key(121, true), r); // Shift+F10 opens the menu
@@ -915,7 +915,7 @@ fn enter_and_space_activate_the_focused_tab() {
     // standard tab pattern does, instead of being consumed with no effect.
     let a = PanelId::new("a");
     let mut group = iron_engine_ui::docking::DockTabGroup::new(
-        iron_core::docking::NodeIndex(1),
+        iron_engine_core::docking::NodeIndex(1),
         vec![a.clone(), PanelId::new("b")],
     );
     let r = LayoutRect::new(0.0, 0.0, 400.0, 300.0);
@@ -943,7 +943,7 @@ fn close_buttons_get_a_pointer_and_a_touch_target() -> Result<(), &'static str> 
     let close_side = |width: f32| {
         let a = PanelId::new("a");
         let mut group = iron_engine_ui::docking::DockTabGroup::new(
-            iron_core::docking::NodeIndex(1),
+            iron_engine_core::docking::NodeIndex(1),
             vec![a.clone(), PanelId::new("b")],
         );
         group.set_title(a, "Alpha");

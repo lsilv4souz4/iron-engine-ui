@@ -21,11 +21,11 @@ iron-gpu-wgpu = { version = "0.1.0", path = "../iron-gpu-wgpu" }
 ash = { version = "0.38.0", default-features = false, features = ["std"] }
 # The thread that frees the objects of a busy GPU is created by the
 # conductor (`spawn_dedicated`).
-iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
 
 [target.'cfg(target_os = "android")'.dependencies]
 # AHardwareBuffer needs API 26 (the app decodes with AMediaCodec, API 26+).
 ndk = { version = "0.9.0", default-features = false, features = ["api-level-26"] }
 
 [dev-dependencies]
-iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }

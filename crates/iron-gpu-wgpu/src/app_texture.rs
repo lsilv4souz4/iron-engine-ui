@@ -31,7 +31,7 @@
 //!   Releasing the handle drops the UI's reference to the view.
 
 use crate::TextureHandle;
-use iron_core::scene::TextureError;
+use iron_engine_core::scene::TextureError;
 use std::cell::RefCell;
 use std::collections::HashMap;
 

@@ -1,7 +1,7 @@
 //! No loose key number in the product. A virtual key code is a
 //! `KeyCode` (`KeyCode::Enter`, `KeyCode::ArrowDown.vk()`), never a bare
 //! number such as `13` or `40`: the key table in
-//! `iron-core/src/core/keyboard.rs` is the one place that holds the numbers.
+//! `iron-engine-core/src/core/keyboard.rs` is the one place that holds the numbers.
 //!
 //! The sweep reads every product source file of the workspace (`crates/*/src`,
 //! without the `#[cfg(test)]` items and the test files) and looks at the
@@ -255,7 +255,7 @@ fn no_product_file_holds_a_loose_key_number() {
         product_files(&krate.path().join("src"), &mut files);
     }
     assert!(files.len() > 200, "the sweep must see the workspace");
-    let table = Path::new("iron-core")
+    let table = Path::new("iron-engine-core")
         .join("src")
         .join("core")
         .join("keyboard.rs");

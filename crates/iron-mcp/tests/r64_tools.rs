@@ -9,11 +9,11 @@
 extern crate iron_wasm_test;
 
 use iron_components::security::SecurityProfile;
-use iron_core::core::accessibility::{
+use iron_engine_core::core::accessibility::{
     AccessibilityRole, AccessibilityTree, AccessibleNode, SemanticAction,
 };
-use iron_core::core::widget::WidgetId;
-use iron_core::layout::engine::LayoutRect;
+use iron_engine_core::core::widget::WidgetId;
+use iron_engine_core::layout::engine::LayoutRect;
 use iron_mcp::json::Json;
 use iron_mcp::{
     AppHooks, FileInput, McpConfig, McpError, McpHost, McpServer, PointerButton, PointerInput,
@@ -91,8 +91,8 @@ impl McpHost for FakeHost {
     }
     fn stash_file(&mut self, name: &str, bytes: Vec<u8>) -> Result<String, String> {
         self.log.push(format!("stash {name} {}", bytes.len()));
-        let path = iron_core::core::file_drop::web_drop_path(77, name);
-        iron_core::core::file_drop::stash_web_file(&path, bytes.into());
+        let path = iron_engine_core::core::file_drop::web_drop_path(77, name);
+        iron_engine_core::core::file_drop::stash_web_file(&path, bytes.into());
         Ok(path)
     }
     fn reveal(&mut self, id: WidgetId) -> bool {
@@ -818,7 +818,7 @@ fn a_cancelled_drag_lets_go_of_the_bytes_it_stashed() -> Result<(), McpError> {
     );
     assert!(!is_error(&reply), "{}", text(&reply));
     assert!(
-        iron_core::core::file_drop::take_web_file("web-drop://77/clip.bin").is_none(),
+        iron_engine_core::core::file_drop::take_web_file("web-drop://77/clip.bin").is_none(),
         "the stashed bytes are still held"
     );
     Ok(())
@@ -833,7 +833,7 @@ fn the_end_of_a_session_undoes_the_clock_the_recording_and_the_stress() -> Resul
     struct Resume;
     impl Drop for Resume {
         fn drop(&mut self) {
-            iron_runtime::conductor::resume_time();
+            iron_engine_runtime::conductor::resume_time();
         }
     }
     let _resume = Resume;
@@ -848,14 +848,14 @@ fn the_end_of_a_session_undoes_the_clock_the_recording_and_the_stress() -> Resul
         "set_system",
         args(&[("stress_rebuild", Json::Bool(true))])
     )));
-    assert!(iron_runtime::conductor::time_frozen());
+    assert!(iron_engine_runtime::conductor::time_frozen());
     assert!(c.host.recording);
     assert_eq!(c.host.stress, Some(true));
     assert!(c.server.wants_semantics(), "a recording asks for the tree");
     // A call that waits for the user when the client goes away.
     c.server.end_session(&mut c.host);
     assert!(
-        !iron_runtime::conductor::time_frozen(),
+        !iron_engine_runtime::conductor::time_frozen(),
         "the clock runs again"
     );
     assert!(!c.host.recording, "the host stops handing over input");
@@ -880,11 +880,11 @@ fn the_end_of_a_session_leaves_a_clock_the_app_froze_itself() -> Result<(), McpE
     let _alone = CLOCK_TESTS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    iron_runtime::conductor::freeze_time();
+    iron_engine_runtime::conductor::freeze_time();
     let mut c = Client::new(dev()?);
     c.server.end_session(&mut c.host);
-    let still = iron_runtime::conductor::time_frozen();
-    iron_runtime::conductor::resume_time();
+    let still = iron_engine_runtime::conductor::time_frozen();
+    iron_engine_runtime::conductor::resume_time();
     assert!(
         still,
         "the session did not freeze it, so it does not thaw it"
@@ -896,10 +896,10 @@ fn the_end_of_a_session_leaves_a_clock_the_app_froze_itself() -> Result<(), McpE
 static OBSERVER_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn draw_frames(count: u32, length_ms: f64) {
-    let observer = iron_runtime::observe::global();
+    let observer = iron_engine_runtime::observe::global();
     for i in 0..count {
         let start = f64::from(i) * 16.0;
-        observer.frame(iron_runtime::observe::FrameRecord {
+        observer.frame(iron_engine_runtime::observe::FrameRecord {
             start_ms: start,
             end_ms: start + length_ms,
             cpu_layout_ms: 1.0,
@@ -920,7 +920,7 @@ fn assert_perf_limits_cpu_threads_gpu_and_says_how_many_frames_made_the_p95() ->
     let _alone = OBSERVER_TESTS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let observer = iron_runtime::observe::global();
+    let observer = iron_engine_runtime::observe::global();
     let mut c = Client::new(dev()?);
     observer.set_enabled(true);
     observer.reset();
@@ -973,7 +973,7 @@ fn assert_perf_measures_growth_and_frames_between_two_points() -> Result<(), Mcp
     let _alone = OBSERVER_TESTS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let observer = iron_runtime::observe::global();
+    let observer = iron_engine_runtime::observe::global();
     let mut c = Client::new(dev()?);
     observer.set_enabled(true);
     observer.reset();
@@ -1056,7 +1056,7 @@ fn wait_for_idle_names_the_queue_that_has_work() -> Result<(), McpError> {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (release, wait) = std::sync::mpsc::channel::<()>();
     let (started_tx, started) = std::sync::mpsc::channel::<()>();
-    let job = iron_runtime::conductor::spawn_blocking(
+    let job = iron_engine_runtime::conductor::spawn_blocking(
         "r64-idle-probe",
         move || {
             let _ = started_tx.send(());
@@ -1076,7 +1076,7 @@ fn wait_for_idle_names_the_queue_that_has_work() -> Result<(), McpError> {
     // ("io queue: 0 queued, 1 running" instead of "owes a frame").
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while std::time::Instant::now() < deadline {
-        let io = iron_runtime::conductor::executor_stats().io;
+        let io = iron_engine_runtime::conductor::executor_stats().io;
         if io.queued == 0 && io.running == 0 {
             break;
         }

@@ -2,9 +2,9 @@ use super::*;
 use crate::chat::model::{ChatAuthor, ChatContent, ChatReaction, ChatTimestamp, MessageState};
 use iron_controls::selection::Md3Chip;
 use iron_controls::text::Md3Text;
-use iron_core::core::accessibility::{take_announcements, AccessibilityRole};
-use iron_core::core::graph::Signal;
-use iron_core::js::events::DomEventKind;
+use iron_engine_core::core::accessibility::{take_announcements, AccessibilityRole};
+use iron_engine_core::core::graph::Signal;
+use iron_engine_core::js::events::DomEventKind;
 
 const TODAY: CalendarDate = CalendarDate::new(2026, 11, 4);
 const WIDTH: f32 = 400.0;
@@ -42,7 +42,7 @@ fn collect(
     boxes: &mut HashMap<WidgetId, LayoutRect>,
 ) {
     let rect = engine
-        .get_layout_rect(node, iron_core::layout::Point { x, y })
+        .get_layout_rect(node, iron_engine_core::layout::Point { x, y })
         .unwrap_or_default();
     boxes.insert(widget.id(), rect);
     for (index, child) in widget.children().iter().enumerate() {
@@ -346,8 +346,8 @@ fn chat_list_two_runs_after_the_drop_starts_at_the_bottom() {
     lay_out(&mut first, Locale::EnUs);
     assert!(!first.is_at_bottom());
     drop(first);
-    iron_core::core::widget::begin_layout_run();
-    iron_core::core::widget::begin_layout_run();
+    iron_engine_core::core::widget::begin_layout_run();
+    iron_engine_core::core::widget::begin_layout_run();
     let mut later = list_of(items).with_id(key);
     lay_out(&mut later, Locale::EnUs);
     assert!(later.is_at_bottom());

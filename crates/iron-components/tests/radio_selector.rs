@@ -8,7 +8,7 @@
 extern crate iron_wasm_test;
 
 use iron_components::widgets::{Md3RadioButton, RadioGroupController};
-use iron_core::core::graph::stats;
+use iron_engine_core::core::graph::stats;
 
 #[test]
 fn selecting_in_a_group_wakes_two_radios_not_all() {

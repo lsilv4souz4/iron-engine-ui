@@ -9,27 +9,27 @@
 //! the supporting line (supporting/error text and counter) are those of [`Md3TextField`]: the area
 //! keeps an inner field just to paint with the same appearance.
 
-use iron_core::core::accessibility::AccessibleTextLayout;
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::accessibility::AccessibleTextLayout;
+use iron_engine_core::core::keyboard::vk;
 use std::cell::{Cell, RefCell};
 
-use iron_core::core::dirty::{Dirty, DirtyFlags, Retained};
-use iron_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::core::{ScrollAxis, ScrollController};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::layout::NodeId;
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::text::edit::{
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_engine_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::core::{ScrollAxis, ScrollController};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::layout::NodeId;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::text::edit::{
     key_commands, CaretBlink, EditCommand, EditOutcome, LineLayout, ShapedLines, TextEditState,
     TextPos,
 };
-use iron_core::text::layout::{CaretAffinity, TextLayout};
+use iron_engine_core::text::layout::{CaretAffinity, TextLayout};
 
 use iron_controls::inputs::{support_row_height, Md3TextField, TextFieldVariant};
 
@@ -42,14 +42,14 @@ type LinesCallback = std::rc::Rc<dyn Fn(&TextAreaEdit<'_>)>;
 /// lends the lines and builds the text only when asked ([`Self::text`]).
 #[derive(Debug, Clone, Copy)]
 pub struct TextAreaEdit<'a> {
-    change: iron_core::text::edit::LineChange,
+    change: iron_engine_core::text::edit::LineChange,
     lines: &'a [String],
 }
 
 impl<'a> TextAreaEdit<'a> {
     /// The replaced range: the lines `start..old_end` of the text before the
     /// edit became the lines `start..new_end` of [`Self::lines`].
-    pub fn change(&self) -> iron_core::text::edit::LineChange {
+    pub fn change(&self) -> iron_engine_core::text::edit::LineChange {
         self.change
     }
 
@@ -125,7 +125,7 @@ impl LineStarts {
         }
         lines
             .iter()
-            .map(|line| iron_core::text::grapheme_count(line) + 1)
+            .map(|line| iron_engine_core::text::grapheme_count(line) + 1)
             .collect()
     }
 
@@ -209,7 +209,7 @@ fn wrap_layout(size: u32, width: f32) -> ShapedLines {
 /// Appends the visual rows of one line (`index` is its line number).
 fn push_line_rows(layout: &ShapedLines, index: usize, line: &str, out: &mut Vec<VisualRow>) {
     for range in layout.wrap_ranges(line).iter() {
-        let col = iron_core::text::grapheme_count(line.get(..range.start).unwrap_or(""));
+        let col = iron_engine_core::text::grapheme_count(line.get(..range.start).unwrap_or(""));
         out.push(VisualRow {
             line: index,
             start: range.start,
@@ -242,7 +242,7 @@ fn patch_rows(
     lines: &[String],
     size: u32,
     width: f32,
-    change: iron_core::text::edit::LineChange,
+    change: iron_engine_core::text::edit::LineChange,
     rows: &mut Vec<VisualRow>,
 ) {
     let layout = wrap_layout(size, width);
@@ -398,7 +398,7 @@ pub struct Md3TextArea {
     /// Text bound to a reactive signal (`with_value_prop`).
     value_bind: Option<Bind<String>>,
     /// The widest the area gets; `None` takes all the room given.
-    max_width: iron_core::css::MaxWidth,
+    max_width: iron_engine_core::css::MaxWidth,
     /// What a plain Enter does.
     enter_key: EnterKey,
     /// Icon at the start of the first row.
@@ -445,7 +445,7 @@ impl Md3TextArea {
             marks: Retained::new(),
             laid: None,
             value_bind: None,
-            max_width: iron_core::css::MaxWidth::dp(DEFAULT_MAX_WIDTH),
+            max_width: iron_engine_core::css::MaxWidth::dp(DEFAULT_MAX_WIDTH),
             enter_key: EnterKey::NewLine,
             leading_icon: None,
             trailing: None,
@@ -849,7 +849,7 @@ impl Md3TextArea {
     /// key it was laid out with.
     fn layout_key(&self) -> u64 {
         let counter = self.look.max_length().map(|max| format!("{max}/{max}"));
-        iron_core::layout::layout_key(&(
+        iron_engine_core::layout::layout_key(&(
             &self.look.label(),
             self.look.support_text(),
             &counter,
@@ -871,7 +871,7 @@ impl Md3TextArea {
     /// outside that blurs the area).
     fn paint_key(&self) -> u64 {
         let selection = self.edit.selection();
-        iron_core::layout::layout_key(&(
+        iron_engine_core::layout::layout_key(&(
             (self.focused, self.look.is_disabled(), self.is_readonly),
             self.revision,
             self.edit.cursor(),
@@ -1031,7 +1031,7 @@ impl Md3TextArea {
             return Some(command);
         };
         let take = |text: &str, room: usize| -> String {
-            iron_core::text::grapheme_clusters(text)
+            iron_engine_core::text::grapheme_clusters(text)
                 .into_iter()
                 .take(room)
                 .collect()
@@ -1497,7 +1497,7 @@ impl Md3TextArea {
                     // inserts it, so keep it from app shortcuts (the
                     // one rule of the text field, `vk_types_text`, with the
                     // numeric keypad and punctuation).
-                    None if iron_core::core::keyboard::vk_types_text(*key_code)
+                    None if iron_engine_core::core::keyboard::vk_types_text(*key_code)
                         && !*ctrl
                         && !*alt =>
                     {
@@ -1601,20 +1601,20 @@ impl Md3TextArea {
 impl Widget for Md3TextArea {
     fn cursor_at(
         &self,
-        point: iron_core::core::coords::LogicalPoint,
+        point: iron_engine_core::core::coords::LogicalPoint,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
         // The trailing button is a button, not text.
         if self.trailing.is_some()
             && !self.look.is_disabled()
             && self.trailing_rect(rect).contains_point(point.x, point.y)
         {
-            return Some(iron_core::core::cursor::CursorIcon::Default);
+            return Some(iron_engine_core::core::cursor::CursorIcon::Default);
         }
         self.look.cursor.resolve(self.look.is_disabled())
     }
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Shape {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect: self.body_rect(rect),
             radii: self.look.shape_radii(),
         }
@@ -1680,7 +1680,7 @@ impl Widget for Md3TextArea {
         // The key covers the shown rows at the last width seen: typing that
         // keeps the height (or scrolling) leaves the node clean.
         let shown = self.shown_rows();
-        let key = iron_core::layout::layout_key(&(
+        let key = iron_engine_core::layout::layout_key(&(
             &self.look.label(),
             &support,
             &counter,
@@ -1766,7 +1766,7 @@ impl Widget for Md3TextArea {
                             continue;
                         }
                         let text = self.row_text(&row);
-                        let len = iron_core::text::grapheme_count(text);
+                        let len = iron_engine_core::text::grapheme_count(text);
                         let from = if row.line == selection.start.line {
                             selection.start.col
                         } else {
@@ -2027,8 +2027,10 @@ impl Widget for Md3TextArea {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
-        use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode, AccessibleText};
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
+        use iron_engine_core::core::accessibility::{
+            AccessibilityRole, AccessibleNode, AccessibleText,
+        };
         self.note_rect(rect);
         let value = self.edit.text();
         let mut node = AccessibleNode::new(self.id, AccessibilityRole::TextField, rect)
@@ -2114,13 +2116,13 @@ impl Widget for Md3TextArea {
     fn virtual_accessibility_nodes(
         &self,
         rect: LayoutRect,
-    ) -> Vec<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Vec<iron_engine_core::core::accessibility::AccessibleNode> {
         let Some((_, label)) = &self.trailing else {
             return Vec::new();
         };
-        vec![iron_core::core::accessibility::AccessibleNode::new(
+        vec![iron_engine_core::core::accessibility::AccessibleNode::new(
             self.trailing_id,
-            iron_core::core::accessibility::AccessibilityRole::Button,
+            iron_engine_core::core::accessibility::AccessibilityRole::Button,
             self.trailing_rect(rect),
         )
         .with_label(label.clone())

@@ -16,14 +16,14 @@ use iron_controls::icon_button::Md3IconButton;
 use iron_controls::image::{ImageSource, Md3Image};
 use iron_controls::text::Md3Text;
 use iron_controls::widget_kit::scroll::Md3ScrollView;
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{FlexContainer, Widget, WidgetId};
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{FlexContainer, Widget, WidgetId};
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use iron_text::apply_markdown_command;
 use iron_text::syntax::Language;
 use iron_text::MarkdownCommand;
@@ -88,7 +88,7 @@ pub struct Md3Markdown {
     copied: Rc<Cell<Option<WidgetId>>>,
     /// How many code blocks the document has; the copy buttons read it
     /// for their names, so a new block renames them in place.
-    code_total: iron_core::core::graph::Signal<usize>,
+    code_total: iron_engine_core::core::graph::Signal<usize>,
     /// Button that shows the confirmation now.
     shown_copied: Option<WidgetId>,
     /// Copy buttons, in block order.
@@ -132,7 +132,7 @@ impl Md3Markdown {
             code_copy: false,
             strings: UiStrings::of(Locale::default()),
             copied: Rc::default(),
-            code_total: iron_core::core::graph::Signal::new(0),
+            code_total: iron_engine_core::core::graph::Signal::new(0),
             shown_copied: None,
             copy_buttons: Vec::new(),
             built: Vec::new(),
@@ -707,8 +707,8 @@ impl Md3Markdown {
         let mut header = FlexContainer::row();
         header.style.width = CssValue::Percent(100.0);
         header.style.flex_shrink = 0.0;
-        header.style.align_items = Some(iron_core::layout::AlignItems::Center);
-        header.style.justify_content = Some(iron_core::layout::JustifyContent::SpaceBetween);
+        header.style.align_items = Some(iron_engine_core::layout::AlignItems::Center);
+        header.style.justify_content = Some(iron_engine_core::layout::JustifyContent::SpaceBetween);
         header.style.padding_left = CssValue::Dp(super::paint::CODE_LABEL_PAD);
         match block.kind {
             BlockKind::FencedCode(lang) if !lang.is_empty() => header.add_child(
@@ -723,10 +723,10 @@ impl Md3Markdown {
         let copied = self.copied.clone();
         // With several code blocks, each button says which one it copies.
         let (total, strings) = (self.code_total, self.strings);
-        let label = iron_core::core::prop::Prop::Derived(Rc::new(move || {
+        let label = iron_engine_core::core::prop::Prop::Derived(Rc::new(move || {
             let total = total.get();
             if total > 1 {
-                iron_core::locale::fill(
+                iron_engine_core::locale::fill(
                     strings.md_copy_code_nth_template,
                     &[&nth.to_string(), &total.to_string()],
                 )
@@ -811,14 +811,14 @@ impl Widget for Md3Markdown {
     fn id(&self) -> WidgetId {
         self.inner.id()
     }
-    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_core::scene::GroupEffects>> {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         self.inner.paint_effects()
     }
     fn cursor_at(
         &self,
-        point: ::iron_core::core::coords::LogicalPoint,
-        rect: ::iron_core::layout::engine::LayoutRect,
-    ) -> Option<::iron_core::core::cursor::CursorIcon> {
+        point: ::iron_engine_core::core::coords::LogicalPoint,
+        rect: ::iron_engine_core::layout::engine::LayoutRect,
+    ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
         self.inner.cursor_at(point, rect)
     }
     fn is_hit_testable(&self) -> bool {
@@ -839,7 +839,7 @@ impl Widget for Md3Markdown {
     fn paints_self(&self) -> bool {
         false
     }
-    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
         let strings = c.strings();
         if !std::ptr::eq(strings, self.strings) {
             self.strings = strings;
@@ -1040,7 +1040,7 @@ fn tool_widget(icon: &'static str, label: &str, on_click: impl Fn() + 'static) -
 
 /// Byte of the flat grapheme index (`\n` counts as 1).
 fn byte_of_flat(text: &str, flat: usize) -> usize {
-    iron_core::text::grapheme_clusters(text)
+    iron_engine_core::text::grapheme_clusters(text)
         .iter()
         .take(flat)
         .map(|g| g.len())
@@ -1051,7 +1051,7 @@ fn byte_of_flat(text: &str, flat: usize) -> usize {
 fn flat_of_byte(text: &str, byte: usize) -> usize {
     let mut at = 0;
     let mut n = 0;
-    for g in iron_core::text::grapheme_clusters(text) {
+    for g in iron_engine_core::text::grapheme_clusters(text) {
         if at >= byte {
             break;
         }
@@ -1103,7 +1103,7 @@ impl Md3MarkdownEditor {
         let mut toolbar = FlexContainer::row();
         toolbar.style.gap_col = CssValue::Dp(12.0);
         toolbar.style.flex_shrink = 0.0;
-        toolbar.style.wrap = iron_core::layout::FlexWrap::Wrap;
+        toolbar.style.wrap = iron_engine_core::layout::FlexWrap::Wrap;
         for group in toolbar_groups(strings) {
             let mut row = FlexContainer::row();
             row.style.flex_shrink = 0.0;
@@ -1288,14 +1288,14 @@ impl Md3MarkdownEditor {
     fn find(&self, id: WidgetId) -> Option<&dyn Widget> {
         let mut found = None;
         for child in self.inner.children() {
-            if let Some(w) = iron_core::core::widget::find_widget(child.as_ref(), id) {
+            if let Some(w) = iron_engine_core::core::widget::find_widget(child.as_ref(), id) {
                 found = Some(w);
                 break;
             }
         }
         if found.is_none() {
             if let Some(p) = &self.parked {
-                found = iron_core::core::widget::find_widget(p.as_ref(), id);
+                found = iron_engine_core::core::widget::find_widget(p.as_ref(), id);
             }
         }
         found
@@ -1317,7 +1317,7 @@ impl Md3MarkdownEditor {
             .inner
             .children()
             .iter()
-            .any(|c| iron_core::core::widget::find_widget(c.as_ref(), id).is_some());
+            .any(|c| iron_engine_core::core::widget::find_widget(c.as_ref(), id).is_some());
         if in_tree {
             for c in self.inner.children_mut() {
                 if let Some(found) = walk(c.as_mut(), id) {
@@ -1386,8 +1386,9 @@ impl Md3MarkdownEditor {
             panes.push(p);
         }
         // Stable order: code first.
-        panes
-            .sort_by_key(|p| iron_core::core::widget::find_widget(p.as_ref(), editor_id).is_none());
+        panes.sort_by_key(|p| {
+            iron_engine_core::core::widget::find_widget(p.as_ref(), editor_id).is_none()
+        });
         let mut keep = Vec::new();
         let mut rest = None;
         for (i, p) in panes.into_iter().enumerate() {
@@ -1519,14 +1520,14 @@ impl Widget for Md3MarkdownEditor {
     fn id(&self) -> WidgetId {
         self.inner.id()
     }
-    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_core::scene::GroupEffects>> {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         self.inner.paint_effects()
     }
     fn cursor_at(
         &self,
-        point: ::iron_core::core::coords::LogicalPoint,
-        rect: ::iron_core::layout::engine::LayoutRect,
-    ) -> Option<::iron_core::core::cursor::CursorIcon> {
+        point: ::iron_engine_core::core::coords::LogicalPoint,
+        rect: ::iron_engine_core::layout::engine::LayoutRect,
+    ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
         self.inner.cursor_at(point, rect)
     }
     fn is_hit_testable(&self) -> bool {
@@ -1565,7 +1566,7 @@ impl Widget for Md3MarkdownEditor {
         }
         self.inner.update_layout_boxes(boxes);
     }
-    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
         let strings = c.strings();
         if !std::ptr::eq(strings, self.strings) {
             self.strings = strings;
@@ -1613,7 +1614,7 @@ impl Widget for Md3MarkdownEditor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iron_core::core::widget::{render_widget_tree, RenderOutput, TextDrawCommand};
+    use iron_engine_core::core::widget::{render_widget_tree, RenderOutput, TextDrawCommand};
 
     /// Window without a host: the same layout engine between frames, as the host does.
     struct Window {
@@ -1872,7 +1873,7 @@ mod tests {
     /// action (table inserts the block; undo restores the text).
     #[test]
     fn toolbar_is_icon_buttons_that_apply_their_action() -> Result<(), String> {
-        use iron_core::js::events::{DomEvent, DomEventKind};
+        use iron_engine_core::js::events::{DomEvent, DomEventKind};
         fn find(w: &dyn Widget, name: &str) -> Option<WidgetId> {
             if let Some(b) = w.as_any().downcast_ref::<Md3IconButton>() {
                 if b.accessible_name == name {
@@ -1921,7 +1922,7 @@ mod tests {
     /// through the editor's line API still reaches the preview.
     #[test]
     fn source_events_build_the_text_only_when_it_changes() -> Result<(), String> {
-        use iron_core::js::events::{DomEvent, DomEventKind};
+        use iron_engine_core::js::events::{DomEvent, DomEventKind};
         let doc: String = (0..2_000)
             .map(|i| format!("Linha {i} do texto.\n"))
             .collect();

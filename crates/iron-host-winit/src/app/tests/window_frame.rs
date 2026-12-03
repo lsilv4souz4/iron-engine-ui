@@ -6,8 +6,8 @@
 use super::window_frame::{compose_scene, traverse_window, WindowBuffers, WindowTree};
 use super::*;
 use iron_components::widgets::{ButtonVariant, Md3Button};
-use iron_core::core::paint_cache::PaintCache;
-use iron_core::core::widget::FlexContainer;
+use iron_engine_core::core::paint_cache::PaintCache;
+use iron_engine_core::core::widget::FlexContainer;
 
 const W: f32 = 400.0;
 const H: f32 = 300.0;
@@ -18,9 +18,9 @@ struct Buffers {
     overlays: Vec<iron_gpu_wgpu::PaintCommand>,
     split: (usize, usize),
     instances: Vec<GpuPrimitiveInstance>,
-    text: Vec<iron_core::core::widget::TextDrawCommand>,
+    text: Vec<iron_engine_core::core::widget::TextDrawCommand>,
     overlay_instances: Vec<GpuPrimitiveInstance>,
-    overlay_text: Vec<iron_core::core::widget::TextDrawCommand>,
+    overlay_text: Vec<iron_engine_core::core::widget::TextDrawCommand>,
     hit_boxes: Vec<WidgetHitBox>,
     box_map: HashMap<WidgetId, LayoutRect>,
     cache: PaintCache,
@@ -145,7 +145,9 @@ fn a_frame_after_a_change_copies_the_retained_widgets() {
     let copied = window.buffers.cache.stats().widgets_reused;
     // A change somewhere else on the thread: the root repaints, the buttons
     // are copied from the last frame instead of painted again.
-    window.root.mark_dirty(iron_core::core::dirty::Dirty::PAINT);
+    window
+        .root
+        .mark_dirty(iron_engine_core::core::dirty::Dirty::PAINT);
     window.frame();
     let stats = window.buffers.cache.stats();
     assert!(

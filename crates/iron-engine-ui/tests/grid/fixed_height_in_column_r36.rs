@@ -15,7 +15,7 @@ use iron_engine_ui::widgets::{
     CellValue, Column, ListSelection, Md3DataGrid, Md3ScrollView, StateObserver, VecRowProvider,
 };
 
-const MODULES: [&str; 3] = ["iron-engine-ui", "iron-runtime", "md3-design"];
+const MODULES: [&str; 3] = ["iron-engine-ui", "iron-engine-runtime", "md3-design"];
 
 fn grid() -> Md3DataGrid {
     let text = |s: &str| CellValue::Text(s.to_string());

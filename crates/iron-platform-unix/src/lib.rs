@@ -1,6 +1,6 @@
 //! What Linux and macOS share in the `iron-platform` contracts.
 //!
-//! **Depends on:** `iron-platform` (the contracts it implements) and, on Linux and macOS only, `iron-runtime` (the conductor creates the socket's thread).
+//! **Depends on:** `iron-platform` (the contracts it implements) and, on Linux and macOS only, `iron-engine-runtime` (the conductor creates the socket's thread).
 //!
 //! * `UnixSocketInstanceChannel`: the single-instance channel over a Unix
 //!   socket (only `std`, no FFI), on Linux and macOS.

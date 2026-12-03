@@ -59,7 +59,7 @@ impl DockWorkspaceView {
 
     pub(super) fn harvest_widgets_recursive(
         w: &mut Box<dyn Widget>,
-        out: &mut Vec<(iron_core::docking::PanelId, String, Box<dyn Widget>)>,
+        out: &mut Vec<(iron_engine_core::docking::PanelId, String, Box<dyn Widget>)>,
     ) {
         if let Some(tg) = w.downcast_mut::<DockTabGroup>() {
             out.extend(tg.harvest_contents());
@@ -78,7 +78,8 @@ impl DockWorkspaceView {
             let widget = Self::build_node(root_node, &mut self.registry);
             self.tree_widget.push(widget);
         }
-        self.retained.mark(iron_core::core::dirty::Dirty::ALL);
+        self.retained
+            .mark(iron_engine_core::core::dirty::Dirty::ALL);
         self.rebuild_floating_windows();
     }
 
@@ -138,9 +139,10 @@ impl DockWorkspaceView {
         // The frames and contents above were written behind the
         // windows' marks.
         for win in &new_windows {
-            win.mark_dirty(iron_core::core::dirty::Dirty::ALL);
+            win.mark_dirty(iron_engine_core::core::dirty::Dirty::ALL);
         }
         self.floating_windows = new_windows;
-        self.retained.mark(iron_core::core::dirty::Dirty::ALL);
+        self.retained
+            .mark(iron_engine_core::core::dirty::Dirty::ALL);
     }
 }

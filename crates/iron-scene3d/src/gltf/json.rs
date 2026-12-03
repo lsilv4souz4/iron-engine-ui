@@ -1,9 +1,9 @@
 //! The JSON value of glTF files: no serde. The reader is the shared strict one
-//! (`iron_runtime::common::json`), with size and depth limits so a hostile
+//! (`iron_engine_runtime::common::json`), with size and depth limits so a hostile
 //! file cannot exhaust memory or the stack; numbers are `f64` (glTF needs
 //! nothing wider).
 
-use iron_runtime::common::json::{
+use iron_engine_runtime::common::json::{
     parse_into, DuplicateKeys, JsonBuilder, ObjectMembers, ParseError, ParseOptions,
 };
 
@@ -99,7 +99,7 @@ pub fn parse(text: &str) -> Result<Json, &'static str> {
 }
 
 /// Parses a JSON document with the shared strict reader
-/// (`iron_runtime::common::json`).
+/// (`iron_engine_runtime::common::json`).
 ///
 /// A repeated member name is allowed and the last value wins, as `JSON.parse`
 /// does: RFC 8259 only says names SHOULD be unique, glTF 2.0 adds no rule of

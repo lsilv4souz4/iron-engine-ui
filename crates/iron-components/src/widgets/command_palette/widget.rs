@@ -6,7 +6,7 @@ use super::*;
 ///
 /// ```
 /// use iron_components::widgets::command_palette::{Command, CommandRegistry, Md3CommandPalette};
-/// use iron_core::core::widget::FlexContainer;
+/// use iron_engine_core::core::widget::FlexContainer;
 /// let registry = CommandRegistry::new();
 /// registry.register(Command::new("file.save", "Salvar")).ok();
 /// let mut palette = Md3CommandPalette::new(FlexContainer::col(), registry);
@@ -48,14 +48,14 @@ impl Widget for Md3CommandPalette {
     fn id(&self) -> WidgetId {
         self.modal.id()
     }
-    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_core::scene::GroupEffects>> {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         self.modal.paint_effects()
     }
     fn cursor_at(
         &self,
-        point: ::iron_core::core::coords::LogicalPoint,
-        rect: ::iron_core::layout::engine::LayoutRect,
-    ) -> Option<::iron_core::core::cursor::CursorIcon> {
+        point: ::iron_engine_core::core::coords::LogicalPoint,
+        rect: ::iron_engine_core::layout::engine::LayoutRect,
+    ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
         self.modal.cursor_at(point, rect)
     }
     fn dirty_flags(&self) -> Option<&DirtyFlags> {
@@ -99,7 +99,11 @@ impl Widget for Md3CommandPalette {
     fn predictive_back(&mut self, progress: Option<f32>) -> bool {
         self.modal.predictive_back(progress)
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         self.strings = ctx.strings();
         // The modal title and the list label follow the locale (only if they changed).
         let title = self.strings.palette_title;
@@ -178,7 +182,7 @@ impl Widget for Md3CommandPalette {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         self.modal
             .ordered_paint(rect, clip, theme, primitives, text, overlay, out);
@@ -244,7 +248,7 @@ impl Widget for Md3CommandPalette {
                 self.open();
                 return EventResponse::Consumed;
             }
-            // Global shortcuts (iron_core::core::interaction): the
+            // Global shortcuts (iron_engine_core::core::interaction): the
             // wrapped content (menu bar accelerators, window shortcuts) comes
             // before the commands' own shortcuts, so a chord in both
             // registries runs the menu item.
@@ -288,7 +292,10 @@ impl Widget for Md3CommandPalette {
     }
     fn collect_layout_diagnostics(
         &self,
-        out: &mut Vec<(WidgetId, iron_core::layout::engine::LayoutStabilization)>,
+        out: &mut Vec<(
+            WidgetId,
+            iron_engine_core::layout::engine::LayoutStabilization,
+        )>,
     ) {
         self.modal.collect_layout_diagnostics(out);
     }

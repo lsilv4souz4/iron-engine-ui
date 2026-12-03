@@ -9,7 +9,7 @@
 //! winit's own; the next wheel or button event takes the hint and uses it.
 //! A `CursorMoved` clears it, so a hint never overrides a newer move.
 //! On the desktop nobody sets a hint and nothing changes.
-use iron_core::core::coords::LogicalPoint;
+use iron_engine_core::core::coords::LogicalPoint;
 use std::cell::Cell;
 
 thread_local! {

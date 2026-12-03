@@ -1,6 +1,6 @@
 //! # iron-mcp
 //!
-//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-runtime` (conductors, telemetry, guardian, shared helpers), `iron-core` (widget and accessibility trees),
+//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (widget and accessibility trees),
 //! `iron-components` (component catalog), `iron-host-winit` (live app host, with its `inspector` module for tree
 //! snapshots and audits), `iron-platform` (platform contracts),
 //! `iron-platform-detect` (current platform services).

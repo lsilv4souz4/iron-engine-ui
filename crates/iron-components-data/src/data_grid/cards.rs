@@ -115,7 +115,7 @@ pub(super) struct GridCard {
 }
 
 impl Widget for GridCard {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -123,7 +123,11 @@ impl Widget for GridCard {
     fn is_hit_testable(&self) -> bool {
         false
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         if let Some(node) = self.retained.recall(engine, ctx, &self.style, 0) {
             return node;
         }
@@ -501,8 +505,8 @@ impl Md3DataGrid {
         bar.style.width = CssValue::Percent(100.0);
         bar.style.height = CssValue::Dp(TOOLBAR_DP);
         bar.style.flex_shrink = 0.0;
-        bar.style.align_items = Some(iron_core::layout::AlignItems::Center);
-        bar.style.justify_content = Some(iron_core::layout::JustifyContent::FlexEnd);
+        bar.style.align_items = Some(iron_engine_core::layout::AlignItems::Center);
+        bar.style.justify_content = Some(iron_engine_core::layout::JustifyContent::FlexEnd);
         bar.style.padding_left = CssValue::Dp(8.0);
         bar.style.padding_right = CssValue::Dp(8.0);
         bar.style.gap_col = CssValue::Dp(4.0);
@@ -529,7 +533,7 @@ impl Md3DataGrid {
                         .with_accessible_label(s.grid_sort_menu)
                         .with_on_selected(move |id| {
                             if let Ok(dc) = id.parse::<usize>() {
-                                iron_core::core::reentrancy::with_mut(
+                                iron_engine_core::core::reentrancy::with_mut(
                                     &queue,
                                     "data_grid.sort_menu",
                                     |q| q.push(GridCommand::SortBy(dc)),
@@ -546,9 +550,13 @@ impl Md3DataGrid {
                 .with_tooltip(name)
                 .toggleable(None, selected)
                 .with_on_click(move || {
-                    iron_core::core::reentrancy::with_mut(&queue, "data_grid.view_toggle", |q| {
-                        q.push(GridCommand::View(view));
-                    });
+                    iron_engine_core::core::reentrancy::with_mut(
+                        &queue,
+                        "data_grid.view_toggle",
+                        |q| {
+                            q.push(GridCommand::View(view));
+                        },
+                    );
                 })
         };
         let table = button(TABLE_ICON, s.grid_view_table, !cards, DataGridView::Table);
@@ -922,7 +930,7 @@ impl Md3DataGrid {
     ) {
         // Focus-visible.
         if !self.focused
-            || !iron_core::core::interaction::focus_visible()
+            || !iron_engine_core::core::interaction::focus_visible()
             || self.body_state != BodyState::Rows
         {
             return;

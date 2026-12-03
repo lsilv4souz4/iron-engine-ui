@@ -11,11 +11,11 @@
 use std::sync::Arc;
 
 use iron_components_document::document::Md3DocumentEditor;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::Widget;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::LayoutRect;
-use iron_core::text::layout::TextLayout;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::Widget;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::text::layout::TextLayout;
 
 const VK_DELETE: u32 = 46;
 
@@ -30,7 +30,7 @@ const JOINING_FACES: [&str; 3] = [
 /// (and a message) when no joining face is installed.
 fn register_fonts() -> Result<bool, String> {
     let roboto = md3_fonts::roboto().ok_or("md3-fonts has no Roboto")?;
-    iron_core::text::font_system::register_embedded_font(Arc::from(roboto), 0)?;
+    iron_engine_core::text::font_system::register_embedded_font(Arc::from(roboto), 0)?;
     let Some((path, bytes)) = JOINING_FACES
         .iter()
         .find_map(|p| std::fs::read(p).ok().map(|b| (p, b)))
@@ -38,7 +38,7 @@ fn register_fonts() -> Result<bool, String> {
         println!("no Arabic font with joining ({JOINING_FACES:?}); test skipped");
         return Ok(false);
     };
-    iron_core::text::font_system::register_embedded_font(Arc::from(bytes), 0)?;
+    iron_engine_core::text::font_system::register_embedded_font(Arc::from(bytes), 0)?;
     // The face must really join: a word is narrower or wider than its
     // letters shaped one by one (isolated forms).
     let word = "سلام";

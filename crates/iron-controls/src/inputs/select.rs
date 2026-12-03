@@ -1,17 +1,17 @@
-use iron_core::core::keyboard::vk;
-use iron_core::layout::NodeId;
+use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::layout::NodeId;
 
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::metrics::{TypeRole, TypeStyle};
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::metrics::{TypeRole, TypeStyle};
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 /// Select menu integrated with the Top Layer.
 ///
@@ -20,7 +20,7 @@ use iron_core::scene::instance::GpuPrimitiveInstance;
 /// a click confirm (calling `on_change`), and Esc closes without changing the selection.
 #[derive(Clone)]
 pub struct Md3Select {
-    metrics: iron_core::core::metrics::UiMetrics,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     /// The layout direction of the last layout (in RTL the arrow is
     /// at the left and the texts start at the right).
     rtl: bool,
@@ -49,7 +49,7 @@ pub struct Md3Select {
     /// Open across the app's rebuild (`popup_carry`).
     carry: crate::widget_kit::popup_carry::OpenCarry,
     /// Search text whose matches are marked in the label.
-    search: Option<iron_core::core::graph::Signal<String>>,
+    search: Option<iron_engine_core::core::graph::Signal<String>>,
     /// The label's source when it is a signal or a computed value.
     label_bind: Option<Bind<String>>,
     retained: Retained,
@@ -84,7 +84,7 @@ impl PartialEq for Md3Select {
 
 /// Height of one row (header or option) of the select for the given width.
 fn select_row_height(
-    metrics: &iron_core::core::metrics::UiMetrics,
+    metrics: &iron_engine_core::core::metrics::UiMetrics,
     text: &str,
     width: f32,
     header: bool,
@@ -96,7 +96,7 @@ fn select_row_height(
         TypeRole::LabelLarge
     };
     let style = metrics.type_style(role);
-    let lines = iron_core::text::layout::wrap_lines_weighted(
+    let lines = iron_engine_core::text::layout::wrap_lines_weighted(
         text,
         style.size,
         style.weight,
@@ -148,7 +148,10 @@ impl Md3Select {
     /// search). The select paints every frame, so a new query needs no mark.
     // Shared with iron-components.
     #[doc(hidden)]
-    pub fn with_search_highlight(mut self, query: iron_core::core::graph::Signal<String>) -> Self {
+    pub fn with_search_highlight(
+        mut self,
+        query: iron_engine_core::core::graph::Signal<String>,
+    ) -> Self {
         self.search = Some(query);
         self
     }
@@ -182,7 +185,7 @@ impl Md3Select {
     /// (the right one in RTL).
     fn line_x(&self, row: LayoutRect, text: &str, style: &TypeStyle) -> f32 {
         if self.rtl {
-            let width = iron_core::text::layout::TextLayout::shape_styled(text, style).width;
+            let width = iron_engine_core::text::layout::TextLayout::shape_styled(text, style).width;
             self.mirror(row, row.x + 16.0, width)
         } else {
             row.x + 16.0
@@ -206,7 +209,7 @@ impl Md3Select {
         style: &TypeStyle,
     ) -> Vec<(String, std::ops::Range<usize>, f32)> {
         let text = self.header_text();
-        let ranges = iron_core::text::layout::wrap_line_ranges_weighted(
+        let ranges = iron_engine_core::text::layout::wrap_line_ranges_weighted(
             &text,
             style.size,
             style.weight,
@@ -425,7 +428,7 @@ impl Md3Select {
 }
 
 impl Widget for Md3Select {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -447,8 +450,8 @@ impl Widget for Md3Select {
         false
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Shape {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect,
             radii: [4.0; 4],
         }
@@ -501,7 +504,8 @@ impl Widget for Md3Select {
         let header = self.header_text();
         let open = self.is_open;
         // Key = everything the closure captures (metrics stay with the engine).
-        let key = iron_core::layout::layout_key(&(&header, open, &self.measured_options[..]));
+        let key =
+            iron_engine_core::layout::layout_key(&(&header, open, &self.measured_options[..]));
         // Header text (label, selection, placeholder), open state and options are
         // the whole input beside `style` and `ctx`, and they are all in `key`.
         if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
@@ -622,7 +626,7 @@ impl Widget for Md3Select {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        out: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        out: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         let foreground = theme.scheme().on_surface;
         let color = if self.disabled {
@@ -632,7 +636,7 @@ impl Widget for Md3Select {
         }
         .to_linear_f32_rgba();
         let clip = clip.intersect(rect).to_array();
-        out.push(iron_core::core::widget::TextDrawCommand::icon(
+        out.push(iron_engine_core::core::widget::TextDrawCommand::icon(
             if self.is_open {
                 md3_icons::Md3IconPaths::ARROW_DROP_UP
             } else {
@@ -671,7 +675,7 @@ impl Widget for Md3Select {
         }
         let mut draw = |value: &str, row: LayoutRect, horizontal: f32, style: TypeStyle| {
             let line_height = style.line_height;
-            let lines = iron_core::text::layout::wrap_lines_weighted(
+            let lines = iron_engine_core::text::layout::wrap_lines_weighted(
                 value,
                 style.size,
                 style.weight,
@@ -680,7 +684,7 @@ impl Widget for Md3Select {
             let top = row.y + (row.height - lines.len() as f32 * line_height) * 0.5;
             for (i, line) in lines.into_iter().enumerate() {
                 let x = self.line_x(row, &line, &style);
-                out.push(iron_core::core::widget::TextDrawCommand::styled(
+                out.push(iron_engine_core::core::widget::TextDrawCommand::styled(
                     line,
                     x,
                     top + (i as f32 + 0.5) * line_height + style.size as f32 * (3.0 / 7.0),
@@ -732,7 +736,7 @@ impl Widget for Md3Select {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
         // The combobox is the header; the open list's options are nodes
         // of their own. A click aimed at this node (assistive technology, the
         // MCP) must land on the header, not on whichever option sits at the
@@ -743,9 +747,9 @@ impl Widget for Md3Select {
             rect.width,
             self.header_height(rect.width).min(rect.height),
         );
-        let mut node = iron_core::core::accessibility::AccessibleNode::new(
+        let mut node = iron_engine_core::core::accessibility::AccessibleNode::new(
             self.id,
-            iron_core::core::accessibility::AccessibilityRole::ComboBox,
+            iron_engine_core::core::accessibility::AccessibilityRole::ComboBox,
             header,
         )
         .with_label(&self.label)
@@ -765,7 +769,7 @@ impl Widget for Md3Select {
     fn virtual_accessibility_nodes(
         &self,
         rect: LayoutRect,
-    ) -> Vec<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Vec<iron_engine_core::core::accessibility::AccessibleNode> {
         if !self.is_open {
             return Vec::new();
         }
@@ -775,9 +779,9 @@ impl Widget for Md3Select {
             .zip(&self.option_ids)
             .enumerate()
             .map(|(i, ((label, row), id))| {
-                iron_core::core::accessibility::AccessibleNode::new(
+                iron_engine_core::core::accessibility::AccessibleNode::new(
                     *id,
-                    iron_core::core::accessibility::AccessibilityRole::ListBoxOption,
+                    iron_engine_core::core::accessibility::AccessibilityRole::ListBoxOption,
                     row,
                 )
                 .with_label(label.clone())

@@ -208,7 +208,7 @@ impl Md3SearchBar {
         if query.is_empty() && self.edit.preedit().is_some() {
             // The composition occupies the empty field: no placeholder underneath.
         } else if query.is_empty() {
-            let placeholder = iron_core::text::layout::ellipsize_weighted(
+            let placeholder = iron_engine_core::text::layout::ellipsize_weighted(
                 &self.placeholder,
                 style.size,
                 style.weight,
@@ -227,7 +227,7 @@ impl Md3SearchBar {
             let shown = if expanded {
                 query.to_owned()
             } else {
-                iron_core::text::layout::ellipsize_weighted(
+                iron_engine_core::text::layout::ellipsize_weighted(
                     query,
                     style.size,
                     style.weight,

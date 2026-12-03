@@ -1,15 +1,15 @@
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 
-use iron_core::core::dirty::{Dirty, DirtyFlags, Retained};
-use iron_core::core::metrics::{TypeRole, TypeStyle};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::DomEvent;
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::text::layout::TextLayout;
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_engine_core::core::metrics::{TypeRole, TypeStyle};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::DomEvent;
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::text::layout::TextLayout;
 
 use super::*;
 
@@ -19,8 +19,8 @@ use super::*;
 struct InputAddonText {
     id: WidgetId,
     text: String,
-    metrics: iron_core::core::metrics::UiMetrics,
-    retained: iron_core::core::dirty::Retained,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
+    retained: iron_engine_core::core::dirty::Retained,
 }
 
 impl InputAddonText {
@@ -29,7 +29,7 @@ impl InputAddonText {
             id: WidgetId::next(),
             text: text.into(),
             metrics: Default::default(),
-            retained: iron_core::core::dirty::Retained::new(),
+            retained: iron_engine_core::core::dirty::Retained::new(),
         }
     }
     fn style(&self) -> TypeStyle {
@@ -38,7 +38,7 @@ impl InputAddonText {
 }
 
 impl Widget for InputAddonText {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -55,7 +55,7 @@ impl Widget for InputAddonText {
             .with_width(CssValue::Dp(width.ceil()))
             .with_height(CssValue::Dp(field_body_height(self.metrics, true)));
         style.flex_shrink = 0.0;
-        let key = iron_core::layout::layout_key(&self.text);
+        let key = iron_engine_core::layout::layout_key(&self.text);
         if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
             return node;
         }
@@ -80,12 +80,12 @@ impl Widget for InputAddonText {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        text_commands: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        text_commands: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         let style = self.style();
         let block_top = rect.y + (rect.height - self.metrics.text_height(40.0)) * 0.5;
         let center = block_top + self.metrics.text_height(28.0);
-        text_commands.push(iron_core::core::widget::TextDrawCommand::styled(
+        text_commands.push(iron_engine_core::core::widget::TextDrawCommand::styled(
             self.text.clone(),
             rect.x + 12.0,
             center + style.size as f32 * 0.4,
@@ -98,11 +98,11 @@ impl Widget for InputAddonText {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
         Some(
-            iron_core::core::accessibility::AccessibleNode::new(
+            iron_engine_core::core::accessibility::AccessibleNode::new(
                 self.id,
-                iron_core::core::accessibility::AccessibilityRole::StaticText,
+                iron_engine_core::core::accessibility::AccessibilityRole::StaticText,
                 rect,
             )
             .with_label(self.text.clone()),
@@ -135,11 +135,11 @@ pub struct Md3InputGroup {
     /// last child, full width, so it wraps under the body).
     children: Vec<Box<dyn Widget>>,
     field_index: usize,
-    retained: iron_core::core::dirty::RetainedContainer,
-    metrics: iron_core::core::metrics::UiMetrics,
+    retained: iron_engine_core::core::dirty::RetainedContainer,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     /// Child boxes of the last layout (dividers sit on their edges).
     child_rects: Vec<LayoutRect>,
-    max_width: iron_core::css::MaxWidth,
+    max_width: iron_engine_core::css::MaxWidth,
     /// Text direction of the last layout. The engine runs the row from
     /// the right in RTL; the dividers follow the boundaries.
     rtl: bool,
@@ -179,8 +179,11 @@ impl GroupField {
     /// field draws, as hashes.
     fn keys(&self) -> (u64, u64) {
         let (laid, painted) = self.field.retained_keys();
-        let shape =
-            iron_core::layout::layout_key(&(laid, self.field.is_disabled(), &self.field.value()));
+        let shape = iron_engine_core::layout::layout_key(&(
+            laid,
+            self.field.is_disabled(),
+            &self.field.value(),
+        ));
         (shape, painted)
     }
 
@@ -202,9 +205,9 @@ impl Widget for GroupField {
     }
     fn cursor_at(
         &self,
-        point: iron_core::core::coords::LogicalPoint,
+        point: iron_engine_core::core::coords::LogicalPoint,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
         self.field.cursor_at(point, rect)
     }
 
@@ -230,7 +233,7 @@ impl Widget for GroupField {
         self.field.is_focusable()
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         self.field.focus_ring(rect)
     }
 
@@ -265,7 +268,7 @@ impl Widget for GroupField {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        text_commands: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        text_commands: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         self.field.render_text(rect, clip, theme, text_commands);
     }
@@ -301,14 +304,14 @@ impl Widget for GroupField {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
         self.field.accessibility_node(rect)
     }
 
     fn virtual_accessibility_nodes(
         &self,
         rect: LayoutRect,
-    ) -> Vec<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Vec<iron_engine_core::core::accessibility::AccessibleNode> {
         self.field.virtual_accessibility_nodes(rect)
     }
 }
@@ -334,7 +337,7 @@ impl GroupSupportRow {
 }
 
 impl Widget for GroupSupportRow {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -346,7 +349,7 @@ impl Widget for GroupSupportRow {
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         let metrics = ctx.ui_metrics;
-        let key = iron_core::layout::layout_key(&(&self.support, &self.counter));
+        let key = iron_engine_core::layout::layout_key(&(&self.support, &self.counter));
         let mut style = FlexDivStyle::col().with_width(CssValue::Percent(100.0));
         style.flex_shrink = 0.0;
         if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
@@ -385,7 +388,7 @@ impl Md3InputGroup {
             counter: None,
             retained: Retained::new(),
         };
-        let retained = iron_core::core::dirty::RetainedContainer::new();
+        let retained = iron_engine_core::core::dirty::RetainedContainer::new();
         let field = GroupField {
             field,
             retained: Retained::new(),
@@ -398,7 +401,7 @@ impl Md3InputGroup {
             retained,
             metrics: Default::default(),
             child_rects: Vec::new(),
-            max_width: iron_core::css::MaxWidth::dp(480.0),
+            max_width: iron_engine_core::css::MaxWidth::dp(480.0),
             rtl: false,
         }
     }
@@ -407,7 +410,8 @@ impl Md3InputGroup {
     pub fn with_leading(mut self, widget: impl Widget + 'static) -> Self {
         self.children.insert(self.field_index, Box::new(widget));
         self.field_index += 1;
-        self.retained.mark(iron_core::core::dirty::Dirty::LAYOUT);
+        self.retained
+            .mark(iron_engine_core::core::dirty::Dirty::LAYOUT);
         self
     }
 
@@ -415,7 +419,8 @@ impl Md3InputGroup {
     pub fn with_trailing(mut self, widget: impl Widget + 'static) -> Self {
         let at = self.children.len().saturating_sub(1);
         self.children.insert(at, Box::new(widget));
-        self.retained.mark(iron_core::core::dirty::Dirty::LAYOUT);
+        self.retained
+            .mark(iron_engine_core::core::dirty::Dirty::LAYOUT);
         self
     }
 
@@ -457,9 +462,9 @@ impl Md3InputGroup {
     fn style(&self) -> FlexDivStyle {
         let mut style = FlexDivStyle::row()
             .with_width(CssValue::Percent(100.0))
-            .with_align_items(iron_core::layout::AlignItems::Center);
-        style.wrap = iron_core::layout::FlexWrap::Wrap;
-        style.align_content = Some(iron_core::layout::AlignContent::FlexStart);
+            .with_align_items(iron_engine_core::layout::AlignItems::Center);
+        style.wrap = iron_engine_core::layout::FlexWrap::Wrap;
+        style.align_content = Some(iron_engine_core::layout::AlignContent::FlexStart);
         self.max_width.apply(&mut style);
         style.flex_shrink = 0.0;
         style
@@ -467,7 +472,7 @@ impl Md3InputGroup {
 }
 
 impl Widget for Md3InputGroup {
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -500,7 +505,7 @@ impl Widget for Md3InputGroup {
             row.set(support, counter);
         }
         let style = self.style();
-        let key = iron_core::core::dirty::RetainedContainer::children_key(&self.children);
+        let key = iron_engine_core::core::dirty::RetainedContainer::children_key(&self.children);
         if self.retained.clean(&self.children) {
             if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
                 return node;
@@ -577,7 +582,7 @@ impl Widget for Md3InputGroup {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        text_commands: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        text_commands: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         if let Some(field) = self.field() {
             let top = rect.y + field_body_height(self.metrics, true);
@@ -600,11 +605,11 @@ impl Widget for Md3InputGroup {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
         Some(
-            iron_core::core::accessibility::AccessibleNode::new(
+            iron_engine_core::core::accessibility::AccessibleNode::new(
                 self.id,
-                iron_core::core::accessibility::AccessibilityRole::Group,
+                iron_engine_core::core::accessibility::AccessibilityRole::Group,
                 rect,
             )
             .with_label(

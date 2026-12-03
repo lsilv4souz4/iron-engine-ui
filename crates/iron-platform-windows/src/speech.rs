@@ -111,7 +111,7 @@ impl SpeechRecognizer for WindowsSpeechRecognizer {
         let (commands, inbox) = channel();
         let completed = commands.clone();
         let options = options.clone();
-        iron_runtime::conductor::spawn_dedicated("iron-speech", move || {
+        iron_engine_runtime::conductor::spawn_dedicated("iron-speech", move || {
             run_session(&options, &sink, &watch, &inbox, &completed)
         })
         .map_err(|e| SpeechError::Other(format!("speech thread: {e}")))?;

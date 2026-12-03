@@ -24,29 +24,29 @@
 //! * **Styleable scrollbar** ([`Md3ScrollView::with_scrollbar`]): thickness,
 //!   colors (thumb, hover, drag, track), radius, overlay or classic,
 //!   auto-hide; the thumb can be dragged and a drawn track pages.
-use iron_core::core::keyboard::KeyCode;
-use iron_core::core::scroll_controller::{
+use iron_engine_core::core::keyboard::KeyCode;
+use iron_engine_core::core::scroll_controller::{
     chain_wheel, paint_scrollbars, ScrollRequest, ScrollWake, ScrollbarInteraction,
 };
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{tick_child, EventResponse, FlexContainer, Widget, WidgetId};
-use iron_core::css::{
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{tick_child, EventResponse, FlexContainer, Widget, WidgetId};
+use iron_engine_core::css::{
     flexbox::FlexDivStyle,
     values::{CssContext, CssValue},
 };
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_design::motion::MotionScheme;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// Moved to `iron_core::core::scroll_controller`; kept here for
+/// Moved to `iron_engine_core::core::scroll_controller`; kept here for
 /// compatibility.
-pub use iron_core::core::scroll_controller::ScrollState;
+pub use iron_engine_core::core::scroll_controller::ScrollState;
 /// The scrolling vocabulary, re-exported for scroll view users.
-pub use iron_core::core::scroll_controller::{
+pub use iron_engine_core::core::scroll_controller::{
     OverscrollEffect, ScrollAlign, ScrollAxis, ScrollBehavior, ScrollController, ScrollbarMode,
     ScrollbarStyle, SnapAlign, SnapAxis, SnapList, SnapStrictness, SnapType,
 };
@@ -95,7 +95,7 @@ pub struct ScrollItem {
     id: WidgetId,
     child: Vec<Box<dyn Widget>>,
     style: FlexDivStyle,
-    retained: iron_core::core::dirty::RetainedContainer,
+    retained: iron_engine_core::core::dirty::RetainedContainer,
     snap: Option<SnapAlign>,
     sticky: Option<StickyEdge>,
     inset: f32,
@@ -114,7 +114,7 @@ impl ScrollItem {
             id: WidgetId::next(),
             child: vec![Box::new(child)],
             style: FlexDivStyle::col(),
-            retained: iron_core::core::dirty::RetainedContainer::new(),
+            retained: iron_engine_core::core::dirty::RetainedContainer::new(),
             snap: None,
             sticky: None,
             inset: 0.0,
@@ -222,13 +222,17 @@ impl ScrollItem {
 }
 
 impl Widget for ScrollItem {
-    iron_core::retained_container!(retained, child);
+    iron_engine_core::retained_container!(retained, child);
 
     fn id(&self) -> WidgetId {
         self.id
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
-        use iron_core::core::dirty::RetainedContainer;
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
+        use iron_engine_core::core::dirty::RetainedContainer;
         let key = RetainedContainer::children_key(&self.child);
         if self.retained.clean(&self.child) {
             if let Some(node) = self.retained.recall(engine, ctx, &self.style, key) {
@@ -317,7 +321,7 @@ impl Widget for ScrollItem {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        out: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        out: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         let Some(origin) = self.overlay_origin(rect) else {
             return;
@@ -380,13 +384,13 @@ pub struct Md3ScrollView {
     /// the strings of the last layout for the default name.
     label: Option<String>,
     /// The label's source when it is a signal or a computed value.
-    label_bind: Option<iron_core::core::prop::Bind<String>>,
-    strings: &'static iron_core::locale::UiStrings,
+    label_bind: Option<iron_engine_core::core::prop::Bind<String>>,
+    strings: &'static iron_engine_core::locale::UiStrings,
     /// The retained contract. The view is laid out again only when
     /// its content or its own effective style changed, and it marks its
     /// paint whenever what it shows moves (offset, stretch, scrollbar): see
     /// `after_scroll` and the event handlers.
-    retained: iron_core::core::dirty::RetainedContainer,
+    retained: iron_engine_core::core::dirty::RetainedContainer,
     /// Layouts of the content seen by `layout` (bumped when the
     /// content was not clean, or the context or engine changed: the boxes
     /// inside it may have moved in content space).
@@ -472,7 +476,8 @@ impl Md3ScrollView {
             behavior,
         });
         // Resolved in `prepare_layout`, which runs only on a layout pass.
-        self.retained.mark(iron_core::core::dirty::Dirty::LAYOUT);
+        self.retained
+            .mark(iron_engine_core::core::dirty::Dirty::LAYOUT);
     }
     with_id_builder!();
     /// Restores and records the offset through `state`. The restored value is
@@ -500,11 +505,11 @@ impl Md3ScrollView {
         if enabled {
             // A row lets the content keep its max-content width (a column would
             // fit it to the viewport).
-            self.style.direction = iron_core::layout::FlexDirection::Row;
+            self.style.direction = iron_engine_core::layout::FlexDirection::Row;
             if self.style.width == CssValue::Auto {
                 self.style.width = CssValue::Percent(100.0);
             }
-            self.style.align_items = Some(iron_core::layout::AlignItems::FlexStart);
+            self.style.align_items = Some(iron_engine_core::layout::AlignItems::FlexStart);
             if let Some(content) = self
                 .content
                 .first_mut()
@@ -512,7 +517,7 @@ impl Md3ScrollView {
             {
                 content.style.width = CssValue::Auto;
                 content.style.min_width = CssValue::Percent(100.0);
-                content.mark_dirty(iron_core::core::dirty::Dirty::LAYOUT);
+                content.mark_dirty(iron_engine_core::core::dirty::Dirty::LAYOUT);
             }
         }
         self
@@ -546,11 +551,18 @@ impl Md3ScrollView {
     /// Names the view for assistive technology (default: the
     /// locale's "scroll area"). The name is read only when the view is
     /// focusable, that is, when its content overflows.
-    pub fn with_label(mut self, label: impl Into<iron_core::core::prop::Prop<String>>) -> Self {
+    pub fn with_label(
+        mut self,
+        label: impl Into<iron_engine_core::core::prop::Prop<String>>,
+    ) -> Self {
         let (label, bind) = label.into().into_parts();
         self.label = Some(label);
-        self.label_bind =
-            bind.map(|b| b.marking(self.retained.handle(), iron_core::core::dirty::Dirty::PAINT));
+        self.label_bind = bind.map(|b| {
+            b.marking(
+                self.retained.handle(),
+                iron_engine_core::core::dirty::Dirty::PAINT,
+            )
+        });
         self
     }
     /// Creates a scroll view wrapping `child`.
@@ -576,8 +588,10 @@ impl Md3ScrollView {
             rtl: false,
             label: None,
             label_bind: None,
-            strings: iron_core::locale::UiStrings::of(iron_core::locale::Locale::PtBr),
-            retained: iron_core::core::dirty::RetainedContainer::new(),
+            strings: iron_engine_core::locale::UiStrings::of(
+                iron_engine_core::locale::Locale::PtBr,
+            ),
+            retained: iron_engine_core::core::dirty::RetainedContainer::new(),
             content_layouts: 0,
             last_layout: None,
             items_from: None,
@@ -631,15 +645,16 @@ impl Md3ScrollView {
         }
         self.wake_if_started(animating);
         if moved {
-            self.retained.mark(iron_core::core::dirty::Dirty::PAINT);
+            self.retained
+                .mark(iron_engine_core::core::dirty::Dirty::PAINT);
         }
         moved
     }
 
     /// Height of this view's foot covered by something painted on top
-    /// ([`with_obscured_from`](iron_core::core::widget::with_obscured_from)).
+    /// ([`with_obscured_from`](iron_engine_core::core::widget::with_obscured_from)).
     fn covered_foot(&self) -> f32 {
-        iron_core::core::widget::obscured_from().map_or(0.0, |line| {
+        iron_engine_core::core::widget::obscured_from().map_or(0.0, |line| {
             let bottom = self.bounds.y + self.bounds.height;
             (bottom - line.max(self.bounds.y)).clamp(0.0, self.bounds.height)
         })
@@ -656,7 +671,8 @@ impl Md3ScrollView {
             // And the scheduler visits the view, so its `tick` runs
             // the animation. Nothing else marks it: a layout no longer marks
             // the content wholly dirty on every pass (see `layout`).
-            self.retained.mark(iron_core::core::dirty::Dirty::TICK);
+            self.retained
+                .mark(iron_engine_core::core::dirty::Dirty::TICK);
             if let Some(wake) = &self.wake {
                 wake();
             }
@@ -673,8 +689,10 @@ impl Md3ScrollView {
     fn after_scroll(&mut self) {
         self.update_stickies();
         self.bar.show(&self.scrollbar, self.wake.as_ref());
-        self.retained
-            .mark(iron_core::core::dirty::Dirty::LAYOUT | iron_core::core::dirty::Dirty::PAINT);
+        self.retained.mark(
+            iron_engine_core::core::dirty::Dirty::LAYOUT
+                | iron_engine_core::core::dirty::Dirty::PAINT,
+        );
     }
 
     fn owns(&self, target: WidgetId) -> bool {
@@ -942,24 +960,25 @@ impl Md3ScrollView {
 }
 
 impl Widget for Md3ScrollView {
-    iron_core::retained_container!(retained, content);
+    iron_engine_core::retained_container!(retained, content);
 
     fn request_keyboard_reveal(&mut self, target: WidgetId) -> bool {
         let Some(child) = self.content.first_mut() else {
             return false;
         };
-        if iron_core::core::widget::find_widget(child.as_ref(), target).is_none() {
+        if iron_engine_core::core::widget::find_widget(child.as_ref(), target).is_none() {
             return false;
         }
         self.reveal = Some(target);
         // Resolved in `prepare_layout`, which runs only on a layout pass.
-        self.retained.mark(iron_core::core::dirty::Dirty::LAYOUT);
+        self.retained
+            .mark(iron_engine_core::core::dirty::Dirty::LAYOUT);
         child.request_keyboard_reveal(target);
         true
     }
     fn collect_scroll_focus_candidates(
         &self,
-        hits: &[iron_core::core::interaction::WidgetHitBox],
+        hits: &[iron_engine_core::core::interaction::WidgetHitBox],
         boxes: &HashMap<WidgetId, LayoutRect>,
         out: &mut Vec<WidgetId>,
     ) {
@@ -974,7 +993,7 @@ impl Widget for Md3ScrollView {
         // `Vec::contains` made Tab order O(focusables x hits x descendants).
         let mut descendants = std::collections::HashSet::new();
         if let Some(child) = self.content.first() {
-            iron_core::core::widget::walk_semantic(child.as_ref(), &mut |w| {
+            iron_engine_core::core::widget::walk_semantic(child.as_ref(), &mut |w| {
                 descendants.insert(w.id());
             });
         }
@@ -986,7 +1005,11 @@ impl Widget for Md3ScrollView {
     fn id(&self) -> WidgetId {
         self.id
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         // The offset is a paint shift of the children's origin
         // (`child_paint_offset`), not a negative margin: scrolling relays out nothing.
         self.rtl = ctx.is_rtl();
@@ -997,9 +1020,9 @@ impl Widget for Md3ScrollView {
         // view at a negative x, out of the scroll range.
         let horizontal = self.scroll.horizontal();
         let direction = if horizontal && self.rtl {
-            iron_core::layout::Direction::Rtl
+            iron_engine_core::layout::Direction::Rtl
         } else {
-            iron_core::layout::Direction::Inherit
+            iron_engine_core::layout::Direction::Inherit
         };
         // Read first; `as_any_mut` marks the content wholly dirty
         // (and bumps the global mark counter), which on every pass made the
@@ -1016,14 +1039,14 @@ impl Widget for Md3ScrollView {
                 .and_then(|c| c.as_any_mut().downcast_mut::<FlexContainer>())
             {
                 content.style.layout_direction = direction;
-                content.mark_dirty(iron_core::core::dirty::Dirty::LAYOUT);
+                content.mark_dirty(iron_engine_core::core::dirty::Dirty::LAYOUT);
             }
         }
         let mut style = self.style.clone();
         style.min_height = CssValue::Dp(0.0);
         if horizontal {
             style.min_width = CssValue::Dp(0.0);
-            style.layout_direction = iron_core::layout::Direction::Ltr;
+            style.layout_direction = iron_engine_core::layout::Direction::Ltr;
         }
         // A classic scrollbar keeps a stable gutter beside the content.
         let (gv, gh) = self.gutters();
@@ -1036,7 +1059,7 @@ impl Widget for Md3ScrollView {
         // A clean view whose effective style (gutters, direction and
         // the public `style` included) and context did not change keeps its
         // node; the memo compares them.
-        use iron_core::core::dirty::RetainedContainer;
+        use iron_engine_core::core::dirty::RetainedContainer;
         let key = RetainedContainer::children_key(&self.content);
         // A content laid out again (or under another context or
         // engine) may have moved its items in content space.
@@ -1087,16 +1110,16 @@ impl Widget for Md3ScrollView {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
         if !self.is_focusable() {
             return None;
         }
         let (x, y) = (self.scroll.offset_x(), self.scroll.offset_y());
         let (x_max, y_max) = self.scroll.max_offset();
         Some(
-            iron_core::core::accessibility::AccessibleNode::new(
+            iron_engine_core::core::accessibility::AccessibleNode::new(
                 self.id,
-                iron_core::core::accessibility::AccessibilityRole::Group,
+                iron_engine_core::core::accessibility::AccessibilityRole::Group,
                 rect,
             )
             .with_focusable(self.is_focusable())
@@ -1105,7 +1128,12 @@ impl Widget for Md3ScrollView {
                     .clone()
                     .unwrap_or_else(|| self.strings.scroll_area.to_string()),
             )
-            .with_scroll(iron_core::core::accessibility::AccessibleScroll { x, x_max, y, y_max }),
+            .with_scroll(iron_engine_core::core::accessibility::AccessibleScroll {
+                x,
+                x_max,
+                y,
+                y_max,
+            }),
         )
     }
     fn active_capture_widget(&self) -> Option<WidgetId> {
@@ -1115,7 +1143,7 @@ impl Widget for Md3ScrollView {
         self.content.iter().find_map(|c| c.active_capture_widget())
     }
     fn set_wakeup_notifier(&mut self, wakeup: ScrollWake) {
-        iron_core::core::prop::Bind::wake(self.label_bind.as_ref(), &wakeup);
+        iron_engine_core::core::prop::Bind::wake(self.label_bind.as_ref(), &wakeup);
         self.wake = Some(wakeup.clone());
         for child in &mut self.content {
             child.set_wakeup_notifier(wakeup.clone());
@@ -1132,7 +1160,7 @@ impl Widget for Md3ScrollView {
         if let Some(label) = self
             .label_bind
             .as_ref()
-            .and_then(iron_core::core::prop::Bind::take)
+            .and_then(iron_engine_core::core::prop::Bind::take)
         {
             self.label = Some(label);
         }
@@ -1200,7 +1228,8 @@ impl Widget for Md3ScrollView {
         if let Some(response) = self.pointer(target, event) {
             // The scrollbar took the pointer (press, drag, release): its look
             // may have changed even when the offset did not.
-            self.retained.mark(iron_core::core::dirty::Dirty::PAINT);
+            self.retained
+                .mark(iron_engine_core::core::dirty::Dirty::PAINT);
             return response;
         }
         match event.kind {
@@ -1236,7 +1265,8 @@ impl Widget for Md3ScrollView {
             None => EventResponse::Ignored,
         };
         if hovered {
-            self.retained.mark(iron_core::core::dirty::Dirty::PAINT);
+            self.retained
+                .mark(iron_engine_core::core::dirty::Dirty::PAINT);
             child.merge(EventResponse::Handled)
         } else {
             child
@@ -1333,13 +1363,13 @@ impl Widget for Md3ScrollView {
 /// below the fold on every Tab), in one pass. Boxes with an affine geometry
 /// keep the test per candidate.
 fn scroll_focus_candidates(
-    hits: &[iron_core::core::interaction::WidgetHitBox],
+    hits: &[iron_engine_core::core::interaction::WidgetHitBox],
     boxes: &HashMap<WidgetId, LayoutRect>,
     descendants: &std::collections::HashSet<WidgetId>,
     viewport: LayoutRect,
     out: &mut Vec<WidgetId>,
 ) {
-    let candidate = |hit: &iron_core::core::interaction::WidgetHitBox| {
+    let candidate = |hit: &iron_engine_core::core::interaction::WidgetHitBox| {
         hit.is_focusable
             && descendants.contains(&hit.id)
             && !hit.rect.is_empty()
@@ -1353,7 +1383,7 @@ fn scroll_focus_candidates(
         }
         return;
     }
-    let covers_view = |other: &iron_core::core::interaction::WidgetHitBox| {
+    let covers_view = |other: &iron_engine_core::core::interaction::WidgetHitBox| {
         !descendants.contains(&other.id) || boxes.get(&other.id).is_some_and(|r| *r != other.rect)
     };
     let mut covers: Vec<((u32, usize), LayoutRect, WidgetId)> = hits
@@ -1403,17 +1433,17 @@ fn scroll_focus_candidates(
 /// focus order of the candidate moved to the viewport among the boxes that
 /// can cover it.
 fn scroll_focus_candidate_alone(
-    hits: &[iron_core::core::interaction::WidgetHitBox],
+    hits: &[iron_engine_core::core::interaction::WidgetHitBox],
     boxes: &HashMap<WidgetId, LayoutRect>,
     descendants: &std::collections::HashSet<WidgetId>,
     viewport: LayoutRect,
-    hit: &iron_core::core::interaction::WidgetHitBox,
+    hit: &iron_engine_core::core::interaction::WidgetHitBox,
 ) -> bool {
     let test: Vec<_> = hits
         .iter()
         .filter_map(|other| {
             if other.id == hit.id {
-                Some(iron_core::core::interaction::WidgetHitBox {
+                Some(iron_engine_core::core::interaction::WidgetHitBox {
                     rect: viewport,
                     clip: viewport,
                     ..hit.clone()
@@ -1421,7 +1451,7 @@ fn scroll_focus_candidate_alone(
             } else if !descendants.contains(&other.id)
                 || boxes.get(&other.id).is_some_and(|r| *r != other.rect)
             {
-                Some(iron_core::core::interaction::WidgetHitBox {
+                Some(iron_engine_core::core::interaction::WidgetHitBox {
                     is_focusable: false,
                     ..other.clone()
                 })
@@ -1430,13 +1460,13 @@ fn scroll_focus_candidate_alone(
             }
         })
         .collect();
-    iron_core::core::interaction::InteractionManager::focus_order(&test).contains(&hit.id)
+    iron_engine_core::core::interaction::InteractionManager::focus_order(&test).contains(&hit.id)
 }
 
 #[cfg(test)]
 mod focus_candidates_r50 {
     use super::*;
-    use iron_core::core::interaction::WidgetHitBox;
+    use iron_engine_core::core::interaction::WidgetHitBox;
 
     /// The one-pass answer is the per-candidate answer, on random scenes:
     /// candidates above and below the fold, covers outside the view at
@@ -1529,7 +1559,7 @@ mod tests;
 #[cfg(test)]
 mod focus_bench {
     use super::*;
-    use iron_core::core::interaction::WidgetHitBox;
+    use iron_engine_core::core::interaction::WidgetHitBox;
 
     /// The wall-clock budgets run only when `IRON_TIME_BUDGETS` is set (the
     /// battery sets it, alone and in release).
@@ -1551,7 +1581,7 @@ mod focus_bench {
         let mut view = Md3ScrollView::new(col);
         let viewport = LayoutRect::new(0.0, 0.0, 400.0, 400.0);
         let mut ids = Vec::new();
-        iron_core::core::widget::walk_semantic(&view, &mut |w| ids.push(w.id()));
+        iron_engine_core::core::widget::walk_semantic(&view, &mut |w| ids.push(w.id()));
         view.bounds = viewport;
         let hit = |id, y: f32, focusable| WidgetHitBox {
             geometry: None,

@@ -184,7 +184,7 @@ impl Md3Chart {
                         0.0,
                     );
                 }
-                iron_core::scene::paint::append_paint(out, &grid, &[]);
+                iron_engine_core::scene::paint::append_paint(out, &grid, &[]);
                 LayoutRect::new(
                     base + (plot.x - base) * progress,
                     plot.y,
@@ -211,7 +211,7 @@ impl Md3Chart {
                         0.0,
                     );
                 }
-                iron_core::scene::paint::append_paint(out, &grid, &[]);
+                iron_engine_core::scene::paint::append_paint(out, &grid, &[]);
                 LayoutRect::new(
                     plot.x,
                     base + (plot.y - base) * progress,
@@ -418,7 +418,7 @@ impl Md3Chart {
                 }
             }
         }
-        iron_core::scene::paint::append_paint(out, &prims, &[]);
+        iron_engine_core::scene::paint::append_paint(out, &prims, &[]);
     }
 
     /// Pie and donut entry (`Spin`, `Grow`, `Fade`).
@@ -437,7 +437,7 @@ impl Md3Chart {
         theme: &ThemeManager,
         out: &mut Vec<PaintCommand>,
     ) -> bool {
-        use iron_core::scene::Affine2;
+        use iron_engine_core::scene::Affine2;
         let plot = geo.plot;
         let (cx, cy) = (plot.x + plot.width * 0.5, plot.y + plot.height * 0.5);
         let matrix = match style {
@@ -739,7 +739,7 @@ pub(super) fn draw_density(
     color: CanvasColor,
     alpha: f32,
 ) -> Option<usize> {
-    use iron_core::scene::vector::{PointInstance, PointShape};
+    use iron_engine_core::scene::vector::{PointInstance, PointShape};
     let p = geo.plot;
     let (w, h) = (
         p.width.ceil().max(1.0) as usize,

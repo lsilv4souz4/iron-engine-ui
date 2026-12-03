@@ -3,7 +3,7 @@
 //! (blocking on native; on the web the mapping only finishes on the next turn of the
 //! event loop, so there the reading is [`read_texture_rgba_async`], awaited
 //! outside the frame).
-use iron_core::scene::bitmap::ImageData;
+use iron_engine_core::scene::bitmap::ImageData;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};

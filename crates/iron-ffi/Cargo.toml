@@ -20,5 +20,5 @@ workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
 iron-engine-ui = { version = "0.1.0", path = "../iron-engine-ui", features = ["declarative"] }

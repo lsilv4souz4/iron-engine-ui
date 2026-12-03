@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "Facade of Iron Engine UI: re-exports iron-core, md3-design, iron-components, iron-gpu-wgpu and iron-host-winit at the original public paths, plus the prelude"
+description = "Facade of Iron Engine UI: re-exports iron-engine-core, md3-design, iron-components, iron-gpu-wgpu and iron-host-winit at the original public paths, plus the prelude"
 readme = "README.md"
 
 [lints]
@@ -40,10 +40,10 @@ inspector = ["native-host", "iron-host-winit/inspector"]
 # Embedded text families: Geist Sans is the default family,
 # Roboto the first fallback. 169 KB + 489 KB. Without them the system faces
 # are used as before.
-font-geist = ["iron-core/font-geist"]
-font-roboto = ["iron-core/font-roboto"]
+font-geist = ["iron-engine-core/font-geist"]
+font-roboto = ["iron-engine-core/font-roboto"]
 # In-house PNG and BMP decoding for `Md3Image`.
-image-png = ["iron-core/image-png", "iron-components/image-png", "md3-charts?/image-png"]
+image-png = ["iron-engine-core/image-png", "iron-components/image-png", "md3-charts?/image-png"]
 # Charts: `iron_engine_ui::charts`, crate md3-charts. Off by default.
 charts = ["dep:md3-charts"]
 # 3D scenes (`iron_engine_ui::scene3d`, crate iron-scene3d): scene graph, PBR,
@@ -71,8 +71,8 @@ md3-design = { version = "0.1.0", path = "../md3-design" }
 md3-charts = { version = "0.1.0", path = "../md3-charts", optional = true }
 iron-scene3d = { version = "0.1.0", path = "../iron-scene3d", optional = true }
 md3-icons = { version = "0.1.0", path = "../md3-icons", default-features = false }
-iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
-iron-core = { version = "0.1.0", path = "../iron-core" }
+iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
+iron-engine-core = { version = "0.1.0", path = "../iron-engine-core" }
 iron-platform = { version = "0.1.0", path = "../iron-platform" }
 iron-video = { version = "0.1.0", path = "../iron-video", optional = true }
 iron-platform-detect = { version = "0.1.0", path = "../iron-platform-detect" }
@@ -84,12 +84,12 @@ iron-mcp = { version = "0.1.0", path = "../iron-mcp", optional = true }
 
 # Native hosts scan the OS font directories; the browser has none.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-iron-core = { version = "0.1.0", path = "../iron-core", features = ["system-fonts"] }
+iron-engine-core = { version = "0.1.0", path = "../iron-engine-core", features = ["system-fonts"] }
 
 [dev-dependencies]
 insta = "1"
 # The contrast audit over real component frames (a11y/scene_contrast.rs).
-iron-core = { path = "../iron-core", features = ["inspector"] }
+iron-engine-core = { path = "../iron-engine-core", features = ["inspector"] }
 swash = "0.2.10"
 fontdb = "0.24.0"
 # The accessibility tests inspect AccessKit nodes (the bridge itself lives in iron-host-winit).

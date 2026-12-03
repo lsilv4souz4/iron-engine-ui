@@ -4,7 +4,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
-    let host = iron_core::core::conductor::HeadlessHost::new();
+    let host = iron_engine_core::core::conductor::HeadlessHost::new();
     if let Ok(thread) = iron_mcp::start_stdio(host.handle()) {
         let _ = thread.join();
     }

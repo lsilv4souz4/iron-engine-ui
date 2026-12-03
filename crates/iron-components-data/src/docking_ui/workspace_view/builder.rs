@@ -10,7 +10,7 @@ impl DockWorkspaceView {
         destination: &mut Self,
         panel: &PanelId,
         group: Option<NodeIndex>,
-        zone: iron_core::docking::DockZone,
+        zone: iron_engine_core::docking::DockZone,
     ) -> Result<(), String> {
         if self.id == destination.id
             || destination.model.contains_panel(panel)
@@ -63,12 +63,12 @@ impl DockWorkspaceView {
     /// Restores opaque state before running factories; state is rolled back on failure.
     pub fn restore_snapshot(
         &mut self,
-        snapshot: iron_core::docking::WorkspaceSnapshot,
+        snapshot: iron_engine_core::docking::WorkspaceSnapshot,
     ) -> Result<(), RestoreLayoutError> {
         let previous = self.registry.states().clone();
         for (id, state) in snapshot.panel_states {
             self.registry
-                .set_state(iron_core::docking::PanelId::new(id), state);
+                .set_state(iron_engine_core::docking::PanelId::new(id), state);
         }
         let result = if self.recreate_missing_on_restore {
             self.restore_layout_with_factories(snapshot.model)
@@ -185,7 +185,7 @@ impl DockWorkspaceView {
         let mut view = Self {
             recreate_missing_on_restore: false,
             persistence: None,
-            locale: std::cell::Cell::new(iron_core::locale::Locale::default()),
+            locale: std::cell::Cell::new(iron_engine_core::locale::Locale::default()),
             direct_floating_panels: std::collections::HashSet::new(),
             id: WidgetId::next(),
             model,
@@ -199,7 +199,7 @@ impl DockWorkspaceView {
             shared_model: None,
             history: None,
             close_observers: CloseObservers::default(),
-            retained: iron_core::core::dirty::RetainedContainer::new(),
+            retained: iron_engine_core::core::dirty::RetainedContainer::new(),
             recorded_key: std::cell::Cell::new(None),
         };
         view.rebuild_widget_tree();
@@ -218,9 +218,9 @@ impl DockWorkspaceView {
     }
 
     /// Syncs the live visual state and returns a faithful JSON snapshot, including panel states.
-    pub fn live_snapshot(&mut self) -> iron_core::docking::WorkspaceSnapshot {
+    pub fn live_snapshot(&mut self) -> iron_engine_core::docking::WorkspaceSnapshot {
         self.sync_state_to_model();
-        let mut snap = iron_core::docking::WorkspaceSnapshot::new(self.model.clone());
+        let mut snap = iron_engine_core::docking::WorkspaceSnapshot::new(self.model.clone());
         for (id, state) in self.registry.states() {
             snap = snap.with_panel_state(id.as_str(), state.clone());
         }

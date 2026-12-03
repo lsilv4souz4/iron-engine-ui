@@ -12,7 +12,7 @@
 use super::{
     ordered::OrderedOp, Affine2, GpuPrimitiveInstance, MaterialStyle, PaintCommand, TransformClip,
 };
-use iron_core::{core::widget::TextDrawCommand, layout::LayoutRect};
+use iron_engine_core::{core::widget::TextDrawCommand, layout::LayoutRect};
 use std::hash::{Hash, Hasher};
 
 /// Word-at-a-time multiply-rotate hash (no external crate). Each step is a
@@ -103,7 +103,7 @@ fn hash_text_into(t: &TextDrawCommand, h: &mut SceneHasher) {
 /// Effects change the pixels of a run: italic, OpenType features, variation
 /// axes, word spacing, decoration and shadows all take part in the hash
 /// (plain text hashes three bytes more).
-fn hash_effects(e: &iron_core::core::widget::TextEffects, h: &mut SceneHasher) {
+fn hash_effects(e: &iron_engine_core::core::widget::TextEffects, h: &mut SceneHasher) {
     h.write_u8(u8::from(e.italic));
     h.write_u8(e.features.len() as u8);
     for (tag, value) in e.features.iter() {
@@ -166,8 +166,8 @@ fn hash_style(style: &MaterialStyle, h: &mut SceneHasher) {
     ]);
 }
 /// Every value of a group's effects (filters, blend, mask, opacity).
-pub(super) fn hash_group_effects(e: &iron_core::scene::GroupEffects, h: &mut SceneHasher) {
-    use iron_core::scene::{BoxFilter, BoxMask};
+pub(super) fn hash_group_effects(e: &iron_engine_core::scene::GroupEffects, h: &mut SceneHasher) {
+    use iron_engine_core::scene::{BoxFilter, BoxMask};
     h.write_usize(e.filters.len());
     for f in &e.filters {
         match f {
@@ -180,7 +180,7 @@ pub(super) fn hash_group_effects(e: &iron_core::scene::GroupEffects, h: &mut Sce
                 h.floats(
                     &other
                         .color_matrix()
-                        .unwrap_or(iron_core::scene::ColorMatrix::IDENTITY)
+                        .unwrap_or(iron_engine_core::scene::ColorMatrix::IDENTITY)
                         .0,
                 );
             }
@@ -527,7 +527,7 @@ fn group_limits(
     let mut area = transformed(logical, Affine2::IDENTITY, &group.clips, viewport, scale);
     if let Some(mask) = &group.effects.mask {
         let local = match mask {
-            iron_core::scene::BoxMask::Path(poly) => {
+            iron_engine_core::scene::BoxMask::Path(poly) => {
                 let (mut lo, mut hi) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
                 for p in poly.iter() {
                     lo = [lo[0].min(p[0]), lo[1].min(p[1])];
@@ -1285,12 +1285,12 @@ mod tests {
     }
 
     fn effects(
-        filters: Vec<iron_core::scene::BoxFilter>,
+        filters: Vec<iron_engine_core::scene::BoxFilter>,
         commands: Vec<PaintCommand>,
     ) -> PaintCommand {
         PaintCommand::Effects {
             rect: LayoutRect::new(20.0, 20.0, 100.0, 100.0),
-            effects: std::sync::Arc::new(iron_core::scene::GroupEffects {
+            effects: std::sync::Arc::new(iron_engine_core::scene::GroupEffects {
                 filters,
                 ..Default::default()
             }),
@@ -1300,7 +1300,7 @@ mod tests {
 
     #[test]
     fn a_blurred_group_repaints_whole_and_a_color_group_only_its_change() {
-        use iron_core::scene::BoxFilter;
+        use iron_engine_core::scene::BoxFilter;
         let content = |x: f32| vec![rect(20.0, 20.0, 100.0, 100.0), rect(x, 50.0, 10.0, 10.0)];
         // Color filter: per pixel, so only the moved square (old and new).
         let gray = vec![BoxFilter::Grayscale(1.0)];

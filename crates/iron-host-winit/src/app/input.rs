@@ -3,8 +3,8 @@
 use super::*;
 pub(super) fn gesture_phase(
     phase: winit::event::TouchPhase,
-) -> iron_core::js::events::GesturePhase {
-    use iron_core::js::events::GesturePhase as P;
+) -> iron_engine_core::js::events::GesturePhase {
+    use iron_engine_core::js::events::GesturePhase as P;
     match phase {
         winit::event::TouchPhase::Started => P::Started,
         winit::event::TouchPhase::Moved => P::Moved,
@@ -52,7 +52,7 @@ pub(super) fn dispatch_native_gestures(
             DomEventKind::PointerCancel => interaction.cancel_interaction(root, boxes),
             DomEventKind::Pinch { x, y, phase, .. } => {
                 *cursor = LogicalPoint::new(x, y);
-                if phase == iron_core::js::events::GesturePhase::Started {
+                if phase == iron_engine_core::js::events::GesturePhase::Started {
                     interaction.cancel_interaction(root, boxes);
                 }
                 interaction.dispatch_pinch(&event, root, hits, boxes)
@@ -90,7 +90,7 @@ pub(super) fn ime_state(
     full: bool,
 ) -> Option<crate::web_bridge::ImeState> {
     let id = focused?;
-    let widget = iron_core::core::widget::find_widget(root, id)?;
+    let widget = iron_engine_core::core::widget::find_widget(root, id)?;
     let rect = *boxes.get(&id)?;
     let caret = widget.ime_caret_area(rect)?;
     if !full {
@@ -310,7 +310,7 @@ impl WinitApp {
     }
 
     /// Modifiers held in this window, by the shared rule of [`super::input::event_modifiers`].
-    pub(super) fn event_modifiers(&self) -> iron_core::js::events::EventModifiers {
+    pub(super) fn event_modifiers(&self) -> iron_engine_core::js::events::EventModifiers {
         super::input::platform_event_modifiers(
             self.ctrl_pressed,
             self.shift_pressed,
@@ -335,7 +335,7 @@ impl WinitApp {
     /// flings. A broadcast (scroll views answer `Ignored`), so the tree is
     /// always ticked and redrawn after it.
     fn touch_scroll_end(&mut self, pos: [f32; 2], velocity_y: f32) {
-        iron_core::js::events::set_scroll_gesture_active(false);
+        iron_engine_core::js::events::set_scroll_gesture_active(false);
         self.touch_scroll_event(
             pos,
             DomEventKind::ScrollEnd {
@@ -406,7 +406,7 @@ impl WinitApp {
                     Step::Pass => false,
                     Step::Probe(dy) => {
                         // A stretch made by the finger is held until it lifts.
-                        iron_core::js::events::set_scroll_gesture_active(true);
+                        iron_engine_core::js::events::set_scroll_gesture_active(true);
                         if self.touch_wheel(pos, dy) {
                             pan.accept(pos);
                             pan.track(dy, crate::HostInstant::now());
@@ -424,7 +424,7 @@ impl WinitApp {
                             }
                             true
                         } else {
-                            iron_core::js::events::set_scroll_gesture_active(false);
+                            iron_engine_core::js::events::set_scroll_gesture_active(false);
                             pan.decline();
                             false
                         }
@@ -557,8 +557,8 @@ pub(super) fn event_modifiers(
     shift: bool,
     alt: bool,
     super_key: bool,
-) -> iron_core::js::events::EventModifiers {
-    iron_core::js::events::EventModifiers {
+) -> iron_engine_core::js::events::EventModifiers {
+    iron_engine_core::js::events::EventModifiers {
         ctrl: if command_is_action { super_key } else { ctrl },
         shift,
         alt,
@@ -571,7 +571,7 @@ pub(super) fn platform_event_modifiers(
     shift: bool,
     alt: bool,
     super_key: bool,
-) -> iron_core::js::events::EventModifiers {
+) -> iron_engine_core::js::events::EventModifiers {
     event_modifiers(
         crate::platform::shared()
             .family

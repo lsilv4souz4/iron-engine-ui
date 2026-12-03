@@ -2,8 +2,8 @@
 //! to fit in a grid cell or next to a number. It remains
 //! focusable, with tooltip, summary and hidden data table.
 
-use iron_core::locale::{fill, Locale, NumberFormat, UiStrings};
-use iron_core::scene::canvas::{CanvasColor, Path2D};
+use iron_engine_core::locale::{fill, Locale, NumberFormat, UiStrings};
+use iron_engine_core::scene::canvas::{CanvasColor, Path2D};
 
 use crate::chart::decimate;
 use crate::plot::{
@@ -233,7 +233,7 @@ impl PlotSpec for Sparkline {
         // Draw: reveals from left to right.
         cx.canvas.save();
         cx.canvas
-            .clip_rect(iron_core::layout::engine::LayoutRect::new(
+            .clip_rect(iron_engine_core::layout::engine::LayoutRect::new(
                 p.x,
                 p.y,
                 p.width * cx.progress.clamp(0.0, 1.0),

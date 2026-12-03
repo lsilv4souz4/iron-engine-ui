@@ -1,7 +1,7 @@
 //! Frame and scene: paint commands, main scene, frame step, ordered executor and frame admission.
 
 use super::*;
-use iron_core::core::accessibility::AccessibilityTreeBuild;
+use iron_engine_core::core::accessibility::AccessibilityTreeBuild;
 // Four RGBA viewport payloads plus upload allowance; an admission heuristic,
 // not a bound on arbitrary widget scenes or physical driver allocations.
 pub(super) fn estimate_frame_bytes(width: u32, height: u32) -> u64 {
@@ -29,7 +29,7 @@ pub(super) fn admit_native_frame(
     Some(permit)
 }
 
-pub(super) fn text_bytes(commands: &[iron_core::core::widget::TextDrawCommand]) -> usize {
+pub(super) fn text_bytes(commands: &[iron_engine_core::core::widget::TextDrawCommand]) -> usize {
     commands.iter().map(|command| command.text.len()).sum()
 }
 
@@ -45,7 +45,7 @@ pub(super) fn request_redraw(window: &Window, diagnostics: &Option<UiDiagnostics
 #[track_caller]
 pub(super) fn request_redraw_if(named: bool, window: &Window, diagnostics: &Option<UiDiagnostics>) {
     if named {
-        iron_core::core::dirty::note_wake_site("redraw", std::panic::Location::caller());
+        iron_engine_core::core::dirty::note_wake_site("redraw", std::panic::Location::caller());
     }
     if let Some(d) = diagnostics {
         d.redraw(host_id(window.id()));
@@ -215,7 +215,7 @@ pub(super) fn render_ordered_scene(
 
 impl WinitApp {
     /// Retained-paint counters of the main window.
-    pub fn paint_stats(&self) -> iron_core::core::paint_cache::PaintStats {
+    pub fn paint_stats(&self) -> iron_engine_core::core::paint_cache::PaintStats {
         self.paint_cache.stats()
     }
 
@@ -255,9 +255,9 @@ impl WinitApp {
     /// What the main window's last frame painted (fills, text, borders,
     /// icons), for the contrast rules of the accessibility audit.
     #[cfg(feature = "inspector")]
-    pub fn frame_scene_samples(&self) -> iron_core::inspector::SceneSamples {
+    pub fn frame_scene_samples(&self) -> iron_engine_core::inspector::SceneSamples {
         let base = self.theme_manager.scheme().surface.to_linear_f32_rgba();
-        iron_core::inspector::SceneSamples::from_scene(
+        iron_engine_core::inspector::SceneSamples::from_scene(
             [&self.instances, &self.overlay_instances],
             [&self.text_commands, &self.overlay_text],
             [base[0], base[1], base[2]],
@@ -303,17 +303,17 @@ impl WinitApp {
         let skipped_before = self.paint_cache.stats().frames_skipped;
         // Guardian upkeep, only when there is something to do: deferred
         // releases spread over frames, and leases of leaked owners.
-        if iron_runtime::guardian::pending_deferred() > 0 {
-            iron_runtime::guardian::end_frame(GUARDIAN_FRAME_BUDGET);
+        if iron_engine_runtime::guardian::pending_deferred() > 0 {
+            iron_engine_runtime::guardian::end_frame(GUARDIAN_FRAME_BUDGET);
         }
-        if iron_runtime::guardian::orphans_possible() {
-            iron_runtime::guardian::sweep_orphans();
+        if iron_engine_runtime::guardian::orphans_possible() {
+            iron_engine_runtime::guardian::sweep_orphans();
         }
         let logical_width = width_px as f32 / self.scale_factor;
         let logical_height = height_px as f32 / self.scale_factor;
         let ctx =
             CssContext::new(logical_width, logical_height).with_scale_factor(self.scale_factor);
-        let started = iron_runtime::observe::now_ms();
+        let started = iron_engine_runtime::observe::now_ms();
         // One frame path for every window (see `window_frame`).
         let root_node = super::window_frame::traverse_window(
             super::window_frame::WindowTree {
@@ -338,12 +338,12 @@ impl WinitApp {
                 paint_cache: &mut self.paint_cache,
             },
         );
-        let scene_ms = iron_runtime::observe::now_ms() - started;
+        let scene_ms = iron_engine_runtime::observe::now_ms() - started;
         let layout_ms = self.layout_engine.last_layout_ms;
         self.observe
             .add_scene(layout_ms, (scene_ms - layout_ms).max(0.0));
         // Read right away: secondary windows paint on this thread too.
-        let floating_overlay = iron_core::core::widget::floating_overlay_painted();
+        let floating_overlay = iron_engine_core::core::widget::floating_overlay_painted();
         let layout_reused = self.layout_engine.stabilization.solves == 0;
         if let Some(d) = &self.diagnostics {
             d.layout_pass(
@@ -364,8 +364,8 @@ impl WinitApp {
             if let Some(t) = &self.telemetry {
                 t.frame_abort();
                 t.record_issue(
-                    iron_core::core::telemetry::Severity::Warn,
-                    iron_core::core::telemetry::Area::Stability,
+                    iron_engine_core::core::telemetry::Severity::Warn,
+                    iron_engine_core::core::telemetry::Area::Stability,
                     "layout_not_converged",
                     "layout rejected: did not converge",
                 );
@@ -397,7 +397,7 @@ impl WinitApp {
         let defer_ime = crate::platform::is_ios()
             && !matches!(
                 self.interaction_manager.pointer_state,
-                iron_core::core::interaction::PointerState::Idle
+                iron_engine_core::core::interaction::PointerState::Idle
             );
         if !defer_ime {
             sync_ime(
@@ -505,7 +505,7 @@ impl WinitApp {
                 d.accessibility_rebuilt();
             }
             self.accessibility_tree = Some(
-                iron_core::core::accessibility::AccessibilityTree::build_from_tree_with_hits(
+                iron_engine_core::core::accessibility::AccessibilityTree::build_from_tree_with_hits(
                     root.as_ref(),
                     &self.box_map,
                     &self.hit_boxes,
@@ -691,7 +691,7 @@ impl WinitApp {
     /// holds its source (a component in a secondary window reaches its own
     /// ancestors, not none). Runs at each host step and before each frame.
     pub(super) fn deliver_close_notices(&mut self) {
-        if !iron_core::core::close::has_pending_close_notices() {
+        if !iron_engine_core::core::close::has_pending_close_notices() {
             return;
         }
         let mut roots: Vec<&mut (dyn Widget + 'static)> = self
@@ -704,7 +704,7 @@ impl WinitApp {
                     .map(|sec| sec.root_widget.as_mut()),
             )
             .collect();
-        iron_core::core::close::deliver_close_notices_to(&mut roots);
+        iron_engine_core::core::close::deliver_close_notices_to(&mut roots);
     }
 
     /// The visit a frame owes its tree before it is painted. An event
@@ -760,7 +760,7 @@ impl WinitApp {
         // own redraw is unaffected. From rest the first tick is immediate.
         // With the clock frozen by a test, animations play only the
         // time it advanced by hand, in 1/60 s steps (no pacing by real time).
-        let frozen = iron_runtime::conductor::time_frozen();
+        let frozen = iron_engine_runtime::conductor::time_frozen();
         if !frozen
             && self.was_animating
             && self.active_streak >= 1
@@ -796,7 +796,7 @@ impl WinitApp {
         // with the flag; a change in either makes every widget look again.
         let policy = self.theme_manager.reduced_motion_policy();
         if rebound || self.motion_applied != Some((reduced, policy)) {
-            iron_core::core::animation::set_reduced_motion_policy(policy);
+            iron_engine_core::core::animation::set_reduced_motion_policy(policy);
             if let Some(root) = &mut self.root_widget {
                 root.set_reduced_motion(reduced);
             }
@@ -805,10 +805,10 @@ impl WinitApp {
             }
             self.motion_applied = Some((reduced, policy));
             // Global signal: every widget must look at the new policy once.
-            iron_core::core::dirty::invalidate_ticks();
+            iron_engine_core::core::dirty::invalidate_ticks();
             self.request_tick_all();
         }
-        let ticks_before = iron_core::core::dirty::tick_counters();
+        let ticks_before = iron_engine_core::core::dirty::tick_counters();
         let mut host_ticked = false;
         let main_refresh = match &self.window {
             Some(window) => cached_refresh(&mut self.main_refresh, window),
@@ -836,11 +836,11 @@ impl WinitApp {
                 deferred = true;
             } else {
                 let dt = (dt + std::mem::take(&mut self.main_pending_dt)).min(0.05);
-                iron_core::core::telemetry::motion::begin_tick(dt, reduced);
+                iron_engine_core::core::telemetry::motion::begin_tick(dt, reduced);
                 host_ticked = true;
-                let started = iron_runtime::observe::now_ms();
-                let animating_now = iron_core::core::widget::tick_child(root.as_mut(), dt);
-                tick_ms = iron_runtime::observe::now_ms() - started;
+                let started = iron_engine_runtime::observe::now_ms();
+                let animating_now = iron_engine_core::core::widget::tick_child(root.as_mut(), dt);
+                tick_ms = iron_engine_runtime::observe::now_ms() - started;
                 #[cfg(not(target_arch = "wasm32"))]
                 if let Some(csv) = &mut self.motion_csv {
                     csv.frame();
@@ -850,7 +850,7 @@ impl WinitApp {
                         d.active_tick();
                     }
                     if let Some(t) = &self.telemetry {
-                        t.note_cause(iron_core::core::telemetry::FrameCause::Animation);
+                        t.note_cause(iron_engine_core::core::telemetry::FrameCause::Animation);
                     }
                     animating = true;
                     self.redraw_invalidated = true;
@@ -902,12 +902,12 @@ impl WinitApp {
             }
             let dt = (dt + std::mem::take(&mut sec.pending_dt)).min(0.05);
             host_ticked = true;
-            if iron_core::core::widget::tick_child(sec.root_widget.as_mut(), dt) {
+            if iron_engine_core::core::widget::tick_child(sec.root_widget.as_mut(), dt) {
                 if let Some(d) = &self.diagnostics {
                     d.active_tick();
                 }
                 if let Some(t) = &self.telemetry {
-                    t.note_cause(iron_core::core::telemetry::FrameCause::Animation);
+                    t.note_cause(iron_engine_core::core::telemetry::FrameCause::Animation);
                 }
                 animating = true;
                 self.redraw_invalidated = true;
@@ -918,7 +918,7 @@ impl WinitApp {
         }
         self.telemetry_tick_owners();
         if let Some(d) = &self.diagnostics {
-            let after = iron_core::core::dirty::tick_counters();
+            let after = iron_engine_core::core::dirty::tick_counters();
             d.host_tick(
                 host_ticked,
                 after.0.saturating_sub(ticks_before.0),
@@ -962,7 +962,10 @@ impl WinitApp {
     /// Returns diagnostics from the embedded layout pass.
     pub fn embedded_layout_diagnostics(
         &self,
-    ) -> &[(WidgetId, iron_core::layout::engine::LayoutStabilization)] {
+    ) -> &[(
+        WidgetId,
+        iron_engine_core::layout::engine::LayoutStabilization,
+    )] {
         &self.layout_engine.embedded
     }
 
@@ -1192,8 +1195,8 @@ pub struct FlatDamageTally {
 }
 
 impl FlatDamageTally {
-    pub(super) fn count(&mut self, state: iron_core::scene::stats::FlatDamageState) {
-        use iron_core::scene::stats::FlatDamageState as S;
+    pub(super) fn count(&mut self, state: iron_engine_core::scene::stats::FlatDamageState) {
+        use iron_engine_core::scene::stats::FlatDamageState as S;
         let slot = match state {
             S::Partial => &mut self.partial,
             S::Whole(_) => &mut self.whole,
@@ -1206,7 +1209,10 @@ impl FlatDamageTally {
     }
 
     /// One frame of the ordered executor, by what it did.
-    pub(super) fn count_ordered(&mut self, stats: &iron_core::scene::stats::CompositionStats) {
+    pub(super) fn count_ordered(
+        &mut self,
+        stats: &iron_engine_core::scene::stats::CompositionStats,
+    ) {
         self.not_flat += 1;
         if stats.scene_reused {
             self.ordered_reused += 1;
@@ -1313,7 +1319,7 @@ mod flat_damage_default_tests {
 #[cfg(test)]
 mod flat_damage_tally_tests {
     use super::FlatDamageTally;
-    use iron_core::scene::stats::{FlatDamageState, FlatWholeReason};
+    use iron_engine_core::scene::stats::{FlatDamageState, FlatWholeReason};
 
     /// The frames of each kind are counted, so a test can prove that
     /// partial repaint really ran (an app without telemetry, on Android).
@@ -1347,7 +1353,7 @@ mod flat_damage_tally_tests {
     /// changed region, the retained scene shown again, or the whole frame.
     #[test]
     fn ordered_frames_are_counted_by_outcome() {
-        use iron_core::scene::stats::CompositionStats;
+        use iron_engine_core::scene::stats::CompositionStats;
         let mut tally = FlatDamageTally::default();
         let partial = CompositionStats {
             partial_repaint: true,

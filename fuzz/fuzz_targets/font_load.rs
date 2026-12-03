@@ -2,8 +2,8 @@
 //! atlas must load it or ignore it, then shape and measure, never panic.
 #![no_main]
 
-use iron_core::text::atlas::GlyphAtlas;
-use iron_core::text::font_system::FontSourceConfig;
+use iron_engine_core::text::atlas::GlyphAtlas;
+use iron_engine_core::text::font_system::FontSourceConfig;
 use libfuzzer_sys::fuzz_target;
 use std::sync::Arc;
 

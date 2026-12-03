@@ -1,6 +1,6 @@
 //! The editor benches with a real font, as the app sees them.
 //!
-//! The unit tests of this crate run without any font (iron-core has neither
+//! The unit tests of this crate run without any font (iron-engine-core has neither
 //! `system-fonts` nor an embedded face there), so every shaping measures width
 //! 0 and nothing wraps. This binary registers the real Roboto only for itself
 //! and measures through the public API. Prints the numbers; asserts only the
@@ -14,10 +14,10 @@ use iron_components_document::document::Md3DocumentEditor;
 use iron_components_document::editor::Md3CodeEditor;
 use iron_components_document::rich_text::RichPos;
 use iron_components_document::text_area::Md3TextArea;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::Widget;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::LayoutRect;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::Widget;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::LayoutRect;
 
 /// Windows virtual-key codes the editors read.
 const VK_RIGHT: u32 = 39;
@@ -25,7 +25,7 @@ const VK_DELETE: u32 = 46;
 
 fn register_roboto() -> Result<(), String> {
     let bytes = md3_fonts::roboto().ok_or("md3-fonts has no Roboto")?;
-    iron_core::text::font_system::register_embedded_font(Arc::from(bytes), 0)
+    iron_engine_core::text::font_system::register_embedded_font(Arc::from(bytes), 0)
 }
 
 /// The wall-clock budgets run only when `IRON_TIME_BUDGETS` is set (the

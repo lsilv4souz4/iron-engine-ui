@@ -305,7 +305,8 @@ impl Md3TreeView {
 
     /// Type-ahead over the visible rows' labels.
     pub(super) fn type_ahead(&mut self, c: char) -> EventResponse {
-        self.type_ahead.push(c, iron_core::time::Instant::now());
+        self.type_ahead
+            .push(c, iron_engine_core::time::Instant::now());
         let found = {
             let s = self.shared.borrow();
             self.type_ahead.find_map(s.rows.len(), s.focus, |i| {

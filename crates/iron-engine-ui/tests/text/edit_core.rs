@@ -1,4 +1,4 @@
-//! Text editing core (`iron_core::text::edit`) and the first
+//! Text editing core (`iron_engine_core::text::edit`) and the first
 //! consumers: `Md3TextField` (on_change, on_submit, on_blur,
 //! redo, filter, caret blinking via a conductor timer) and
 //! `Md3CodeEditor` (undo/redo and drag selection).

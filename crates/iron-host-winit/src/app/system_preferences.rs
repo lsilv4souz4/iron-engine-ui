@@ -3,7 +3,7 @@
 use super::*;
 
 /// Text scale factor (`1.0` = 100%) as the whole percentage the theme keeps
-/// in [`SystemUiPreferences::text_scale_percent`](iron_core::core::theme::SystemUiPreferences):
+/// in [`SystemUiPreferences::text_scale_percent`](iron_engine_core::core::theme::SystemUiPreferences):
 /// rounded to the nearest percent and clamped to 50..=300. `None` for a
 /// factor that is not finite or not positive (the system gave nothing usable).
 pub fn text_scale_percent(scale: f32) -> Option<u16> {
@@ -11,14 +11,14 @@ pub fn text_scale_percent(scale: f32) -> Option<u16> {
 }
 
 /// The one translation from the platform's [`iron_platform::SystemPreferences`]
-/// to the theme's [`SystemUiPreferences`](iron_core::core::theme::SystemUiPreferences):
+/// to the theme's [`SystemUiPreferences`](iron_engine_core::core::theme::SystemUiPreferences):
 /// `reduced_motion` is inverted into `animations`, `text_scale` goes through
 /// [`text_scale_percent`]. Color scheme and accent are not accessibility
 /// preferences and are not carried (the host applies them on its own policy).
 pub fn ui_preferences_from_system(
     preferences: &iron_platform::SystemPreferences,
-) -> iron_core::core::theme::SystemUiPreferences {
-    iron_core::core::theme::SystemUiPreferences {
+) -> iron_engine_core::core::theme::SystemUiPreferences {
+    iron_engine_core::core::theme::SystemUiPreferences {
         high_contrast: preferences.high_contrast,
         animations: preferences.reduced_motion.map(|reduced| !reduced),
         transparency: preferences.transparency,

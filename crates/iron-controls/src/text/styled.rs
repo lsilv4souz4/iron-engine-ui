@@ -9,13 +9,13 @@
 //! Texts that use none of the options keep the plain path of `text.rs`.
 
 use super::*;
-use iron_core::core::widget::TextEffects;
-use iron_core::text::effects::{TextDecoration, TextShadow};
-use iron_core::text::hyphenation::Hyphens;
-use iron_core::text::layout::{
+use iron_engine_core::core::widget::TextEffects;
+use iron_engine_core::text::effects::{TextDecoration, TextShadow};
+use iron_engine_core::text::hyphenation::Hyphens;
+use iron_engine_core::text::layout::{
     display_line, ellipsize_end, is_word_separator, paragraph_is_rtl, wrap_lines_with, WrapOptions,
 };
-use iron_core::text::opentype::{FontFeatures, FontOptions, FontVariations};
+use iron_engine_core::text::opentype::{FontFeatures, FontOptions, FontVariations};
 use std::ops::Range;
 
 /// The CSS Text options of an [`Md3Text`] (all off by default).
@@ -196,11 +196,14 @@ impl Md3Text {
     }
 
     /// Measure options of the CSS Text path for the layout engine.
-    pub(super) fn measure_wrap(&self, text: &str) -> iron_core::layout::engine::TextMeasureWrap {
+    pub(super) fn measure_wrap(
+        &self,
+        text: &str,
+    ) -> iron_engine_core::layout::engine::TextMeasureWrap {
         if !self.is_extended(text) || self.overflow != TextOverflow::Wrap {
-            return iron_core::layout::engine::TextMeasureWrap::PLAIN;
+            return iron_engine_core::layout::engine::TextMeasureWrap::PLAIN;
         }
-        iron_core::layout::engine::TextMeasureWrap {
+        iron_engine_core::layout::engine::TextMeasureWrap {
             options: Some(self.options.wrap_options()),
             max_lines: self.options.max_lines,
         }

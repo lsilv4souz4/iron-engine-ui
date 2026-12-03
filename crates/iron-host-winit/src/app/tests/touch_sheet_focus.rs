@@ -85,7 +85,7 @@ fn focus_requested_while_a_modal_sheet_opens_reaches_its_field() -> Result<(), &
     h.frames(2);
     // Same frame the sheet starts to open, as the app does.
     controller.show();
-    iron_core::core::interaction::request_focus_after_layout(id);
+    iron_engine_core::core::interaction::request_focus_after_layout(id);
     h.frames(40);
     assert_eq!(h.focused(), Some(id));
     Ok(())
@@ -125,7 +125,7 @@ fn a_touch_after_the_open_request_focuses_an_outlined_text_area_in_a_modal_sheet
     let mut h = Host::new(sheet);
     h.frames(2);
     controller.show();
-    iron_core::core::interaction::request_focus_after_layout(id);
+    iron_engine_core::core::interaction::request_focus_after_layout(id);
     h.frames(40);
     h.tap(id)?;
     assert_eq!(h.focused(), Some(id));
@@ -138,7 +138,7 @@ fn a_still_touch_focuses_a_text_area_inside_a_scroll_view_in_a_modal_sheet(
     use iron_components::widgets::Md3ScrollView;
     let area = Md3TextArea::outlined("Text").with_rows(3, Some(8));
     let id = area.id();
-    let mut column = iron_core::core::FlexContainer::col();
+    let mut column = iron_engine_core::core::FlexContainer::col();
     column.add_child(Md3TextField::new("Antes"));
     column.add_child(area);
     let (sheet, controller) = modal_with(Md3ScrollView::new(column));

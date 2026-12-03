@@ -1,7 +1,7 @@
 //! Sorting, filters and menu commands.
 
 use super::*;
-use iron_core::core::graph::ListPatch;
+use iron_engine_core::core::graph::ListPatch;
 
 impl Md3DataGrid {
     // ------------------------------------------------------------- sorting
@@ -89,7 +89,7 @@ impl Md3DataGrid {
     /// Filters the rows and sorts the permutation (stable); the values of the
     /// sort columns are read once per filtered row.
     pub(super) fn apply_sort(&mut self) {
-        let start = iron_core::time::Instant::now();
+        let start = iron_engine_core::time::Instant::now();
         let mut data = self.data.borrow_mut();
         let len = data.provider.len();
         let active: Vec<(usize, PreparedFilter)> = self
@@ -715,7 +715,7 @@ pub(super) fn filter_content(
             list.style.max_height = CssValue::Dp(240.0);
             let mut checks = Vec::with_capacity(shown.len());
             for (value, on) in shown.iter().filter_map(|&i| current.values.get(i)) {
-                let state = iron_core::core::graph::Signal::new_unscoped(if *on {
+                let state = iron_engine_core::core::graph::Signal::new_unscoped(if *on {
                     CheckState::Checked
                 } else {
                     CheckState::Unchecked
@@ -729,7 +729,7 @@ pub(super) fn filter_content(
                 let mut row = FlexContainer::row()
                     .with_child(Md3Checkbox::new(state).with_label(label.clone()))
                     .with_child(Md3Text::new(label).with_role(TypeRole::BodyMedium));
-                row.style.align_items = Some(iron_core::layout::AlignItems::Center);
+                row.style.align_items = Some(iron_engine_core::layout::AlignItems::Center);
                 row.style.gap_col = CssValue::Dp(8.0);
                 list.add_child(row);
             }
@@ -763,7 +763,7 @@ pub(super) fn finish_filter_content(
             Md3Button::new(strings.grid_filter_apply, ButtonVariant::Filled)
                 .with_on_click(move || apply.borrow_mut().push(GridCommand::ApplyFilter)),
         );
-    actions.style.justify_content = Some(iron_core::layout::JustifyContent::FlexEnd);
+    actions.style.justify_content = Some(iron_engine_core::layout::JustifyContent::FlexEnd);
     actions.style.gap_col = CssValue::Dp(8.0);
     col.add_child(actions);
     Box::new(col)

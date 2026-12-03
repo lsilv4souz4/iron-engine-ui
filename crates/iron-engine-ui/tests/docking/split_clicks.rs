@@ -8,7 +8,7 @@
 //! click on tabs, close buttons, editors and content of a split
 //! workspace went to the divider, which ignored it: dead click.
 use crate::support::widgets::center;
-use iron_core::docking::{DockCommand, DockZone, PanelId, WorkspaceModel};
+use iron_engine_core::docking::{DockCommand, DockZone, PanelId, WorkspaceModel};
 #[cfg(target_arch = "wasm32")]
 use iron_engine_ui::time::Instant;
 use iron_engine_ui::{
@@ -300,8 +300,8 @@ fn hover_outside_the_grab_strip_does_not_highlight_the_divider() -> Result<(), S
 /// once to the screen reader, with its title, in the workspace's locale.
 #[test]
 fn a_panel_docked_by_drag_is_announced_to_the_screen_reader() -> Result<(), String> {
-    use iron_core::core::accessibility::take_announcements;
-    use iron_core::locale::{Locale, UiStrings};
+    use iron_engine_core::core::accessibility::take_announcements;
+    use iron_engine_core::locale::{Locale, UiStrings};
 
     let (view, _) = split_workspace();
     let mut host = Host::new(view);
@@ -330,8 +330,8 @@ fn a_panel_docked_by_drag_is_announced_to_the_screen_reader() -> Result<(), Stri
 /// The docking notice follows the app language, not pt-BR.
 #[test]
 fn the_dock_notice_is_in_the_app_language() -> Result<(), String> {
-    use iron_core::core::accessibility::take_announcements;
-    use iron_core::locale::{Locale, UiStrings};
+    use iron_engine_core::core::accessibility::take_announcements;
+    use iron_engine_core::locale::{Locale, UiStrings};
 
     let (view, _) = split_workspace();
     let mut host = Host::new(view);

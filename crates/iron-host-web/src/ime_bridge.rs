@@ -34,7 +34,7 @@ use crate::text_input::{
     CanvasFocusSource, ClipboardWrite, CompositionPhase, InputAction, KeyDisposition, KeyInfo,
     PasteOutcome,
 };
-use iron_core::core::conductor::{MainHandle, Priority};
+use iron_engine_core::core::conductor::{MainHandle, Priority};
 use iron_host_winit::app::host_job;
 use iron_host_winit::web_bridge::{ImeObserver, ImeState};
 use iron_platform_web::{
@@ -54,7 +54,7 @@ use web_sys::{
 const PASTE_WAIT_MS: i32 = 150;
 
 /// The text widget a queued text was typed for (`None`: whatever has focus).
-type Target = Option<iron_core::core::widget::WidgetId>;
+type Target = Option<iron_engine_core::core::widget::WidgetId>;
 
 /// Text the engine must receive.
 enum Posted {
@@ -99,7 +99,7 @@ struct Inner {
     /// The field the composition in progress was started in.
     composition_widget: Cell<Target>,
     /// Text widget the hidden input serves (from `ImeState`).
-    widget: Cell<Option<iron_core::core::widget::WidgetId>>,
+    widget: Cell<Option<iron_engine_core::core::widget::WidgetId>>,
     /// The paste wait's timeout.
     timer: Cell<Option<i32>>,
 }

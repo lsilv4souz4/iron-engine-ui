@@ -18,15 +18,15 @@ fn off_by_default_the_device_opens_as_before() -> Result<(), Box<dyn std::error:
         backends: wgpu::Backends::VULKAN,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
-    let adapter =
-        match iron_runtime::conductor::block_on(instance.request_adapter(&Default::default())) {
-            Ok(adapter) => adapter,
-            Err(e) => return missing(format!("no Vulkan adapter: {e}")),
-        };
-    let (device, queue) = match iron_runtime::conductor::block_on(iron_video::request_device(
-        &adapter,
-        &Default::default(),
-    )) {
+    let adapter = match iron_engine_runtime::conductor::block_on(
+        instance.request_adapter(&Default::default()),
+    ) {
+        Ok(adapter) => adapter,
+        Err(e) => return missing(format!("no Vulkan adapter: {e}")),
+    };
+    let (device, queue) = match iron_engine_runtime::conductor::block_on(
+        iron_video::request_device(&adapter, &Default::default()),
+    ) {
         Ok(pair) => pair,
         Err(e) => return missing(format!("the Vulkan device did not open: {e}")),
     };

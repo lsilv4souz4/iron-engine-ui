@@ -249,12 +249,13 @@ impl RowProvider for AliasedProvider {
     fn move_row(&mut self, from: usize, to: usize) -> bool {
         self.inner.move_row(from, to)
     }
-    fn change_signal(&self) -> Option<iron_core::core::graph::Signal<u64>> {
+    fn change_signal(&self) -> Option<iron_engine_core::core::graph::Signal<u64>> {
         self.inner.change_signal()
     }
     fn take_changes(
         &mut self,
-    ) -> Option<iron_core::core::graph::Changes<iron_core::core::graph::ListPatch>> {
+    ) -> Option<iron_engine_core::core::graph::Changes<iron_engine_core::core::graph::ListPatch>>
+    {
         self.inner.take_changes()
     }
 }

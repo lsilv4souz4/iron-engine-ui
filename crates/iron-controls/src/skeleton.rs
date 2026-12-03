@@ -22,20 +22,20 @@
 //! * `set_visible(false)`: the host explicitly states that the widget is not
 //!   visible even when it still receives paint.
 
-use iron_core::core::dirty::{Dirty, DirtyFlags, Retained};
-use iron_core::core::visibility::PaintVisibility;
-use iron_core::locale::{Locale, UiStrings};
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_engine_core::core::visibility::PaintVisibility;
+use iron_engine_core::locale::{Locale, UiStrings};
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use crate::widget_kit::expressive_support::{centered, shape};
 

@@ -131,9 +131,10 @@ fn start(session: &Session, path: &Path, target: Target) -> Option<HotReload> {
     let reloads = Arc::new(AtomicU64::new(0));
     let thread_stop = Arc::clone(&stop);
     let thread_reloads = Arc::clone(&reloads);
-    let spawned = iron_runtime::conductor::spawn_dedicated("iron-declarative-watch", move || {
-        watch_loop(path, format, id, handle, thread_stop, thread_reloads)
-    });
+    let spawned =
+        iron_engine_runtime::conductor::spawn_dedicated("iron-declarative-watch", move || {
+            watch_loop(path, format, id, handle, thread_stop, thread_reloads)
+        });
     if spawned.is_err() {
         WATCHED.with(|w| w.borrow_mut().remove(&id));
         return None;

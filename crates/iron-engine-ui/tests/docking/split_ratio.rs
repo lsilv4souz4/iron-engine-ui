@@ -2,7 +2,7 @@
 //! number inside the one limit of the view. A NaN or infinite proportion used
 //! to pass the clamp unchanged (`f32::clamp` keeps NaN) and reached the flex
 //! layout of both panes.
-use iron_core::docking::SplitAxis;
+use iron_engine_core::docking::SplitAxis;
 use iron_engine_ui::{docking::DockSplitView, prelude::*};
 
 fn split() -> DockSplitView {

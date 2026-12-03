@@ -736,7 +736,7 @@ impl MotionTraceReport {
             "  \"flags\": {{{}}},",
             flag_counts
                 .iter()
-                .map(|(k, v)| format!("{}: {v}", iron_runtime::common::json::quote(k)))
+                .map(|(k, v)| format!("{}: {v}", iron_engine_runtime::common::json::quote(k)))
                 .collect::<Vec<_>>()
                 .join(", ")
         );
@@ -747,7 +747,7 @@ impl MotionTraceReport {
                 .iter()
                 .map(|(k, (short, all))| format!(
                     "{}: [{short}, {all}]",
-                    iron_runtime::common::json::quote(k)
+                    iron_engine_runtime::common::json::quote(k)
                 ))
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -759,12 +759,12 @@ impl MotionTraceReport {
             .map(|d| {
                 format!(
                     "    {{\"step\": {}, \"t_ms\": {:.1}, \"ok\": {}, \"controls\": [{}]}}",
-                    iron_runtime::common::json::quote(&d.label),
+                    iron_engine_runtime::common::json::quote(&d.label),
                     d.t_ms,
                     d.ok,
                     d.controls
                         .iter()
-                        .map(|c| iron_runtime::common::json::quote(c))
+                        .map(|c| iron_engine_runtime::common::json::quote(c))
                         .collect::<Vec<_>>()
                         .join(", ")
                 )
@@ -776,8 +776,8 @@ impl MotionTraceReport {
             .map(|r| {
                 format!(
                     "    {{\"step\": {}, \"owner\": {}, \"kind\": \"{}\", \"key\": {}, \"tick\": {}, \"start_ms\": {:.1}, \"from_rest\": {}, \"start\": {:.4}, \"target\": {:.4}, \"end\": {:.4}, \"travel\": {:.4}, \"frames\": {}, \"ideal_frames_60hz\": {}, \"distinct_values\": {}, \"duration_ms\": {:.1}, \"first_step_pct\": {:.1}, \"max_step_pct\": {:.1}, \"first_dt_ms\": {:.2}, \"min_dt_ms\": {:.2}, \"max_dt_ms\": {:.2}, \"dt_clamped\": {}, \"overshoot_pct\": {:.1}, \"ideal_overshoot_pct\": {:.1}, \"replay_deviation_pct\": {:.2}, \"replay_max_step_pct\": {:.1}, \"median_dt_ms\": {:.2}, \"short_ticks\": {}, \"direction_changes\": {}, \"missed_ticks\": {}, \"settled\": {}, \"reduced_motion\": {}, \"flags\": [{}]}}",
-                    iron_runtime::common::json::quote(&r.step),
-                    iron_runtime::common::json::quote(&r.owner),
+                    iron_engine_runtime::common::json::quote(&r.step),
+                    iron_engine_runtime::common::json::quote(&r.owner),
                     r.kind,
                     r.key,
                     r.first_tick,
@@ -809,7 +809,7 @@ impl MotionTraceReport {
                     r.reduced,
                     r.flags
                         .iter()
-                        .map(|f| iron_runtime::common::json::quote(f))
+                        .map(|f| iron_engine_runtime::common::json::quote(f))
                         .collect::<Vec<_>>()
                         .join(", ")
                 )

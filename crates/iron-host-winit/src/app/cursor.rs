@@ -12,7 +12,7 @@
 //! the other per-window input options.
 
 use super::*;
-use iron_core::core::cursor::CursorIcon as UiCursor;
+use iron_engine_core::core::cursor::CursorIcon as UiCursor;
 use winit::window::CursorIcon;
 
 /// winit's cursor for a widget cursor (the two follow the CSS keywords).

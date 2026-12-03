@@ -26,7 +26,7 @@ devtools = ["iron-engine-ui/devtools"]
 # An optimized build for tests that keeps the dev state slots, so the
 # MCP `navigate` with `state: "session"` rebuilds a page with its state. Off
 # by default: the release build is the same as before.
-test-state = ["iron-core/dev-state"]
+test-state = ["iron-engine-core/dev-state"]
 symbol-fonts = [
     "iron-engine-ui/symbols-outlined",
     "iron-engine-ui/symbols-rounded",
@@ -40,15 +40,15 @@ symbol-fonts = [
 workspace = true
 
 [dependencies]
-# Only the JSON and percentile helpers of iron-runtime's `common` (probes);
+# Only the JSON and percentile helpers of iron-engine-runtime's `common` (probes);
 # the conductor, the design (md3-design) and the text (iron-text) are reached
 # through the iron-engine-ui facade, like an app does.
-iron-runtime = { path = "../../crates/iron-runtime" }
+iron-engine-runtime = { path = "../../crates/iron-engine-runtime" }
 iron-scene3d = { path = "../../crates/iron-scene3d" }
 # Text fonts are on in every build, desktop and web (build-web uses
 # --no-default-features, which only drops the Material Symbols fonts).
 iron-engine-ui = { path = "../../crates/iron-engine-ui", default-features = false, features = ["font-geist", "font-roboto", "image-png", "charts", "docking", "components-data", "components-media", "webview", "security", "mcp", "declarative", "scene3d"] }
-iron-core = { path = "../../crates/iron-core", features = ["docking-persistence"] }
+iron-engine-core = { path = "../../crates/iron-engine-core", features = ["docking-persistence"] }
 # Routes, history and the router's view; `mcp` gives the MCP server
 # the current URL and links.
 iron-router = { path = "../../crates/iron-router", features = ["ui", "mcp", "webview"] }
@@ -68,7 +68,7 @@ wgpu = "30.0.1"
 # Web icon subset test: reads the glyphs of the generated font.
 md3-icons = { path = "../../crates/md3-icons", features = ["subsetter"] }
 # Inventory of the accessibility auditor on each page.
-iron-core = { path = "../../crates/iron-core", features = ["inspector"] }
+iron-engine-core = { path = "../../crates/iron-engine-core", features = ["inspector"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 iron-host-web = { path = "../../crates/iron-host-web" }

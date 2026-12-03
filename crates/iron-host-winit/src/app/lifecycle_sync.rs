@@ -55,7 +55,7 @@ impl super::WinitApp {
             "resumed by the host (active without winit Resumed)",
             activity,
         );
-        self.note_phase(iron_runtime::guardian::AppPhase::Foreground);
+        self.note_phase(iron_engine_runtime::guardian::AppPhase::Foreground);
         self.resume_native_windows();
         true
     }

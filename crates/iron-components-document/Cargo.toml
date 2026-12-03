@@ -14,8 +14,8 @@ workspace = true
 [dependencies]
 iron-controls = { version = "0.1.0", path = "../iron-controls", default-features = false }
 iron-text = { version = "0.1.0", path = "../iron-text" }
-iron-core = { version = "0.1.0", path = "../iron-core" }
-iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-engine-core = { version = "0.1.0", path = "../iron-engine-core" }
+iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
 md3-design = { version = "0.1.0", path = "../md3-design" }
 md3-icons = { version = "0.1.0", path = "../md3-icons", default-features = false }
 

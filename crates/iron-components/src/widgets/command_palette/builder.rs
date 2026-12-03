@@ -41,9 +41,13 @@ impl Md3CommandPalette {
         .with_roles(AccessibilityRole::ListBox, AccessibilityRole::ListBoxOption)
         .with_focusable(false)
         .with_on_activate(move |index| {
-            iron_core::core::reentrancy::with_mut(&activate, "command_palette.activate", |s| {
-                s.activate = Some(index);
-            });
+            iron_engine_core::core::reentrancy::with_mut(
+                &activate,
+                "command_palette.activate",
+                |s| {
+                    s.activate = Some(index);
+                },
+            );
         });
         let list_id = list.id();
         state.borrow_mut().list_id = Some(list_id);
@@ -70,7 +74,7 @@ impl Md3CommandPalette {
                 KeyChord::new(KeyCode::K).ctrl(),
                 KeyChord::new(KeyCode::P).ctrl().shift(),
             ],
-            platform: iron_core::core::keyboard::key_platform(),
+            platform: iron_engine_core::core::keyboard::key_platform(),
             input_id,
             list_id,
             was_open: false,

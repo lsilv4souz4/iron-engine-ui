@@ -6,11 +6,11 @@ use super::*;
 #[derive(Debug)]
 pub enum RestoreLayoutError {
     /// The workspace model violated an invariant.
-    InvalidModel(iron_core::docking::InvariantError),
+    InvalidModel(iron_engine_core::docking::InvariantError),
     /// The panel is not available in the registry.
-    UnavailablePanel(iron_core::docking::PanelId),
+    UnavailablePanel(iron_engine_core::docking::PanelId),
     /// The operation would remove an active panel.
-    RemovesLivePanel(iron_core::docking::PanelId),
+    RemovesLivePanel(iron_engine_core::docking::PanelId),
     /// An interaction is in progress.
     InteractionInProgress,
     /// A panel factory failed.

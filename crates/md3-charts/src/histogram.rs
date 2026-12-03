@@ -1,8 +1,8 @@
 //! Histogram: equal-width bins from raw values.
 
-use iron_core::layout::engine::LayoutRect;
-use iron_core::locale::{fill, Locale, NumberFormat, UiStrings};
-use iron_core::scene::canvas::CanvasColor;
+use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::locale::{fill, Locale, NumberFormat, UiStrings};
+use iron_engine_core::scene::canvas::CanvasColor;
 
 use crate::plot::{
     count_phrase, extent, palette_color, pct, unit, DataTable, DrawCtx, Md3Plot, PlotAxes,
@@ -231,7 +231,7 @@ impl PlotSpec for Histogram {
 
     fn table(&self) -> DataTable {
         self.table_fmt(&NumberFormat::for_locale(
-            iron_core::locale::Locale::default(),
+            iron_engine_core::locale::Locale::default(),
         ))
     }
 

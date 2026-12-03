@@ -1660,16 +1660,17 @@ impl Graveyard {
     fn defer(self) {
         // Every thread of the library is created by the conductor,
         // which counts and names it.
-        let _ = iron_runtime::conductor::spawn_dedicated("iron-video-graveyard", move || {
-            #[cfg(test)]
-            while hooks::HOLD_GRAVEYARD.load(Ordering::SeqCst) {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
-            // SAFETY: the poll above returned, so every submission that
-            // used these objects is done.
-            unsafe { self.free() };
-        });
+        let _ =
+            iron_engine_runtime::conductor::spawn_dedicated("iron-video-graveyard", move || {
+                #[cfg(test)]
+                while hooks::HOLD_GRAVEYARD.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+                // SAFETY: the poll above returned, so every submission that
+                // used these objects is done.
+                unsafe { self.free() };
+            });
     }
 }
 
@@ -1729,7 +1730,7 @@ mod tests {
             backends: wgpu::Backends::VULKAN,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter = match iron_runtime::conductor::block_on(
+        let adapter = match iron_engine_runtime::conductor::block_on(
             instance.request_adapter(&Default::default()),
         ) {
             Ok(adapter) => adapter,
@@ -1741,7 +1742,7 @@ mod tests {
                 return Err(format!("no Vulkan adapter: {e}").into());
             }
         };
-        let (device, queue) = iron_runtime::conductor::block_on(crate::request_device(
+        let (device, queue) = iron_engine_runtime::conductor::block_on(crate::request_device(
             &adapter,
             &Default::default(),
         ))?;

@@ -119,7 +119,7 @@ impl<S: PlotSpec> Md3Plot<S> {
         theme: &ThemeManager,
         out: &mut Vec<PaintCommand>,
     ) -> bool {
-        use iron_core::scene::Affine2;
+        use iron_engine_core::scene::Affine2;
         let p = self.entry_progress();
         if !p.is_finite() {
             return false;

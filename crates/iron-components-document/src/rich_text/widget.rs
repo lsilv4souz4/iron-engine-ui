@@ -4,18 +4,20 @@
 use super::layout::RichLayout;
 use super::{reread_if_changed, ContentPolicy, RichPos, RichText};
 use iron_controls::widget_kit::services::OpenUrlService;
-use iron_core::core::accessibility::{announce, AccessibilityRole, AccessibleLive, AccessibleNode};
-use iron_core::core::dirty::{Dirty, DirtyFlags, Retained};
-use iron_core::core::keyboard::vk;
-use iron_core::core::metrics::UiMetrics;
-use iron_core::core::theme::{TextDirection, ThemeManager};
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{
+    announce, AccessibilityRole, AccessibleLive, AccessibleNode,
+};
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::core::metrics::UiMetrics;
+use iron_engine_core::core::theme::{TextDirection, ThemeManager};
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
@@ -471,7 +473,7 @@ impl Md3RichText {
             let next = text
                 .get(pos.offset..)
                 .and_then(|rest| {
-                    iron_core::text::grapheme_clusters(rest)
+                    iron_engine_core::text::grapheme_clusters(rest)
                         .first()
                         .map(|g| g.len())
                 })
@@ -489,7 +491,7 @@ impl Md3RichText {
             let prev = text
                 .get(..pos.offset)
                 .and_then(|head| {
-                    iron_core::text::grapheme_clusters(head)
+                    iron_engine_core::text::grapheme_clusters(head)
                         .last()
                         .map(|g| g.len())
                 })
@@ -596,10 +598,10 @@ fn rect(bounds: [f32; 4], clip: LayoutRect, color: [f32; 4]) -> GpuPrimitiveInst
 impl Widget for Md3RichText {
     fn cursor_at(
         &self,
-        point: iron_core::core::coords::LogicalPoint,
+        point: iron_engine_core::core::coords::LogicalPoint,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
-        use iron_core::core::cursor::CursorIcon;
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
+        use iron_engine_core::core::cursor::CursorIcon;
         if self.link_at_point(rect, point.x, point.y).is_some() {
             return Some(CursorIcon::Pointer);
         }
@@ -642,7 +644,11 @@ impl Widget for Md3RichText {
         true
     }
 
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         // New metrics or direction: nothing of the old layout can be reused.
         if self.metrics != ctx.ui_metrics {
             self.cache_valid.set(false);
@@ -1073,7 +1079,7 @@ mod tests {
     /// (the italic face, or skewed outlines when the font has none).
     #[test]
     fn italic_spans_are_drawn_italic() {
-        use iron_core::text::layout::TextLayout;
+        use iron_engine_core::text::layout::TextLayout;
         let roboto: &[u8] = include_bytes!("../../../md3-fonts/assets/roboto/Roboto-Variable.ttf");
         assert!(TextLayout::set_primary_font(std::sync::Arc::from(roboto), 0).is_ok());
         let w = Md3RichText::new(RichText::from_blocks([Block::paragraph([
@@ -1095,14 +1101,14 @@ mod tests {
             return;
         };
         assert_eq!(italic.text, "Ill");
-        let mut atlas = iron_core::text::GlyphAtlas::with_font_config(
+        let mut atlas = iron_engine_core::text::GlyphAtlas::with_font_config(
             256,
-            iron_core::text::FontSourceConfig {
+            iron_engine_core::text::FontSourceConfig {
                 system_fonts: false,
                 ..Default::default()
             },
         );
-        let mut first = |t: &iron_core::core::widget::TextDrawCommand| {
+        let mut first = |t: &iron_engine_core::core::widget::TextDrawCommand| {
             let shaped = TextLayout::shape_face(&t.text, t.size_pt, t.weight, t.effects.italic);
             shaped
                 .glyphs

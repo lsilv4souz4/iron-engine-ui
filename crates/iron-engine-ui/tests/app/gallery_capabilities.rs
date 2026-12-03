@@ -310,7 +310,7 @@ fn restoring_layout_rejects_unavailable_panels_and_keeps_live_content() -> Resul
         .apply(DockCommand::DockPanel {
             source_panel: id.clone(),
             target_group: None,
-            zone: iron_core::docking::DockZone::CenterTab,
+            zone: iron_engine_core::docking::DockZone::CenterTab,
         })
         .map_err(|e| format!("{e:?}"))?;
     let button = Md3Button::new("Live content", ButtonVariant::Filled);
@@ -323,7 +323,7 @@ fn restoring_layout_rejects_unavailable_panels_and_keeps_live_content() -> Resul
         .apply(DockCommand::DockPanel {
             source_panel: PanelId::new("detached"),
             target_group: model.find_panel_group(&id).map(|g| g.id),
-            zone: iron_core::docking::DockZone::Right,
+            zone: iron_engine_core::docking::DockZone::Right,
         })
         .map_err(|e| format!("{e:?}"))?;
     assert!(w.restore_layout(missing).is_err());

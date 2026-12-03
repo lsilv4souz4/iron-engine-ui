@@ -29,7 +29,7 @@
 //! isolated in-memory buffer, which keeps tests free of side effects on the OS.
 
 use crate::widget_kit::platform::{self, Clipboard, NativeDialogs, PlatformError, UrlOpener};
-use iron_core::locale::{fill, Locale, UiStrings};
+use iron_engine_core::locale::{fill, Locale, UiStrings};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -537,7 +537,7 @@ impl FileDialogService {
     ///
     /// ```no_run
     /// # use iron_controls::widget_kit::services::{FileDialogOptions, FileDialogService};
-    /// # use iron_core::core::{conductor::HeadlessHost, graph::Signal};
+    /// # use iron_engine_core::core::{conductor::HeadlessHost, graph::Signal};
     /// # let host = HeadlessHost::new();
     /// let chosen = Signal::new(String::new());
     /// let remote = chosen.remote(&host.handle());
@@ -653,14 +653,14 @@ impl FileDialogService {
         self.spawn_pick(options, platform::PickTarget::Folders, true, on_done)
     }
 
-    /// [`Self::pick_files_async`] as a [`Reply`](iron_runtime::conductor::Reply)
+    /// [`Self::pick_files_async`] as a [`Reply`](iron_engine_runtime::conductor::Reply)
     /// (blocking on a worker thread with `recv_timeout`, or `.await`).
     /// If the dialog never starts, the reply already carries the error.
     pub fn pick_files_reply(
         &self,
         options: FileDialogOptions,
-    ) -> iron_runtime::conductor::Reply<PickResult> {
-        let (tx, rx) = iron_runtime::conductor::Reply::channel();
+    ) -> iron_engine_runtime::conductor::Reply<PickResult> {
+        let (tx, rx) = iron_engine_runtime::conductor::Reply::channel();
         let slot = Arc::new(Mutex::new(Some(tx)));
         let done = slot.clone();
         let started = self.pick_files_async(options, move |result| {
@@ -676,12 +676,12 @@ impl FileDialogService {
         rx
     }
 
-    /// [`Self::pick_folder_async`] as a [`Reply`](iron_runtime::conductor::Reply).
+    /// [`Self::pick_folder_async`] as a [`Reply`](iron_engine_runtime::conductor::Reply).
     pub fn pick_folder_reply(
         &self,
         options: FileDialogOptions,
-    ) -> iron_runtime::conductor::Reply<FileDialogResult> {
-        let (tx, rx) = iron_runtime::conductor::Reply::channel();
+    ) -> iron_engine_runtime::conductor::Reply<FileDialogResult> {
+        let (tx, rx) = iron_engine_runtime::conductor::Reply::channel();
         let slot = Arc::new(Mutex::new(Some(tx)));
         let done = slot.clone();
         let started = self.pick_folder_async(options, move |result| {
@@ -781,7 +781,7 @@ impl FileDialogService {
             })?;
             // The dialog blocks until the user answers; it gets a
             // counted thread of its own from the conductor.
-            iron_runtime::conductor::spawn_dedicated("iron-file-dialog", move || {
+            iron_engine_runtime::conductor::spawn_dedicated("iron-file-dialog", move || {
                 let _slot = slot;
                 dialogs.pick_async(request, finish);
             })
@@ -856,7 +856,7 @@ impl FileDialogService {
             let slot = DialogSlot::claim().ok_or_else(|| {
                 ServiceError::FileDialog("another file dialog is already open".into())
             })?;
-            iron_runtime::conductor::spawn_dedicated("iron-file-dialog", move || {
+            iron_engine_runtime::conductor::spawn_dedicated("iron-file-dialog", move || {
                 // Released when the thread ends, even if `on_done` panics.
                 let _slot = slot;
                 on_done(show_native(&*dialogs, kind, &options));
@@ -1202,8 +1202,8 @@ mod tests {
 
     #[test]
     fn async_dialog_delivers_through_the_main_conductor() {
-        let mut host = iron_core::core::conductor::HeadlessHost::new();
-        let chosen = iron_core::core::graph::Signal::new(None::<PathBuf>);
+        let mut host = iron_engine_core::core::conductor::HeadlessHost::new();
+        let chosen = iron_engine_core::core::graph::Signal::new(None::<PathBuf>);
         let remote = chosen.remote(&host.handle());
         let dialog = FileDialogService::new_mocked(MockDialogResponse::Selected("a.txt".into()));
         let options = FileDialogOptions::new("Open")

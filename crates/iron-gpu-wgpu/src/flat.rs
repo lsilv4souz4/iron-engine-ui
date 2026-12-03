@@ -6,7 +6,7 @@ use super::{
     CompositionStats, GpuPrimitiveInstance, GpuProfiler, PrimitiveRenderer, RenderFrameParams,
     RenderTextParams, TextRenderer,
 };
-use iron_core::core::widget::TextDrawCommand;
+use iron_engine_core::core::widget::TextDrawCommand;
 
 /// One flat frame's inputs.
 #[derive(Debug)]
@@ -157,7 +157,7 @@ pub fn encode_flat_frame(
 
 /// What one draw list produced last frame: one (hash, physical
 /// bounds) per primitive or text run, in paint order.
-type Digest = Vec<(u64, iron_core::layout::LayoutRect)>;
+type Digest = Vec<(u64, iron_engine_core::layout::LayoutRect)>;
 
 /// Partial repaint of the flat frame.
 ///
@@ -258,7 +258,7 @@ impl FlatDamage {
 
 fn digest_primitives(
     list: &[GpuPrimitiveInstance],
-    viewport: iron_core::layout::LayoutRect,
+    viewport: iron_engine_core::layout::LayoutRect,
     scale: f32,
     out: &mut Digest,
 ) {
@@ -273,7 +273,7 @@ fn digest_primitives(
 
 fn digest_text(
     list: &[TextDrawCommand],
-    viewport: iron_core::layout::LayoutRect,
+    viewport: iron_engine_core::layout::LayoutRect,
     scale: f32,
     out: &mut Digest,
 ) {
@@ -294,7 +294,7 @@ const DIRECT_ABOVE: f32 = 0.6;
 const MAX_REGIONS: usize = 4;
 
 /// One entry as the diff matches it: its hash and the bits of its bounds.
-fn entry_key(e: &(u64, iron_core::layout::LayoutRect)) -> (u64, [u32; 4]) {
+fn entry_key(e: &(u64, iron_engine_core::layout::LayoutRect)) -> (u64, [u32; 4]) {
     let r = e.1;
     (e.0, [r.x, r.y, r.width, r.height].map(f32::to_bits))
 }
@@ -309,11 +309,14 @@ fn entry_key(e: &(u64, iron_core::layout::LayoutRect)) -> (u64, [u32; 4]) {
 /// takes the first unmatched old entry with the same key, and the matched
 /// entries off the longest increasing run of old positions are the ones
 /// whose order changed.
-fn changed_regions(old: &Digest, new: &Digest, regions: &mut Vec<iron_core::layout::LayoutRect>) {
-    let same = |a: &(u64, iron_core::layout::LayoutRect),
-                b: &(u64, iron_core::layout::LayoutRect)| {
-        entry_key(a) == entry_key(b)
-    };
+fn changed_regions(
+    old: &Digest,
+    new: &Digest,
+    regions: &mut Vec<iron_engine_core::layout::LayoutRect>,
+) {
+    let same =
+        |a: &(u64, iron_engine_core::layout::LayoutRect),
+         b: &(u64, iron_engine_core::layout::LayoutRect)| { entry_key(a) == entry_key(b) };
     let prefix = old.iter().zip(new).take_while(|(a, b)| same(a, b)).count();
     let (old, new) = (
         old.get(prefix..).unwrap_or_default(),
@@ -340,7 +343,7 @@ fn changed_regions(old: &Digest, new: &Digest, regions: &mut Vec<iron_core::layo
         unmatched.entry(entry_key(e)).or_default().push_back(i);
     }
     // Old position of each matched new entry, in new order.
-    let mut matched: Vec<(usize, iron_core::layout::LayoutRect)> = Vec::new();
+    let mut matched: Vec<(usize, iron_engine_core::layout::LayoutRect)> = Vec::new();
     for e in new {
         match unmatched.get_mut(&entry_key(e)).and_then(|q| q.pop_front()) {
             Some(i) => matched.push((i, e.1)),
@@ -359,14 +362,17 @@ fn changed_regions(old: &Digest, new: &Digest, regions: &mut Vec<iron_core::layo
     }
 }
 
-fn area(r: iron_core::layout::LayoutRect) -> f32 {
+fn area(r: iron_engine_core::layout::LayoutRect) -> f32 {
     r.width.max(0.0) * r.height.max(0.0)
 }
 
 /// Keeps at most [`MAX_REGIONS`] rectangles: `r` joins one it touches, else
 /// gets its own, else joins the one that grows least. [`settle_regions`]
 /// then merges rectangles a join made overlap, so no pixel is drawn twice.
-fn add_region(regions: &mut Vec<iron_core::layout::LayoutRect>, r: iron_core::layout::LayoutRect) {
+fn add_region(
+    regions: &mut Vec<iron_engine_core::layout::LayoutRect>,
+    r: iron_engine_core::layout::LayoutRect,
+) {
     if r.is_empty() {
         return;
     }
@@ -378,7 +384,7 @@ fn add_region(regions: &mut Vec<iron_core::layout::LayoutRect>, r: iron_core::la
         regions.push(r);
         return;
     }
-    let growth = |o: &iron_core::layout::LayoutRect| area(union_rect(*o, r)) - area(*o);
+    let growth = |o: &iron_engine_core::layout::LayoutRect| area(union_rect(*o, r)) - area(*o);
     if let Some(o) = regions
         .iter_mut()
         .min_by(|a, b| growth(a).total_cmp(&growth(b)))
@@ -388,7 +394,7 @@ fn add_region(regions: &mut Vec<iron_core::layout::LayoutRect>, r: iron_core::la
 }
 
 /// Merges overlapping rectangles until none overlap.
-fn settle_regions(regions: &mut Vec<iron_core::layout::LayoutRect>) {
+fn settle_regions(regions: &mut Vec<iron_engine_core::layout::LayoutRect>) {
     loop {
         let pair = (0..regions.len()).find_map(|i| {
             ((i + 1)..regions.len()).find_map(|j| {
@@ -407,9 +413,9 @@ fn settle_regions(regions: &mut Vec<iron_core::layout::LayoutRect>) {
 }
 
 fn union_rect(
-    a: iron_core::layout::LayoutRect,
-    b: iron_core::layout::LayoutRect,
-) -> iron_core::layout::LayoutRect {
+    a: iron_engine_core::layout::LayoutRect,
+    b: iron_engine_core::layout::LayoutRect,
+) -> iron_engine_core::layout::LayoutRect {
     if a.is_empty() {
         return b;
     }
@@ -419,7 +425,7 @@ fn union_rect(
     let (x, y) = (a.x.min(b.x), a.y.min(b.y));
     let right = (a.x + a.width).max(b.x + b.width);
     let bottom = (a.y + a.height).max(b.y + b.height);
-    iron_core::layout::LayoutRect::new(x, y, right - x, bottom - y)
+    iron_engine_core::layout::LayoutRect::new(x, y, right - x, bottom - y)
 }
 
 /// Logical bytes of a texture: its pixels times the bytes of a texel of its
@@ -458,7 +464,11 @@ fn settle_scissors(scissors: &mut Vec<[u32; 4]>) {
 }
 
 /// Whole physical pixels covering `r`, inside the target.
-fn scissor_of(r: iron_core::layout::LayoutRect, width: u32, height: u32) -> Option<[u32; 4]> {
+fn scissor_of(
+    r: iron_engine_core::layout::LayoutRect,
+    width: u32,
+    height: u32,
+) -> Option<[u32; 4]> {
     if !r.x.is_finite() || !r.y.is_finite() || !r.width.is_finite() || !r.height.is_finite() {
         return Some([0, 0, width, height]);
     }
@@ -558,7 +568,7 @@ fn damaged_frame(
             text.set_upload_diff(false);
         }
         let mut stats = encode_flat_frame(frame, primitives, text, None);
-        stats.flat_damage = iron_core::scene::FlatDamageState::NoCopySurface;
+        stats.flat_damage = iron_engine_core::scene::FlatDamageState::NoCopySurface;
         return stats;
     }
     let (width, height, scale) = (frame.width, frame.height, frame.scale_factor);
@@ -589,7 +599,7 @@ fn damaged_frame(
         damage.target = Some((texture, view));
     }
     damage.target_memory.track(frame.encoder);
-    let viewport = iron_core::layout::LayoutRect::new(0.0, 0.0, width as f32, height as f32);
+    let viewport = iron_engine_core::layout::LayoutRect::new(0.0, 0.0, width as f32, height as f32);
     let mut current: [Digest; 4] = Default::default();
     digest_primitives(frame.instances, viewport, scale, &mut current[0]);
     digest_text(frame.text, viewport, scale, &mut current[1]);
@@ -598,15 +608,15 @@ fn damaged_frame(
     damage.frames_since_full += 1;
     // Pixels no primitive covers follow the clear color; glyphs follow the
     // fonts (one loaded late leaves the same text commands).
-    let fonts = iron_core::text::layout::TextLayout::font_revision();
+    let fonts = iron_engine_core::text::layout::TextLayout::font_revision();
     let surface_key = Some((frame.clear_color, scale, fonts));
     let restyled = std::mem::replace(&mut damage.surface_key, surface_key) != surface_key;
     let mut whole_reason = if fresh {
-        Some(iron_core::scene::FlatWholeReason::NewTarget)
+        Some(iron_engine_core::scene::FlatWholeReason::NewTarget)
     } else if restyled {
-        Some(iron_core::scene::FlatWholeReason::SurfaceChanged)
+        Some(iron_engine_core::scene::FlatWholeReason::SurfaceChanged)
     } else if damage.frames_since_full >= damage.full_every {
-        Some(iron_core::scene::FlatWholeReason::Periodic)
+        Some(iron_engine_core::scene::FlatWholeReason::Periodic)
     } else {
         None
     };
@@ -658,13 +668,14 @@ fn damaged_frame(
             text,
             None,
         );
-        stats.flat_damage =
-            iron_core::scene::FlatDamageState::Whole(iron_core::scene::FlatWholeReason::Large);
+        stats.flat_damage = iron_engine_core::scene::FlatDamageState::Whole(
+            iron_engine_core::scene::FlatWholeReason::Large,
+        );
         return stats;
     }
     // After a direct frame the persistent frame is behind: draw it whole.
     if whole_reason.is_none() && damage.stale {
-        whole_reason = Some(iron_core::scene::FlatWholeReason::AfterDirect);
+        whole_reason = Some(iron_engine_core::scene::FlatWholeReason::AfterDirect);
     }
     let whole = whole_reason.is_some();
     if whole {
@@ -761,8 +772,8 @@ fn damaged_frame(
         stats.partial_repaint = !whole;
     }
     stats.flat_damage = whole_reason.map_or(
-        iron_core::scene::FlatDamageState::Partial,
-        iron_core::scene::FlatDamageState::Whole,
+        iron_engine_core::scene::FlatDamageState::Partial,
+        iron_engine_core::scene::FlatDamageState::Whole,
     );
     frame.encoder.copy_texture_to_texture(
         target_texture.as_image_copy(),
@@ -813,7 +824,7 @@ fn damaged_frame(
 #[cfg(test)]
 mod region_tests {
     use super::*;
-    use iron_core::layout::LayoutRect;
+    use iron_engine_core::layout::LayoutRect;
 
     /// Regions apart in dp that share a pixel once rounded out are
     /// merged, so the one pass that draws every region never draws a pixel

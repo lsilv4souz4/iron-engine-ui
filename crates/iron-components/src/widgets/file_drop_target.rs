@@ -15,14 +15,14 @@
 //! widgets inside (`Md3FileDropZone`).
 use crate::prelude::*;
 use iron_controls::widget_kit::expressive_support::baseline_offset;
-use iron_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
-use iron_core::core::file_drop::{ExtensionFilter, FileDropBatch, FileDropBatcher};
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::widget::tick_child;
-use iron_core::core::widget::TextDrawCommand;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::LayoutEngine;
-use iron_core::locale::UiStrings;
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
+use iron_engine_core::core::file_drop::{ExtensionFilter, FileDropBatch, FileDropBatcher};
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::widget::tick_child;
+use iron_engine_core::core::widget::TextDrawCommand;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::LayoutEngine;
+use iron_engine_core::locale::UiStrings;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -122,7 +122,8 @@ impl FileDropTarget {
         self.batcher.has_pending()
     }
     fn owns(&self, id: WidgetId) -> bool {
-        id == self.id || iron_core::core::widget::find_widget(self.child.as_ref(), id).is_some()
+        id == self.id
+            || iron_engine_core::core::widget::find_widget(self.child.as_ref(), id).is_some()
     }
     /// Reacts to a file event; `true` if something visible changed.
     fn observe(&mut self, event: &DomEvent) -> bool {
@@ -172,7 +173,11 @@ impl Widget for FileDropTarget {
     fn id(&self) -> WidgetId {
         self.id
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         self.metrics = ctx.ui_metrics;
         if let Some(reduced) = engine.reduced_motion {
             if self.reduced_motion != Some(reduced) {
@@ -294,7 +299,7 @@ impl Widget for FileDropTarget {
         }
         let style = self.metrics.type_style(TypeRole::TitleLarge);
         let text = self.text(UiStrings::of_theme(theme));
-        let width = iron_core::text::layout::TextLayout::measure(text, &style);
+        let width = iron_engine_core::text::layout::TextLayout::measure(text, &style);
         let [r, g, b, _] = theme.scheme().on_primary_container.to_linear_f32_rgba();
         out.push(TextDrawCommand::styled(
             text,

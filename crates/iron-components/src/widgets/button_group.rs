@@ -16,21 +16,21 @@
 
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
 use md3_icons::Md3IconPaths;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::expressive_support::{
     disabled_container_with, disabled_content_with, is_activation_key, key_code, shape,
@@ -172,7 +172,7 @@ type SelectionCallback = Rc<dyn Fn(&[usize])>;
 /// Enter/Space activates the focused one.
 pub struct Md3ButtonGroup {
     /// The motion policy last taken from the layout engine.
-    motion_seen: iron_core::core::animation::MotionPolicySeen,
+    motion_seen: iron_engine_core::core::animation::MotionPolicySeen,
     /// Id of the group.
     pub id: WidgetId,
     // What the group draws is private and changed through setters
@@ -643,7 +643,7 @@ impl Md3ButtonGroup {
 }
 
 impl Widget for Md3ButtonGroup {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -692,14 +692,14 @@ impl Widget for Md3ButtonGroup {
         self.retained.record(engine, start, node, ctx, &style, key)
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         let i = self.nav.focus_index;
         match self.button_rects(rect).get(i) {
-            Some(&r) => iron_core::core::widget::FocusRing::Shape {
+            Some(&r) => iron_engine_core::core::widget::FocusRing::Shape {
                 rect: r,
                 radii: self.corner_radii(i, r.height),
             },
-            None => iron_core::core::widget::FocusRing::Own,
+            None => iron_engine_core::core::widget::FocusRing::Own,
         }
     }
 
@@ -752,7 +752,7 @@ impl Widget for Md3ButtonGroup {
                 // The gap exists only next to an icon, as in `natural_widths`.
                 let icon_gap = if icon_w > 0.0 { m.icon_gap } else { 0.0 };
                 let room = (r.width - m.padding * 2.0 - icon_w - icon_gap).max(1.0);
-                iron_core::text::layout::ellipsize_weighted(l, font.size, font.weight, room)
+                iron_engine_core::text::layout::ellipsize_weighted(l, font.size, font.weight, room)
             });
             let label_w = label.as_ref().map_or(0.0, |l| styled_text_width(l, &font));
             let gap = if icon_w > 0.0 && label_w > 0.0 {
@@ -1363,7 +1363,7 @@ impl Md3SplitButton {
 }
 
 impl Widget for Md3SplitButton {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -1466,7 +1466,7 @@ impl Widget for Md3SplitButton {
             ));
             x += m.icon as f32 + m.icon_gap;
         }
-        let label = iron_core::text::layout::ellipsize_weighted(
+        let label = iron_engine_core::text::layout::ellipsize_weighted(
             &self.label,
             font.size,
             font.weight,
@@ -1514,14 +1514,14 @@ impl Widget for Md3SplitButton {
         !self.disabled
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         // The focused part is painted as its own container with `corner_radii`.
         let (leading, trailing) = self.part_rects(rect);
         let part_rect = match self.focus {
             SplitButtonPart::Leading => leading,
             SplitButtonPart::Trailing => trailing,
         };
-        iron_core::core::widget::FocusRing::Shape {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect: part_rect,
             radii: self.corner_radii(self.focus),
         }

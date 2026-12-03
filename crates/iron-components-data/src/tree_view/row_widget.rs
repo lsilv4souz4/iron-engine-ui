@@ -41,7 +41,7 @@ impl std::fmt::Debug for TreeRowWidget {
 }
 
 impl Widget for TreeRowWidget {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     /// Paints from the shared tree state (selection, chevron, spinner),
     /// which does not mark the row: paint every frame.
@@ -56,7 +56,11 @@ impl Widget for TreeRowWidget {
         false
     }
 
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         let style = self.style.clone().unwrap_or_else(|| {
             FlexDivStyle::col()
                 .with_width(CssValue::Percent(100.0))

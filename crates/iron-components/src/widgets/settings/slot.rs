@@ -6,17 +6,17 @@
 //! laid out, painted, hit-tested or read by assistive technology. Showing it
 //! again lays the same widgets out.
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, RetainedContainer};
-use iron_core::core::prop::{Bind, HostWake, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::core::prop::{Bind, HostWake, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use crate::widgets::inputs::Md3Select;
 
@@ -66,7 +66,7 @@ impl Slot {
     pub(super) fn row() -> Self {
         Self::new(
             FlexDivStyle::row()
-                .with_align_items(iron_core::layout::AlignItems::Center)
+                .with_align_items(iron_engine_core::layout::AlignItems::Center)
                 .with_gap(8.0),
         )
     }
@@ -155,7 +155,7 @@ impl Slot {
 }
 
 impl Widget for Slot {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -246,7 +246,7 @@ impl Widget for Slot {
         let mut active = false;
         if self.visible {
             for child in &mut self.children {
-                active |= iron_core::core::widget::tick_child(child.as_mut(), dt);
+                active |= iron_engine_core::core::widget::tick_child(child.as_mut(), dt);
             }
         }
         if !active {

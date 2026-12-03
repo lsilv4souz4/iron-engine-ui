@@ -44,7 +44,7 @@ impl Md3DocumentEditor {
             let rest = text.get(pos.offset..).unwrap_or("");
             // The step runs over grapheme clusters, so it lands on a
             // boundary of the text, never inside a cluster.
-            let mut it = iron_core::text::grapheme_clusters(rest)
+            let mut it = iron_engine_core::text::grapheme_clusters(rest)
                 .into_iter()
                 .peekable();
             let mut n = 0;
@@ -73,7 +73,7 @@ impl Md3DocumentEditor {
             let head = text.get(..pos.offset).unwrap_or("");
             // Same as the forward step, read backwards over clusters.
             let mut end = head.len();
-            let mut clusters = iron_core::text::grapheme_clusters(head)
+            let mut clusters = iron_engine_core::text::grapheme_clusters(head)
                 .into_iter()
                 .rev()
                 .peekable();
@@ -295,7 +295,7 @@ fn next_grapheme_len(block: &Block, offset: usize) -> usize {
     loop {
         let hi = offset.saturating_add(want).min(len);
         let window = text_window(block, offset, hi);
-        let clusters = iron_core::text::grapheme_clusters(&window);
+        let clusters = iron_engine_core::text::grapheme_clusters(&window);
         if clusters.len() >= 2 || hi == len {
             return clusters.first().map_or(1, |g| g.len());
         }
@@ -310,7 +310,7 @@ fn prev_grapheme_len(block: &Block, offset: usize) -> usize {
     loop {
         let lo = offset.saturating_sub(want);
         let window = text_window(block, lo, offset);
-        let clusters = iron_core::text::grapheme_clusters(&window);
+        let clusters = iron_engine_core::text::grapheme_clusters(&window);
         if clusters.len() >= 2 || lo == 0 {
             return clusters.last().map_or(1, |g| g.len());
         }

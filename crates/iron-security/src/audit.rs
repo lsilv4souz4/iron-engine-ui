@@ -2,7 +2,7 @@
 //! (a key, an origin, a tool name), never typed values or page content.
 //! Thread-safe (`Arc<Mutex>`), so the MCP server can share it.
 
-use iron_core::core::telemetry::{Area, Severity, TelemetryRecorder};
+use iron_engine_core::core::telemetry::{Area, Severity, TelemetryRecorder};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -82,7 +82,7 @@ pub struct AuditEntry {
     pub seq: u64,
     /// Monotonic time since the process started.
     pub at: Duration,
-    /// Wall-clock time since the Unix epoch (`iron_core::time::unix_time`).
+    /// Wall-clock time since the Unix epoch (`iron_engine_core::time::unix_time`).
     pub wall: Duration,
     /// What happened.
     pub kind: AuditKind,
@@ -180,7 +180,7 @@ impl AuditLog {
             .take(SUBJECT_MAX)
             .collect();
         let at = super::clock::SecurityClock::now(&super::clock::MonotonicClock);
-        let wall = iron_core::time::unix_time();
+        let wall = iron_engine_core::time::unix_time();
         let telemetry = {
             let mut inner = self.lock();
             if !inner.enabled {
@@ -249,7 +249,7 @@ impl AuditLog {
                 e.seq,
                 e.at.as_millis(),
                 e.kind.code(),
-                iron_runtime::common::json::quote(&e.subject),
+                iron_engine_runtime::common::json::quote(&e.subject),
                 e.wall.as_millis(),
                 dropped
             ));

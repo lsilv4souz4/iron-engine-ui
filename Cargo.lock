@@ -1539,24 +1539,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "iron"
-version = "0.1.0"
-dependencies = [
- "md3-icons",
- "serde_json",
-]
-
-[[package]]
 name = "iron-components"
 version = "0.1.0"
 dependencies = [
  "iron-components-data",
  "iron-components-document",
  "iron-controls",
- "iron-core",
+ "iron-engine-core",
+ "iron-engine-runtime",
  "iron-platform",
  "iron-platform-detect",
- "iron-runtime",
  "iron-security",
  "iron-text",
  "iron-wasm-test",
@@ -1570,10 +1562,10 @@ name = "iron-components-data"
 version = "0.1.0"
 dependencies = [
  "iron-controls",
- "iron-core",
+ "iron-engine-core",
+ "iron-engine-runtime",
  "iron-platform",
  "iron-platform-detect",
- "iron-runtime",
  "iron-wasm-test",
  "md3-design",
  "md3-icons",
@@ -1585,8 +1577,8 @@ name = "iron-components-document"
 version = "0.1.0"
 dependencies = [
  "iron-controls",
- "iron-core",
- "iron-runtime",
+ "iron-engine-core",
+ "iron-engine-runtime",
  "iron-text",
  "iron-wasm-test",
  "md3-design",
@@ -1599,10 +1591,10 @@ dependencies = [
 name = "iron-controls"
 version = "0.1.0"
 dependencies = [
- "iron-core",
+ "iron-engine-core",
+ "iron-engine-runtime",
  "iron-platform",
  "iron-platform-detect",
- "iron-runtime",
  "iron-wasm-test",
  "md3-design",
  "md3-icons",
@@ -1611,13 +1603,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "iron-core"
+name = "iron-dev"
+version = "0.1.0"
+
+[[package]]
+name = "iron-engine-cli"
+version = "0.1.0"
+dependencies = [
+ "md3-icons",
+ "serde_json",
+]
+
+[[package]]
+name = "iron-engine-core"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
  "fontdb",
+ "iron-engine-runtime",
  "iron-layout",
- "iron-runtime",
  "iron-semantics",
  "iron-wasm-test",
  "md3-design",
@@ -1634,8 +1638,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "iron-dev"
+name = "iron-engine-runtime"
 version = "0.1.0"
+dependencies = [
+ "iron-wasm-test",
+ "wasm-bindgen-test",
+]
 
 [[package]]
 name = "iron-engine-ui"
@@ -1645,13 +1653,13 @@ dependencies = [
  "fontdb",
  "insta",
  "iron-components",
- "iron-core",
+ "iron-engine-core",
+ "iron-engine-runtime",
  "iron-gpu-wgpu",
  "iron-host-winit",
  "iron-mcp",
  "iron-platform",
  "iron-platform-detect",
- "iron-runtime",
  "iron-scene3d",
  "iron-video",
  "iron-wasm-test",
@@ -1669,28 +1677,28 @@ dependencies = [
 name = "iron-export"
 version = "0.1.0"
 dependencies = [
- "iron-core",
- "iron-runtime",
+ "iron-engine-core",
+ "iron-engine-runtime",
 ]
 
 [[package]]
 name = "iron-ffi"
 version = "0.1.0"
 dependencies = [
+ "iron-engine-runtime",
  "iron-engine-ui",
- "iron-runtime",
 ]
 
 [[package]]
 name = "iron-gallery"
 version = "0.1.0"
 dependencies = [
- "iron-core",
+ "iron-engine-core",
+ "iron-engine-runtime",
  "iron-engine-ui",
  "iron-gpu-wgpu",
  "iron-host-web",
  "iron-router",
- "iron-runtime",
  "iron-scene3d",
  "js-sys",
  "md3-icons",
@@ -1713,11 +1721,11 @@ name = "iron-gpu-wgpu"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "iron-core",
+ "iron-engine-core",
+ "iron-engine-runtime",
  "iron-gpu-cache",
  "iron-platform",
  "iron-platform-detect",
- "iron-runtime",
  "iron-wasm-test",
  "md3-design",
  "md3-icons",
@@ -1736,11 +1744,11 @@ dependencies = [
 name = "iron-host-web"
 version = "0.1.0"
 dependencies = [
- "iron-core",
+ "iron-engine-core",
+ "iron-engine-runtime",
  "iron-engine-ui",
  "iron-host-winit",
  "iron-platform-web",
- "iron-runtime",
  "iron-wasm-test",
  "js-sys",
  "wasm-bindgen",
@@ -1756,13 +1764,13 @@ dependencies = [
  "accesskit",
  "accesskit_winit",
  "iron-components",
- "iron-core",
+ "iron-engine-core",
+ "iron-engine-runtime",
  "iron-gpu-cache",
  "iron-gpu-wgpu",
  "iron-platform",
  "iron-platform-android",
  "iron-platform-detect",
- "iron-runtime",
  "iron-video",
  "iron-wasm-test",
  "md3-design",
@@ -1799,11 +1807,11 @@ name = "iron-mcp"
 version = "0.1.0"
 dependencies = [
  "iron-components",
- "iron-core",
+ "iron-engine-core",
+ "iron-engine-runtime",
  "iron-host-winit",
  "iron-platform",
  "iron-platform-detect",
- "iron-runtime",
  "iron-wasm-test",
  "js-sys",
  "md3-design",
@@ -1862,8 +1870,8 @@ dependencies = [
 name = "iron-platform-linux"
 version = "0.1.0"
 dependencies = [
+ "iron-engine-runtime",
  "iron-platform",
- "iron-runtime",
  "zbus",
 ]
 
@@ -1883,16 +1891,16 @@ dependencies = [
 name = "iron-platform-unix"
 version = "0.1.0"
 dependencies = [
+ "iron-engine-runtime",
  "iron-platform",
- "iron-runtime",
 ]
 
 [[package]]
 name = "iron-platform-web"
 version = "0.1.0"
 dependencies = [
+ "iron-engine-runtime",
  "iron-platform",
- "iron-runtime",
  "iron-semantics",
  "iron-wasm-test",
  "js-sys",
@@ -1905,8 +1913,8 @@ dependencies = [
 name = "iron-platform-windows"
 version = "0.1.0"
 dependencies = [
+ "iron-engine-runtime",
  "iron-platform",
- "iron-runtime",
  "windows",
  "windows-sys 0.61.2",
 ]
@@ -1915,10 +1923,10 @@ dependencies = [
 name = "iron-router"
 version = "0.1.0"
 dependencies = [
+ "iron-engine-runtime",
  "iron-engine-ui",
  "iron-platform",
  "iron-platform-web",
- "iron-runtime",
  "iron-wasm-test",
  "js-sys",
  "proptest",
@@ -1928,21 +1936,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "iron-runtime"
-version = "0.1.0"
-dependencies = [
- "iron-wasm-test",
- "wasm-bindgen-test",
-]
-
-[[package]]
 name = "iron-scene3d"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "iron-core",
+ "iron-engine-core",
+ "iron-engine-runtime",
  "iron-gpu-wgpu",
- "iron-runtime",
  "iron-wasm-test",
  "wasm-bindgen-test",
  "wgpu",
@@ -1952,9 +1952,9 @@ dependencies = [
 name = "iron-security"
 version = "0.1.0"
 dependencies = [
- "iron-core",
+ "iron-engine-core",
+ "iron-engine-runtime",
  "iron-platform",
- "iron-runtime",
  "iron-wasm-test",
  "iron-webview-core",
  "wasm-bindgen-test",
@@ -1974,7 +1974,7 @@ dependencies = [
 name = "iron-text"
 version = "0.1.0"
 dependencies = [
- "iron-core",
+ "iron-engine-core",
  "iron-wasm-test",
  "md3-design",
  "wasm-bindgen-test",
@@ -1985,8 +1985,8 @@ name = "iron-video"
 version = "0.1.0"
 dependencies = [
  "ash",
+ "iron-engine-runtime",
  "iron-gpu-wgpu",
- "iron-runtime",
  "ndk",
  "wgpu",
 ]
@@ -2016,7 +2016,7 @@ name = "iron-webview"
 version = "0.1.0"
 dependencies = [
  "iron-components",
- "iron-core",
+ "iron-engine-core",
  "iron-security",
  "iron-wasm-test",
  "iron-webview-core",
@@ -2042,7 +2042,7 @@ version = "0.1.0"
 dependencies = [
  "gdk4-x11",
  "gtk4",
- "iron-runtime",
+ "iron-engine-runtime",
  "iron-webview-core",
  "webkit6",
  "x11rb",
@@ -2075,7 +2075,7 @@ dependencies = [
 name = "iron-webview-windows"
 version = "0.1.0"
 dependencies = [
- "iron-runtime",
+ "iron-engine-runtime",
  "iron-webview-core",
  "webview2-com",
  "windows",
@@ -2293,8 +2293,8 @@ checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 name = "md3-charts"
 version = "0.1.0"
 dependencies = [
- "iron-core",
- "iron-runtime",
+ "iron-engine-core",
+ "iron-engine-runtime",
  "iron-wasm-test",
  "md3-design",
  "wasm-bindgen-test",
@@ -2304,7 +2304,7 @@ dependencies = [
 name = "md3-design"
 version = "0.1.0"
 dependencies = [
- "iron-runtime",
+ "iron-engine-runtime",
  "iron-wasm-test",
  "md3-icons",
  "proptest",

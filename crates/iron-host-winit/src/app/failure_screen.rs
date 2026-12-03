@@ -16,8 +16,10 @@
 
 use super::*;
 use crate::platform::NativeWindowQueries;
-use iron_core::scene::canvas::{Canvas2D, CanvasColor, CanvasFont, CanvasText, TextBaseline};
-use iron_core::text::atlas::GlyphAtlas;
+use iron_engine_core::scene::canvas::{
+    Canvas2D, CanvasColor, CanvasFont, CanvasText, TextBaseline,
+};
+use iron_engine_core::text::atlas::GlyphAtlas;
 
 /// Side margin and the widest the text column gets, in dp.
 const MARGIN: f32 = 24.0;
@@ -41,7 +43,7 @@ pub(crate) struct FailureTexts<'a> {
 }
 
 impl FailureTexts<'static> {
-    pub(crate) fn of(strings: &'static iron_core::locale::UiStrings) -> Self {
+    pub(crate) fn of(strings: &'static iron_engine_core::locale::UiStrings) -> Self {
         Self {
             title: strings.gpu_failure_title,
             body: strings.gpu_failure_body,
@@ -375,7 +377,7 @@ impl WinitApp {
             snapshot.generation, snapshot.attempts, snapshot.last_fault
         );
         self.telemetry_issue(
-            iron_core::core::telemetry::Severity::Critical,
+            iron_engine_core::core::telemetry::Severity::Critical,
             "gpu_failure_screen",
             &detail,
         );
@@ -409,7 +411,9 @@ impl WinitApp {
         let key = self.failure_key();
         let (width, height) = (self.width.max(1), self.height.max(1));
         let scale = self.scale_factor;
-        let texts = FailureTexts::of(iron_core::locale::UiStrings::of_theme(&self.theme_manager));
+        let texts = FailureTexts::of(iron_engine_core::locale::UiStrings::of_theme(
+            &self.theme_manager,
+        ));
         let colors = FailureColors::of(&self.theme_manager);
         let text = self
             .failure_screen
@@ -577,12 +581,12 @@ mod tests {
 
     fn check(width: u32, height: u32, scale: f32) {
         for locale in [
-            iron_core::locale::Locale::PtBr,
-            iron_core::locale::Locale::EnUs,
-            iron_core::locale::Locale::DeDe,
-            iron_core::locale::Locale::JaJp,
+            iron_engine_core::locale::Locale::PtBr,
+            iron_engine_core::locale::Locale::EnUs,
+            iron_engine_core::locale::Locale::DeDe,
+            iron_engine_core::locale::Locale::JaJp,
         ] {
-            let texts = FailureTexts::of(iron_core::locale::UiStrings::of(locale));
+            let texts = FailureTexts::of(iron_engine_core::locale::UiStrings::of(locale));
             let layout = layout_failure_screen(width, height, scale, texts, &mut measure);
             assert!((layout.width - width as f32 / scale).abs() < 1e-3);
             assert!(!layout.title.is_empty() && !layout.body.is_empty());
@@ -619,8 +623,8 @@ mod tests {
     fn a_phone_window_wraps_the_texts_inside_it() {
         // 360 x 640 dp at 3x.
         check(1080, 1920, 3.0);
-        let texts = FailureTexts::of(iron_core::locale::UiStrings::of(
-            iron_core::locale::Locale::PtBr,
+        let texts = FailureTexts::of(iron_engine_core::locale::UiStrings::of(
+            iron_engine_core::locale::Locale::PtBr,
         ));
         let layout = layout_failure_screen(1080, 1920, 3.0, texts, &mut measure);
         assert!(layout.title.len() >= 2, "the title wraps at 360 dp");
@@ -631,8 +635,8 @@ mod tests {
     fn a_4k_window_keeps_a_readable_column() {
         // 2560 x 1440 dp at 1.5x.
         check(3840, 2160, 1.5);
-        let texts = FailureTexts::of(iron_core::locale::UiStrings::of(
-            iron_core::locale::Locale::EnUs,
+        let texts = FailureTexts::of(iron_engine_core::locale::UiStrings::of(
+            iron_engine_core::locale::Locale::EnUs,
         ));
         let layout = layout_failure_screen(3840, 2160, 1.5, texts, &mut measure);
         for line in layout.title.iter().chain(&layout.body) {

@@ -12,11 +12,11 @@ const ROW_HOVER_OPACITY: f32 = 0.08;
 const RANGE_CELL_OPACITY: f32 = 0.12;
 
 impl Widget for Md3DataGrid {
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Own
+    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Own
     }
 
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -46,13 +46,17 @@ impl Widget for Md3DataGrid {
         true
     }
     fn set_wakeup_notifier(&mut self, wakeup: std::sync::Arc<dyn Fn() + Send + Sync>) {
-        iron_core::core::prop::Bind::wake(self.list_changes.as_ref(), &wakeup);
-        iron_core::core::prop::Bind::wake(self.label_bind.as_ref(), &wakeup);
+        iron_engine_core::core::prop::Bind::wake(self.list_changes.as_ref(), &wakeup);
+        iron_engine_core::core::prop::Bind::wake(self.label_bind.as_ref(), &wakeup);
         for child in self.children_mut() {
             child.set_wakeup_notifier(wakeup.clone());
         }
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         self.sync_list_changes();
         if self.footer_widget_stale {
             self.refresh_footer();
@@ -68,7 +72,7 @@ impl Widget for Md3DataGrid {
         }
         // Responsive cards: the window size class picks the view. It
         // also sets the touch floor of the row height, so it comes first.
-        let compact = ctx.size_class() == iron_core::css::WindowSizeClass::Compact;
+        let compact = ctx.size_class() == iron_engine_core::css::WindowSizeClass::Compact;
         let touch_changed = compact != self.compact;
         if touch_changed {
             self.compact = compact;
@@ -100,7 +104,7 @@ impl Widget for Md3DataGrid {
         // The grid computes its column rectangles left to right
         // (`compute_col_rects`) for hit tests, focus, editing and
         // accessibility, so its rows must not be mirrored by the engine.
-        style.layout_direction = iron_core::layout::Direction::Ltr;
+        style.layout_direction = iron_engine_core::layout::Direction::Ltr;
         let key = RetainedContainer::children_key(&self.content);
         if self.retained.clean(&self.content) {
             if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
@@ -108,7 +112,7 @@ impl Widget for Md3DataGrid {
             }
         }
         let start = engine.slot_cursor();
-        let children: Vec<iron_core::layout::NodeId> = self
+        let children: Vec<iron_engine_core::layout::NodeId> = self
             .content
             .iter_mut()
             .map(|c| c.layout(engine, ctx))
@@ -220,7 +224,7 @@ impl Widget for Md3DataGrid {
         if let Some(label) = self
             .label_bind
             .as_ref()
-            .and_then(iron_core::core::prop::Bind::take)
+            .and_then(iron_engine_core::core::prop::Bind::take)
         {
             self.label = label;
         }
@@ -229,7 +233,7 @@ impl Widget for Md3DataGrid {
             active |= a.tick(dt);
         }
         for child in &mut self.content {
-            active |= iron_core::core::widget::tick_child(child.as_mut(), dt);
+            active |= iron_engine_core::core::widget::tick_child(child.as_mut(), dt);
         }
         if !self.commands.borrow().is_empty() {
             self.drain_commands();
@@ -657,7 +661,7 @@ impl Widget for Md3DataGrid {
         }
         // Focus-visible.
         if !self.focused
-            || !iron_core::core::interaction::focus_visible()
+            || !iron_engine_core::core::interaction::focus_visible()
             || self.body_state != BodyState::Rows && self.focus_row > 0
         {
             return;
@@ -868,15 +872,15 @@ impl Widget for Md3DataGrid {
         }
         let in_editor = self.editing.is_some()
             && self.content.last().is_some_and(|h| {
-                iron_core::core::widget::find_widget(h.as_ref(), target).is_some()
+                iron_engine_core::core::widget::find_widget(h.as_ref(), target).is_some()
             });
         if in_editor && matches!(event.kind, DomEventKind::KeyDown { .. }) {
             return self.edit_key(event);
         }
         let in_paginator = self.paginator_index().is_some_and(|i| {
-            self.content
-                .get(i)
-                .is_some_and(|p| iron_core::core::widget::find_widget(p.as_ref(), target).is_some())
+            self.content.get(i).is_some_and(|p| {
+                iron_engine_core::core::widget::find_widget(p.as_ref(), target).is_some()
+            })
         });
         let pointer = matches!(
             event.kind,

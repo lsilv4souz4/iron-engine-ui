@@ -1,4 +1,4 @@
-//! Feeds the unified observer ([`iron_runtime::observe::global`]): frames, user
+//! Feeds the unified observer ([`iron_engine_runtime::observe::global`]): frames, user
 //! actions, conductor queues, GPU time, process CPU and guardian failures.
 //!
 //! Every entry point returns at once while the observer is off, so a host
@@ -6,7 +6,7 @@
 
 use std::cell::Cell;
 
-use iron_runtime::observe::{
+use iron_engine_runtime::observe::{
     global, ActionRecord, Area, FrameRecord, Issue, QueueSample, Severity,
 };
 
@@ -74,16 +74,18 @@ impl WinitApp {
         if !global().is_enabled() {
             return;
         }
-        self.observe
-            .action
-            .set(Some((kind, received_ms, iron_runtime::observe::now_ms())));
+        self.observe.action.set(Some((
+            kind,
+            received_ms,
+            iron_engine_runtime::observe::now_ms(),
+        )));
     }
 
     pub(super) fn observe_frame_begin(&self) {
         if global().is_enabled() {
             self.observe
                 .frame_start
-                .set(Some(iron_runtime::observe::now_ms()));
+                .set(Some(iron_engine_runtime::observe::now_ms()));
         }
     }
 
@@ -106,7 +108,7 @@ impl WinitApp {
             self.observe.frame_start.set(None);
             return;
         }
-        let now = iron_runtime::observe::now_ms();
+        let now = iron_engine_runtime::observe::now_ms();
         if let Some(start) = self.observe.frame_start.take() {
             observer.frame(FrameRecord {
                 start_ms: start,
@@ -142,7 +144,7 @@ impl WinitApp {
         if !observer.is_enabled() {
             return;
         }
-        let now = iron_runtime::observe::now_ms();
+        let now = iron_engine_runtime::observe::now_ms();
         observer.drain(
             now,
             u32::try_from(ran).unwrap_or(u32::MAX),
@@ -155,12 +157,12 @@ impl WinitApp {
     }
 
     /// GPU time of the frames whose timestamps completed.
-    pub(super) fn observe_gpu(&self, samples: &[iron_core::scene::stats::GpuTimingSample]) {
+    pub(super) fn observe_gpu(&self, samples: &[iron_engine_core::scene::stats::GpuTimingSample]) {
         let observer = global();
         if !observer.is_enabled() {
             return;
         }
-        let now = iron_runtime::observe::now_ms();
+        let now = iron_engine_runtime::observe::now_ms();
         let snapshot = self.gpu_memory.snapshot();
         let os = self.gpu_governor.stats().os_budget;
         let budget = os.local_limit_bytes;
@@ -184,7 +186,7 @@ impl WinitApp {
                     .copied()
                     .unwrap_or(0)
             };
-            observer.sample_gpu_memory_parts(iron_runtime::observe::GpuMemoryParts {
+            observer.sample_gpu_memory_parts(iron_engine_runtime::observe::GpuMemoryParts {
                 app_textures: kind(K::ImageTexture),
                 // The persistent frame of partial repaint too.
                 offscreen_targets: kind(K::MaterialTexture) + kind(K::FrameTexture),
@@ -202,7 +204,7 @@ impl WinitApp {
         let process = &crate::platform::shared().process;
         let cpu = process.cpu_time().map(|d| d.as_secs_f64() * 1000.0);
         observer.sample_process(now, cpu, process.resident_bytes(), None);
-        let stats = iron_runtime::conductor::executor_stats();
+        let stats = iron_engine_runtime::conductor::executor_stats();
         for (name, s) in [("io", stats.io), ("compute", stats.compute)] {
             observer.queue(QueueSample {
                 name,
@@ -228,9 +230,9 @@ impl WinitApp {
         if self.observe.guardian_hooked.replace(true) {
             return;
         }
-        iron_runtime::guardian::on_failure(|failure| {
+        iron_engine_runtime::guardian::on_failure(|failure| {
             global().issue(Issue {
-                at_ms: iron_runtime::observe::now_ms(),
+                at_ms: iron_engine_runtime::observe::now_ms(),
                 severity: Severity::Error,
                 area: Area::Failure,
                 code: "component_failure",
@@ -243,8 +245,8 @@ impl WinitApp {
 /// The host's monotonic clock for the observer, so every target (wasm32
 /// included) stamps events on the same time base as the frames.
 pub(super) fn clock_ms() -> f64 {
-    static BASE: std::sync::OnceLock<iron_core::time::Instant> = std::sync::OnceLock::new();
-    BASE.get_or_init(iron_core::time::Instant::now)
+    static BASE: std::sync::OnceLock<iron_engine_core::time::Instant> = std::sync::OnceLock::new();
+    BASE.get_or_init(iron_engine_core::time::Instant::now)
         .elapsed()
         .as_secs_f64()
         * 1000.0
@@ -255,14 +257,14 @@ pub(super) fn clock_ms() -> f64 {
 pub(crate) struct HudSlot {
     widget: Box<dyn Widget>,
     handle: iron_components::widgets::ObserveHudHandle,
-    engine: iron_core::layout::LayoutEngine,
+    engine: iron_engine_core::layout::LayoutEngine,
     /// The host turned the observer on for the panel (and turns it off again).
     enabled_by_hud: bool,
-    instances: Vec<iron_core::scene::instance::GpuPrimitiveInstance>,
+    instances: Vec<iron_engine_core::scene::instance::GpuPrimitiveInstance>,
     text: Vec<TextDrawCommand>,
-    overlay_instances: Vec<iron_core::scene::instance::GpuPrimitiveInstance>,
+    overlay_instances: Vec<iron_engine_core::scene::instance::GpuPrimitiveInstance>,
     overlay_text: Vec<TextDrawCommand>,
-    hits: Vec<iron_core::core::interaction::WidgetHitBox>,
+    hits: Vec<iron_engine_core::core::interaction::WidgetHitBox>,
     boxes: HashMap<WidgetId, LayoutRect>,
 }
 
@@ -291,7 +293,7 @@ impl WinitApp {
             HudSlot {
                 widget: Box::new(hud),
                 handle,
-                engine: iron_core::layout::LayoutEngine::new(),
+                engine: iron_engine_core::layout::LayoutEngine::new(),
                 enabled_by_hud: false,
                 instances: Vec::new(),
                 text: Vec::new(),
@@ -339,7 +341,7 @@ impl WinitApp {
     pub(super) fn tick_observe_hud(&mut self, dt: f32) -> bool {
         match &mut self.observe_hud {
             Some(slot) if slot.handle.is_open() => {
-                iron_core::core::widget::tick_child(slot.widget.as_mut(), dt)
+                iron_engine_core::core::widget::tick_child(slot.widget.as_mut(), dt)
             }
             _ => false,
         }
@@ -355,7 +357,7 @@ impl WinitApp {
             return;
         }
         let ctx = CssContext::new(width, height).with_scale_factor(self.scale_factor);
-        let mut output = iron_core::core::widget::RenderOutput {
+        let mut output = iron_engine_core::core::widget::RenderOutput {
             ordered_effects_only: false,
             scene: None,
             overlay_scene: None,

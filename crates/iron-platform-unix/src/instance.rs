@@ -225,7 +225,7 @@ impl InstanceChannel for UnixSocketInstanceChannel {
         let thread = {
             let stop = stop.clone();
             // A counted thread of the conductor.
-            iron_runtime::conductor::spawn_dedicated("iron-instance-socket", move || {
+            iron_engine_runtime::conductor::spawn_dedicated("iron-instance-socket", move || {
                 for stream in listener.incoming() {
                     if stop.load(Ordering::Acquire) {
                         break;

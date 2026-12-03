@@ -151,7 +151,7 @@ impl Md3DataGrid {
     /// keys, depth-first groups with the aggregations, flattened view
     /// like the tree one; and the footer totals.
     pub(super) fn apply_grouping(&mut self) {
-        let start = iron_core::time::Instant::now();
+        let start = iron_engine_core::time::Instant::now();
         {
             let mut data = self.data.borrow_mut();
             if self.group_by.is_empty() {
@@ -201,7 +201,7 @@ impl Md3DataGrid {
             self.set_group_by(&ids);
             return;
         }
-        let start = iron_core::time::Instant::now();
+        let start = iron_engine_core::time::Instant::now();
         self.group_by = prepared.group_dcs;
         self.expanded_groups.clear();
         {

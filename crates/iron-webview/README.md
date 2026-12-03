@@ -2,7 +2,7 @@
 
 Optional web view for Iron Engine UI apps: a page in its own OS window, or `Md3WebView` embedded in the widget tree. It picks the backend crate of the target (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux, an `<iframe>` on the web). The facade enables it with the `iron-engine-ui` feature `webview`.
 
-**Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-webview-core` (shared web view contracts), `iron-security` (the policy of a security profile, optional: feature `security`), `iron-core` (widget tree and layout), `iron-components` (fallback text widget), `iron-webview-windows` (WebView2 backend, on Windows), `iron-webview-web` (iframe backend, on wasm32), `iron-webview-linux` (WebKitGTK backend, on Linux), `iron-webview-macos` (WKWebView backend, on macOS).
+**Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-webview-core` (shared web view contracts), `iron-security` (the policy of a security profile, optional: feature `security`), `iron-engine-core` (widget tree and layout), `iron-components` (fallback text widget), `iron-webview-windows` (WebView2 backend, on Windows), `iron-webview-web` (iframe backend, on wasm32), `iron-webview-linux` (WebKitGTK backend, on Linux), `iron-webview-macos` (WKWebView backend, on macOS).
 
 ## Platforms
 

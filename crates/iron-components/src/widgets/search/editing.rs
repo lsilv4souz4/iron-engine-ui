@@ -1,7 +1,7 @@
 //! Text editing, caret and ticks of `Md3SearchBar`.
 
 use super::*;
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::keyboard::vk;
 
 impl Md3SearchBar {
     /// The caret blinks: focus in the open field (outside the list).
@@ -21,7 +21,7 @@ impl Md3SearchBar {
     /// What the bar shows beyond its layout, to mark a repaint when
     /// an event changed it (a hover, a press, a key; some answer `Ignored`).
     pub(super) fn paint_key(&self) -> u64 {
-        iron_core::layout::layout_key(&(
+        iron_engine_core::layout::layout_key(&(
             self.query(),
             self.edit.cursor(),
             self.edit.anchor(),

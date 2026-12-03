@@ -1,20 +1,20 @@
 # Fuzzing (cargo-fuzz)
 
 libFuzzer targets for the in-house decoders and the SVG parser of
-`iron-core`. This directory is a standalone package with its own
+`iron-engine-core`. This directory is a standalone package with its own
 `[workspace]`, so the repository's `cargo build` / `cargo test` never touch
 it, and `libfuzzer-sys` is never a dependency of product code.
 
 | Target        | Entry point                                  |
 |---------------|----------------------------------------------|
-| `jpeg_decode` | `iron_core::image::decode_jpeg`              |
-| `webp_decode` | `iron_core::image::decode_webp` (+ header probe) |
-| `svg_parse`   | `iron_core::svg::parse_svg_bytes` + `to_scene` |
+| `jpeg_decode` | `iron_engine_core::image::decode_jpeg`              |
+| `webp_decode` | `iron_engine_core::image::decode_webp` (+ header probe) |
+| `svg_parse`   | `iron_engine_core::svg::parse_svg_bytes` + `to_scene` |
 | `layout_tree` | `iron_layout::LayoutTree`: a generated tree and changes to it; incremental layout must equal a layout from scratch |
-| `png_decode` | `iron_core::image::decode_png` |
-| `zlib_inflate` | `iron_core::archive::zlib_decompress` |
-| `zip_entries` | `iron_core::archive::stored_entries_with` |
-| `font_load` | `iron_core::text::atlas::GlyphAtlas` with an embedded font |
+| `png_decode` | `iron_engine_core::image::decode_png` |
+| `zlib_inflate` | `iron_engine_core::archive::zlib_decompress` |
+| `zip_entries` | `iron_engine_core::archive::stored_entries_with` |
+| `font_load` | `iron_engine_core::text::atlas::GlyphAtlas` with an embedded font |
 | `html_import` | `iron_text::RichText::from_html` + `to_html` |
 | `markdown` | `iron_text::RichText::from_markdown`, `markdown_to_html`, `commonmark_to_html` |
 | `json_parse` | `iron_engine_ui::declarative::json::Json::parse` |
@@ -67,15 +67,15 @@ A good starting corpus is the conformance fixtures:
 
 ```sh
 mkdir -p corpus/webp_decode corpus/jpeg_decode
-cp ../crates/iron-core/tests/data/webp/*.webp corpus/webp_decode/
-cp ../crates/iron-core/tests/data/jpeg/*.jpg  corpus/jpeg_decode/
+cp ../crates/iron-engine-core/tests/data/webp/*.webp corpus/webp_decode/
+cp ../crates/iron-engine-core/tests/data/jpeg/*.jpg  corpus/jpeg_decode/
 ```
 
 Crashes land in `artifacts/<target>/`; replay one with
 `cargo +nightly fuzz run <target> artifacts/<target>/<file>`, then add the
 input as a regression test next to the decoder.
 
-On stable Rust, `crates/iron-core/tests/image_fuzz.rs` runs a deterministic
+On stable Rust, `crates/iron-engine-core/tests/image_fuzz.rs` runs a deterministic
 mutation fuzzer over the same decoders (thousands of cases in every
 `cargo test`, many more with
-`cargo test -p iron-core --features image-png --release --test image_fuzz -- --ignored`).
+`cargo test -p iron-engine-core --features image-png --release --test image_fuzz -- --ignored`).

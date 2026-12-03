@@ -11,18 +11,18 @@ pub trait SecurityClock: std::fmt::Debug {
     fn now(&self) -> Duration;
 }
 
-/// Portable monotonic clock (`iron_core::time::Instant`, also on wasm32).
+/// Portable monotonic clock (`iron_engine_core::time::Instant`, also on wasm32).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MonotonicClock;
 
-fn origin() -> iron_core::time::Instant {
-    static ORIGIN: OnceLock<iron_core::time::Instant> = OnceLock::new();
-    *ORIGIN.get_or_init(iron_core::time::Instant::now)
+fn origin() -> iron_engine_core::time::Instant {
+    static ORIGIN: OnceLock<iron_engine_core::time::Instant> = OnceLock::new();
+    *ORIGIN.get_or_init(iron_engine_core::time::Instant::now)
 }
 
 impl SecurityClock for MonotonicClock {
     fn now(&self) -> Duration {
-        iron_core::time::Instant::now().duration_since(origin())
+        iron_engine_core::time::Instant::now().duration_since(origin())
     }
 }
 

@@ -25,7 +25,7 @@
 //! contain `cfg(target_os)`; a test (`tests/portable_boundary.rs`) guarantees this.
 //! Most methods return `Result` and block until the system answers, such as
 //! dialogs, storage and reading the preferences (on Linux that goes through
-//! D-Bus and `gsettings`). Call them from `iron-runtime` conductor workers
+//! D-Bus and `gsettings`). Call them from `iron-engine-runtime` conductor workers
 //! (`spawn_blocking`) when they may take long. Methods that return `bool` or
 //! `Option` are not covered by this rule.
 

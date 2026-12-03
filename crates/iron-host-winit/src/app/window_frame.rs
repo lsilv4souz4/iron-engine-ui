@@ -19,12 +19,12 @@ pub(super) struct WindowBuffers<'a> {
     /// Lengths [`compose_scene`] recorded for the last frame.
     pub split: (usize, usize),
     pub instances: &'a mut Vec<GpuPrimitiveInstance>,
-    pub text: &'a mut Vec<iron_core::core::widget::TextDrawCommand>,
+    pub text: &'a mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     pub overlay_instances: &'a mut Vec<GpuPrimitiveInstance>,
-    pub overlay_text: &'a mut Vec<iron_core::core::widget::TextDrawCommand>,
+    pub overlay_text: &'a mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     pub hit_boxes: &'a mut Vec<WidgetHitBox>,
     pub box_map: &'a mut HashMap<WidgetId, LayoutRect>,
-    pub paint_cache: &'a mut iron_core::core::paint_cache::PaintCache,
+    pub paint_cache: &'a mut iron_engine_core::core::paint_cache::PaintCache,
 }
 
 /// What the window's root and layout engine are painted with.
@@ -43,7 +43,7 @@ pub(super) struct WindowTree<'a> {
 pub(super) fn traverse_window(tree: WindowTree<'_>, buffers: WindowBuffers<'_>) -> NodeId {
     // An ordered frame with no change is reused from the scenes.
     restore_traversal_scene(buffers.scene, buffers.overlays, buffers.split);
-    let mut output = iron_core::core::widget::RenderOutput {
+    let mut output = iron_engine_core::core::widget::RenderOutput {
         ordered_effects_only: !buffers.ordered_all_scenes,
         scene: Some(buffers.scene),
         overlay_scene: Some(buffers.overlays),

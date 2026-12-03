@@ -2,7 +2,7 @@
 //! refused (E1: a header that declares gigabytes reserves nothing).
 #![no_main]
 
-use iron_core::archive::{stored_entries_with, ZipLimits};
+use iron_engine_core::archive::{stored_entries_with, ZipLimits};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

@@ -1,5 +1,5 @@
 //! Single global-shortcut rule (module
-//! `iron_core::core::interaction`, "Global shortcuts"). A chord registered
+//! `iron_engine_core::core::interaction`, "Global shortcuts"). A chord registered
 //! both as a menu bar accelerator and as the shortcut of a
 //! palette command (Ctrl+S) runs the menu item, always; Ctrl+K still
 //! opens the palette; inside the open palette (modal scope) nothing bubbles up.

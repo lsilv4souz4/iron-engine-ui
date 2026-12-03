@@ -1,6 +1,6 @@
 # iron-engine-ui
 
-**Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-runtime` (conductors, telemetry, guardian, shared helpers), `iron-core` (widget tree, layout, scene), `iron-components` (component library), `iron-host-winit` (native window host), `iron-gpu-wgpu` (GPU renderer), `iron-platform` (platform contracts), `iron-platform-detect` (current platform services), `iron-video` (Android video frames), `md3-icons` (Material Symbols), `md3-charts` (charts, optional: feature `charts`), `iron-scene3d` (3D scenes, optional: feature `scene3d`), `iron-webview` (web views, optional: feature `webview`), `iron-mcp` (MCP server, optional: feature `mcp`).
+**Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (widget tree, layout, scene), `iron-components` (component library), `iron-host-winit` (native window host), `iron-gpu-wgpu` (GPU renderer), `iron-platform` (platform contracts), `iron-platform-detect` (current platform services), `iron-video` (Android video frames), `md3-icons` (Material Symbols), `md3-charts` (charts, optional: feature `charts`), `iron-scene3d` (3D scenes, optional: feature `scene3d`), `iron-webview` (web views, optional: feature `webview`), `iron-mcp` (MCP server, optional: feature `mcp`).
 
 Rust library for native interfaces with Flex/Grid layout, Material Design 3 components, motion and docking. The gallery is a consumer; it is not a dependency of the library.
 
@@ -209,10 +209,10 @@ The crate root does not re-export modules by glob. The supported API is:
 
 Items marked `#[doc(hidden)]` (in-memory web models of `js` and `html5`) are not used by the library and may be removed in a future version. The WGSL sources of the renderers are not public.
 
-### `iron-core` facade
+### `iron-engine-core` facade
 
 Everything that needs no GPU, window or accesskit lives in the crate
-[`iron-core`](../iron-core/README.md), which compiles to `wasm32-unknown-unknown`:
+[`iron-engine-core`](../iron-engine-core/README.md), which compiles to `wasm32-unknown-unknown`:
 reactivity, coordinates, events, the `Widget` trait and tree, interaction, the
 accessibility tree, layout, CSS, CPU text, the neutral scene, lifecycle, pacing,
 recovery and a portable clock. This crate re-exports the content **at the same
@@ -250,12 +250,12 @@ specific crate (for example to avoid wgpu) uses the new destination.
 | `services::*` | `iron-components` (`services`) | clipboard, dialogs, open URL |
 | `docking::*` | `iron-components` (`docking`, feature `docking`) | the facade always turns on `docking` and `persistence-fs` |
 | `docking::FileWorkspaceStorage` | `iron-components` (feature `persistence-fs`) | the only part using `std::fs` |
-| `render::*` (pipelines, `MaterialComposer`, `OrderedRenderer`, `TextRenderer`, admission, memory, `os_budget`, `gpu_profile`) | `iron-gpu-wgpu` | depends on `iron-core`, not on winit |
+| `render::*` (pipelines, `MaterialComposer`, `OrderedRenderer`, `TextRenderer`, admission, memory, `os_budget`, `gpu_profile`) | `iron-gpu-wgpu` | depends on `iron-engine-core`, not on winit |
 | `window::app::*` (`WinitApp`, `App`, `host_job`), `window::{web_bridge, GpuCompletionService}` | `iron-host-winit` | `app.rs` is split into `app/` |
-| `window::{lifecycle, pacing, gestures, recovery}` | `iron-core` (re-exported by `iron-host-winit`) | |
+| `window::{lifecycle, pacing, gestures, recovery}` | `iron-engine-core` (re-exported by `iron-host-winit`) | |
 | `core::native_accessibility` (feature `native-accessibility`) | `iron-host-winit` | the facade feature forwards it |
 | `log::*` | `iron-host-winit` | `set_log_sink` |
-| `core::*`, `layout`, `css`, `text`, `js`, `html5`, `time` | `iron-core` | |
+| `core::*`, `layout`, `css`, `text`, `js`, `html5`, `time` | `iron-engine-core` | |
 | `design::*` | `md3-design` | |
 
 Items that had to become `pub` (with `#[doc(hidden)]`) to cross the
@@ -266,7 +266,7 @@ moved with the code.
 
 ### `Widget` without docking
 
-The `Widget` trait (in `core`) does not know about docking: `core` does not import `crate::docking` or `iron_docking`. These 18 methods are not on the trait: `active_tab_drag`, `take_pending_native_undock`, `take_pending_native_transfer`, `has_panel_affinity`, `redock_native_panel`, `try_redock_native_panel`, `try_close_native_panel`, `as_workspace`, `as_workspace_mut`, `find_workspace_mut`, `native_dock_target`, `native_docking_blocked`, `take_native_panel_content`, `replace_native_panel_content`, `as_tab_group`, `as_tab_group_mut`, `as_split_view` and `as_split_view_mut`. The alias `core::widget::PendingNativeUndock` is now `docking::PendingNativeUndock`, and `impl From<iron_core::docking::InvariantError> for UiError` lives in `iron-core` (`iron_core::core::error`), because of the orphan rule: `UiError` belongs to `iron-core`.
+The `Widget` trait (in `core`) does not know about docking: `core` does not import `crate::docking` or `iron_docking`. These 18 methods are not on the trait: `active_tab_drag`, `take_pending_native_undock`, `take_pending_native_transfer`, `has_panel_affinity`, `redock_native_panel`, `try_redock_native_panel`, `try_close_native_panel`, `as_workspace`, `as_workspace_mut`, `find_workspace_mut`, `native_dock_target`, `native_docking_blocked`, `take_native_panel_content`, `replace_native_panel_content`, `as_tab_group`, `as_tab_group_mut`, `as_split_view` and `as_split_view_mut`. The alias `core::widget::PendingNativeUndock` is now `docking::PendingNativeUndock`, and `impl From<iron_engine_core::docking::InvariantError> for UiError` lives in `iron-engine-core` (`iron_engine_core::core::error`), because of the orphan rule: `UiError` belongs to `iron-engine-core`.
 
 Instead, the trait has generic introspection:
 
@@ -362,7 +362,7 @@ On Windows, panels detached by `WinitApp` get a "Drag to dock" handle. Drag that
 
 ## Work off the UI thread
 
-Only the UI thread touches widgets and signals. Other threads ask it, through the host's `MainHandle`, to do something. The piece comes from the crate [`iron-runtime` (`conductor`)](../iron-runtime/README.md) and is integrated into `WinitApp`:
+Only the UI thread touches widgets and signals. Other threads ask it, through the host's `MainHandle`, to do something. The piece comes from the crate [`iron-engine-runtime` (`conductor`)](../iron-engine-runtime/README.md) and is integrated into `WinitApp`:
 
 - The host has a `MainConductor`. Each posted job wakes the event loop; wake-ups in a burst become **one** user event. The host drains at most 64 jobs or 2 ms at a time (`max_tasks_per_cycle` adjusts the number), including the jobs that jobs post themselves, and requests **one** redraw per window at the end of a drain that changed something. A nested drain (a job that calls `drain_pending_tasks`) does nothing.
 - Two queues: `handle.post_with(Priority::Urgent, job)` for what originates from the user and arrives from another thread; `post`/`ask` stay in the normal queue. The hosts already post as urgent the accessibility actions (AccessKit and DOM mirror), IME text, paste and web keys, and the probe's cursor movements; progress, `RemoteSignal`, telemetry and persistence replies stay in the normal one. Each drain runs all urgent jobs in the queue before the timers and the normal ones; each queue has its own 4096 slots, so a flood of progress never makes input be refused.
@@ -399,7 +399,7 @@ assert_eq!(progress.get(), 1.0);
 | Io | what may block: disk, persistence, telemetry | `Traits::io()`, `Traits::io().serial("resource")` for FIFO order per resource; `spawn_blocking(name, ...)` is the shortcut with `serial(name)` |
 | Compute | computation that never blocks: curves, image kernels, heavy layout | `Traits::compute()`, `.background()` for what nobody waits to see |
 
-Rules: never block in a `Compute` job (disk, network and `recv` go to `Io`); the result returns through the UI, with `spawn_with_main(traits, &handle, job, |ctx, result| ...)` (posts to the normal queue), a `RemoteSignal` or `then = || handle.wake()`. The pools only create threads on first use and sleep on a `Condvar` when empty: a still screen still has no work. On the web everything runs immediately, on the page thread. `executor_stats()` feeds the `executors` section of telemetry. Details in the [conductor README](../iron-runtime/README.md).
+Rules: never block in a `Compute` job (disk, network and `recv` go to `Io`); the result returns through the UI, with `spawn_with_main(traits, &handle, job, |ctx, result| ...)` (posts to the normal queue), a `RemoteSignal` or `then = || handle.wake()`. The pools only create threads on first use and sleep on a `Condvar` when empty: a still screen still has no work. On the web everything runs immediately, on the page thread. `executor_stats()` feeds the `executors` section of telemetry. Details in the [conductor README](../iron-engine-runtime/README.md).
 
 ```rust
 use iron_engine_ui::core::conductor::{spawn_with_main, HeadlessHost, Traits};
@@ -420,7 +420,7 @@ host.drain();
 # Ok::<(), iron_engine_ui::core::conductor::SpawnError>(())
 ```
 
-The three internal workers use the same pieces: docking layout persistence (`spawn_blocking`, the `iron-workspace-io` sequence of the I/O executor, + `Reply` + the workspace `TaskScope`), GPU initialization (`spawn_blocking_thread`, on its own thread so it never waits behind a disk write, with the token checked between adapter and device) and GPU completion (a `Conductor` with a one-message mailbox and `Overflow::DropNewest`). The executor that spun in a loop (`block_on_safe`) was replaced by `iron_runtime::conductor::block_on`, which sleeps between wake-ups.
+The three internal workers use the same pieces: docking layout persistence (`spawn_blocking`, the `iron-workspace-io` sequence of the I/O executor, + `Reply` + the workspace `TaskScope`), GPU initialization (`spawn_blocking_thread`, on its own thread so it never waits behind a disk write, with the token checked between adapter and device) and GPU completion (a `Conductor` with a one-message mailbox and `Overflow::DropNewest`). The executor that spun in a loop (`block_on_safe`) was replaced by `iron_engine_runtime::conductor::block_on`, which sleeps between wake-ups.
 
 ### Migrating from TaskSender to MainHandle
 
@@ -433,7 +433,7 @@ The three internal workers use the same pieces: docking layout persistence (`spa
 | reply through your own channel | `handle.ask(\|ctx\| value)?` returning `Reply<T>` (`recv_timeout` or `.await`) |
 | `app.set_task_wakeup_notifier(f)` | `app.set_main_wake_notifier(f)` |
 | `Rc<RefCell<...>>` + `TaskSender` to update text/progress | `signal.remote(&handle)` and `remote.set(value)` |
-| generic `TaskQueue<M>` | `iron_runtime::conductor::Mailbox::bounded(n, Overflow::...)` |
+| generic `TaskQueue<M>` | `iron_engine_runtime::conductor::Mailbox::bounded(n, Overflow::...)` |
 
 Behavior differences: the old `AppTask` received the whole host and, after running, redrew all windows. Whoever still needs the concrete `WinitApp` uses `handle.post(window::app::host_job(|app| ...))`; the job runs only if the context is a `WinitApp`. A job only redraws if it asks (`ctx.request_redraw()`) or if it writes to a signal bound to a widget, and then only that widget's window. The wake-up is grouped: three jobs before the drain call the notifier once. The host mailbox accepts 4096 jobs; above that `post` returns `MailboxError::Full`. To update values from another thread, prefer `RemoteSignal` (`signal.remote(&handle)`).
 
@@ -939,7 +939,7 @@ extra feature: the target chooses everything). WebGPU only. What changes on the 
   worker.
 - **Clock**: `std::time::Instant` panics on wasm; the host installs
   `performance.now()` (`iron_engine_ui::time::set_clock_source`) and
-  `Date.now()` (`set_wall_clock`). `iron_runtime::conductor::spawn_local` /
+  `Date.now()` (`set_wall_clock`). `iron_engine_runtime::conductor::spawn_local` /
   `set_local_spawner` run futures in the page loop.
 - **Host messages** go through `iron_engine_ui::log` (`set_log_sink`); on the
   desktop they stay on stdout/stderr, on the web they go to the console.

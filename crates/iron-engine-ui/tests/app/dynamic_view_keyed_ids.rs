@@ -174,7 +174,7 @@ fn a_focused_button_built_by_a_view_keeps_the_focus_after_a_rebuild() {
     f.draw(&mut root);
     m.reconcile_keyboard_focus(&mut root, &f.hits, &f.boxes);
     assert_eq!(m.focused_widget, Some(focused), "focus kept by id");
-    let lost: Vec<String> = iron_runtime::observe::faults()
+    let lost: Vec<String> = iron_engine_runtime::observe::faults()
         .into_iter()
         .filter(|f| f.kind == "focus_lost_on_rebuild" && f.message.contains(&focused.0.to_string()))
         .map(|f| f.message)

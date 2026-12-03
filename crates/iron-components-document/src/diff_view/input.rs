@@ -125,7 +125,7 @@ impl Md3DiffView {
             return Some(EventResponse::Consumed);
         }
         let had = model.selection.is_some();
-        let touch = iron_core::js::events::pointer_is_touch();
+        let touch = iron_engine_core::js::events::pointer_is_touch();
         let target = row
             .filter(|(index, past)| !past && model.line_of(*index, pane).is_some())
             .map(|(index, _)| TextPos {
@@ -427,7 +427,7 @@ impl Md3DiffView {
                 .unwrap_or_default();
             match key {
                 KeyCode::ArrowLeft => match text.get(..pos.byte).and_then(|head| {
-                    iron_core::text::grapheme_clusters(head)
+                    iron_engine_core::text::grapheme_clusters(head)
                         .last()
                         .map(|g| pos.byte - g.len())
                 }) {
@@ -442,7 +442,7 @@ impl Md3DiffView {
                     }
                 },
                 KeyCode::ArrowRight => match text.get(pos.byte..).and_then(|tail| {
-                    iron_core::text::grapheme_clusters(tail)
+                    iron_engine_core::text::grapheme_clusters(tail)
                         .first()
                         .map(|g| pos.byte + g.len())
                 }) {

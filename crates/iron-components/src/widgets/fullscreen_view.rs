@@ -14,12 +14,12 @@
 //! host's "dismiss active modal") leaves; focus goes back to the widget that
 //! had it before entering. Nothing runs while the view rests.
 use crate::prelude::*;
-use iron_core::core::conductor::{current_main_handle, MainContext};
-use iron_core::core::interaction::{KeyboardFocusScope, WidgetHitBox};
-use iron_core::core::subtree::SubtreeLayout;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::LayoutEngine;
-use iron_core::locale::{Locale, UiStrings};
+use iron_engine_core::core::conductor::{current_main_handle, MainContext};
+use iron_engine_core::core::interaction::{KeyboardFocusScope, WidgetHitBox};
+use iron_engine_core::core::subtree::SubtreeLayout;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::LayoutEngine;
+use iron_engine_core::locale::{Locale, UiStrings};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -90,20 +90,20 @@ const PREV_FULLSCREEN: u8 = 2;
 #[derive(Debug)]
 pub struct FullscreenView {
     /// The motion policy last taken from the layout engine.
-    motion_seen: iron_core::core::animation::MotionPolicySeen,
+    motion_seen: iron_engine_core::core::animation::MotionPolicySeen,
     /// Open order among modals: the last opened is on top.
-    stamp: iron_core::core::modal_order::ModalStamp,
+    stamp: iron_engine_core::core::modal_order::ModalStamp,
     id: WidgetId,
     child: Box<dyn Widget>,
     style: FlexDivStyle,
     controller: FullscreenController,
     reveal: InteractiveTransition,
-    wake_binding: iron_core::core::reactive::WidgetWakeBinding,
+    wake_binding: iron_engine_core::core::reactive::WidgetWakeBinding,
     layout: SubtreeLayout,
     viewport: Cell<LayoutRect>,
     label: Option<String>,
     /// The label's source when it is a signal or a computed value.
-    label_bind: Option<iron_core::core::prop::Bind<String>>,
+    label_bind: Option<iron_engine_core::core::prop::Bind<String>>,
     strings: &'static UiStrings,
     backdrop: Option<md3_design::color::Argb>,
     window_fullscreen: bool,
@@ -121,7 +121,7 @@ impl FullscreenView {
     pub fn from_box(child: Box<dyn Widget>, controller: FullscreenController) -> Self {
         Self {
             motion_seen: Default::default(),
-            stamp: iron_core::core::modal_order::ModalStamp::new(),
+            stamp: iron_engine_core::core::modal_order::ModalStamp::new(),
             id: WidgetId::next(),
             child,
             style: FlexDivStyle::col()
@@ -154,7 +154,10 @@ impl FullscreenView {
     }
     /// Accessible name of the presented view (default: the locale's
     /// `UiStrings::fullscreen_view`).
-    pub fn with_label(mut self, label: impl Into<iron_core::core::prop::Prop<String>>) -> Self {
+    pub fn with_label(
+        mut self,
+        label: impl Into<iron_engine_core::core::prop::Prop<String>>,
+    ) -> Self {
         let (label, bind) = label.into().into_parts();
         self.label = Some(label);
         self.label_bind = bind;
@@ -205,7 +208,7 @@ impl FullscreenView {
         self.controller.is_active() || self.reveal.value() > 0.0
     }
     fn owns(&self, id: WidgetId) -> bool {
-        iron_core::core::widget::find_widget(self.child.as_ref(), id).is_some()
+        iron_engine_core::core::widget::find_widget(self.child.as_ref(), id).is_some()
     }
     /// Posts the OS window request of a transition to the host.
     fn request_window(&self, active: bool) {
@@ -243,7 +246,11 @@ impl Widget for FullscreenView {
     fn requires_ordered_paint(&self) -> bool {
         self.presented() || self.child.requires_ordered_paint()
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         self.strings = ctx.strings();
         self.layout.set_context(ctx);
         // The presented child fills the window, as it filled its slot.
@@ -316,8 +323,8 @@ impl Widget for FullscreenView {
     fn accessibility_node(
         &self,
         r: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
-        use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
+        use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
         if !self.controller.is_active() {
             return None;
         }
@@ -354,7 +361,7 @@ impl Widget for FullscreenView {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         if overlay && self.presented() {
             if let Some(scene) = self
@@ -362,7 +369,7 @@ impl Widget for FullscreenView {
                 .paint(self.child.as_ref(), clip, clip, theme, false)
             {
                 let mut commands = Vec::new();
-                iron_core::scene::paint::append_paint(
+                iron_engine_core::scene::paint::append_paint(
                     &mut commands,
                     primitives
                         .get(..primitives.len().saturating_sub(scene.primitives.len()))
@@ -370,7 +377,7 @@ impl Widget for FullscreenView {
                     &[],
                 );
                 commands.extend(scene.commands.iter().cloned());
-                out.push(iron_core::scene::paint::PaintCommand::Transform {
+                out.push(iron_engine_core::scene::paint::PaintCommand::Transform {
                     matrix: Affine2::IDENTITY,
                     clip,
                     opacity: self.reveal.value(),
@@ -379,7 +386,7 @@ impl Widget for FullscreenView {
                 return;
             }
         }
-        iron_core::scene::paint::append_paint(out, primitives, text);
+        iron_engine_core::scene::paint::append_paint(out, primitives, text);
     }
     fn render_overlay(
         &self,
@@ -527,7 +534,7 @@ impl Widget for FullscreenView {
         if let Some(label) = self
             .label_bind
             .as_ref()
-            .and_then(iron_core::core::prop::Bind::take)
+            .and_then(iron_engine_core::core::prop::Bind::take)
         {
             self.label = Some(label);
         }
@@ -542,14 +549,14 @@ impl Widget for FullscreenView {
         }
         self.reveal.set_target(if active { 1.0 } else { 0.0 });
         let moving = self.reveal.tick(dt);
-        let child = iron_core::core::widget::tick_child(self.child.as_mut(), dt);
+        let child = iron_engine_core::core::widget::tick_child(self.child.as_mut(), dt);
         if child && self.presented() {
             self.layout.invalidate();
         }
         child | changed | moving
     }
     fn set_wakeup_notifier(&mut self, wakeup: std::sync::Arc<dyn Fn() + Send + Sync>) {
-        iron_core::core::prop::Bind::wake(self.label_bind.as_ref(), &wakeup);
+        iron_engine_core::core::prop::Bind::wake(self.label_bind.as_ref(), &wakeup);
         self.wake_binding.bind(&self.controller.0, wakeup.clone());
         self.child.set_wakeup_notifier(wakeup);
     }

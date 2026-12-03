@@ -20,7 +20,7 @@ pub trait McpHost {
     fn note_inert_job(&mut self) {}
     /// What the last frame painted, for the contrast rules of
     /// `inspect_audit`. `None` (the default): the audit uses the tree only.
-    fn scene_samples(&self) -> Option<iron_core::inspector::SceneSamples> {
+    fn scene_samples(&self) -> Option<iron_engine_core::inspector::SceneSamples> {
         None
     }
     /// Focus, click, set value... on the main window's tree.
@@ -61,7 +61,7 @@ pub trait McpHost {
         false
     }
     /// Work counters of the attached diagnostics, for `inspect_idle`.
-    fn frame_counters(&self) -> Option<iron_core::core::diagnostics::FrameCounters> {
+    fn frame_counters(&self) -> Option<iron_engine_core::core::diagnostics::FrameCounters> {
         None
     }
     /// Rest frames by owner over the run, `(owner, idle, visible)`
@@ -364,7 +364,7 @@ pub enum PointerInput {
 pub struct EnvironmentChange {
     /// Dark (`true`) or light theme.
     pub dark: Option<bool>,
-    /// Locale tag of [`iron_core::locale::Locale::ALL`] (`"en-US"`...).
+    /// Locale tag of [`iron_engine_core::locale::Locale::ALL`] (`"en-US"`...).
     pub locale: Option<&'static str>,
     /// Right-to-left text direction.
     pub rtl: Option<bool>,

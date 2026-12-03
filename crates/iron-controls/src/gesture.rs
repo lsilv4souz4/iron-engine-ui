@@ -7,13 +7,13 @@
 use crate::animate::{Md3Animated, MotionProps};
 use crate::prelude::*;
 use crate::widget_kit::expressive_support::{KEY_DOWN, KEY_ESCAPE, KEY_LEFT, KEY_RIGHT, KEY_UP};
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, DirtyFlags, Retained};
-use iron_core::core::prop::HostWake;
-use iron_core::core::scroll_controller::ScrollState;
-use iron_core::core::widget::FlexContainer;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::{LayoutEngine, NodeId};
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_engine_core::core::prop::HostWake;
+use iron_engine_core::core::scroll_controller::ScrollState;
+use iron_engine_core::core::widget::FlexContainer;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::{LayoutEngine, NodeId};
 use md3_design::motion::{
     DragAxis, DragGate, DragGateState, Inertia, InertiaBounds, InertiaSnap, VelocityTracker,
 };
@@ -59,7 +59,7 @@ struct DragInner {
     slop: Cell<f32>,
     label: RefCell<String>,
     /// The label's source when it is a signal or a computed value.
-    label_bind: RefCell<Option<iron_core::core::prop::Bind<String>>>,
+    label_bind: RefCell<Option<iron_engine_core::core::prop::Bind<String>>>,
     session: Cell<Option<Session>>,
     velocity: Cell<[VelocityTracker; 2]>,
     throw: RefCell<Option<Inertia>>,
@@ -179,7 +179,7 @@ impl Draggable {
     /// The name screen readers use for it: a fixed text or a signal it
     /// follows (builder).
     #[must_use]
-    pub fn with_label(self, label: impl Into<iron_core::core::prop::Prop<String>>) -> Self {
+    pub fn with_label(self, label: impl Into<iron_engine_core::core::prop::Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         *self.0.label.borrow_mut() = label;
         if let (Some(bind), Some(wake)) = (bind.as_ref(), self.0.wake.borrow().as_ref()) {
@@ -535,7 +535,7 @@ impl Draggable {
     }
 
     pub(crate) fn set_wake(&self, wake: HostWake) {
-        iron_core::core::prop::Bind::wake(self.0.label_bind.borrow().as_ref(), &wake);
+        iron_engine_core::core::prop::Bind::wake(self.0.label_bind.borrow().as_ref(), &wake);
         *self.0.wake.borrow_mut() = Some(wake);
     }
 
@@ -577,7 +577,7 @@ impl Draggable {
             .label_bind
             .borrow()
             .as_ref()
-            .is_some_and(iron_core::core::prop::Bind::has_pending)
+            .is_some_and(iron_engine_core::core::prop::Bind::has_pending)
     }
 
     /// Applies a pending label; true when it changed. The owner
@@ -587,7 +587,7 @@ impl Draggable {
     pub(crate) fn sync_label(&self) -> bool {
         let bind = self.0.label_bind.borrow();
         let mut label = self.0.label.borrow_mut();
-        iron_core::core::prop::Bind::sync(bind.as_ref(), &mut label)
+        iron_engine_core::core::prop::Bind::sync(bind.as_ref(), &mut label)
     }
 
     pub(crate) fn accessibility_node(&self, id: WidgetId, rect: LayoutRect) -> AccessibleNode {
@@ -982,7 +982,7 @@ pub struct Md3GestureArea {
 impl Md3GestureArea {
     /// Sets the style of the wrapper (builder).
     #[must_use]
-    pub fn with_style(mut self, style: iron_core::css::flexbox::FlexDivStyle) -> Self {
+    pub fn with_style(mut self, style: iron_engine_core::css::flexbox::FlexDivStyle) -> Self {
         self.container.style = style;
         self.container.mark_dirty(Dirty::LAYOUT);
         self
@@ -992,7 +992,7 @@ impl Md3GestureArea {
 // The area is its container's node; everything not written here is
 // forwarded to it (`delegate_widget!`).
 impl Widget for Md3GestureArea {
-    iron_core::delegate_widget! {
+    iron_engine_core::delegate_widget! {
         container;
         fn dirty_flags(&self) -> Option<&DirtyFlags> {
             Some(self.retained.flags())

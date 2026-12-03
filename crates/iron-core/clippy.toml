@@ -1,9 +1,0 @@
-# std::time::Instant panics on wasm32-unknown-unknown. Use
-# `iron_core::time::Instant`; only src/time.rs may touch the std type.
-disallowed-types = [
-    { path = "std::time::Instant", reason = "use iron_core::time::Instant (portable clock)" },
-    { path = "std::time::SystemTime", reason = "SystemTime panics on wasm32-unknown-unknown; inject time through iron_core::time" },
-]
-
-# Tests index freely.
-allow-indexing-slicing-in-tests = true

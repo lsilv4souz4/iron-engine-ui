@@ -20,22 +20,22 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
-use iron_core::core::animation::InteractiveTransition;
-use iron_core::core::interaction::WidgetHitBox;
-use iron_core::core::keyboard::{FocusRestore, KeyCode};
-use iron_core::core::metrics::UiMetrics;
-use iron_core::core::popup_window::{
+use iron_engine_core::core::animation::InteractiveTransition;
+use iron_engine_core::core::interaction::WidgetHitBox;
+use iron_engine_core::core::keyboard::{FocusRestore, KeyCode};
+use iron_engine_core::core::metrics::UiMetrics;
+use iron_engine_core::core::popup_window::{
     allocate_popup_window_id, close_popup_window, open_popup_window, os_popup_windows_available,
     push_popup_window_event, take_popup_window_dismissal, take_popup_window_events,
     update_popup_window, PopupWindowId,
 };
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::values::CssContext;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::scene::Affine2;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::scene::Affine2;
 
 use crate::menus::menu::Md3ContextMenu;
 
@@ -56,7 +56,7 @@ pub trait PopupContent: std::fmt::Debug + Clone {
     }
     /// Opens or closes the popup.
     fn set_open(&mut self, open: bool);
-    /// Places the popup for the anchor inside the viewport (via [`Anchored`](iron_core::core::anchored::Anchored)).
+    /// Places the popup for the anchor inside the viewport (via [`Anchored`](iron_engine_core::core::anchored::Anchored)).
     fn place(&mut self, anchor: LayoutRect, viewport: LayoutRect);
     /// Rectangles covered by the already-placed popup (the main one and the nested ones).
     fn popup_rects(&self, out: &mut Vec<LayoutRect>);
@@ -253,10 +253,14 @@ impl<P: PopupContent + 'static> Widget for PopupMirror<P> {
         self.widget_id
     }
 
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
-        let style = iron_core::css::flexbox::FlexDivStyle::col()
-            .with_width(iron_core::css::values::CssValue::Dp(self.size.0))
-            .with_height(iron_core::css::values::CssValue::Dp(self.size.1));
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
+        let style = iron_engine_core::css::flexbox::FlexDivStyle::col()
+            .with_width(iron_engine_core::css::values::CssValue::Dp(self.size.0))
+            .with_height(iron_engine_core::css::values::CssValue::Dp(self.size.1));
         engine
             .create_flex_node(&style, ctx)
             .unwrap_or_else(|_| engine.fallback_leaf_node())
@@ -300,11 +304,11 @@ impl<P: PopupContent + 'static> Widget for PopupMirror<P> {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         _overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         let mut commands = Vec::new();
-        iron_core::scene::paint::append_paint(&mut commands, primitives, text);
-        out.push(iron_core::scene::paint::PaintCommand::Transform {
+        iron_engine_core::scene::paint::append_paint(&mut commands, primitives, text);
+        out.push(iron_engine_core::scene::paint::PaintCommand::Transform {
             matrix: Affine2::translation(-self.origin.0, -self.origin.1),
             clip: LayoutRect::new(0.0, 0.0, self.size.0, self.size.1),
             opacity: 1.0,
@@ -619,7 +623,8 @@ impl<A: Widget, P: PopupContent + 'static> PopupHost<A, P> {
             self.popup.set_open(true);
             self.forget_placement();
             // The fade starts; the scheduler must visit the host.
-            self.anchor.mark_dirty(iron_core::core::dirty::Dirty::PAINT);
+            self.anchor
+                .mark_dirty(iron_engine_core::core::dirty::Dirty::PAINT);
         }
     }
 
@@ -627,7 +632,8 @@ impl<A: Widget, P: PopupContent + 'static> PopupHost<A, P> {
     pub fn close(&mut self) {
         if self.popup.is_open() {
             // The fade starts; the scheduler must visit the host.
-            self.anchor.mark_dirty(iron_core::core::dirty::Dirty::PAINT);
+            self.anchor
+                .mark_dirty(iron_engine_core::core::dirty::Dirty::PAINT);
         }
         self.popup.set_open(false);
         self.forget_placement();
@@ -877,7 +883,7 @@ impl<A: Widget, P: PopupContent + 'static> PopupHost<A, P> {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         self.popup_paint(clip, None, primitives, text, overlay, out);
     }
@@ -901,7 +907,7 @@ impl<A: Widget, P: PopupContent + 'static> PopupHost<A, P> {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         self.popup_paint(clip, Some(theme), primitives, text, overlay, out);
     }
@@ -913,7 +919,7 @@ impl<A: Widget, P: PopupContent + 'static> PopupHost<A, P> {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         if overlay && self.visible() {
             let mut commands = Vec::new();
@@ -928,23 +934,25 @@ impl<A: Widget, P: PopupContent + 'static> PopupHost<A, P> {
                     text,
                     &mut commands,
                 ),
-                None => iron_core::scene::paint::append_paint(&mut commands, primitives, text),
+                None => {
+                    iron_engine_core::scene::paint::append_paint(&mut commands, primitives, text)
+                }
             }
             let matrix = self.reveal_matrix(clip);
-            out.push(iron_core::scene::paint::PaintCommand::Transform {
+            out.push(iron_engine_core::scene::paint::PaintCommand::Transform {
                 matrix,
                 clip,
                 opacity: self.reveal.value(),
                 commands,
             });
         } else {
-            iron_core::scene::paint::append_paint(out, primitives, text);
+            iron_engine_core::scene::paint::append_paint(out, primitives, text);
         }
     }
 }
 
 impl<A: Widget + 'static, P: PopupContent + 'static> Widget for PopupHost<A, P> {
-    iron_core::delegate_widget! {
+    iron_engine_core::delegate_widget! {
         anchor;
         // The host is its anchor's node (`delegate_widget!`): it shares the
         // anchor's marks and, since its `layout` only adds what the context gives
@@ -960,7 +968,7 @@ impl<A: Widget + 'static, P: PopupContent + 'static> Widget for PopupHost<A, P> 
         fn tick_idle(&self) -> bool {
             !self.reveal_pending() && self.anchor.tick_idle()
         }
-        fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+        fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_engine_core::layout::NodeId {
             self.service_carry();
             self.popup.set_ui_metrics(ctx.ui_metrics);
             // The metrics may have changed the popup's size.
@@ -985,7 +993,7 @@ impl<A: Widget + 'static, P: PopupContent + 'static> Widget for PopupHost<A, P> 
             primitives: &[GpuPrimitiveInstance],
             text: &[TextDrawCommand],
             overlay: bool,
-            out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+            out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
         ) {
             self.ordered_popup_paint_themed(clip, theme, primitives, text, overlay, out);
         }
@@ -1048,7 +1056,7 @@ impl<A: Widget + 'static, P: PopupContent + 'static> Widget for PopupHost<A, P> 
         fn accessibility_node(
             &self,
             rect: LayoutRect,
-        ) -> Option<iron_core::core::accessibility::AccessibleNode> {
+        ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
             self.anchor
                 .accessibility_node(rect)
                 .map(|node| node.with_expanded(self.popup.is_open()))

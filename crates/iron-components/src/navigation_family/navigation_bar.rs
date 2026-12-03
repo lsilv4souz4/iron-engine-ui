@@ -14,18 +14,18 @@
 //! End go to the ends, Enter/Space select. `Navigation` role with
 //! `Button` destinations (`selected`); the badge goes into the destination's description.
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 
-use iron_core::core::accessibility::AccessibleNode;
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::DomEvent;
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::AccessibleNode;
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::DomEvent;
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use crate::navigation_family::navigation_support::{ItemGeometry, NavCore, NavDestination};
 use iron_controls::badge::BadgeContent;
@@ -338,9 +338,9 @@ impl Widget for Md3NavigationBar {
         clip: LayoutRect,
         theme: &ThemeManager,
         primitives: &[GpuPrimitiveInstance],
-        text: &[iron_core::core::widget::TextDrawCommand],
+        text: &[iron_engine_core::core::widget::TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         if self.glass && !overlay {
             iron_controls::widget_kit::glass_chrome::paint_glass_chrome(
@@ -352,14 +352,14 @@ impl Widget for Md3NavigationBar {
                 out,
             );
         } else {
-            iron_core::scene::paint::append_paint(out, primitives, text);
+            iron_engine_core::scene::paint::append_paint(out, primitives, text);
         }
     }
     fn id(&self) -> WidgetId {
         self.id
     }
 
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
@@ -455,12 +455,12 @@ impl Widget for Md3NavigationBar {
         self.core.is_focusable()
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         match self.core.focus_indicator(&self.geometry(rect)) {
             Some((shape, radii)) => {
-                iron_core::core::widget::FocusRing::Shape { rect: shape, radii }
+                iron_engine_core::core::widget::FocusRing::Shape { rect: shape, radii }
             }
-            None => iron_core::core::widget::FocusRing::Own,
+            None => iron_engine_core::core::widget::FocusRing::Own,
         }
     }
 

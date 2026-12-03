@@ -12,27 +12,28 @@ fn each_device_keeps_its_own_capability() -> Res<()> {
         backends: wgpu::Backends::VULKAN,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
-    let adapter =
-        match iron_runtime::conductor::block_on(instance.request_adapter(&Default::default())) {
-            Ok(adapter) => adapter,
-            Err(e) => {
-                if std::env::var_os("IRON_ALLOW_NO_VULKAN").is_some() {
-                    eprintln!("SKIPPED (no Vulkan): no Vulkan adapter: {e}");
-                    return Ok(());
-                }
-                return Err(format!("no Vulkan adapter: {e}").into());
+    let adapter = match iron_engine_runtime::conductor::block_on(
+        instance.request_adapter(&Default::default()),
+    ) {
+        Ok(adapter) => adapter,
+        Err(e) => {
+            if std::env::var_os("IRON_ALLOW_NO_VULKAN").is_some() {
+                eprintln!("SKIPPED (no Vulkan): no Vulkan adapter: {e}");
+                return Ok(());
             }
-        };
+            return Err(format!("no Vulkan adapter: {e}").into());
+        }
+    };
     set_enabled(true);
     let (with_sampler, queue_a) =
-        iron_runtime::conductor::block_on(request_device(&adapter, &Default::default()))?;
+        iron_engine_runtime::conductor::block_on(request_device(&adapter, &Default::default()))?;
     // Another device opened later through `request_device` with the switch
     // off, and one opened by wgpu directly: neither has the sampler.
     set_enabled(false);
     let (plain, queue_b) =
-        iron_runtime::conductor::block_on(request_device(&adapter, &Default::default()))?;
+        iron_engine_runtime::conductor::block_on(request_device(&adapter, &Default::default()))?;
     let (direct, queue_c) =
-        iron_runtime::conductor::block_on(adapter.request_device(&Default::default()))?;
+        iron_engine_runtime::conductor::block_on(adapter.request_device(&Default::default()))?;
 
     assert!(
         VideoFrames::new(&with_sampler, &queue_a).is_ok(),

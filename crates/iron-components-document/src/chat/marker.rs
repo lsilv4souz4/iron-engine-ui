@@ -19,22 +19,22 @@
 
 use std::collections::HashMap;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
 use md3_design::motion::{CalendarDate, SpringPreset, SpringSolver};
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleLive, AccessibleNode};
-use iron_core::core::dirty::{Dirty, RetainedContainer};
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::visibility::PaintVisibility;
-use iron_core::core::widget::{FlexContainer, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{fill, Locale};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleLive, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::visibility::PaintVisibility;
+use iron_engine_core::core::widget::{FlexContainer, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{fill, Locale};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::model::{chat_date_label, utc_today};
 use iron_controls::text::{Md3Text, TextAlign};
@@ -241,12 +241,12 @@ impl Md3ChatMarker {
         let mut style = FlexDivStyle::row()
             .with_width(CssValue::Percent(100.0))
             .with_gap(8.0)
-            .with_align_items(iron_core::layout::AlignItems::Center)
+            .with_align_items(iron_engine_core::layout::AlignItems::Center)
             .with_padding(8.0, 16.0, 8.0, 16.0);
         style.justify_content = Some(if typing {
-            iron_core::layout::JustifyContent::FlexStart
+            iron_engine_core::layout::JustifyContent::FlexStart
         } else {
-            iron_core::layout::JustifyContent::Center
+            iron_engine_core::layout::JustifyContent::Center
         });
         style
     }
@@ -266,7 +266,7 @@ impl Widget for Md3ChatMarker {
     fn renders_out_of_sight(&self) -> bool {
         true
     }
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
 
@@ -436,7 +436,7 @@ impl Widget for Md3ChatMarker {
     fn tick(&mut self, dt: f32) -> bool {
         let mut active = false;
         for child in &mut self.children {
-            active |= iron_core::core::widget::tick_child(child.as_mut(), dt);
+            active |= iron_engine_core::core::widget::tick_child(child.as_mut(), dt);
         }
         // Hidden, unmounted or reduced motion: no work at all.
         if !self.is_animating() || !dt.is_finite() || dt <= 0.0 {
@@ -470,8 +470,8 @@ impl Widget for Md3ChatMarker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iron_core::core::graph::Signal;
-    use iron_core::core::widget::tick_child;
+    use iron_engine_core::core::graph::Signal;
+    use iron_engine_core::core::widget::tick_child;
 
     fn mounted(mut marker: Md3ChatMarker, locale: Locale) -> Md3ChatMarker {
         let mut engine = LayoutEngine::new();
@@ -506,7 +506,7 @@ mod tests {
         assert!(long.contains("2026"), "{long}");
     }
 
-    use iron_core::locale::DateFormat;
+    use iron_engine_core::locale::DateFormat;
 
     #[test]
     fn chat_marker_unread_and_typing_labels_in_en_and_pt() {

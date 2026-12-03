@@ -21,7 +21,7 @@
 //! pipeline cache, loopback only) and the current behaviour elsewhere.
 
 use crate::window::GpuCacheStorage;
-use iron_runtime::common::bind_policy::BindPolicy;
+use iron_engine_runtime::common::bind_policy::BindPolicy;
 
 /// The project's choices. `Default` is what an app gets without a file.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -132,11 +132,11 @@ impl IronConfig {
         // inspector, the MCP server).
         #[cfg(any(feature = "inspector", feature = "mcp"))]
         {
-            let audit = iron_core::inspector::AuditConfig {
+            let audit = iron_engine_core::inspector::AuditConfig {
                 small_target_error_below_dp: self.small_target_error_below_dp,
-                ..iron_core::inspector::AuditConfig::default()
+                ..iron_engine_core::inspector::AuditConfig::default()
             };
-            iron_core::inspector::set_project_audit_config(audit);
+            iron_engine_core::inspector::set_project_audit_config(audit);
         }
         app.with_gpu_cache_storage(self.gpu_cache)
     }

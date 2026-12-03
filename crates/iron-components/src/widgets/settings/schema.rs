@@ -4,8 +4,8 @@
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
-use iron_core::core::graph::Signal;
-use iron_core::core::widget::Widget;
+use iron_engine_core::core::graph::Signal;
+use iron_engine_core::core::widget::Widget;
 
 /// Builds the widget of a [`SettingKind::Custom`] item (called once, when the
 /// page mounts).
@@ -111,7 +111,7 @@ impl std::fmt::Debug for SettingKind {
 ///
 /// ```
 /// use iron_components::widgets::settings::SettingItem;
-/// use iron_core::core::graph::Signal;
+/// use iron_engine_core::core::graph::Signal;
 ///
 /// let wifi = Signal::new(true);
 /// let item = SettingItem::toggle("wifi", "Wi-Fi", wifi)
@@ -463,9 +463,9 @@ impl SettingsSection {
     pub fn security(
         id: impl Into<String>,
         policy: crate::security::SharedSecurityPolicy,
-        locale: iron_core::locale::Locale,
+        locale: iron_engine_core::locale::Locale,
     ) -> Self {
-        let s = iron_core::locale::UiStrings::of(locale);
+        let s = iron_engine_core::locale::UiStrings::of(locale);
         let keywords = [
             s.security_profile_label,
             s.security_attempts_label,

@@ -1,6 +1,6 @@
 # iron-platform-windows
 
-**Depends on:** `iron-platform` (the contracts it implements) and `iron-runtime` (the conductor creates its threads).
+**Depends on:** `iron-platform` (the contracts it implements) and `iron-engine-runtime` (the conductor creates its threads).
 
 Windows implementation of the [`iron-platform`](../iron-platform/README.md)
 contracts. It is the only workspace crate allowed to contain `unsafe`: the

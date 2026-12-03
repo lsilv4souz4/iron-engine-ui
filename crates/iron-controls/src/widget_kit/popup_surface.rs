@@ -5,8 +5,8 @@
 //! Each surface builds its Material primitive as before and hands it to
 //! [`apply`]; without the option in the theme nothing changes.
 
-use iron_core::core::theme::ThemeManager;
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_design::color::Argb;
 
 /// Paints `surface` with the popup surface of the theme, when the app set

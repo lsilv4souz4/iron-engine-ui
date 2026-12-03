@@ -21,19 +21,19 @@
 //! `Meter` node with value, minimum and maximum. No animation: `tick` never requests a frame.
 
 use iron_controls::widget_kit::expressive_support::baseline_offset;
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode, AccessibleRange};
-use iron_core::core::dirty::Retained;
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, NumberFormat, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::text::layout::TextLayout;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode, AccessibleRange};
+use iron_engine_core::core::dirty::Retained;
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, NumberFormat, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::text::layout::TextLayout;
 
 /// Track thickness (dp).
 pub const METER_TRACK_DP: f32 = 8.0;
@@ -190,7 +190,7 @@ pub struct Md3MeterGroup {
     /// Label given by the user (`with_label`); `None` uses the locale default.
     name_user: Option<String>,
     /// The label's source when it is a signal or a computed value.
-    name_bind: Option<iron_core::core::prop::Bind<String>>,
+    name_bind: Option<iron_engine_core::core::prop::Bind<String>>,
     /// Text table of the last layout (pt-BR before the first).
     strings: &'static UiStrings,
     meters: Vec<Meter>,
@@ -244,14 +244,18 @@ impl Md3MeterGroup {
 
     /// Group label for screen readers: a fixed text or a signal the group
     /// follows.
-    pub fn with_label(mut self, name: impl Into<iron_core::core::prop::Prop<String>>) -> Self {
+    pub fn with_label(
+        mut self,
+        name: impl Into<iron_engine_core::core::prop::Prop<String>>,
+    ) -> Self {
         let (name, bind) = name.into().into_parts();
         self.name = name.clone();
         self.name_user = Some(name);
         self.name_bind = bind.map(|b| {
             b.marking(
                 self.retained.handle(),
-                iron_core::core::dirty::Dirty::LAYOUT | iron_core::core::dirty::Dirty::PAINT,
+                iron_engine_core::core::dirty::Dirty::LAYOUT
+                    | iron_engine_core::core::dirty::Dirty::PAINT,
             )
         });
         self
@@ -475,7 +479,7 @@ impl Widget for Md3MeterGroup {
         self.id
     }
 
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
@@ -504,14 +508,14 @@ impl Widget for Md3MeterGroup {
     }
 
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
-        iron_core::core::prop::Bind::wake(self.name_bind.as_ref(), &wake);
+        iron_engine_core::core::prop::Bind::wake(self.name_bind.as_ref(), &wake);
     }
 
     fn tick(&mut self, _dt: f32) -> bool {
         if let Some(name) = self
             .name_bind
             .as_ref()
-            .and_then(iron_core::core::prop::Bind::take)
+            .and_then(iron_engine_core::core::prop::Bind::take)
         {
             self.name = name.clone();
             self.name_user = Some(name);

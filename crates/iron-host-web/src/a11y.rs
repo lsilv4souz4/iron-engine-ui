@@ -13,9 +13,9 @@
 //!
 //! Until then nothing is built and an idle page stays at zero work.
 use crate::ime_bridge;
-use iron_core::core::accessibility::AccessibilityTree;
-use iron_core::core::accessibility::SemanticAction;
-use iron_core::core::conductor::{MainHandle, Priority};
+use iron_engine_core::core::accessibility::AccessibilityTree;
+use iron_engine_core::core::accessibility::SemanticAction;
+use iron_engine_core::core::conductor::{MainHandle, Priority};
 use iron_host_winit::app::host_job;
 use iron_host_winit::web_bridge::{SemanticsObserver, SemanticsSwitch};
 use iron_platform_web::{find_canvas, DomSemantics, OWNED_ATTRIBUTE};
@@ -54,7 +54,7 @@ impl Shared {
         self.switch.set(true);
         self.detach_button();
         let _ = self.handle.post(
-            |ctx: &mut (dyn iron_core::core::conductor::MainContext + 'static)| {
+            |ctx: &mut (dyn iron_engine_core::core::conductor::MainContext + 'static)| {
                 ctx.request_redraw()
             },
         );
@@ -117,9 +117,9 @@ impl Shared {
         }
         // The text input bridge speaks for the focused field.
         let focused = tree.find_focused();
-        if focused
-            .is_some_and(|n| n.role == iron_core::core::accessibility::AccessibilityRole::TextField)
-        {
+        if focused.is_some_and(|n| {
+            n.role == iron_engine_core::core::accessibility::AccessibilityRole::TextField
+        }) {
             if let Some(n) = focused {
                 ime_bridge::describe(n.label.as_deref(), n.description.as_deref());
             }

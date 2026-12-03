@@ -17,18 +17,20 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, Retained, RetainedContainer};
-use iron_core::core::keyboard::{KeyCode, TypeAhead};
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, FlexContainer, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, Retained, RetainedContainer};
+use iron_engine_core::core::keyboard::{KeyCode, TypeAhead};
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{
+    EventResponse, FlexContainer, TextDrawCommand, Widget, WidgetId,
+};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use iron_controls::list::ListSelection;
 use iron_controls::virtual_list::{ItemExtent, VirtualItemProvider, VirtualList};
@@ -224,12 +226,13 @@ impl VirtualItemProvider for Estimated {
     fn is_disabled(&self, index: usize) -> bool {
         self.inner.is_disabled(index)
     }
-    fn change_signal(&self) -> Option<iron_core::core::graph::Signal<u64>> {
+    fn change_signal(&self) -> Option<iron_engine_core::core::graph::Signal<u64>> {
         self.inner.change_signal()
     }
     fn take_changes(
         &mut self,
-    ) -> Option<iron_core::core::graph::Changes<iron_core::core::graph::ListPatch>> {
+    ) -> Option<iron_engine_core::core::graph::Changes<iron_engine_core::core::graph::ListPatch>>
+    {
         self.inner.take_changes()
     }
 }
@@ -286,7 +289,7 @@ impl ItemLabel {
 }
 
 impl Widget for ItemLabel {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -294,7 +297,11 @@ impl Widget for ItemLabel {
     fn is_hit_testable(&self) -> bool {
         false
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         let style = FlexDivStyle::col()
             .with_width(CssValue::Percent(100.0))
             .with_height(CssValue::Percent(100.0));
@@ -396,7 +403,7 @@ fn wrapper_layout(
     style: &FlexDivStyle,
     engine: &mut LayoutEngine,
     ctx: &CssContext,
-) -> iron_core::layout::NodeId {
+) -> iron_engine_core::layout::NodeId {
     let mut style = style.clone();
     style.min_height = CssValue::Dp(0.0);
     let key = RetainedContainer::children_key(content);
@@ -406,7 +413,7 @@ fn wrapper_layout(
         }
     }
     let start = engine.slot_cursor();
-    let children: Vec<iron_core::layout::NodeId> =
+    let children: Vec<iron_engine_core::layout::NodeId> =
         content.iter_mut().map(|c| c.layout(engine, ctx)).collect();
     let parent = engine
         .create_flex_node(&style, ctx)
@@ -468,7 +475,7 @@ impl Md3VirtualList {
             .with_roles(AccessibilityRole::ListBox, AccessibilityRole::ListBoxOption)
             .with_selection_source(move |i| sel.borrow().contains(i))
             .with_on_activate(move |i| {
-                let changed = iron_core::core::reentrancy::with_mut(
+                let changed = iron_engine_core::core::reentrancy::with_mut(
                     &sel_activate,
                     "virtual_widgets.activate",
                     |s| s.activate(i),
@@ -624,7 +631,8 @@ impl Md3VirtualList {
                 if c.is_whitespace() || c.is_control() {
                     return None;
                 }
-                self.type_ahead.push(c, iron_core::time::Instant::now());
+                self.type_ahead
+                    .push(c, iron_engine_core::time::Instant::now());
                 let list = self.list()?;
                 let found = self
                     .type_ahead
@@ -701,7 +709,7 @@ impl Md3VirtualList {
 }
 
 impl Widget for Md3VirtualList {
-    iron_core::retained_container!(retained, content);
+    iron_engine_core::retained_container!(retained, content);
 
     /// Selection and hover highlights follow the inner list's scroll, which
     /// does not mark this wrapper: paint it every frame (a few rectangles).
@@ -714,7 +722,11 @@ impl Widget for Md3VirtualList {
     fn is_hit_testable(&self) -> bool {
         false
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         // The list may have shrunk since the last layout; the
         // selected items that left it leave the selection, and the app hears it.
         let len = self.list().map_or(0, VirtualList::len);
@@ -1171,11 +1183,11 @@ impl Md3VirtualGrid {
 }
 
 impl Widget for Md3VirtualGrid {
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Own
+    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Own
     }
 
-    iron_core::retained_container!(retained, content);
+    iron_engine_core::retained_container!(retained, content);
 
     fn tick(&mut self, dt: f32) -> bool {
         if let Some(label) = self.label_bind.as_ref().and_then(Bind::take) {
@@ -1183,7 +1195,7 @@ impl Widget for Md3VirtualGrid {
         }
         let mut active = false;
         for child in self.children_mut() {
-            active |= iron_core::core::widget::tick_child(child.as_mut(), dt);
+            active |= iron_engine_core::core::widget::tick_child(child.as_mut(), dt);
         }
         active
     }
@@ -1206,7 +1218,11 @@ impl Widget for Md3VirtualGrid {
     fn is_focusable(&self) -> bool {
         !self.is_empty()
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         wrapper_layout(
             &mut self.retained,
             &mut self.content,
@@ -1306,7 +1322,7 @@ impl Widget for Md3VirtualGrid {
         // Focus-visible.
         if self.focused
             && self.mounted_items().contains(&self.focus)
-            && iron_core::core::interaction::focus_visible()
+            && iron_engine_core::core::interaction::focus_visible()
         {
             let ring = self.item_rect(list, self.focus);
             out.push(
@@ -1446,7 +1462,7 @@ impl Md3VirtualGrid {
     /// events land on the deepest hit box).
     fn owns(&self, target: WidgetId) -> bool {
         self.content.first().is_some_and(|child| {
-            iron_core::core::widget::find_widget(child.as_ref(), target).is_some()
+            iron_engine_core::core::widget::find_widget(child.as_ref(), target).is_some()
         })
     }
 

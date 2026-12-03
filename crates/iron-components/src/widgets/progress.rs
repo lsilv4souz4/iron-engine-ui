@@ -1,9 +1,9 @@
 //! UI-thread progress state and bound indicators, independent of demo actions.
 use crate::prelude::*;
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::visibility::PaintVisibility;
-use iron_core::locale::{fill, Locale, UiStrings};
-use iron_core::{
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::visibility::PaintVisibility;
+use iron_engine_core::locale::{fill, Locale, UiStrings};
+use iron_engine_core::{
     core::accessibility::{AccessibilityRole, AccessibleNode},
     layout::LayoutEngine,
 };
@@ -69,7 +69,7 @@ impl ProgressController {
     pub fn subscribe_disposable(
         &self,
         callback: impl Fn() + 'static,
-    ) -> iron_core::core::reactive::DisposableSubscription {
+    ) -> iron_engine_core::core::reactive::DisposableSubscription {
         let snapshot = self.0.snapshot;
         let counter = self.0.subscribers.clone();
         counter.set(counter.get() + 1);
@@ -77,7 +77,7 @@ impl ProgressController {
         scope.run(|| {
             graph::watch(move || snapshot.get(), move |_, _| callback());
         });
-        iron_core::core::reactive::DisposableSubscription::from_guard((
+        iron_engine_core::core::reactive::DisposableSubscription::from_guard((
             scope,
             SubscriberCount(counter),
         ))
@@ -298,7 +298,7 @@ impl Widget for Md3ProgressIndicator {
     fn renders_out_of_sight(&self) -> bool {
         true
     }
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -330,7 +330,7 @@ impl Widget for Md3ProgressIndicator {
     fn is_hit_testable(&self) -> bool {
         false
     }
-    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
         if let Some(reduced) = e.reduced_motion {
             self.set_reduced_motion(reduced);
         }
@@ -501,7 +501,7 @@ impl Md3ProgressView {
     }
 }
 impl Widget for Md3ProgressView {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -522,20 +522,20 @@ impl Widget for Md3ProgressView {
     fn id(&self) -> WidgetId {
         self.root.id()
     }
-    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_core::scene::GroupEffects>> {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         self.root.paint_effects()
     }
     fn cursor_at(
         &self,
-        point: ::iron_core::core::coords::LogicalPoint,
-        rect: ::iron_core::layout::engine::LayoutRect,
-    ) -> Option<::iron_core::core::cursor::CursorIcon> {
+        point: ::iron_engine_core::core::coords::LogicalPoint,
+        rect: ::iron_engine_core::layout::engine::LayoutRect,
+    ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
         self.root.cursor_at(point, rect)
     }
     fn is_hit_testable(&self) -> bool {
         false
     }
-    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
         let strings = c.strings();
         if !std::ptr::eq(self.strings, strings) {
             // New locale: the status text is rebuilt even with the same progress.
@@ -558,7 +558,7 @@ impl Widget for Md3ProgressView {
             .rate
             .is_some_and(|rate| self.controller.advance(dt, rate));
         let changed = self.sync();
-        let child = iron_core::core::widget::tick_child(&mut self.root, dt);
+        let child = iron_engine_core::core::widget::tick_child(&mut self.root, dt);
         advanced || changed || child
     }
     fn render(

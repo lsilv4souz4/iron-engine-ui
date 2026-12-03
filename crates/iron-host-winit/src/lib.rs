@@ -1,6 +1,6 @@
 //! # iron-host-winit
 //!
-//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-runtime` (conductors, telemetry, guardian, shared helpers), `iron-core` (widget tree, scene, events), `iron-components`
+//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (widget tree, scene, events), `iron-components`
 //! (component library), `iron-gpu-wgpu` (GPU renderer), `iron-gpu-cache`
 //! (pipeline cache on disk), `iron-video` (zero-copy video frames), `iron-docking`
 //! (multi-window docking model), `iron-platform` (platform contracts),
@@ -12,7 +12,7 @@
 //! `iron-gpu-wgpu` renderer, receives the input, builds the scene from the tree of
 //! `iron-components` widgets and exposes the native accessibility contract.
 //! The window-less states (lifecycle, pacing, gestures, GPU recovery)
-//! live in `iron-core` and are re-exported here.
+//! live in `iron-engine-core` and are re-exported here.
 //!
 //! `iron-host-web` remains the crate of the browser bindings; it
 //! uses the page hooks (`web_bridge`, `WinitApp::inject_*`) from here.
@@ -46,18 +46,18 @@ pub(crate) mod platform {
 
 /// Monotonic instant used by the host frame path: `std::time::Instant` on
 /// native targets (public signatures unchanged) and the portable
-/// [`iron_core::time::Instant`] on wasm32, where `std` would panic.
+/// [`iron_engine_core::time::Instant`] on wasm32, where `std` would panic.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) type HostInstant = std::time::Instant;
 /// See the native alias above.
 #[cfg(target_arch = "wasm32")]
-pub(crate) type HostInstant = iron_core::time::Instant;
+pub(crate) type HostInstant = iron_engine_core::time::Instant;
 
 pub mod app;
 pub mod dev;
 // Host-neutral bridge types live in the core; old paths kept.
-pub use iron_core::core::host_bridge as web_bridge;
-pub use iron_core::core::render_diagnostics;
+pub use iron_engine_core::core::host_bridge as web_bridge;
+pub use iron_engine_core::core::render_diagnostics;
 // Native: a conductor worker polls the device. Web: no thread, the browser
 // delivers completions.
 #[cfg(not(target_arch = "wasm32"))]
@@ -67,10 +67,10 @@ mod gpu_completion;
 mod gpu_completion;
 pub use gestures::TouchGestureRouter;
 pub use gpu_completion::GpuCompletionService;
-pub use iron_core::gestures;
-pub use iron_core::lifecycle;
-pub use iron_core::pacing;
-pub use iron_core::recovery;
+pub use iron_engine_core::gestures;
+pub use iron_engine_core::lifecycle;
+pub use iron_engine_core::pacing;
+pub use iron_engine_core::recovery;
 pub use recovery::{
     GpuFault, GpuRecovery, GpuRecoveryPolicy, GpuRecoverySnapshot, GpuRecoveryStatus,
 };
@@ -88,7 +88,7 @@ pub use app::{InspectorOverlay, InspectorPanel};
 // scope of their links (rustdoc reported them broken).
 #[cfg(feature = "inspector")]
 #[doc(no_inline)]
-pub use iron_core::inspector;
+pub use iron_engine_core::inspector;
 mod error;
 pub use error::HostError;
 

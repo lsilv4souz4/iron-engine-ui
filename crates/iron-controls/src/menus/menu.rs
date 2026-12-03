@@ -3,24 +3,24 @@
 //! Md3ContextMenu and Md3Tooltip for action popovers in the Top Layer.
 
 use crate::widget_kit::expressive_support::baseline_offset;
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use iron_core::core::anchored::Anchored;
-use iron_core::core::coords::LogicalPoint;
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::keyboard::{key_platform, KeyChord};
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::values::CssContext;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::anchored::Anchored;
+use iron_engine_core::core::coords::LogicalPoint;
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::keyboard::{key_platform, KeyChord};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 
 use super::menu_cascade::{
     item_node, level_size, paint_item, paint_item_text, paint_surface, parse_mnemonic,
@@ -180,7 +180,7 @@ impl Md3MenuItem {
 /// Floating context menu in the Material Design 3 style.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Md3ContextMenu {
-    metrics: iron_core::core::metrics::UiMetrics,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     /// Widget identifier.
     pub id: WidgetId,
     // What the menu draws is private, read through getters and
@@ -237,7 +237,7 @@ pub struct Md3ContextMenu {
 #[derive(Debug, Clone, Default)]
 struct MenuMeasure {
     rows: RefCell<Option<Rc<MeasuredRows>>>,
-    natural: Cell<Option<(u64, iron_core::core::metrics::UiMetrics, f32)>>,
+    natural: Cell<Option<(u64, iron_engine_core::core::metrics::UiMetrics, f32)>>,
 }
 
 impl PartialEq for MenuMeasure {
@@ -249,7 +249,7 @@ impl PartialEq for MenuMeasure {
 #[derive(Debug)]
 struct MeasuredRows {
     key: u64,
-    metrics: iron_core::core::metrics::UiMetrics,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     heights: Vec<f32>,
     /// Wrapped label of each row (empty for a separator).
     lines: Vec<Vec<String>>,
@@ -276,7 +276,7 @@ impl Md3ContextMenu {
     /// The rows measured for the current items, width and metrics
     /// (once; see [`MenuMeasure`]).
     fn rows(&self) -> Rc<MeasuredRows> {
-        let key = iron_core::layout::layout_key(&(self.items_key(), self.width.to_bits()));
+        let key = iron_engine_core::layout::layout_key(&(self.items_key(), self.width.to_bits()));
         if let Ok(cached) = self.measured.rows.try_borrow() {
             if let Some(rows) = cached
                 .as_ref()
@@ -495,7 +495,7 @@ impl Md3ContextMenu {
     }
 
     /// Sets the UI metrics used in layout.
-    pub fn set_ui_metrics(&mut self, metrics: iron_core::core::metrics::UiMetrics) {
+    pub fn set_ui_metrics(&mut self, metrics: iron_engine_core::core::metrics::UiMetrics) {
         if self.metrics != metrics {
             self.metrics = metrics;
             self.touch(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
@@ -990,7 +990,7 @@ impl Md3ContextMenu {
 }
 
 impl Widget for Md3ContextMenu {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -1052,7 +1052,7 @@ impl Widget for Md3ContextMenu {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         _overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         crate::widget_kit::glass_chrome::paint_menu_glass(
             self.glass, clip, theme, primitives, text, out,
@@ -1109,17 +1109,17 @@ impl Widget for Md3ContextMenu {
         self.glass = glass;
         let bounds = self.bounds();
         // The node is a leaf of the menu's size: that size is the whole layout.
-        let key_style = iron_core::css::flexbox::FlexDivStyle::default()
-            .with_width(iron_core::css::values::CssValue::Dp(bounds.width))
-            .with_height(iron_core::css::values::CssValue::Dp(bounds.height));
+        let key_style = iron_engine_core::css::flexbox::FlexDivStyle::default()
+            .with_width(iron_engine_core::css::values::CssValue::Dp(bounds.width))
+            .with_height(iron_engine_core::css::values::CssValue::Dp(bounds.height));
         if let Some(node) = self.retained.recall(engine, ctx, &key_style, 0) {
             return node;
         }
         let start = engine.slot_cursor();
-        let style = iron_core::layout::LayoutStyle {
-            size: iron_core::layout::Size {
-                width: iron_core::layout::Length::Points(bounds.width),
-                height: iron_core::layout::Length::Points(bounds.height),
+        let style = iron_engine_core::layout::LayoutStyle {
+            size: iron_engine_core::layout::Size {
+                width: iron_engine_core::layout::Length::Points(bounds.width),
+                height: iron_engine_core::layout::Length::Points(bounds.height),
             },
             ..Default::default()
         };
@@ -1354,7 +1354,7 @@ impl Md3ContextMenu {
 /// Simple floating Material Design 3 tooltip.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Md3Tooltip {
-    metrics: iron_core::core::metrics::UiMetrics,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     max_width: f32,
     /// Widget identifier.
     pub id: WidgetId,
@@ -1428,7 +1428,7 @@ impl Md3Tooltip {
     }
 
     /// Sets the UI metrics used in layout.
-    pub fn set_ui_metrics(&mut self, metrics: iron_core::core::metrics::UiMetrics) {
+    pub fn set_ui_metrics(&mut self, metrics: iron_engine_core::core::metrics::UiMetrics) {
         if self.metrics != metrics {
             self.metrics = metrics;
             self.retained
@@ -1444,7 +1444,7 @@ impl Md3Tooltip {
     }
     fn lines(&self) -> Vec<String> {
         let style = self.metrics.type_style(TypeRole::BodySmall);
-        iron_core::text::layout::wrap_lines_weighted(
+        iron_engine_core::text::layout::wrap_lines_weighted(
             &self.text,
             style.size,
             style.weight,
@@ -1473,7 +1473,9 @@ impl Md3Tooltip {
         let style = self.metrics.type_style(TypeRole::BodySmall);
         let w = (lines
             .iter()
-            .map(|line| iron_core::text::layout::TextLayout::shape_styled(line, &style).width)
+            .map(|line| {
+                iron_engine_core::text::layout::TextLayout::shape_styled(line, &style).width
+            })
             .fold(40.0, f32::max)
             + 16.0)
             .min(self.max_width);
@@ -1486,7 +1488,7 @@ impl Md3Tooltip {
 }
 
 impl Widget for Md3Tooltip {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -1509,11 +1511,11 @@ impl Widget for Md3Tooltip {
     fn accessibility_node(
         &self,
         _rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
         self.is_visible.then(|| {
-            iron_core::core::accessibility::AccessibleNode::new(
+            iron_engine_core::core::accessibility::AccessibleNode::new(
                 self.id,
-                iron_core::core::accessibility::AccessibilityRole::Tooltip,
+                iron_engine_core::core::accessibility::AccessibilityRole::Tooltip,
                 self.bounds(),
             )
             .with_label(self.text.clone())
@@ -1526,17 +1528,17 @@ impl Widget for Md3Tooltip {
         let b = self.bounds();
         // The node is a leaf of the tooltip's size: that size is the whole layout
         // (it follows the text and the maximum width).
-        let key_style = iron_core::css::flexbox::FlexDivStyle::default()
-            .with_width(iron_core::css::values::CssValue::Dp(b.width))
-            .with_height(iron_core::css::values::CssValue::Dp(b.height));
+        let key_style = iron_engine_core::css::flexbox::FlexDivStyle::default()
+            .with_width(iron_engine_core::css::values::CssValue::Dp(b.width))
+            .with_height(iron_engine_core::css::values::CssValue::Dp(b.height));
         if let Some(node) = self.retained.recall(engine, ctx, &key_style, 0) {
             return node;
         }
         let start = engine.slot_cursor();
-        let style = iron_core::layout::LayoutStyle {
-            size: iron_core::layout::Size {
-                width: iron_core::layout::Length::Points(b.width),
-                height: iron_core::layout::Length::Points(b.height),
+        let style = iron_engine_core::layout::LayoutStyle {
+            size: iron_engine_core::layout::Size {
+                width: iron_engine_core::layout::Length::Points(b.width),
+                height: iron_engine_core::layout::Length::Points(b.height),
             },
             ..Default::default()
         };
@@ -1610,8 +1612,8 @@ impl Widget for Md3Tooltip {
 #[cfg(test)]
 mod measure_tests {
     use super::*;
-    use iron_core::core::metrics::{UiDensity, UiMetrics};
-    use iron_core::text::layout::TextLayout;
+    use iron_engine_core::core::metrics::{UiDensity, UiMetrics};
+    use iron_engine_core::text::layout::TextLayout;
 
     /// What a menu draws and where its rows are, for comparing two menus.
     fn drawn(menu: &Md3ContextMenu) -> String {

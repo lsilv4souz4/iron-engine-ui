@@ -46,9 +46,9 @@ impl VirtualItemProvider for TreeGridRows {
                 cell.style.padding_left = CssValue::Dp(CELL_PAD);
                 cell.style.padding_right = CssValue::Dp(CELL_PAD);
                 cell.style.justify_content = Some(match cols.align(&s, node, c) {
-                    CellAlign::Start => iron_core::layout::JustifyContent::FlexStart,
-                    CellAlign::Center => iron_core::layout::JustifyContent::Center,
-                    CellAlign::End => iron_core::layout::JustifyContent::FlexEnd,
+                    CellAlign::Start => iron_engine_core::layout::JustifyContent::FlexStart,
+                    CellAlign::Center => iron_engine_core::layout::JustifyContent::Center,
+                    CellAlign::End => iron_engine_core::layout::JustifyContent::FlexEnd,
                 });
                 Box::new(cell)
             } else {

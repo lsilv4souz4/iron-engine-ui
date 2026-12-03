@@ -4,28 +4,30 @@
 //! The indicator runs between tabs with an Expressive spring; arrows, Home and End
 //! switch the tab; the row scrolls horizontally when the tabs do not fit.
 
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::keyboard::vk;
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode, AccessibleOrientation};
-use iron_core::core::dirty::{Dirty, Retained, RetainedContainer};
-use iron_core::core::keyboard::{KeyCode, RovingFocus};
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::prop::{Bind, HostWake, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::tick_child;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::scene::Affine2;
+use iron_engine_core::core::accessibility::{
+    AccessibilityRole, AccessibleNode, AccessibleOrientation,
+};
+use iron_engine_core::core::dirty::{Dirty, Retained, RetainedContainer};
+use iron_engine_core::core::keyboard::{KeyCode, RovingFocus};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::prop::{Bind, HostWake, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::tick_child;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::scene::Affine2;
 
 use iron_controls::widget_kit::expressive_support::{
     centered, disabled_content_with, is_activation_key, key_code, shape, state_layer,
@@ -124,7 +126,7 @@ impl TabItem {
 
 /// Row of tabs (role tab list). `on_selected` fires once per user change.
 pub struct Md3Tabs {
-    metrics: iron_core::core::metrics::UiMetrics,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     /// Id of the tabs widget.
     pub id: WidgetId,
     /// Accessible name of the tab list.
@@ -585,7 +587,7 @@ impl Md3Tabs {
 
     /// Label style: `TitleSmall` (M3) or `LabelMedium` on the compact tabs,
     /// like the docking tabs.
-    fn label_style(&self) -> iron_core::core::metrics::TypeStyle {
+    fn label_style(&self) -> iron_engine_core::core::metrics::TypeStyle {
         self.metrics.type_style(if self.compact() {
             TypeRole::LabelMedium
         } else {
@@ -825,7 +827,7 @@ impl Widget for Md3Tabs {
         self.id
     }
 
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
 
@@ -848,7 +850,7 @@ impl Widget for Md3Tabs {
         &self,
         rect: LayoutRect,
         clip: LayoutRect,
-        hits: &mut Vec<iron_core::core::interaction::WidgetHitBox>,
+        hits: &mut Vec<iron_engine_core::core::interaction::WidgetHitBox>,
         _boxes: &mut std::collections::HashMap<WidgetId, LayoutRect>,
     ) {
         if self.disabled {
@@ -864,7 +866,7 @@ impl Widget for Md3Tabs {
             if target.is_empty() {
                 continue;
             }
-            hits.push(iron_core::core::interaction::WidgetHitBox {
+            hits.push(iron_engine_core::core::interaction::WidgetHitBox {
                 geometry: None,
                 id: self.id,
                 rect: target,
@@ -891,7 +893,7 @@ impl Widget for Md3Tabs {
         }
         self.metrics = ctx.ui_metrics;
         self.rtl = ctx.is_rtl();
-        self.touch = ctx.size_class() == iron_core::css::WindowSizeClass::Compact;
+        self.touch = ctx.size_class() == iron_engine_core::css::WindowSizeClass::Compact;
         // The row's height (in the style) and the metrics (in
         // `ctx`) are all the layout reads, and `recall` compares both.
         let height = self.row_height();
@@ -1029,7 +1031,7 @@ impl Widget for Md3Tabs {
                 ));
             }
             let r = self.content_rect(tab, full);
-            let label = iron_core::text::layout::ellipsize_weighted(
+            let label = iron_engine_core::text::layout::ellipsize_weighted(
                 &tab.label,
                 style.size,
                 style.weight,
@@ -1250,14 +1252,14 @@ impl Widget for Md3Tabs {
         !self.disabled && !self.tabs.is_empty()
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         // The focused tab's square state layer is the painted focus shape.
         match self.tab_rects(rect).get(self.focus_index) {
-            Some(&r) => iron_core::core::widget::FocusRing::Shape {
+            Some(&r) => iron_engine_core::core::widget::FocusRing::Shape {
                 rect: r,
                 radii: [0.0; 4],
             },
-            None => iron_core::core::widget::FocusRing::Own,
+            None => iron_engine_core::core::widget::FocusRing::Own,
         }
     }
 
@@ -1309,7 +1311,7 @@ impl Widget for Md3Tabs {
                         AccessibilityRole::Button,
                         self.slot_rect(r).intersect(rect),
                     )
-                    .with_label(iron_core::locale::fill(
+                    .with_label(iron_engine_core::locale::fill(
                         self.strings.tab_close_template,
                         &[tab.label.as_str()],
                     ))
@@ -1380,7 +1382,7 @@ impl Md3TabPanel {
 }
 
 impl Widget for Md3TabPanel {
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -1607,7 +1609,7 @@ impl Md3TabView {
 }
 
 impl Widget for Md3TabView {
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn id(&self) -> WidgetId {
         self.id

@@ -1,6 +1,6 @@
 //! Linux implementation of the `iron-platform` contracts.
 //!
-//! **Depends on:** `iron-platform` (the contracts it implements) and `iron-runtime` (the conductor creates its threads).
+//! **Depends on:** `iron-platform` (the contracts it implements) and `iron-engine-runtime` (the conductor creates its threads).
 //!
 //! There is no FFI or `unsafe`. The XDG portal is spoken to directly over the
 //! session bus with `zbus` (blocking API, no tokio): preferences

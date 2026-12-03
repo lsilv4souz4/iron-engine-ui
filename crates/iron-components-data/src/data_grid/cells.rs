@@ -33,7 +33,7 @@ impl ScrollBand {
 }
 
 impl Widget for ScrollBand {
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -47,7 +47,11 @@ impl Widget for ScrollBand {
     fn child_paint_offset(&self) -> (f32, f32) {
         (-self.offset.get(), 0.0)
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         let key = RetainedContainer::children_key(&self.children);
         if self.retained.clean(&self.children) {
             if let Some(node) = self.retained.recall(engine, ctx, &self.style, key) {
@@ -55,7 +59,7 @@ impl Widget for ScrollBand {
             }
         }
         let start = engine.slot_cursor();
-        let children: Vec<iron_core::layout::NodeId> = self
+        let children: Vec<iron_engine_core::layout::NodeId> = self
             .children
             .iter_mut()
             .map(|c| c.layout(engine, ctx))
@@ -135,7 +139,7 @@ impl GridTextCell {
 }
 
 impl Widget for GridTextCell {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -143,7 +147,11 @@ impl Widget for GridTextCell {
     fn is_hit_testable(&self) -> bool {
         false
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         // `recall` also compares `ctx`, so the metrics read below are current.
         if let Some(node) = self.retained.recall(engine, ctx, &self.style, 0) {
             return node;
@@ -309,9 +317,9 @@ impl VirtualItemProvider for BodyRows {
                         cell.style.padding_left = CssValue::Dp(CELL_PAD);
                         cell.style.padding_right = CssValue::Dp(CELL_PAD);
                         cell.style.justify_content = Some(match data.align(c, Some(row)) {
-                            CellAlign::Start => iron_core::layout::JustifyContent::FlexStart,
-                            CellAlign::Center => iron_core::layout::JustifyContent::Center,
-                            CellAlign::End => iron_core::layout::JustifyContent::FlexEnd,
+                            CellAlign::Start => iron_engine_core::layout::JustifyContent::FlexStart,
+                            CellAlign::Center => iron_engine_core::layout::JustifyContent::Center,
+                            CellAlign::End => iron_engine_core::layout::JustifyContent::FlexEnd,
                         });
                         Box::new(cell)
                     }

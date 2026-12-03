@@ -12,7 +12,7 @@
 
 // Fixed-size tables (the 33³ of Wu's histogram, clusters ≤ max_colors):
 // every index is bounded by construction, as in the decoders of
-// iron-core::image.
+// iron-engine-core::image.
 #![allow(clippy::indexing_slicing)]
 
 use crate::color::hct::Hct;

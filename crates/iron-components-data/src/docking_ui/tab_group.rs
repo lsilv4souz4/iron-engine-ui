@@ -4,24 +4,24 @@
 //! close button `×`, modified-content indicator `•`, title measurement and drag support.
 
 use iron_controls::widget_kit::expressive_support::baseline_offset;
-use iron_core::core::coords::LogicalPoint;
-use iron_core::core::keyboard::vk;
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::values::CssContext;
-use iron_core::docking::PanelId;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::layout::NodeId;
-use iron_core::locale::{fill, Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::coords::LogicalPoint;
+use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::docking::PanelId;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::layout::NodeId;
+use iron_engine_core::locale::{fill, Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_design::ComponentMetrics;
 
 use std::collections::HashMap;
 
 use iron_controls::menus::menu::{Md3ContextMenu, Md3MenuItem};
-use iron_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
 
 // Standard-density defaults; the tab group reads the theme value through
 // `UiMetrics::components().dock`.
@@ -65,12 +65,12 @@ pub enum TabAction {
 /// Docking tab container.
 #[derive(Debug)]
 pub struct DockTabGroup {
-    metrics: iron_core::core::metrics::UiMetrics,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     /// Laid out in a touch window (size class Compact).
     touch: bool,
     id: WidgetId,
     /// Id of the tab group in the model.
-    pub group_id: iron_core::docking::NodeIndex,
+    pub group_id: iron_engine_core::docking::NodeIndex,
     /// Panel ids, in display order.
     pub tabs: Vec<PanelId>,
     /// Selected tab, if any.
@@ -129,7 +129,7 @@ type PaintKey = (
 
 impl DockTabGroup {
     /// Creates a tab group with the given panels.
-    pub fn new(group_id: iron_core::docking::NodeIndex, tabs: Vec<PanelId>) -> Self {
+    pub fn new(group_id: iron_engine_core::docking::NodeIndex, tabs: Vec<PanelId>) -> Self {
         let active = tabs.first().cloned();
         Self {
             metrics: Default::default(),
@@ -446,8 +446,8 @@ impl DockTabGroup {
 }
 
 impl Widget for DockTabGroup {
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Own
+    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Own
     }
 
     fn has_open_popup(&self) -> bool {
@@ -459,12 +459,12 @@ impl Widget for DockTabGroup {
         self.id
     }
 
-    iron_core::retained_container!(retained, active_content);
+    iron_engine_core::retained_container!(retained, active_content);
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
         // A touch window raises the bar to a touch target.
-        let touch = ctx.size_class() == iron_core::css::WindowSizeClass::Compact;
+        let touch = ctx.size_class() == iron_engine_core::css::WindowSizeClass::Compact;
         if touch != self.touch {
             self.touch = touch;
             self.retained
@@ -477,7 +477,7 @@ impl Widget for DockTabGroup {
         }
         // The node is a plain layout style (not a flex style): the bar height
         // it pads with goes in the key; the metrics are in the context.
-        let flex = iron_core::css::flexbox::FlexDivStyle::col();
+        let flex = iron_engine_core::css::flexbox::FlexDivStyle::col();
         let key = {
             use std::hash::{Hash, Hasher};
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -498,32 +498,32 @@ impl Widget for DockTabGroup {
         };
 
         // Make sure the content stays below the tab bar (36dp)
-        let style = iron_core::layout::LayoutStyle {
-            display: iron_core::layout::Display::Flex,
+        let style = iron_engine_core::layout::LayoutStyle {
+            display: iron_engine_core::layout::Display::Flex,
             // The engine needs every container to be
             // the containing block of its absolute children.
-            position_type: iron_core::layout::PositionType::Relative,
-            flex_direction: iron_core::layout::FlexDirection::Column,
-            size: iron_core::layout::Size {
-                width: iron_core::layout::Length::Percent(100.0),
-                height: iron_core::layout::Length::Percent(100.0),
+            position_type: iron_engine_core::layout::PositionType::Relative,
+            flex_direction: iron_engine_core::layout::FlexDirection::Column,
+            size: iron_engine_core::layout::Size {
+                width: iron_engine_core::layout::Length::Percent(100.0),
+                height: iron_engine_core::layout::Length::Percent(100.0),
             },
-            padding: iron_core::layout::Edges::new()
+            padding: iron_engine_core::layout::Edges::new()
                 .with(
-                    iron_core::layout::Edge::Top,
-                    iron_core::layout::Length::Points(self.tab_bar_height()),
+                    iron_engine_core::layout::Edge::Top,
+                    iron_engine_core::layout::Length::Points(self.tab_bar_height()),
                 )
                 .with(
-                    iron_core::layout::Edge::Right,
-                    iron_core::layout::Length::Points(0.0),
+                    iron_engine_core::layout::Edge::Right,
+                    iron_engine_core::layout::Length::Points(0.0),
                 )
                 .with(
-                    iron_core::layout::Edge::Bottom,
-                    iron_core::layout::Length::Points(0.0),
+                    iron_engine_core::layout::Edge::Bottom,
+                    iron_engine_core::layout::Length::Points(0.0),
                 )
                 .with(
-                    iron_core::layout::Edge::Left,
-                    iron_core::layout::Length::Points(0.0),
+                    iron_engine_core::layout::Edge::Left,
+                    iron_engine_core::layout::Length::Points(0.0),
                 ),
             ..Default::default()
         };
@@ -631,7 +631,7 @@ impl Widget for DockTabGroup {
 
         // Keyboard focus indicator on the active tab.
         // Focus-visible.
-        if self.bar_focused && iron_core::core::interaction::focus_visible() {
+        if self.bar_focused && iron_engine_core::core::interaction::focus_visible() {
             let focus = self
                 .active_index()
                 .map_or(bar_rect, |i| self.compute_tab_rect(i, bar_rect));
@@ -688,14 +688,14 @@ impl Widget for DockTabGroup {
         &self,
         _rect: LayoutRect,
         clip: LayoutRect,
-        hits: &mut Vec<iron_core::core::interaction::WidgetHitBox>,
+        hits: &mut Vec<iron_engine_core::core::interaction::WidgetHitBox>,
         _boxes: &mut HashMap<WidgetId, LayoutRect>,
     ) {
         if let Some((_, menu)) = &self.context_menu {
             self.viewport.set(clip);
             let mut menu = menu.clone();
             menu.place_in(self.menu_anchor, clip);
-            hits.push(iron_core::core::interaction::WidgetHitBox {
+            hits.push(iron_engine_core::core::interaction::WidgetHitBox {
                 geometry: None,
                 id: self.id,
                 rect: menu.bounds(),
@@ -716,10 +716,10 @@ impl Widget for DockTabGroup {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
-        let mut node = iron_core::core::accessibility::AccessibleNode::new(
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
+        let mut node = iron_engine_core::core::accessibility::AccessibleNode::new(
             self.id,
-            iron_core::core::accessibility::AccessibilityRole::TabList,
+            iron_engine_core::core::accessibility::AccessibilityRole::TabList,
             self.tab_bar_rect(rect),
         )
         .with_label(self.bar_label())
@@ -735,8 +735,8 @@ impl Widget for DockTabGroup {
     fn virtual_accessibility_nodes(
         &self,
         rect: LayoutRect,
-    ) -> Vec<iron_core::core::accessibility::AccessibleNode> {
-        use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+    ) -> Vec<iron_engine_core::core::accessibility::AccessibleNode> {
+        use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
         let bar_rect = self.tab_bar_rect(rect);
         let mut nodes = Vec::new();
         for (i, panel) in self.tabs.iter().enumerate() {
@@ -808,7 +808,7 @@ impl Widget for DockTabGroup {
                 raw_title
             };
             let available = (tab_r.width - if is_closable { 42.0 } else { 24.0 }).max(0.0);
-            let display_title = iron_core::text::layout::ellipsize_weighted(
+            let display_title = iron_engine_core::text::layout::ellipsize_weighted(
                 &title,
                 tab_label.size,
                 tab_label.weight,

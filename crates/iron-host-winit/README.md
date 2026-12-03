@@ -1,6 +1,6 @@
 # iron-host-winit
 
-**Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-runtime` (conductors, telemetry, guardian, shared helpers), `iron-core` (widget tree, scene, events), `iron-components` (component library), `iron-gpu-wgpu` (GPU renderer), `iron-gpu-cache` (pipeline cache on disk), `iron-video` (zero-copy video frames), `iron-platform` (platform contracts), `iron-platform-detect` (current platform services), `iron-platform-android` (Android services, on Android).
+**Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (widget tree, scene, events), `iron-components` (component library), `iron-gpu-wgpu` (GPU renderer), `iron-gpu-cache` (pipeline cache on disk), `iron-video` (zero-copy video frames), `iron-platform` (platform contracts), `iron-platform-detect` (current platform services), `iron-platform-android` (Android services, on Android).
 
 winit host of Iron Engine UI: it creates the windows, receives input, builds
 the scene from the widget tree and hands it to the renderer.
@@ -15,15 +15,15 @@ What lives here:
 - `web_bridge`: IME and semantics state that the page host (browser)
   queries; `iron-host-web` holds the DOM bindings.
 - `native_accessibility` (feature `native-accessibility`, default): AccessKit
-  bridge over the portable accessibility tree of `iron-core`.
+  bridge over the portable accessibility tree of `iron-engine-core`.
 - `log`: single point for host messages (`set_log_sink`).
-- Re-exports the windowless states from `iron-core`: `lifecycle`, `pacing`,
+- Re-exports the windowless states from `iron-engine-core`: `lifecycle`, `pacing`,
   `gestures`, `recovery`.
 
 ## Boundary
 
-It depends on `iron-core`, `iron-components` (docking enabled), `iron-gpu-wgpu`,
-`iron-runtime`, platform contracts, `winit`, `wgpu`,
+It depends on `iron-engine-core`, `iron-components` (docking enabled), `iron-gpu-wgpu`,
+`iron-engine-runtime`, platform contracts, `winit`, `wgpu`,
 `raw-window-handle` and, optionally, `accesskit`. It does not depend on
 `iron-engine-ui` (the facade sits above) or on browser crates;
 `tests/boundary.rs` checks this. It compiles for `wasm32-unknown-unknown`

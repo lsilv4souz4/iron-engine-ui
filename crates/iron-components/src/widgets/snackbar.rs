@@ -24,34 +24,34 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use iron_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::dirty::{Dirty, Retained};
 
 use super::notifications::{
     LocalListenerGuard, Notification, NotificationController, NotificationDuration, NotificationId,
     NotificationResult, ToastPosition,
 };
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
 use md3_design::tokens::Elevation;
 use md3_icons::Md3IconPaths;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleLive, AccessibleNode};
-use iron_core::core::interaction::WidgetHitBox;
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::core::{
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleLive, AccessibleNode};
+use iron_engine_core::core::interaction::WidgetHitBox;
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::core::{
     graph::Signal,
     reactive::{DisposableSubscription, WidgetWakeBinding},
 };
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect, TextMeasure};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect, TextMeasure};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::expressive_support::{
     is_activation_key, key_code, shape, state_layer, styled_text_width, with_opacity,
@@ -354,10 +354,10 @@ type LinesMemo = (u32, u64, std::rc::Rc<[String]>);
 /// View of a [`SnackbarController`]. Collapses to zero height when idle.
 pub struct Md3Snackbar {
     /// A limit of the app, over the one of the theme.
-    max_width: Option<iron_core::css::MaxWidth>,
+    max_width: Option<iron_engine_core::css::MaxWidth>,
     /// The motion policy last taken from the layout engine.
-    motion_seen: iron_core::core::animation::MotionPolicySeen,
-    metrics: iron_core::core::metrics::UiMetrics,
+    motion_seen: iron_engine_core::core::animation::MotionPolicySeen,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     /// Widget id of the snackbar.
     pub id: WidgetId,
     controller: SnackbarController,
@@ -472,7 +472,7 @@ impl Md3Snackbar {
             }
         }
         let body = self.metrics.type_style(TypeRole::BodyMedium);
-        let lines: std::rc::Rc<[String]> = iron_core::text::layout::wrap_lines_weighted(
+        let lines: std::rc::Rc<[String]> = iron_engine_core::text::layout::wrap_lines_weighted(
             &message.text,
             body.size,
             body.weight,
@@ -708,7 +708,7 @@ impl Md3Snackbar {
 }
 
 impl Widget for Md3Snackbar {
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         // Keyboard focus lands on the action (or the close button); without
         // either, the ring keeps the container shape.
         let c = self.container_rect(rect);
@@ -716,7 +716,7 @@ impl Widget for Md3Snackbar {
             Some(r) => (r, r.height * 0.5),
             None => (c, self.sizes().corner_radius),
         };
-        iron_core::core::widget::FocusRing::Shape {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect: target,
             radii: [radius; 4],
         }
@@ -735,7 +735,7 @@ impl Widget for Md3Snackbar {
         self.shown.is_some() && !self.overlay
     }
 
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
 
@@ -801,7 +801,7 @@ impl Widget for Md3Snackbar {
                 &style,
                 ctx,
                 TextMeasure {
-                    wrap: iron_core::layout::engine::TextMeasureWrap::PLAIN,
+                    wrap: iron_engine_core::layout::engine::TextMeasureWrap::PLAIN,
                     text: message.text.clone(),
                     size_dp: body.size,
                     weight: body.weight,
@@ -983,7 +983,7 @@ impl Widget for Md3Snackbar {
                 // Read once through the host announcer, so the message
                 // is heard even when the snackbar node is outside the
                 // modal scope or the reader ignores late live regions.
-                iron_core::core::accessibility::announce(
+                iron_engine_core::core::accessibility::announce(
                     message.text.clone(),
                     AccessibleLive::Polite,
                 );

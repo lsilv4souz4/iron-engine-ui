@@ -23,7 +23,7 @@ pub struct SortKey {
 // ------------------------------------------------------------ estado comum
 
 /// Above this number of rows, the grid's sorting and grouping use
-/// [`iron_runtime::conductor::compute::par_sort_by`] when
+/// [`iron_engine_runtime::conductor::compute::par_sort_by`] when
 /// [`Md3DataGrid::set_parallel_sort`] is on. Below it sorting
 /// is always sequential.
 pub const PARALLEL_SORT_THRESHOLD: usize = 20_000;
@@ -119,7 +119,7 @@ where
 {
     if parallel && idx.len() > PARALLEL_SORT_THRESHOLD {
         let n = idx.len();
-        if iron_runtime::conductor::compute::par_sort_by(
+        if iron_engine_runtime::conductor::compute::par_sort_by(
             idx.as_mut_slice(),
             PARALLEL_SORT_MIN_CHUNK,
             &cmp,

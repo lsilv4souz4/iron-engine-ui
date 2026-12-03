@@ -60,7 +60,7 @@ fn native_touch_dispatch_click_pinch_cancel_and_occlusion_leave_no_ghost_input(
 // cancel that looks like a tap is reported (`click_dropped`).
 mod imm048 {
     use super::*;
-    use iron_core::core::widget::{keyed, WidgetId};
+    use iron_engine_core::core::widget::{keyed, WidgetId};
     use winit::event::TouchPhase as P;
 
     const WINDOW: u64 = 1;
@@ -96,7 +96,7 @@ mod imm048 {
 
     fn reported(id: WidgetId, reason: &str) -> bool {
         let pressed = format!("pressed {},", id.0);
-        iron_runtime::observe::faults().iter().any(|f| {
+        iron_engine_runtime::observe::faults().iter().any(|f| {
             f.kind == "click_dropped"
                 && f.message.starts_with(reason)
                 && f.message.contains(&pressed)
@@ -205,8 +205,8 @@ mod imm048 {
 /// press to its release; without the hold, as before, the click is lost.
 mod r76_automation_hold {
     use super::*;
-    use iron_core::core::coords::{LogicalPoint, PhysicalPoint};
-    use iron_core::core::widget::keyed;
+    use iron_engine_core::core::coords::{LogicalPoint, PhysicalPoint};
+    use iron_engine_core::core::widget::keyed;
 
     fn host(count: &Rc<Cell<u32>>, key: &str) -> WinitApp {
         let c = count.clone();

@@ -2,7 +2,7 @@
 
 Store packages of Iron Engine UI apps, written in pure Rust. The packaging rules of each store live here, so an app is packaged without the platform SDK's packaging tools.
 
-**Depends on:** `iron-core` (ZIP writer, CRC-32 and DEFLATE of `iron_core::archive`; the PNG codecs of `iron_core::image` for the logo sizes) and `iron-runtime` (SHA-256 and base64 of `iron_runtime::common`).
+**Depends on:** `iron-engine-core` (ZIP writer, CRC-32 and DEFLATE of `iron_engine_core::archive`; the PNG codecs of `iron_engine_core::image` for the logo sizes) and `iron-engine-runtime` (SHA-256 and base64 of `iron_engine_runtime::common`).
 
 No third-party crate is used. No `unsafe`.
 

@@ -3,7 +3,7 @@
 //! The boundary wraps a child and behaves as if it were the child while it is
 //! healthy: the child stays in the tree (focus, accessibility, retained layout,
 //! ticks, overlays, shortcuts and the rest keep working), and every call that
-//! reaches it runs under [`iron_runtime::guardian::guard`]. When the child panics:
+//! reaches it runs under [`iron_engine_runtime::guardian::guard`]. When the child panics:
 //!
 //! 1. the guardian runs every cleanup the child still held (components register
 //!    leases with their own [`WidgetId`] as the owner, so `OwnerId(child.id().0)`
@@ -31,20 +31,20 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use iron_core::core::accessibility::AccessibleNode;
-use iron_core::core::close::{announce_close, CloseNotice, ClosePropagation, CloseReason};
-use iron_core::core::dirty::{Dirty, DirtyFlags};
-use iron_core::core::interaction::{KeyboardFocusScope, WidgetHitBox};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{
+use iron_engine_core::core::accessibility::AccessibleNode;
+use iron_engine_core::core::close::{announce_close, CloseNotice, ClosePropagation, CloseReason};
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags};
+use iron_engine_core::core::interaction::{KeyboardFocusScope, WidgetHitBox};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{
     EventResponse, FlexContainer, FocusRing, TextDrawCommand, Widget, WidgetId,
 };
-use iron_core::css::values::CssContext;
-use iron_core::js::events::DomEvent;
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::UiStrings;
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_runtime::guardian::{guard, Failure, OwnerId};
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::js::events::DomEvent;
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::UiStrings;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_runtime::guardian::{guard, Failure, OwnerId};
 
 use super::actions::{ButtonVariant, Md3Button};
 use super::inline_alert::{Md3InlineAlert, Severity};
@@ -55,7 +55,7 @@ type Reload = Rc<dyn Fn() -> Box<dyn Widget>>;
 struct Shared {
     label: RefCell<String>,
     /// The label's source when it is a signal or a computed value.
-    label_bind: RefCell<Option<iron_core::core::prop::Bind<String>>>,
+    label_bind: RefCell<Option<iron_engine_core::core::prop::Bind<String>>>,
     failure: RefCell<Option<Failure>>,
     reload: Cell<bool>,
     flags: DirtyFlags,
@@ -194,8 +194,8 @@ impl Widget for Guarded {
     fn child_paint_offset(&self) -> (f32, f32) {
         self.run_ref((0.0, 0.0), |w| w.child_paint_offset())
     }
-    fn paint_transform(&self, rect: LayoutRect) -> iron_core::scene::Affine2 {
-        self.run_ref(iron_core::scene::Affine2::IDENTITY, |w| {
+    fn paint_transform(&self, rect: LayoutRect) -> iron_engine_core::scene::Affine2 {
+        self.run_ref(iron_engine_core::scene::Affine2::IDENTITY, |w| {
             w.paint_transform(rect)
         })
     }
@@ -204,7 +204,7 @@ impl Widget for Guarded {
     }
     // A plain accessor: not run under the failure guard (it cannot borrow
     // through it), like the box queries.
-    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_core::scene::GroupEffects>> {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         self.alive().and_then(|w| w.paint_effects())
     }
     #[allow(clippy::too_many_arguments)]
@@ -216,7 +216,7 @@ impl Widget for Guarded {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::PaintCommand>,
     ) {
         self.run_ref((), |w| {
             w.ordered_paint(rect, clip, theme, primitives, text, overlay, out)
@@ -243,7 +243,7 @@ impl Widget for Guarded {
     fn is_close_boundary(&self) -> bool {
         self.run_ref(false, |w| w.is_close_boundary())
     }
-    fn last_paint_transform(&self) -> Option<iron_core::scene::Affine2> {
+    fn last_paint_transform(&self) -> Option<iron_engine_core::scene::Affine2> {
         self.run_ref(None, |w| w.last_paint_transform())
     }
     fn has_open_popup(&self) -> bool {
@@ -259,7 +259,11 @@ impl Widget for Guarded {
     fn id(&self) -> WidgetId {
         self.id
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         let node = self.run_mut(None, |w| Some(w.layout(engine, ctx)));
         node.unwrap_or_else(|| engine.fallback_leaf_node())
     }
@@ -328,7 +332,10 @@ impl Widget for Guarded {
     }
     fn collect_layout_diagnostics(
         &self,
-        out: &mut Vec<(WidgetId, iron_core::layout::engine::LayoutStabilization)>,
+        out: &mut Vec<(
+            WidgetId,
+            iron_engine_core::layout::engine::LayoutStabilization,
+        )>,
     ) {
         self.run_ref((), |w| w.collect_layout_diagnostics(out));
     }
@@ -503,7 +510,7 @@ impl Md3FailureBoundary {
 
     /// Name of the panel: shown in the failed card and used as the guardian
     /// label. A fixed text or a signal the boundary follows.
-    pub fn with_label(self, label: impl Into<iron_core::core::prop::Prop<String>>) -> Self {
+    pub fn with_label(self, label: impl Into<iron_engine_core::core::prop::Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         *self.shared.label.borrow_mut() = label;
         *self.shared.label_bind.borrow_mut() =
@@ -624,9 +631,9 @@ impl Widget for Md3FailureBoundary {
     }
     fn cursor_at(
         &self,
-        point: ::iron_core::core::coords::LogicalPoint,
-        rect: ::iron_core::layout::engine::LayoutRect,
-    ) -> Option<::iron_core::core::cursor::CursorIcon> {
+        point: ::iron_engine_core::core::coords::LogicalPoint,
+        rect: ::iron_engine_core::layout::engine::LayoutRect,
+    ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
         self.content.cursor_at(point, rect)
     }
 
@@ -634,7 +641,11 @@ impl Widget for Md3FailureBoundary {
         self.content.dirty_flags()
     }
 
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         self.settle();
         self.ensure_card(ctx.strings());
         self.content.layout(engine, ctx)
@@ -659,7 +670,7 @@ impl Widget for Md3FailureBoundary {
     }
 
     fn set_wakeup_notifier(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
-        iron_core::core::prop::Bind::wake(self.shared.label_bind.borrow().as_ref(), &wake);
+        iron_engine_core::core::prop::Bind::wake(self.shared.label_bind.borrow().as_ref(), &wake);
         *self.shared.wake.borrow_mut() = Some(wake.clone());
         self.content.set_wakeup_notifier(wake);
     }
@@ -675,7 +686,7 @@ impl Widget for Md3FailureBoundary {
             .label_bind
             .borrow()
             .as_ref()
-            .and_then(iron_core::core::prop::Bind::take);
+            .and_then(iron_engine_core::core::prop::Bind::take);
         if let Some(label) = changed {
             if *self.shared.label.borrow() != label {
                 *self.shared.label.borrow_mut() = label;
@@ -698,7 +709,7 @@ impl Widget for Md3FailureBoundary {
                 .label_bind
                 .borrow()
                 .as_ref()
-                .is_some_and(iron_core::core::prop::Bind::has_pending)
+                .is_some_and(iron_engine_core::core::prop::Bind::has_pending)
             && self.content.tick_idle()
     }
 

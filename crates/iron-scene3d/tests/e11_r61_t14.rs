@@ -7,9 +7,9 @@
 #[macro_use]
 extern crate iron_wasm_test;
 
-use iron_core::core::widget::{EventResponse, Widget};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::LayoutRect;
+use iron_engine_core::core::widget::{EventResponse, Widget};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::LayoutRect;
 use iron_scene3d::render::RenderError;
 use iron_scene3d::{
     Camera, Image, Light, LinearRgba, Material, Md3Scene3D, Mesh, Node, RenderSettings,

@@ -2,9 +2,9 @@
 //! the styleable scrollbar of `Md3ScrollView`, through the real layout,
 //! paint and dispatch.
 use super::*;
-use iron_core::core::interaction::WidgetHitBox;
-use iron_core::core::widget::{render_widget_tree, RenderOutput, TextDrawCommand};
-use iron_core::js::events::set_scroll_gesture_active;
+use iron_engine_core::core::interaction::WidgetHitBox;
+use iron_engine_core::core::widget::{render_widget_tree, RenderOutput, TextDrawCommand};
+use iron_engine_core::js::events::set_scroll_gesture_active;
 use std::time::Duration;
 
 const FRAME: f32 = 1.0 / 60.0;
@@ -156,7 +156,7 @@ fn nested_views_scroll_inner_then_outer_and_only_the_inner_one_stretches() -> Re
     let mut root: Box<dyn Widget> = Box::new(sv(outer_col));
     draw(&mut root, &mut engine);
     let inner_of = |root: &dyn Widget| {
-        iron_core::core::widget::find_widget(root, inner_id)
+        iron_engine_core::core::widget::find_widget(root, inner_id)
             .and_then(|w| w.as_any().downcast_ref::<Md3ScrollView>())
             .map(|v| (v.scroll.offset_y(), v.scroll.overscroll().1))
     };
@@ -325,7 +325,11 @@ impl Widget for Tap {
     fn id(&self) -> WidgetId {
         self.id
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         let style = FlexDivStyle::col()
             .with_height(CssValue::Dp(self.height))
             .with_width(CssValue::Percent(100.0));
@@ -403,7 +407,7 @@ fn a_sticky_header_pins_to_the_top_and_the_next_one_pushes_it_out() -> Result<()
     assert_eq!(top(&frame, second), Some(0.0));
     // Reading order is unchanged: the first header still comes first.
     let mut order = Vec::new();
-    iron_core::core::widget::walk_semantic(root.as_ref(), &mut |w| order.push(w.id()));
+    iron_engine_core::core::widget::walk_semantic(root.as_ref(), &mut |w| order.push(w.id()));
     let (a, b) = (
         order.iter().position(|i| *i == first),
         order.iter().position(|i| *i == second),
@@ -554,7 +558,11 @@ impl Widget for Painted {
     fn id(&self) -> WidgetId {
         self.id
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         let style = FlexDivStyle::col()
             .with_height(CssValue::Dp(self.height))
             .with_width(CssValue::Percent(100.0));
@@ -781,7 +789,7 @@ fn items_are_collected_again_only_after_a_real_layout() -> Result<(), String> {
             .and_then(|c| c.as_any_mut().downcast_mut::<FlexContainer>())
             .ok_or("column")?;
         col.children.insert(1, Box::new(block(70.0)));
-        col.mark_dirty(iron_core::core::dirty::Dirty::LAYOUT);
+        col.mark_dirty(iron_engine_core::core::dirty::Dirty::LAYOUT);
     }
     draw(&mut root, &mut engine);
     draw(&mut root, &mut engine);

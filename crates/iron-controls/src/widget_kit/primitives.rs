@@ -3,18 +3,18 @@
 //! Md3Surface, Md3Ripple, Md3FocusRing, Md3Icon, Md3Divider and Md3Badge.
 //! All internal nodes use Flexbox containers (Display::Flex).
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
 use md3_design::tokens::{CornerRadius4, Elevation};
 
-use iron_core::core::dirty::Retained;
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::dirty::Retained;
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 /// Base surface with tonal elevation and rounded corners.
 // The derived `PartialEq` compares `bg_role`/`border_role` by pointer (indicative only).
@@ -57,7 +57,7 @@ pub struct Md3Surface {
     /// Backgrounds (gradients included), border style, box shadows
     /// and subtree effects over the surface's own paint; `None` paints the
     /// surface as before. See [`Md3Surface::with_box_style`].
-    pub box_style: Option<Box<iron_core::scene::BoxStyle>>,
+    pub box_style: Option<Box<iron_engine_core::scene::BoxStyle>>,
     /// Retained layout, paint and tick scheduling state: bookkeeping,
     /// not appearance (it compares equal and a clone starts afresh). Build
     /// with `..Default::default()`. The other fields of a mounted surface are
@@ -121,7 +121,7 @@ impl Md3Surface {
     /// border, radii, shadows) replaces the surface's own values; the rest
     /// (theme color, MD3 elevation, state layer) stays. Its subtree effects
     /// (filters, blend, mask, opacity) apply to the surface.
-    pub fn with_box_style(mut self, style: iron_core::scene::BoxStyle) -> Self {
+    pub fn with_box_style(mut self, style: iron_engine_core::scene::BoxStyle) -> Self {
         self.box_style = Some(Box::new(style));
         self
     }
@@ -161,7 +161,7 @@ impl Md3Surface {
     /// `downcast_mut` or a held `&mut`, is found by the next layout.
     fn fields_key(&self) -> u64 {
         let r = self.corner_radii;
-        let mut key = iron_core::layout::layout_key(&(
+        let mut key = iron_engine_core::layout::layout_key(&(
             self.elevation as u8,
             [r.top_left, r.top_right, r.bottom_right, r.bottom_left].map(f32::to_bits),
             self.corner_geometry as u8,
@@ -193,7 +193,7 @@ fn debug_key(value: &impl std::fmt::Debug) -> u64 {
 }
 
 impl Widget for Md3Surface {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -256,7 +256,7 @@ impl Widget for Md3Surface {
         }
     }
 
-    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_core::scene::GroupEffects>> {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         self.box_style.as_ref().and_then(|s| s.group_effects())
     }
 }
@@ -360,7 +360,7 @@ impl Md3Icon {
 impl Md3Icon {
     /// Key of the public fields (see [`Retained::note_fields`]).
     fn fields_key(&self) -> u64 {
-        iron_core::layout::layout_key(&(
+        iron_engine_core::layout::layout_key(&(
             self.path_data,
             self.material_symbol.map(|(c, s)| (c, s as u8)),
             self.color,
@@ -375,7 +375,7 @@ impl Md3Icon {
 }
 
 impl Widget for Md3Icon {
-    iron_core::retained_leaf!(retained, fields = fields_key);
+    iron_engine_core::retained_leaf!(retained, fields = fields_key);
     /// Icons are decorative; wrap in a button/tile to expose an action.
     fn is_hit_testable(&self) -> bool {
         false
@@ -412,7 +412,7 @@ impl Widget for Md3Icon {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        text_commands: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        text_commands: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         let color = if let Some(role) = self.color_role {
             role(theme.scheme())
@@ -427,7 +427,7 @@ impl Widget for Md3Icon {
             )
         };
         if let Some((codepoint, style)) = self.material_symbol {
-            text_commands.push(iron_core::core::widget::TextDrawCommand::symbol(
+            text_commands.push(iron_engine_core::core::widget::TextDrawCommand::symbol(
                 codepoint,
                 style,
                 rect.x,
@@ -438,7 +438,7 @@ impl Widget for Md3Icon {
             ));
             return;
         }
-        text_commands.push(iron_core::core::widget::TextDrawCommand::icon(
+        text_commands.push(iron_engine_core::core::widget::TextDrawCommand::icon(
             self.path_data,
             rect.x,
             rect.y,
@@ -523,7 +523,7 @@ impl Md3Divider {
 impl Md3Divider {
     /// Key of the public fields (see [`Retained::note_fields`]).
     fn fields_key(&self) -> u64 {
-        iron_core::layout::layout_key(&(
+        iron_engine_core::layout::layout_key(&(
             self.is_vertical,
             self.color,
             self.thickness.to_bits(),
@@ -534,7 +534,7 @@ impl Md3Divider {
 }
 
 impl Widget for Md3Divider {
-    iron_core::retained_leaf!(retained, fields = fields_key);
+    iron_engine_core::retained_leaf!(retained, fields = fields_key);
     fn id(&self) -> WidgetId {
         self.id
     }
@@ -585,7 +585,7 @@ impl Widget for Md3Divider {
 /// Notification or count badge (Badge).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Md3Badge {
-    metrics: iron_core::core::metrics::UiMetrics,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     /// Widget identifier.
     pub id: WidgetId,
     /// Displayed count; `None` for the dot badge.
@@ -653,7 +653,7 @@ impl Md3Badge {
             let style = self.metrics.type_style(TypeRole::LabelSmall);
             FlexDivStyle::center()
                 .with_width(CssValue::Dp(
-                    (iron_core::text::layout::TextLayout::shape_styled(
+                    (iron_engine_core::text::layout::TextLayout::shape_styled(
                         &self.count.unwrap_or(0).to_string(),
                         &style,
                     )
@@ -670,7 +670,7 @@ impl Md3Badge {
 impl Md3Badge {
     /// Key of the public fields (see [`Retained::note_fields`]).
     fn fields_key(&self) -> u64 {
-        iron_core::layout::layout_key(&(
+        iron_engine_core::layout::layout_key(&(
             self.count,
             self.bg_color,
             self.text_color,
@@ -680,7 +680,7 @@ impl Md3Badge {
 }
 
 impl Widget for Md3Badge {
-    iron_core::retained_leaf!(retained, fields = fields_key);
+    iron_engine_core::retained_leaf!(retained, fields = fields_key);
     fn id(&self) -> WidgetId {
         self.id
     }
@@ -694,12 +694,12 @@ impl Widget for Md3Badge {
     fn accessibility_node(
         &self,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
         let count = self.count?;
         Some(
-            iron_core::core::accessibility::AccessibleNode::new(
+            iron_engine_core::core::accessibility::AccessibleNode::new(
                 self.id,
-                iron_core::core::accessibility::AccessibilityRole::StaticText,
+                iron_engine_core::core::accessibility::AccessibilityRole::StaticText,
                 rect,
             )
             .with_label(count.to_string()),
@@ -710,7 +710,7 @@ impl Widget for Md3Badge {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        out: &mut Vec<iron_core::core::widget::TextDrawCommand>,
+        out: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         let text_color = themed(
             self.use_theme_colors,
@@ -720,7 +720,7 @@ impl Widget for Md3Badge {
         );
         if let Some(count) = self.count {
             let style = self.metrics.type_style(TypeRole::LabelSmall);
-            out.push(iron_core::core::widget::TextDrawCommand::styled(
+            out.push(iron_engine_core::core::widget::TextDrawCommand::styled(
                 count.to_string(),
                 rect.x + 4.0,
                 rect.y

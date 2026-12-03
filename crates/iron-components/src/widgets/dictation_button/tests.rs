@@ -2,9 +2,9 @@
 //! (no microphone). Each test thread installs its own recognizer.
 
 use super::*;
-use iron_core::core::accessibility::{take_announcements, Announcement};
-use iron_core::core::interaction::{pending_text_commit, take_text_commit_request};
-use iron_core::js::events::DomEvent;
+use iron_engine_core::core::accessibility::{take_announcements, Announcement};
+use iron_engine_core::core::interaction::{pending_text_commit, take_text_commit_request};
+use iron_engine_core::js::events::DomEvent;
 use iron_platform::set_speech_recognizer;
 use iron_platform::speech::{take_speech_recognizer, MockSpeechHandle, MockSpeechRecognizer};
 use std::cell::RefCell;
@@ -359,12 +359,12 @@ fn dictation_rtl_puts_the_ring_on_the_right() {
         &mut engine,
         &CssContext::new(400.0, 300.0)
             .with_locale(Locale::EnUs)
-            .with_direction(iron_core::core::theme::TextDirection::Rtl),
+            .with_direction(iron_engine_core::core::theme::TextDirection::Rtl),
     );
     // The row stays `Row`; the engine runs it from the right in RTL.
     assert_eq!(
         button.flex_style().direction,
-        iron_core::layout::FlexDirection::Row
+        iron_engine_core::layout::FlexDirection::Row
     );
     button.start();
     let mut paint = Vec::new();

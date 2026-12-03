@@ -59,9 +59,9 @@ use super::{RunTarget, VectorRenderer};
 use crate::memory::{Allocation, GpuMemoryKind, GpuMemoryTracker, TrackedBuffer};
 use crate::pipeline::PrimitiveUniforms;
 use crate::{Affine2, TransformClip};
-use iron_core::layout::LayoutRect;
-use iron_core::scene::vector::{ImageDraw, LayerEffects, VectorItem};
-use iron_core::scene::{
+use iron_engine_core::layout::LayoutRect;
+use iron_engine_core::scene::vector::{ImageDraw, LayerEffects, VectorItem};
+use iron_engine_core::scene::{
     Bitmap, BlendMode, CanvasFilter, ColorMatrix, ImageFilter, Pattern, Shadow, VectorHandle, Wrap,
 };
 use std::borrow::Cow;

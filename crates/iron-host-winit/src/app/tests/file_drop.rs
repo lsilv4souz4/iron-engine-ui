@@ -1,6 +1,8 @@
 use super::*;
-use iron_core::core::coords::LogicalPoint;
-use iron_core::core::file_drop::{stash_web_file, web_drop_path, ExtensionFilter, FileDropBatch};
+use iron_engine_core::core::coords::LogicalPoint;
+use iron_engine_core::core::file_drop::{
+    stash_web_file, web_drop_path, ExtensionFilter, FileDropBatch,
+};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -90,7 +92,7 @@ fn web_drop_bytes_nobody_takes_are_released() {
     stash_web_file(&path, Arc::from(&b"abc"[..]));
     app.inject_file_event(DomEventKind::FileDrop(path.clone()), None);
     assert!(
-        iron_core::core::file_drop::take_web_file(&path).is_none(),
+        iron_engine_core::core::file_drop::take_web_file(&path).is_none(),
         "unclaimed bytes must not stay in the map after delivery"
     );
 }

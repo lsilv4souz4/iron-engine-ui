@@ -20,7 +20,7 @@
 | `orbit` | `OrbitControls`: turn, zoom, pan, frame a box (no inertia) |
 | `widget` | `Md3Scene3D` view widget (orbit, `on_pick` clicks and hover with highlight), `SceneHandle`, `GpuSource`; the facade's `iron_engine_ui::scene3d::host_gpu()` wires it to the window |
 
-**Depends on:** `iron-runtime` (conductors, telemetry, guardian, shared helpers), `iron-core` (with `image-png`: PNG and JPEG), `iron-gpu-wgpu`; third-party: wgpu 30 and bytemuck (both already in the workspace).
+**Depends on:** `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (with `image-png`: PNG and JPEG), `iron-gpu-wgpu`; third-party: wgpu 30 and bytemuck (both already in the workspace).
 
 
 ## Loading glTF files safely

@@ -19,7 +19,7 @@ iron-webview-core = { version = "0.1.0", path = "../iron-webview-core" }
 # Linking makes `libwebkitgtk-6.0-4` (and GTK 4) a hard runtime dependency of
 # every app built with the `webview` feature of iron-engine-ui.
 [target.'cfg(target_os = "linux")'.dependencies]
-iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
 # `v2_42`: clipboard permission requests (WebKitGTK 2.42+ at run time).
 webkit6 = { version = "0.6.1", features = ["v2_42"] }
 # `v4_10`: webkit6 0.6 needs `gtk::Accessible` (GTK 4.10+).

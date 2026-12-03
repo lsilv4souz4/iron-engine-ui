@@ -3,14 +3,14 @@
 //! `iron-dev` starts the app with two variables:
 //!
 //! - `IRON_DEV_SNAPSHOT=<file>`: where the state snapshot lives
-//!   ([`StateSnapshot::to_text`](iron_core::core::graph::StateSnapshot::to_text)).
+//!   ([`StateSnapshot::to_text`](iron_engine_core::core::graph::StateSnapshot::to_text)).
 //! - `IRON_DEV_PROTOCOL=stdin`: the app's standard input is the control
 //!   channel. One command per line: `save` writes the snapshot and answers
 //!   `iron-dev:saved` on stdout; `quit` (or end of input, when `iron-dev`
 //!   closes the pipe) writes it and ends the event loop.
 //!
 //! The snapshot holds every named signal and dev slot
-//! ([`capture_state`](iron_core::core::hot_state::capture_state): values,
+//! ([`capture_state`](iron_engine_core::core::hot_state::capture_state): values,
 //! named scroll states, selections) plus three host entries: `@window`
 //! (`x,y,width,height`, physical pixels), `@focus` (position of the focused
 //! widget in the focus order) and `@theme` (`dark,#seed`). At startup
@@ -26,8 +26,8 @@
 
 #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
 mod imp {
-    use iron_core::core::conductor::{current_main_handle, MainContext};
-    use iron_core::core::graph::StateSnapshot;
+    use iron_engine_core::core::conductor::{current_main_handle, MainContext};
+    use iron_engine_core::core::graph::StateSnapshot;
     use std::cell::Cell;
     use std::io::{BufRead, Write};
     use std::path::{Path, PathBuf};
@@ -76,7 +76,7 @@ mod imp {
     }
 
     pub(crate) fn capture(ctx: &dyn MainContext) -> StateSnapshot {
-        let mut snapshot = iron_core::core::hot_state::capture_state();
+        let mut snapshot = iron_engine_core::core::hot_state::capture_state();
         if let Some([x, y, w, h]) = ctx.window_geometry() {
             snapshot.insert("@window".into(), format!("{x},{y},{w},{h}"));
         }
@@ -122,9 +122,9 @@ mod imp {
             let (host, rest) = split_host_entries(&snapshot);
             app.apply_dev_host_entries(host.window, host.theme);
             if let Some(index) = host.focus {
-                iron_core::core::interaction::request_focus_path(index);
+                iron_engine_core::core::interaction::request_focus_path(index);
             }
-            let report = iron_core::core::hot_state::restore_state(&rest);
+            let report = iron_engine_core::core::hot_state::restore_state(&rest);
             eprintln!(
                 "[iron dev] state restored: {} now, {} pending{}",
                 report.restored,
@@ -149,7 +149,7 @@ mod imp {
         let Some(handle) = current_main_handle() else {
             return;
         };
-        let _ = iron_runtime::conductor::spawn_dedicated("iron-dev-protocol", move || {
+        let _ = iron_engine_runtime::conductor::spawn_dedicated("iron-dev-protocol", move || {
             let stdin = std::io::stdin();
             let mut line = String::new();
             loop {
@@ -234,7 +234,7 @@ pub fn persist_state() -> bool {
 #[cfg(all(test, debug_assertions, not(target_arch = "wasm32")))]
 mod tests {
     use super::imp::{split_host_entries, HostEntries};
-    use iron_core::core::graph::StateSnapshot;
+    use iron_engine_core::core::graph::StateSnapshot;
 
     #[test]
     fn host_entries_are_split_from_the_generic_state() {

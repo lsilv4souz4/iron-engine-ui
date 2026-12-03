@@ -24,19 +24,19 @@
 
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::{Argb, DynamicScheme, Hct};
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::RetainedContainer;
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{FlexContainer, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::RetainedContainer;
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{FlexContainer, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::icon_button::{IconButtonVariant, Md3IconButton};
 use super::text::Md3Text;
@@ -82,8 +82,8 @@ impl Severity {
 
     /// Announcement priority: `Polite` for info/success, `Assertive`
     /// for warning/error.
-    pub fn live(self) -> iron_core::core::accessibility::AccessibleLive {
-        use iron_core::core::accessibility::AccessibleLive;
+    pub fn live(self) -> iron_engine_core::core::accessibility::AccessibleLive {
+        use iron_engine_core::core::accessibility::AccessibleLive;
         match self {
             Self::Info | Self::Success => AccessibleLive::Polite,
             Self::Warning | Self::Error => AccessibleLive::Assertive,
@@ -310,7 +310,7 @@ impl Md3InlineAlert {
 }
 
 impl Widget for Md3InlineAlert {
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn id(&self) -> WidgetId {
         self.id

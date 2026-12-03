@@ -1,9 +1,9 @@
 # iron-gpu-wgpu
 
-**Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-core` (scene and text input), `iron-platform` (GPU memory budget contracts), `iron-platform-detect` (current platform services), `md3-icons` (symbol font styles).
+**Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-core` (scene and text input), `iron-platform` (GPU memory budget contracts), `iron-platform-detect` (current platform services), `md3-icons` (symbol font styles).
 
 wgpu renderer of Iron Engine UI. It receives the neutral scene of
-`iron-core` (`PaintCommand`, `GpuPrimitiveInstance`, `MaterialStyle`) and
+`iron-engine-core` (`PaintCommand`, `GpuPrimitiveInstance`, `MaterialStyle`) and
 draws it on the GPU.
 
 What lives here:
@@ -15,7 +15,7 @@ What lives here:
   `profiler`: frames in flight, memory accounting and the system budget;
 - `damage` and `upload` (internal): dirty regions and the upload ring.
 
-Boundary: it depends on `iron-core`, `md3-design`, `iron-platform` (contracts),
+Boundary: it depends on `iron-engine-core`, `md3-design`, `iron-platform` (contracts),
 `iron-platform-detect`, `md3-icons`, `wgpu` and `bytemuck`. It does not depend on
 winit or on the widgets. The window and the event loop live in `iron-host-winit`;
 whoever uses the engine normally imports everything through `iron_engine_ui::render`,

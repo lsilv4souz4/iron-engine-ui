@@ -2272,7 +2272,7 @@ fn surfaces_page_scrolled_draws_the_grid_where_a_fresh_frame_does() -> Result<()
         "Version",
         "Status",
         "iron-engine-ui",
-        "iron-runtime",
+        "iron-engine-runtime",
         "md3-design",
     ];
     let run = |retained: bool| -> Result<Vec<(String, i32, i32)>, String> {
@@ -2521,7 +2521,7 @@ fn every_page_settles_in_the_frame_of_the_wheel() -> Result<(), String> {
     const W: u32 = 1280;
     const H: u32 = 800;
     let unsettled = || -> Vec<String> {
-        iron_runtime::observe::faults()
+        iron_engine_runtime::observe::faults()
             .into_iter()
             .filter(|f| f.kind == "frame_not_settled")
             .map(|f| f.message)
@@ -2581,7 +2581,7 @@ fn every_page_settles_after_opening_things_with_the_keyboard() -> Result<(), Str
     const W: u32 = 1280;
     const H: u32 = 800;
     let unsettled = || -> Vec<String> {
-        iron_runtime::observe::faults()
+        iron_engine_runtime::observe::faults()
             .into_iter()
             .filter(|f| f.kind == "frame_not_settled")
             .map(|f| f.message)
@@ -2677,7 +2677,7 @@ fn every_page_at_rest_skips_its_frames() -> Result<(), String> {
         // fails below.
         let settle = Instant::now() + Duration::from_secs(10);
         while Instant::now() < settle {
-            let executors = iron_runtime::conductor::executor_stats();
+            let executors = iron_engine_runtime::conductor::executor_stats();
             let busy = [&executors.compute, &executors.io]
                 .iter()
                 .any(|e| e.queued > 0 || e.running > 0);
@@ -2706,18 +2706,18 @@ fn every_page_at_rest_skips_its_frames() -> Result<(), String> {
         let mut repainted = Vec::new();
         // And who woke the frames (job and redraw sites, tick owners):
         // a run saw `widget_marks: 1` with no widget repainted.
-        iron_core::core::dirty::set_tick_owner_tracking(true);
-        drop(iron_core::core::dirty::take_tick_owners());
-        let textures = iron_core::scene::texture::watched_texture_updates();
-        let marks = iron_core::core::dirty::marks();
+        iron_engine_core::core::dirty::set_tick_owner_tracking(true);
+        drop(iron_engine_core::core::dirty::take_tick_owners());
+        let textures = iron_engine_core::scene::texture::watched_texture_updates();
+        let marks = iron_engine_core::core::dirty::marks();
         for _ in 0..10 {
             frame(&mut host);
             repainted.extend(host.repainted_last_frame());
         }
-        let owners = iron_core::core::dirty::take_tick_owners();
-        iron_core::core::dirty::set_tick_owner_tracking(false);
-        let textures = iron_core::scene::texture::watched_texture_updates() - textures;
-        let marks = iron_core::core::dirty::marks() - marks;
+        let owners = iron_engine_core::core::dirty::take_tick_owners();
+        iron_engine_core::core::dirty::set_tick_owner_tracking(false);
+        let textures = iron_engine_core::scene::texture::watched_texture_updates() - textures;
+        let marks = iron_engine_core::core::dirty::marks() - marks;
         let d = host.paint_stats().since(before);
         let named = || {
             let root = host.root_widget();
@@ -2884,7 +2884,7 @@ fn host_frame_percentiles_while_scrolling_stay_in_budget() -> Result<(), String>
 /// finding (page, severity, rule, role, name, rectangle). Ids are left out
 /// because they change between builds; the rest is stable.
 fn audit_inventory() -> Result<String, String> {
-    use iron_core::inspector::{audit, AuditConfig, Snapshot};
+    use iron_engine_core::inspector::{audit, AuditConfig, Snapshot};
     let mut pages: Vec<&str> = vec![HOME_PAGE];
     pages.extend(get_catalog().iter().map(|i| i.id));
     let mut lines = Vec::new();
@@ -2900,7 +2900,7 @@ fn audit_inventory() -> Result<String, String> {
         let snapshot = Snapshot::capture(&tree);
         // A widget whose children outnumber its layout nodes gets
         // wrong boxes; the walk reports it once per type.
-        for fault in iron_runtime::observe::faults() {
+        for fault in iron_engine_runtime::observe::faults() {
             if fault.kind != "layout_children_mismatch" {
                 continue;
             }
@@ -2937,7 +2937,7 @@ fn audit_inventory() -> Result<String, String> {
             }
         }
         for finding in report.findings {
-            if finding.severity == iron_core::inspector::Severity::Info {
+            if finding.severity == iron_engine_core::inspector::Severity::Info {
                 continue;
             }
             let Some(node) = snapshot.find(finding.node) else {

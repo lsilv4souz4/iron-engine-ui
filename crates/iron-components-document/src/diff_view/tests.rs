@@ -1,14 +1,14 @@
 //! Unit tests of the diff view.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use iron_core::core::accessibility::AccessibilityTreeBuild;
+use iron_engine_core::core::accessibility::AccessibilityTreeBuild;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use iron_core::core::accessibility::AccessibilityTree;
-use iron_core::core::graph::Signal;
-use iron_core::core::widget::{render_widget_tree, RenderOutput};
-use iron_core::locale::Locale;
+use iron_engine_core::core::accessibility::AccessibilityTree;
+use iron_engine_core::core::graph::Signal;
+use iron_engine_core::core::widget::{render_widget_tree, RenderOutput};
+use iron_engine_core::locale::Locale;
 
 use super::*;
 use iron_controls::widget_kit::services::{
@@ -24,7 +24,7 @@ struct Harness {
     boxes: HashMap<WidgetId, LayoutRect>,
     texts: Vec<TextDrawCommand>,
     overlay: Vec<TextDrawCommand>,
-    hits: Vec<iron_core::core::interaction::WidgetHitBox>,
+    hits: Vec<iron_engine_core::core::interaction::WidgetHitBox>,
     rtl: bool,
 }
 
@@ -46,7 +46,7 @@ impl Harness {
         let mut theme = ThemeManager::default();
         theme.set_locale_tag(locale.tag());
         if self.rtl {
-            theme.set_text_direction(iron_core::core::theme::TextDirection::Rtl);
+            theme.set_text_direction(iron_engine_core::core::theme::TextDirection::Rtl);
         }
         for _ in 0..3 {
             self.boxes.clear();
@@ -220,7 +220,7 @@ fn row_texts(h: &Harness, row: usize) -> Vec<String> {
         id: WidgetId::next(),
         row,
         model: view.model.clone(),
-        retained: iron_core::core::dirty::Retained::new(),
+        retained: iron_engine_core::core::dirty::Retained::new(),
     };
     let rect = LayoutRect::new(0.0, 0.0, WIDTH, 22.0);
     let mut out = Vec::new();
@@ -398,7 +398,7 @@ fn diff_view_accessible_labels_in_english_and_portuguese() {
 fn diff_view_large_input_mounts_only_visible_rows() {
     let changed: Vec<usize> = (0..10_000).step_by(100).collect();
     let (old, new) = texts(10_000, &changed);
-    let started = iron_core::time::Instant::now();
+    let started = iron_engine_core::time::Instant::now();
     let mut h = Harness::new(Md3DiffView::from_texts(old, new));
     h.frame(Locale::EnUs);
     let elapsed = started.elapsed();
@@ -530,8 +530,8 @@ fn diff_view_compares_large_inputs_on_the_worker() {
     h.frame(Locale::EnUs);
     // Either still running or already shown; never compared on this thread
     // while the job is out.
-    let deadline = iron_core::time::Instant::now() + std::time::Duration::from_secs(20);
-    while h.view().is_computing() && iron_core::time::Instant::now() < deadline {
+    let deadline = iron_engine_core::time::Instant::now() + std::time::Duration::from_secs(20);
+    while h.view().is_computing() && iron_engine_core::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(5));
         h.root.tick(0.016);
     }
@@ -576,10 +576,10 @@ fn diff_view_two_runs_after_the_drop_starts_fresh() {
     h.frame(Locale::EnUs);
     drop(std::mem::replace(
         &mut h.root,
-        Box::new(iron_core::core::widget::FlexContainer::col()),
+        Box::new(iron_engine_core::core::widget::FlexContainer::col()),
     ));
-    iron_core::core::widget::begin_layout_run();
-    iron_core::core::widget::begin_layout_run();
+    iron_engine_core::core::widget::begin_layout_run();
+    iron_engine_core::core::widget::begin_layout_run();
     h.root = Box::new(Md3DiffView::from_texts(old, new).with_id(id));
     h.frame(Locale::EnUs);
     assert_eq!(h.view().mode(), DiffMode::Inline);
@@ -617,7 +617,7 @@ fn diff_view_mirrors_in_rtl() {
     let mut view = Md3DiffView::from_texts("a\n", "b\n").with_toolbar(false);
     let mut engine = LayoutEngine::new();
     let ctx = CssContext::new(WIDTH, HEIGHT)
-        .with_direction(iron_core::core::theme::TextDirection::Rtl)
+        .with_direction(iron_engine_core::core::theme::TextDirection::Rtl)
         .with_locale(Locale::EnUs);
     view.layout(&mut engine, &ctx);
     assert!(view.model.borrow().rtl);
@@ -625,7 +625,7 @@ fn diff_view_mirrors_in_rtl() {
         id: WidgetId::next(),
         row: Row::Line(1),
         model: view.model.clone(),
-        retained: iron_core::core::dirty::Retained::new(),
+        retained: iron_engine_core::core::dirty::Retained::new(),
     };
     let rect = LayoutRect::new(0.0, 0.0, WIDTH, 22.0);
     let mut out = Vec::new();
@@ -858,7 +858,7 @@ fn diff_view_selects_across_lines_and_copies_without_gutters() {
             id: WidgetId::next(),
             row: view.model.borrow().rows[row],
             model: view.model.clone(),
-            retained: iron_core::core::dirty::Retained::new(),
+            retained: iron_engine_core::core::dirty::Retained::new(),
         };
         let rect = LayoutRect::new(0.0, 0.0, WIDTH, 22.0);
         let mut out = Vec::new();
@@ -1099,14 +1099,14 @@ struct Finger;
 
 impl Finger {
     fn down() -> Self {
-        iron_core::js::events::set_pointer_is_touch(true);
+        iron_engine_core::js::events::set_pointer_is_touch(true);
         Self
     }
 }
 
 impl Drop for Finger {
     fn drop(&mut self) {
-        iron_core::js::events::set_pointer_is_touch(false);
+        iron_engine_core::js::events::set_pointer_is_touch(false);
     }
 }
 
@@ -1114,7 +1114,7 @@ impl Drop for Finger {
 fn diff_view_long_press_selects_a_word_and_opens_the_menu() {
     with_font();
     install_widget_clipboard(ClipboardService::new_isolated());
-    let clock = iron_core::core::conductor::VirtualClock::new();
+    let clock = iron_engine_core::core::conductor::VirtualClock::new();
     let _time = clock.enter();
     let _finger = Finger::down();
     let mut h = Harness::new(Md3DiffView::from_texts(
@@ -1365,7 +1365,7 @@ fn a_hunk_starting_inside_a_comment_keeps_its_highlight() {
 #[test]
 #[cfg_attr(debug_assertions, ignore = "measurement: run with --release")]
 fn diff_view_far_down_hits_the_right_row_and_keeps_the_scroll() {
-    use iron_core::core::scroll_controller::{ScrollAlign, ScrollBehavior};
+    use iron_engine_core::core::scroll_controller::{ScrollAlign, ScrollBehavior};
     const LINES: usize = 800_000;
     let id = WidgetId::next();
     let build = || {
@@ -1480,7 +1480,7 @@ fn tokens_in_changed_words_keep_contrast_on_the_strong_tone() {
                 id: WidgetId::next(),
                 row: Row::Line(i),
                 model: model.clone(),
-                retained: iron_core::core::dirty::Retained::new(),
+                retained: iron_engine_core::core::dirty::Retained::new(),
             };
             let rect = LayoutRect::new(0.0, 0.0, WIDTH, 22.0);
             let mut out = Vec::new();

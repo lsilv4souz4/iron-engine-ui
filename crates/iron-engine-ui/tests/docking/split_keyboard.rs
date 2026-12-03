@@ -2,10 +2,10 @@
 //! focus, exposes itself as a separator whose value is the proportion of the
 //! first pane, and moves with the arrow keys of its own axis in fixed steps
 //! that stop at `MIN_RATIO` and `MAX_RATIO`.
-use iron_core::core::accessibility::AccessibilityRole;
-use iron_core::core::keyboard::vk;
-use iron_core::docking::SplitAxis;
-use iron_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::core::accessibility::AccessibilityRole;
+use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::docking::SplitAxis;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
 use iron_engine_ui::{
     docking::{
         split_view::{MAX_RATIO, MIN_RATIO},

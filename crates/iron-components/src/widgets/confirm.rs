@@ -33,29 +33,29 @@ use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use iron_core::core::accessibility::{announce, AccessibleLive, AccessibleNode};
-use iron_core::core::anchored::Anchored;
-use iron_core::core::conductor::{current_main_handle, MainContext, MainHandle, Reply};
-use iron_core::core::dirty::{Dirty, RetainedContainer};
-use iron_core::core::interaction::{request_focus_after_layout, WidgetHitBox};
-use iron_core::core::keyboard::KeyCode;
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{
+use iron_engine_core::core::accessibility::{announce, AccessibleLive, AccessibleNode};
+use iron_engine_core::core::anchored::Anchored;
+use iron_engine_core::core::conductor::{current_main_handle, MainContext, MainHandle, Reply};
+use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::core::interaction::{request_focus_after_layout, WidgetHitBox};
+use iron_engine_core::core::keyboard::KeyCode;
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{
     find_widget, tick_child, EventResponse, FlexContainer, TextDrawCommand, Widget, WidgetId,
 };
-use iron_core::core::{
+use iron_engine_core::core::{
     graph::{Owner, Signal},
     reactive::WidgetWakeBinding,
 };
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::DomEvent;
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::layout::JustifyContent;
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_runtime::conductor::ReplySender;
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::DomEvent;
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::layout::JustifyContent;
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_runtime::conductor::ReplySender;
 
 use super::actions::{ButtonVariant, Md3Button};
 use super::modal::{Md3Modal, ModalController};
@@ -250,14 +250,18 @@ fn confirm_body(
 }
 
 impl Widget for ConfirmBody {
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
     fn id(&self) -> WidgetId {
         self.id
     }
     fn paints_self(&self) -> bool {
         false
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         let strings = ctx.strings();
         if !self
             .labels_for
@@ -285,7 +289,7 @@ impl Widget for ConfirmBody {
             }
         }
         let start = engine.slot_cursor();
-        let kids: Vec<iron_core::layout::NodeId> = self
+        let kids: Vec<iron_engine_core::layout::NodeId> = self
             .children
             .iter_mut()
             .map(|child| child.layout(engine, ctx))
@@ -456,7 +460,7 @@ impl<A: Widget + 'static> Widget for Md3ConfirmPopup<A> {
     // The popup is the popover's node (same id, layout node and
     // paint), so it answers for the retained contract with the popover's
     // marks. Its own state (resolved, callbacks) is never painted.
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         self.popover.dirty_flags()
     }
     fn retained_layout(&self) -> bool {
@@ -480,14 +484,14 @@ impl<A: Widget + 'static> Widget for Md3ConfirmPopup<A> {
     fn renders_out_of_sight(&self) -> bool {
         self.popover.renders_out_of_sight()
     }
-    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_core::scene::GroupEffects>> {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         self.popover.paint_effects()
     }
     fn cursor_at(
         &self,
-        point: ::iron_core::core::coords::LogicalPoint,
-        rect: ::iron_core::layout::engine::LayoutRect,
-    ) -> Option<::iron_core::core::cursor::CursorIcon> {
+        point: ::iron_engine_core::core::coords::LogicalPoint,
+        rect: ::iron_engine_core::layout::engine::LayoutRect,
+    ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
         self.popover.cursor_at(point, rect)
     }
     fn render(
@@ -550,7 +554,11 @@ impl<A: Widget + 'static> Widget for Md3ConfirmPopup<A> {
     fn set_wakeup_notifier(&mut self, wakeup: Arc<dyn Fn() + Send + Sync>) {
         self.popover.set_wakeup_notifier(wakeup);
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         self.popover.layout(engine, ctx)
     }
     fn requires_ordered_paint(&self) -> bool {
@@ -564,7 +572,7 @@ impl<A: Widget + 'static> Widget for Md3ConfirmPopup<A> {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         self.popover
             .ordered_paint(rect, clip, theme, primitives, text, overlay, out);
@@ -579,7 +587,7 @@ impl<A: Widget + 'static> Widget for Md3ConfirmPopup<A> {
         self.popover.set_reduced_motion(reduced);
     }
     fn tick(&mut self, dt: f32) -> bool {
-        iron_core::core::widget::tick_child(&mut self.popover, dt)
+        iron_engine_core::core::widget::tick_child(&mut self.popover, dt)
     }
     fn render_overlay(
         &self,
@@ -628,7 +636,10 @@ impl<A: Widget + 'static> Widget for Md3ConfirmPopup<A> {
     }
     fn collect_layout_diagnostics(
         &self,
-        out: &mut Vec<(WidgetId, iron_core::layout::engine::LayoutStabilization)>,
+        out: &mut Vec<(
+            WidgetId,
+            iron_engine_core::layout::engine::LayoutStabilization,
+        )>,
     ) {
         self.popover.collect_layout_diagnostics(out);
     }
@@ -647,7 +658,7 @@ struct HostSlot {
     revision: Signal<u64>,
     /// The host's marks: a delivered request asks for its `tick`,
     /// even under a container that remembers an idle subtree.
-    flags: iron_core::core::dirty::DirtyFlags,
+    flags: iron_engine_core::core::dirty::DirtyFlags,
 }
 
 thread_local! {
@@ -954,7 +965,7 @@ impl Drop for Md3DialogHost {
 }
 
 impl Widget for Md3DialogHost {
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -978,7 +989,11 @@ impl Widget for Md3DialogHost {
     fn paints_self(&self) -> bool {
         false
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         if let Some(reduced) = engine.reduced_motion {
             self.reduced = Some(reduced);
         }

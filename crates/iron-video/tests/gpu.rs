@@ -33,15 +33,16 @@ fn gpu() -> Res<Option<Gpu>> {
         backends: wgpu::Backends::VULKAN,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
-    let adapter =
-        match iron_runtime::conductor::block_on(instance.request_adapter(&Default::default())) {
-            Ok(adapter) => adapter,
-            Err(e) => {
-                missing(format!("no Vulkan adapter: {e}"))?;
-                return Ok(None);
-            }
-        };
-    match iron_runtime::conductor::block_on(request_device(&adapter, &Default::default())) {
+    let adapter = match iron_engine_runtime::conductor::block_on(
+        instance.request_adapter(&Default::default()),
+    ) {
+        Ok(adapter) => adapter,
+        Err(e) => {
+            missing(format!("no Vulkan adapter: {e}"))?;
+            return Ok(None);
+        }
+    };
+    match iron_engine_runtime::conductor::block_on(request_device(&adapter, &Default::default())) {
         Ok((device, queue)) => Ok(Some(Gpu { device, queue })),
         Err(e) => {
             missing(format!("the Vulkan device did not open: {e}"))?;

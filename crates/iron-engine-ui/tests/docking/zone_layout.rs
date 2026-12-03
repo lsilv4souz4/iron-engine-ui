@@ -1,5 +1,5 @@
 //! Tests for docking zone layout.
-use iron_core::docking::{DockZone, WorkspaceSnapshot};
+use iron_engine_core::docking::{DockZone, WorkspaceSnapshot};
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 #[cfg(target_arch = "wasm32")]
 use iron_engine_ui::time::Instant;
@@ -677,7 +677,7 @@ fn invalid_storage_snapshot_reports_error_and_next_request_can_recover() -> Resu
     assert_eq!(c.status(), PersistenceStatus::Saved);
     assert_eq!(
         storage.snapshot.lock().map_err(|e| e.to_string())?.version,
-        iron_core::docking::CURRENT_VERSION
+        iron_engine_core::docking::CURRENT_VERSION
     );
     Ok(())
 }

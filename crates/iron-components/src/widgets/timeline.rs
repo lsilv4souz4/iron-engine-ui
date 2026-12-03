@@ -20,19 +20,19 @@
 
 use std::collections::HashMap;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::RetainedContainer;
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{tick_child, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::text::layout::TextLayout;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::RetainedContainer;
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{tick_child, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::text::layout::TextLayout;
 
 use super::rtl_support::mirrored;
 
@@ -244,7 +244,7 @@ pub struct Md3Timeline {
     /// Label given by the user (`with_label`); `None` uses the locale default.
     name_user: Option<String>,
     /// The label's source when it is a signal or a computed value.
-    name_bind: Option<iron_core::core::prop::Bind<String>>,
+    name_bind: Option<iron_engine_core::core::prop::Bind<String>>,
     /// Text table of the last layout (pt-BR before the first one).
     strings: &'static UiStrings,
     headers: Vec<Header>,
@@ -328,14 +328,18 @@ impl Md3Timeline {
 
     /// List label for screen readers: a fixed text or a signal the timeline
     /// follows.
-    pub fn with_label(mut self, name: impl Into<iron_core::core::prop::Prop<String>>) -> Self {
+    pub fn with_label(
+        mut self,
+        name: impl Into<iron_engine_core::core::prop::Prop<String>>,
+    ) -> Self {
         let (name, bind) = name.into().into_parts();
         self.name = name.clone();
         self.name_user = Some(name);
         self.name_bind = bind.map(|b| {
             b.marking(
                 self.retained.handle(),
-                iron_core::core::dirty::Dirty::LAYOUT | iron_core::core::dirty::Dirty::PAINT,
+                iron_engine_core::core::dirty::Dirty::LAYOUT
+                    | iron_engine_core::core::dirty::Dirty::PAINT,
             )
         });
         self
@@ -523,7 +527,7 @@ impl Widget for Md3Timeline {
         self.id
     }
 
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
@@ -644,7 +648,7 @@ impl Widget for Md3Timeline {
     }
 
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
-        iron_core::core::prop::Bind::wake(self.name_bind.as_ref(), &wake);
+        iron_engine_core::core::prop::Bind::wake(self.name_bind.as_ref(), &wake);
         for child in &mut self.children {
             child.set_wakeup_notifier(wake.clone());
         }
@@ -654,7 +658,7 @@ impl Widget for Md3Timeline {
         if let Some(name) = self
             .name_bind
             .as_ref()
-            .and_then(iron_core::core::prop::Bind::take)
+            .and_then(iron_engine_core::core::prop::Bind::take)
         {
             self.name = name.clone();
             self.name_user = Some(name);

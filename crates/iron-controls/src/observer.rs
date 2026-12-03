@@ -1,6 +1,6 @@
 //! UI-thread observation without replacing a widget's geometry or lifecycle.
-use iron_core::core::prop::Watch;
-use iron_core::{
+use iron_engine_core::core::prop::Watch;
+use iron_engine_core::{
     core::{
         dirty::{Dirty, DirtyFlags},
         widget::{EventResponse, Widget, WidgetId},
@@ -102,7 +102,7 @@ impl<T: Widget + 'static> StateObserver<T> {
     /// layout and event without the tree failing to settle.
     pub fn for_signal<S: PartialEq + 'static>(
         widget: T,
-        target: iron_core::core::graph::Signal<S>,
+        target: iron_engine_core::core::graph::Signal<S>,
         project: impl Fn(&T) -> S + 'static,
     ) -> Self {
         Self::new(widget, move |inner| target.set(project(inner)))
@@ -228,7 +228,7 @@ impl<T: Widget + 'static> StateObserver<T> {
 // The observer is the observed widget's node; everything not written
 // here is forwarded to it (`delegate_widget!`).
 impl<T: Widget + 'static> Widget for StateObserver<T> {
-    iron_core::delegate_widget! {
+    iron_engine_core::delegate_widget! {
         inner;
         fn dirty_flags(&self) -> Option<&DirtyFlags> {
             self.inner.dirty_flags()
@@ -261,7 +261,7 @@ impl<T: Widget + 'static> Widget for StateObserver<T> {
             }
             self.inner.set_wakeup_notifier(wakeup);
         }
-        fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_core::layout::NodeId {
+        fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
             if self.apply_inputs(c) {
                 // The inputs changed the widget behind its own marks (public
                 // fields, setters of a widget that does not mark them).

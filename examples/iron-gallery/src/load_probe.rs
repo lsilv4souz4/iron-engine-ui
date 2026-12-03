@@ -534,7 +534,7 @@ fn throughput(steps: u64) -> Vec<Throughput> {
 fn percentile(samples: &[Duration], percent: u32) -> Option<Duration> {
     let mut sorted = samples.to_vec();
     sorted.sort_unstable();
-    iron_runtime::common::stats::nearest_rank(&sorted, percent)
+    iron_engine_runtime::common::stats::nearest_rank(&sorted, percent)
 }
 
 fn ms(value: Option<Duration>) -> String {

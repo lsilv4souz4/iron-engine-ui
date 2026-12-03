@@ -1,5 +1,5 @@
 //! Popups as OS windows. Widgets post requests to
-//! [`iron_core::core::popup_window`]; every frame the host opens, updates or
+//! [`iron_engine_core::core::popup_window`]; every frame the host opens, updates or
 //! closes an undecorated, always-on-top, non-activating secondary window for
 //! each one, positioned on screen from the main window's client origin. The
 //! window's root is the widget's mirror, so pointer and key events there
@@ -8,7 +8,7 @@
 //! these windows dismisses them all.
 
 use super::*;
-use iron_core::core::popup_window::{
+use iron_engine_core::core::popup_window::{
     dismiss_all_popup_windows, dismiss_popup_window, take_popup_window_requests, PopupWindowId,
     PopupWindowRequest,
 };

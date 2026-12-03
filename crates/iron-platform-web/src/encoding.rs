@@ -24,11 +24,11 @@ pub fn decode_value(stored: &str) -> Option<Vec<u8>> {
 }
 
 fn base64_encode(bytes: &[u8]) -> String {
-    iron_runtime::common::base64::encode(bytes)
+    iron_engine_runtime::common::base64::encode(bytes)
 }
 
 fn base64_decode(text: &str) -> Option<Vec<u8>> {
-    iron_runtime::common::base64::decode(text)
+    iron_engine_runtime::common::base64::decode(text)
 }
 
 #[cfg(test)]

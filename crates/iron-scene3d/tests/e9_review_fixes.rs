@@ -10,10 +10,10 @@
 #[macro_use]
 extern crate iron_wasm_test;
 
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::Widget;
-use iron_core::layout::engine::LayoutRect;
-use iron_core::scene::paint::PaintCommand;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::Widget;
+use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::scene::paint::PaintCommand;
 use iron_gpu_wgpu::{read_texture_rgba_async, GpuContext};
 use iron_scene3d::{
     load_glb, load_gltf, Aabb, AlphaMode, Camera, ClipPlayer, GltfError, GpuJob, GpuSource, Image,

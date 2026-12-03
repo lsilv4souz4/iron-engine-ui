@@ -106,7 +106,7 @@ fn app_with_row() -> (WinitApp, [WidgetId; 3]) {
     let a = Md3Button::new("Open", ButtonVariant::Filled);
     let b = Md3Button::new("Close", ButtonVariant::Filled);
     let ids = [a.id(), b.id()];
-    let row = iron_core::core::FlexContainer::row()
+    let row = iron_engine_core::core::FlexContainer::row()
         .with_child(a)
         .with_child(b);
     let root = row.id();

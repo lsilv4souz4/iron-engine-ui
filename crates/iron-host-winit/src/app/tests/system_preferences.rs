@@ -31,7 +31,7 @@ fn text_size_multiplies_the_app_scale_and_survives_density_changes() {
     // density (what the gallery density menu does) must not compound.
     let dense = theme
         .ui_metrics()
-        .with_density(iron_core::core::metrics::UiDensity::Compact);
+        .with_density(iron_engine_core::core::metrics::UiDensity::Compact);
     theme.set_ui_metrics(dense);
     assert!((theme.ui_metrics().text_scale() - 1.875).abs() < 1e-5);
     // Applying the same preferences again changes nothing.
@@ -74,7 +74,7 @@ fn accent_becomes_the_seed_only_when_following_system_colors() {
 fn the_keyboard_is_watched_for_a_time_not_for_loop_turns() {
     use super::{keyboard_step, KeyboardStep, KEYBOARD_READ_EVERY, KEYBOARD_WATCH};
     #[cfg(target_arch = "wasm32")]
-    use iron_core::time::Instant;
+    use iron_engine_core::time::Instant;
     use std::time::Duration;
     #[cfg(not(target_arch = "wasm32"))]
     use std::time::Instant;
@@ -123,7 +123,7 @@ fn the_keyboard_is_watched_for_a_time_not_for_loop_turns() {
 fn a_keyboard_that_is_up_is_checked_now_and_then() {
     use super::{keyboard_check_at, KEYBOARD_CHECK_EVERY};
     #[cfg(target_arch = "wasm32")]
-    use iron_core::time::Instant;
+    use iron_engine_core::time::Instant;
     use std::time::Duration;
     #[cfg(not(target_arch = "wasm32"))]
     use std::time::Instant;

@@ -692,7 +692,7 @@ impl Md3Chart {
                 }
             }
         }
-        iron_core::image::encode_png_rgba(w, h, &rgba).map_err(|e| e.to_string())
+        iron_engine_core::image::encode_png_rgba(w, h, &rgba).map_err(|e| e.to_string())
     }
 
     // ------------------------------------------------------------- domain
@@ -789,7 +789,7 @@ impl Md3Chart {
 
     // ------------------------------------------------------------ geometria
 
-    pub(super) fn type_style(&self, role: TypeRole) -> iron_core::core::metrics::TypeStyle {
+    pub(super) fn type_style(&self, role: TypeRole) -> iron_engine_core::core::metrics::TypeStyle {
         self.metrics.type_style(role)
     }
 

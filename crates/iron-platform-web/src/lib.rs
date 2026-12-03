@@ -1,6 +1,6 @@
 //! # iron-platform-web
 //!
-//! **Depends on:** `iron-runtime` (conductors, telemetry, guardian, shared helpers), `iron-platform` (the contracts it implements), `iron-semantics`
+//! **Depends on:** `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-platform` (the contracts it implements), `iron-semantics`
 //! (accessibility tree, text rasterizer).
 //!
 //! Platform services for the browser. On `wasm32` the
@@ -33,7 +33,7 @@
 //!   `ProcessMetrics` (`performance.now()` measures wall-clock time, not CPU).
 //!
 //! The clock (`performance.now()`), `Date.now()`, the console and the frame
-//! loop live in `iron-host-web`, which also depends on `iron-core`.
+//! loop live in `iron-host-web`, which also depends on `iron-engine-core`.
 
 // Wasm tests (tools/test-wasm.sh): on wasm32 every `#[test]` of the crate
 // runs as a `#[wasm_bindgen_test]`. Test builds only.

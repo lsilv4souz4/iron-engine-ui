@@ -17,17 +17,17 @@ default = ["components-data"]
 # tree view, treegrid, virtual list/grid. Off = those modules are not built.
 components-data = ["iron-controls/components-data"]
 # Docking UI (`docking_ui`: workspace view, tab groups, split view, registry,
-# native drag, persistence controller) over `iron_core::docking`. Off by
+# native drag, persistence controller) over `iron_engine_core::docking`. Off by
 # default; `iron-components` turns it on with its `docking` feature.
-docking-ui = ["iron-core/docking-persistence", "dep:iron-platform"]
+docking-ui = ["iron-engine-core/docking-persistence", "dep:iron-platform"]
 # `FileWorkspaceStorage`: the user-data directory of the platform.
 persistence-fs = ["docking-ui", "dep:iron-platform-detect"]
 
 [dependencies]
 iron-controls = { version = "0.1.0", path = "../iron-controls", default-features = false }
-iron-core = { version = "0.1.0", path = "../iron-core" }
+iron-engine-core = { version = "0.1.0", path = "../iron-engine-core" }
 md3-design = { version = "0.1.0", path = "../md3-design" }
-iron-runtime = { version = "0.1.0", path = "../iron-runtime" }
+iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
 iron-platform = { version = "0.1.0", path = "../iron-platform", optional = true }
 iron-platform-detect = { version = "0.1.0", path = "../iron-platform-detect", optional = true }
 md3-icons = { version = "0.1.0", path = "../md3-icons", default-features = false }

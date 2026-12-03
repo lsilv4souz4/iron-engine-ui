@@ -7,12 +7,12 @@
 #[macro_use]
 extern crate iron_wasm_test;
 
-use iron_core::core::accessibility::{
+use iron_engine_core::core::accessibility::{
     AccessibilityRole, AccessibilityTree, AccessibleNode, AccessibleRange,
 };
-use iron_core::core::diagnostics::FrameCounters;
-use iron_core::core::WidgetId;
-use iron_core::layout::LayoutRect;
+use iron_engine_core::core::diagnostics::FrameCounters;
+use iron_engine_core::core::WidgetId;
+use iron_engine_core::layout::LayoutRect;
 use iron_host_winit::inspector::{audit, diff, AuditConfig, IdleReport, Rule, Severity, Snapshot};
 
 fn rect(x: f32, y: f32, w: f32, h: f32) -> LayoutRect {

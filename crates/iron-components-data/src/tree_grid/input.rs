@@ -6,7 +6,8 @@ impl Md3TreeGrid {
     /// Type-ahead search over the labels of the visible rows, as in
     /// `Md3TreeView` (the same repeated letter cycles through those starting with it).
     pub(super) fn type_ahead(&mut self, c: char) -> EventResponse {
-        self.type_ahead.push(c, iron_core::time::Instant::now());
+        self.type_ahead
+            .push(c, iron_engine_core::time::Instant::now());
         let found = {
             let s = self.shared.borrow();
             self.type_ahead.find_map(s.rows.len(), s.focus, |i| {

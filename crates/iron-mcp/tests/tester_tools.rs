@@ -10,10 +10,10 @@
 extern crate iron_wasm_test;
 
 use iron_components::security::SecurityProfile;
-use iron_core::core::accessibility::{AccessibilityRole, AccessibilityTree, AccessibleNode};
-use iron_core::core::user_input::UserInput;
-use iron_core::core::widget::WidgetId;
-use iron_core::layout::engine::LayoutRect;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibilityTree, AccessibleNode};
+use iron_engine_core::core::user_input::UserInput;
+use iron_engine_core::core::widget::WidgetId;
+use iron_engine_core::layout::engine::LayoutRect;
 use iron_mcp::json::Json;
 use iron_mcp::{
     AppHooks, BackGesture, FileInput, KeyModifiers, McpConfig, McpError, McpHost, McpServer,
@@ -41,9 +41,12 @@ struct FakeHost {
 }
 
 impl McpHost for FakeHost {
-    fn dispatch_action(&mut self, action: &iron_core::core::accessibility::SemanticAction) -> bool {
+    fn dispatch_action(
+        &mut self,
+        action: &iron_engine_core::core::accessibility::SemanticAction,
+    ) -> bool {
         self.log.push(format!("action {action:?}"));
-        !matches!(action, iron_core::core::accessibility::SemanticAction::Click(id) | iron_core::core::accessibility::SemanticAction::Focus(id) if Some(id.0) == self.clipped)
+        !matches!(action, iron_engine_core::core::accessibility::SemanticAction::Click(id) | iron_engine_core::core::accessibility::SemanticAction::Focus(id) if Some(id.0) == self.clipped)
     }
     fn inject_key(&mut self, code: u32, ctrl: bool) -> bool {
         self.log.push(format!("key {code} ctrl={ctrl}"));
@@ -750,7 +753,10 @@ fn read_pixel_returns_colors_in_device_pixels() -> Result<(), McpError> {
 #[test]
 fn read_faults_shows_panics_and_page_errors() -> Result<(), McpError> {
     let mut c = Client::new(dev()?);
-    iron_runtime::observe::record_fault("js_error", "closure invoked recursively".to_owned());
+    iron_engine_runtime::observe::record_fault(
+        "js_error",
+        "closure invoked recursively".to_owned(),
+    );
     let r = c.call("read_faults", Json::Null);
     assert!(!is_error(&r));
     assert!(text(&r).contains("closure invoked recursively"));
@@ -1039,7 +1045,7 @@ fn system_back_falls_back_to_the_apps_system_back_command() -> Result<(), McpErr
 
 #[test]
 fn recording_turns_real_touches_into_taps_and_swipes() -> Result<(), McpError> {
-    use iron_core::core::user_input::UserTouch;
+    use iron_engine_core::core::user_input::UserTouch;
     let mut c = Client::new(dev()?);
     c.call("record", args(&[("action", Json::str("start"))]));
     c.server.on_frame(&c.tree);
@@ -1097,9 +1103,9 @@ fn recording_turns_real_touches_into_taps_and_swipes() -> Result<(), McpError> {
 
 #[test]
 fn nodes_are_found_by_their_test_tag() -> Result<(), McpError> {
-    iron_core::core::test_tag::set_test_tag(WidgetId(2), "salvar");
+    iron_engine_core::core::test_tag::set_test_tag(WidgetId(2), "salvar");
     // A tag whose widget is gone from the screen is not found.
-    iron_core::core::test_tag::set_test_tag(WidgetId(77), "sumiu");
+    iron_engine_core::core::test_tag::set_test_tag(WidgetId(77), "sumiu");
     let mut c = Client::new(dev()?);
     let r = c.call("click", args(&[("tag", Json::str("salvar"))]));
     assert!(!is_error(&r), "{}", text(&r));
@@ -1127,7 +1133,7 @@ fn nodes_are_found_by_their_test_tag() -> Result<(), McpError> {
 
 #[test]
 fn assert_perf_checks_frame_time_jank_and_memory_budgets() -> Result<(), McpError> {
-    let observer = iron_runtime::observe::global();
+    let observer = iron_engine_runtime::observe::global();
     let mut c = Client::new(dev()?);
     observer.set_enabled(false);
     let r = c.call("assert_perf", args(&[("max_frame_ms_p95", n(20.0))]));
@@ -1139,7 +1145,7 @@ fn assert_perf_checks_frame_time_jank_and_memory_budgets() -> Result<(), McpErro
         let start = f64::from(i) * 16.0;
         // Frame 39 is slow (40 ms).
         let len = if i == 39 { 40.0 } else { 8.0 };
-        observer.frame(iron_runtime::observe::FrameRecord {
+        observer.frame(iron_engine_runtime::observe::FrameRecord {
             start_ms: start,
             end_ms: start + len,
             cpu_layout_ms: 1.0,
@@ -1329,7 +1335,7 @@ fn keys_type_their_text_like_a_keyboard() -> Result<(), McpError> {
 
 #[test]
 fn notices_on_screen_are_listed() -> Result<(), McpError> {
-    use iron_core::core::accessibility::AccessibleLive;
+    use iron_engine_core::core::accessibility::AccessibleLive;
     let mut c = Client::new(dev()?);
     let mut snack = node(40, AccessibilityRole::Status, "Project saved", 0.0);
     snack.live = Some(AccessibleLive::Polite);

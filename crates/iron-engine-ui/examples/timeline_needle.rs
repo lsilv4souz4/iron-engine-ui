@@ -180,7 +180,7 @@ impl Widget for Timeline {
         _rect: LayoutRect,
         _clip: LayoutRect,
         _theme: &ThemeManager,
-        _instances: &mut Vec<iron_core::scene::instance::GpuPrimitiveInstance>,
+        _instances: &mut Vec<iron_engine_core::scene::instance::GpuPrimitiveInstance>,
     ) {
     }
 
@@ -203,12 +203,12 @@ impl Widget for Timeline {
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
-        primitives: &[iron_core::scene::instance::GpuPrimitiveInstance],
-        text: &[iron_core::core::widget::TextDrawCommand],
+        primitives: &[iron_engine_core::scene::instance::GpuPrimitiveInstance],
+        text: &[iron_engine_core::core::widget::TextDrawCommand],
         overlay: bool,
         out: &mut Vec<PaintCommand>,
     ) {
-        iron_core::scene::paint::append_paint(out, primitives, text);
+        iron_engine_core::scene::paint::append_paint(out, primitives, text);
         if overlay {
             return;
         }

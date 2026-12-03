@@ -32,7 +32,7 @@
 //!   around the active point, Shift + Left/Right (and Up/Down in
 //!   scatter) pan and `0` returns to the full view.
 //! * **Export**: [`Md3Chart::export_csv`] always; `Md3Chart::export_png`
-//!   with the `image-png` feature (own encoder from `iron-core`; only the plot
+//!   with the `image-png` feature (own encoder from `iron-engine-core`; only the plot
 //!   area, without the axis texts).
 
 use std::cell::{Cell, RefCell};
@@ -41,26 +41,26 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 
 use crate::surface::{
     legend_layout, LayerSpec, LegendLayout, LegendSlot, PlotSurface, SurfaceSlot, WakeCell,
 };
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind, GesturePhase};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{fill, Locale, NumberFormat, UiStrings};
-use iron_core::scene::canvas::{Canvas2D, CanvasColor, Path2D};
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::scene::paint::PaintCommand;
-use iron_core::scene::CanvasBackend;
-use iron_core::text::layout::TextLayout;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind, GesturePhase};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{fill, Locale, NumberFormat, UiStrings};
+use iron_engine_core::scene::canvas::{Canvas2D, CanvasColor, Path2D};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::scene::paint::PaintCommand;
+use iron_engine_core::scene::CanvasBackend;
+use iron_engine_core::text::layout::TextLayout;
 use md3_design::color::{Argb, Hct};
 use md3_design::motion::spring::{SpringPreset, SpringSolver};
 
@@ -204,9 +204,9 @@ pub struct Md3Chart {
     value_name: bool,
     /// Where the chart writes its active point (see
     /// [`Md3Chart::with_active_signal`]).
-    active_signal: Option<iron_core::core::graph::Signal<Option<(usize, usize)>>>,
+    active_signal: Option<iron_engine_core::core::graph::Signal<Option<(usize, usize)>>>,
     /// What the app writes to that signal; the widget follows it.
-    active_bind: Option<iron_core::core::prop::Bind<Option<(usize, usize)>>>,
+    active_bind: Option<iron_engine_core::core::prop::Bind<Option<(usize, usize)>>>,
     header_ids: Vec<WidgetId>,
     /// `TABLE_WINDOW` rows × (columns + 1): the last one is the `Row` node.
     cell_ids: Vec<WidgetId>,
@@ -512,7 +512,7 @@ impl Md3Chart {
     }
 
     /// Draws this chart on the CPU (texture) or on the GPU (vector scene),
-    /// instead of the backend chosen by the host ([`iron_core::scene::set_canvas_backend`]).
+    /// instead of the backend chosen by the host ([`iron_engine_core::scene::set_canvas_backend`]).
     pub fn with_canvas_backend(mut self, backend: CanvasBackend) -> Self {
         self.raster.get_mut().backend = Some(backend);
         self
@@ -523,7 +523,7 @@ impl Md3Chart {
         self.raster
             .borrow()
             .backend
-            .unwrap_or_else(iron_core::scene::canvas_backend)
+            .unwrap_or_else(iron_engine_core::scene::canvas_backend)
     }
 
     // ------------------------------------------------------------- estado
@@ -655,11 +655,11 @@ impl Md3Chart {
     /// tick; nothing runs while the signal is unchanged).
     pub fn with_active_signal(
         mut self,
-        signal: iron_core::core::graph::Signal<Option<(usize, usize)>>,
+        signal: iron_engine_core::core::graph::Signal<Option<(usize, usize)>>,
     ) -> Self {
         signal.set_if_changed(self.active);
         self.active_signal = Some(signal);
-        let (_, bind) = iron_core::core::prop::Prop::from(signal).into_parts();
+        let (_, bind) = iron_engine_core::core::prop::Prop::from(signal).into_parts();
         self.active_bind =
             bind.map(|b| b.marking(self.retained.handle(), Dirty::PAINT | Dirty::TICK));
         self

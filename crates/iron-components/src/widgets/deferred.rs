@@ -5,7 +5,7 @@
 //! placeholder intersects the visible clip (`clip`) during a paint.
 //!
 //! Visibility: the same signal as the indicators and the skeleton
-//! (`iron_core::core::visibility::PaintVisibility`). With the host's waker
+//! (`iron_engine_core::core::visibility::PaintVisibility`). With the host's waker
 //! (`set_wakeup_notifier`), the paint that finds the block visible requests the
 //! mounting frame and `tick` does not stay active; without a waker (tests),
 //! the path below applies.
@@ -37,20 +37,20 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use iron_core::core::visibility::PaintVisibility;
+use iron_engine_core::core::visibility::PaintVisibility;
 
-use iron_core::core::dirty::Dirty;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{FlexContainer, Widget, WidgetId};
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::dirty::Dirty;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{FlexContainer, Widget, WidgetId};
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use std::collections::HashMap;
 
 /// Default height of the placeholder, in dp.
 pub const DEFAULT_PLACEHOLDER_HEIGHT: f32 = 120.0;
 
-use iron_runtime::conductor::{CancellationToken, TaskScope};
+use iron_engine_runtime::conductor::{CancellationToken, TaskScope};
 
 type Factory = Box<dyn FnOnce() -> Box<dyn Widget>>;
 /// Queries the background job (`true`: wait for it): `None` while it
@@ -166,8 +166,8 @@ impl Md3Deferred {
             let job = Arc::new(Mutex::new(Some(job)));
             let reply = hosted.map(|wake| {
                 let worker = job.clone();
-                iron_runtime::conductor::spawn_with_token(
-                    iron_runtime::conductor::Traits::compute(),
+                iron_engine_runtime::conductor::spawn_with_token(
+                    iron_engine_runtime::conductor::Traits::compute(),
                     token,
                     move || {
                         let job = worker.lock().ok().and_then(|mut slot| slot.take());
@@ -312,7 +312,7 @@ impl Md3Deferred {
             // 1 ms wall-clock gap stood for "another frame": a layout run
             // longer than that (a loaded machine, a long page, the passes of
             // the fixed point) mounted several blocks in one frame.
-            let run = iron_core::core::widget::layout_run();
+            let run = iron_engine_core::core::widget::layout_run();
             let free = LAST_STAGGERED.with(|last| last.get() != Some(run));
             if !free {
                 return false;
@@ -320,7 +320,8 @@ impl Md3Deferred {
         }
         self.mount();
         if self.staggered {
-            LAST_STAGGERED.with(|last| last.set(Some(iron_core::core::widget::layout_run())));
+            LAST_STAGGERED
+                .with(|last| last.set(Some(iron_engine_core::core::widget::layout_run())));
         }
         true
     }
@@ -387,18 +388,22 @@ impl Widget for Md3Deferred {
     fn id(&self) -> WidgetId {
         self.content.id()
     }
-    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_core::scene::GroupEffects>> {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         self.content.paint_effects()
     }
     fn cursor_at(
         &self,
-        point: ::iron_core::core::coords::LogicalPoint,
-        rect: ::iron_core::layout::engine::LayoutRect,
-    ) -> Option<::iron_core::core::cursor::CursorIcon> {
+        point: ::iron_engine_core::core::coords::LogicalPoint,
+        rect: ::iron_engine_core::layout::engine::LayoutRect,
+    ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
         self.content.cursor_at(point, rect)
     }
 
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         self.content.layout(engine, ctx)
     }
 
@@ -464,12 +469,12 @@ impl Widget for Md3Deferred {
         // A deferred mount (staggered block or background job) asks for the
         // next frame until it happens.
         self.see_job_end();
-        self.tick_pending() | iron_core::core::widget::tick_child(self.content.as_mut(), dt)
+        self.tick_pending() | iron_engine_core::core::widget::tick_child(self.content.as_mut(), dt)
     }
 
     /// A transparent wrapper shares the content's marks (the same node and id);
     /// mounting marks the content with `Dirty::LAYOUT`.
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         self.content.dirty_flags()
     }
 
@@ -517,7 +522,7 @@ impl Widget for Md3Deferred {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iron_core::time::Instant;
+    use iron_engine_core::time::Instant;
     use std::rc::Rc;
     use std::time::Duration;
 
@@ -544,7 +549,7 @@ mod tests {
         }
         let mut passes = 0;
         while blocks.iter().any(|b| !b.is_mounted()) && passes < 10 {
-            iron_core::core::widget::begin_layout_run();
+            iron_engine_core::core::widget::begin_layout_run();
             let before = builds.get();
             for block in &mut blocks {
                 block.prepare_layout(&boxes);

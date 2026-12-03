@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use iron_components::widgets::menus::native_menu::{
     native_menu_chord, queue_native_menu_action, take_native_menu_update,
 };
-use iron_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
 
 use super::scene::request_redraw;
 use super::WinitApp;

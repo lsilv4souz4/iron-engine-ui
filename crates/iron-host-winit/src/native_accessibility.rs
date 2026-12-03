@@ -1,7 +1,7 @@
 //! AccessKit bridge. All actions are queued onto the existing host task queue;
 //! native callbacks never access UI-thread widgets or perform user callbacks.
 use accesskit::{Action, ActionRequest, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate};
-use iron_core::core::{
+use iron_engine_core::core::{
     accessibility::{
         AccessibilityTree, AccessibleCurrent, AccessibleHasPopup, AccessibleLive, AccessibleNode,
         AccessibleOrientation, AccessibleSort, AccessibleToggled, NativeRole,
@@ -14,7 +14,7 @@ use crate::app::host_job;
 #[cfg(native_adapter)]
 use accesskit::{ActionHandler, ActivationHandler, DeactivationHandler};
 #[cfg(native_adapter)]
-use iron_core::core::conductor::{MainHandle, Priority};
+use iron_engine_core::core::conductor::{MainHandle, Priority};
 #[cfg(native_adapter)]
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -92,7 +92,7 @@ fn accesskit_role(native: NativeRole, src: &AccessibleNode) -> Role {
 }
 
 /// AccessKit conversion of the portable [`AccessibilityTree`] (an extension
-/// trait because the tree lives in `iron-core`, which has no accesskit).
+/// trait because the tree lives in `iron-engine-core`, which has no accesskit).
 pub trait AccessKitExt {
     /// IDs and logical bounds are shared with input. Scale is applied once at
     /// the AccessKit root transform, as required by its winit adapters.
@@ -356,12 +356,13 @@ impl AccessKitExt for AccessibilityTree {
                     }
                     node.set_children(children);
                     let position =
-                        |index: usize, affinity: iron_core::text::layout::CaretAffinity| {
+                        |index: usize, affinity: iron_engine_core::text::layout::CaretAffinity| {
                             let (run, value, start) = runs
                                 .iter()
                                 .rev()
                                 .find(|(_, _, offset)| {
-                                    if affinity == iron_core::text::layout::CaretAffinity::Trailing
+                                    if affinity
+                                        == iron_engine_core::text::layout::CaretAffinity::Trailing
                                         && index > 0
                                     {
                                         *offset < index
@@ -374,7 +375,7 @@ impl AccessKitExt for AccessibilityTree {
                                 node: NodeId(run.0),
                                 character_index: index
                                     .saturating_sub(*start)
-                                    .min(iron_core::text::grapheme_count(value)),
+                                    .min(iron_engine_core::text::grapheme_count(value)),
                             }
                         };
                     node.set_text_selection(accesskit::TextSelection {
@@ -653,19 +654,21 @@ impl NativeAccessibility {
 
 /// Validated action delivery independent of the native adapter, for custom hosts
 /// and deterministic tests. Unsupported actions do nothing. The request is
-/// turned into a [`SemanticAction`](iron_core::core::accessibility::SemanticAction)
+/// turned into a [`SemanticAction`](iron_engine_core::core::accessibility::SemanticAction)
 /// (or a text selection) and delivered by
-/// [`iron_core::core::semantic_dispatch`], the same dispatcher as the page
+/// [`iron_engine_core::core::semantic_dispatch`], the same dispatcher as the page
 /// bridge (`web_bridge::dispatch_semantic_action`).
 pub fn dispatch_action(
     request: &ActionRequest,
-    root: &mut Box<dyn iron_core::core::widget::Widget>,
-    manager: &mut iron_core::core::interaction::InteractionManager,
-    hits: &[iron_core::core::interaction::WidgetHitBox],
-    boxes: &std::collections::HashMap<WidgetId, iron_core::layout::LayoutRect>,
+    root: &mut Box<dyn iron_engine_core::core::widget::Widget>,
+    manager: &mut iron_engine_core::core::interaction::InteractionManager,
+    hits: &[iron_engine_core::core::interaction::WidgetHitBox],
+    boxes: &std::collections::HashMap<WidgetId, iron_engine_core::layout::LayoutRect>,
 ) -> bool {
-    use iron_core::core::accessibility::SemanticAction;
-    use iron_core::core::semantic_dispatch::{dispatch_semantic_action, dispatch_text_selection};
+    use iron_engine_core::core::accessibility::SemanticAction;
+    use iron_engine_core::core::semantic_dispatch::{
+        dispatch_semantic_action, dispatch_text_selection,
+    };
     if request.target_tree != TreeId::ROOT {
         return false;
     }
@@ -689,13 +692,13 @@ pub fn dispatch_action(
         (Action::SetTextSelection, Some(accesskit::ActionData::SetTextSelection(selection))) => {
             let selection = *selection;
             // AccessKit positions name a text run node and a grapheme in it.
-            let resolve = |text: &iron_core::core::accessibility::AccessibleText| {
+            let resolve = |text: &iron_engine_core::core::accessibility::AccessibleText| {
                 let runs = text.native_runs();
                 let position = |point: accesskit::TextPosition| {
                     runs.iter()
                         .find(|(id, _, _)| NodeId(id.0) == point.node)
                         .and_then(|(_, value, offset)| {
-                            (point.character_index <= iron_core::text::grapheme_count(value))
+                            (point.character_index <= iron_engine_core::text::grapheme_count(value))
                                 .then_some(offset + point.character_index)
                         })
                 };

@@ -9,7 +9,8 @@ extern crate iron_wasm_test;
 use iron_components::widgets::Md3TextField;
 
 #[test]
-fn pattern_revalidates_while_typing() -> Result<(), iron_core::html5::pattern::PatternError> {
+fn pattern_revalidates_while_typing() -> Result<(), iron_engine_core::html5::pattern::PatternError>
+{
     let mut cpf = Md3TextField::new("CPF")
         .with_pattern(r"\d{3}\.\d{3}\.\d{3}-\d{2}", "Use 000.000.000-00")?;
     assert!(cpf.paste_text("123.456"));

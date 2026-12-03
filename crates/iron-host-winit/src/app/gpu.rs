@@ -114,9 +114,9 @@ pub(super) fn initialize_gpu_backend(
     generation: u64,
     wake: MainHandle,
     token: &CancellationToken,
-    telemetry: Option<iron_core::core::telemetry::TelemetryRecorder>,
+    telemetry: Option<iron_engine_core::core::telemetry::TelemetryRecorder>,
 ) -> Result<NativeGpuBackend, String> {
-    iron_runtime::conductor::block_on(initialize_gpu_backend_async(
+    iron_engine_runtime::conductor::block_on(initialize_gpu_backend_async(
         instance,
         surface,
         profiling,
@@ -207,7 +207,8 @@ fn host_instance() -> wgpu::Instance {
     if from_env.is_none() && has_preferred {
         let preferred = host_backends(None, true);
         let instance = instance_for(preferred);
-        let found = iron_runtime::conductor::block_on(instance.enumerate_adapters(preferred));
+        let found =
+            iron_engine_runtime::conductor::block_on(instance.enumerate_adapters(preferred));
         if !found.is_empty() {
             return instance;
         }
@@ -217,7 +218,7 @@ fn host_instance() -> wgpu::Instance {
 
 /// GPU initialization without threads or waiting: every await is a point where
 /// the host event loop keeps running. On the web it is driven
-/// by `iron_runtime::conductor::spawn_local`. The surface was created on the event-loop
+/// by `iron_engine_runtime::conductor::spawn_local`. The surface was created on the event-loop
 /// thread by [`create_gpu_surface`].
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn initialize_gpu_backend_async(
@@ -229,7 +230,7 @@ pub(super) async fn initialize_gpu_backend_async(
     generation: u64,
     wake: MainHandle,
     token: CancellationToken,
-    telemetry: Option<iron_core::core::telemetry::TelemetryRecorder>,
+    telemetry: Option<iron_engine_core::core::telemetry::TelemetryRecorder>,
 ) -> Result<NativeGpuBackend, String> {
     const CANCELLED: &str = "GPU initialization cancelled";
     let adapter = instance
@@ -242,7 +243,7 @@ pub(super) async fn initialize_gpu_backend_async(
         .map_err(|e| e.to_string())?;
     // A suspended or discarded generation stops between the steps.
     if let Some(t) = &telemetry {
-        t.mark(iron_core::core::telemetry::Milestone::GpuAdapter);
+        t.mark(iron_engine_core::core::telemetry::Milestone::GpuAdapter);
     }
     if token.is_cancelled() {
         return Err(CANCELLED.into());
@@ -280,9 +281,9 @@ pub(super) async fn initialize_gpu_backend_async(
     super::pipeline_cache::load_pipeline_cache(&device, &adapter.get_info());
     // With a wgpu device, chart canvases go to the GPU
     // (unless the app chooses otherwise).
-    iron_core::scene::vector::request_gpu_canvas();
+    iron_engine_core::scene::vector::request_gpu_canvas();
     if let Some(t) = &telemetry {
-        t.mark(iron_core::core::telemetry::Milestone::GpuDevice);
+        t.mark(iron_engine_core::core::telemetry::Milestone::GpuDevice);
     }
     if token.is_cancelled() {
         return Err(CANCELLED.into());
@@ -297,7 +298,7 @@ pub(super) async fn initialize_gpu_backend_async(
         if reason != wgpu::DeviceLostReason::Destroyed {
             if let Some(t) = &lost_telemetry {
                 t.gpu_device_event(
-                    iron_core::core::telemetry::GpuDeviceEventKind::Lost,
+                    iron_engine_core::core::telemetry::GpuDeviceEventKind::Lost,
                     generation,
                     &format!("{reason:?}: {message}"),
                 );
@@ -307,7 +308,7 @@ pub(super) async fn initialize_gpu_backend_async(
             && lost.report_fault(
                 generation,
                 crate::GpuFault::DeviceLost,
-                iron_core::time::Instant::now(),
+                iron_engine_core::time::Instant::now(),
             )
         {
             lost_wake.wake();
@@ -320,7 +321,7 @@ pub(super) async fn initialize_gpu_backend_async(
             _ => crate::GpuFault::Internal,
         };
         if let Some(t) = &error_telemetry {
-            use iron_core::core::telemetry::GpuDeviceEventKind as Kind;
+            use iron_engine_core::core::telemetry::GpuDeviceEventKind as Kind;
             let kind = match fault {
                 crate::GpuFault::OutOfMemory => Kind::OutOfMemory,
                 crate::GpuFault::Validation => Kind::Validation,
@@ -328,7 +329,7 @@ pub(super) async fn initialize_gpu_backend_async(
             };
             t.gpu_device_event(kind, generation, &error.to_string());
         }
-        if recovery.report_fault(generation, fault, iron_core::time::Instant::now()) {
+        if recovery.report_fault(generation, fault, iron_engine_core::time::Instant::now()) {
             wake.wake();
         }
     }));
@@ -498,7 +499,7 @@ impl WinitApp {
 
     pub(super) fn discard_gpu_generation(&mut self) {
         self.telemetry_issue(
-            iron_core::core::telemetry::Severity::Warn,
+            iron_engine_core::core::telemetry::Severity::Warn,
             "gpu_generation_discarded",
             &format!("{:?}", self.gpu_recovery.snapshot().status),
         );
@@ -575,13 +576,13 @@ impl WinitApp {
         };
         let Some(generation) = self
             .gpu_recovery
-            .begin_attempt(iron_core::time::Instant::now())
+            .begin_attempt(iron_engine_core::time::Instant::now())
         else {
             return;
         };
         if generation > 1 {
             self.telemetry_issue(
-                iron_core::core::telemetry::Severity::Warn,
+                iron_engine_core::core::telemetry::Severity::Warn,
                 "gpu_init_retry",
                 &format!("attempt {generation}"),
             );
@@ -593,12 +594,12 @@ impl WinitApp {
         // The window handle is only available on this (event-loop) thread.
         let (instance, surface) = match create_gpu_surface(window) {
             Ok(created) => {
-                self.telemetry_mark(iron_core::core::telemetry::Milestone::GpuSurface);
+                self.telemetry_mark(iron_engine_core::core::telemetry::Milestone::GpuSurface);
                 created
             }
             Err(error) => {
                 self.telemetry_issue(
-                    iron_core::core::telemetry::Severity::Critical,
+                    iron_engine_core::core::telemetry::Severity::Critical,
                     "gpu_surface_failed",
                     &error,
                 );
@@ -606,7 +607,7 @@ impl WinitApp {
                 self.gpu_recovery.initialization_failed(
                     generation,
                     crate::GpuFault::Initialization,
-                    iron_core::time::Instant::now(),
+                    iron_engine_core::time::Instant::now(),
                 );
                 return;
             }
@@ -624,7 +625,7 @@ impl WinitApp {
         let telemetry = self.telemetry.clone();
         let memory_hints = self.gpu_memory_hints.clone();
         #[cfg(not(target_arch = "wasm32"))]
-        let worker = iron_runtime::conductor::spawn_blocking_thread(
+        let worker = iron_engine_runtime::conductor::spawn_blocking_thread(
             "iron-gpu-initialization",
             move || {
                 initialize_gpu_backend(
@@ -644,7 +645,7 @@ impl WinitApp {
         // The browser has no threads: the same steps run as a future on the
         // page's event loop and wake the host when they finish.
         #[cfg(target_arch = "wasm32")]
-        let worker = iron_runtime::conductor::spawn_local(
+        let worker = iron_engine_runtime::conductor::spawn_local(
             initialize_gpu_backend_async(
                 instance,
                 surface,
@@ -668,7 +669,7 @@ impl WinitApp {
             self.gpu_recovery.initialization_failed(
                 generation,
                 crate::GpuFault::Initialization,
-                iron_core::time::Instant::now(),
+                iron_engine_core::time::Instant::now(),
             );
         }
     }
@@ -677,7 +678,7 @@ impl WinitApp {
         if self.lifecycle.is_suspended() {
             return;
         }
-        let now = iron_core::time::Instant::now();
+        let now = iron_engine_core::time::Instant::now();
         let epoch = self.gpu_recovery.snapshot().generation;
         if self.gpu_completion.as_ref().is_some_and(|s| s.is_failed()) {
             self.gpu_recovery
@@ -718,7 +719,7 @@ impl WinitApp {
                 }
                 Some(Ok(Err(error))) => {
                     self.telemetry_issue(
-                        iron_core::core::telemetry::Severity::Critical,
+                        iron_engine_core::core::telemetry::Severity::Critical,
                         "gpu_init_failed",
                         &error,
                     );
@@ -732,7 +733,7 @@ impl WinitApp {
                 }
                 Some(Err(_)) => {
                     self.telemetry_issue(
-                        iron_core::core::telemetry::Severity::Critical,
+                        iron_engine_core::core::telemetry::Severity::Critical,
                         "gpu_init_no_reply",
                         "GPU initialization ended without a reply",
                     );
@@ -835,7 +836,7 @@ impl WinitApp {
         log_info!("[WinitApp::resumed] Compiling SDF and text render pipelines...");
         let renderer = PrimitiveRenderer::new_with_memory(&device, format, self.gpu_memory.clone());
         let text_renderer = TextRenderer::new_with_memory(&device, format, self.gpu_memory.clone());
-        self.telemetry_mark(iron_core::core::telemetry::Milestone::Pipelines);
+        self.telemetry_mark(iron_engine_core::core::telemetry::Milestone::Pipelines);
         // Flat-path timestamps whenever telemetry or diagnostics
         // asked for TIMESTAMP_QUERY (inactive without the feature).
         self.flat_profiler = if self.telemetry.is_some() || self.diagnostics.is_some() {

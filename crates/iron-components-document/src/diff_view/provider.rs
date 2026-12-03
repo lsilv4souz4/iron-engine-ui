@@ -33,7 +33,7 @@ impl VirtualItemProvider for RowProvider {
             id: WidgetId::next(),
             row,
             model: self.model.clone(),
-            retained: iron_core::core::dirty::Retained::new(),
+            retained: iron_engine_core::core::dirty::Retained::new(),
         })
     }
 

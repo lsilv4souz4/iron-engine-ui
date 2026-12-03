@@ -1,6 +1,6 @@
 //! The pending undock request of `DockWorkspaceView`.
 //! Each test builds its own workspace and its own panel; nothing is shared.
-use iron_core::docking::{DockNode, NodeIndex, TabGroupModel, WorkspaceModel};
+use iron_engine_core::docking::{DockNode, NodeIndex, TabGroupModel, WorkspaceModel};
 use iron_engine_ui::{
     core::{coords::LogicalPoint, widget::Widget},
     docking::{DockDragSession, DockWorkspaceView, PanelMetadata, PanelRegistry},

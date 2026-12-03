@@ -1,7 +1,7 @@
 //! Reusable modal viewport: real widget content, overlay, input isolation and focus scope.
 use crate::prelude::*;
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::{
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::{
     core::{
         dirty::{Dirty, DirtyFlags, Retained, RetainedContainer},
         interaction::{KeyboardFocusScope, WidgetHitBox},
@@ -84,9 +84,9 @@ impl std::fmt::Debug for DismissHook {
 /// Modal dialog with a scrim, optional title and content.
 pub struct Md3Modal {
     /// The motion policy last taken from the layout engine.
-    motion_seen: iron_core::core::animation::MotionPolicySeen,
+    motion_seen: iron_engine_core::core::animation::MotionPolicySeen,
     reveal: InteractiveTransition,
-    wake_binding: iron_core::core::reactive::WidgetWakeBinding,
+    wake_binding: iron_engine_core::core::reactive::WidgetWakeBinding,
     id: WidgetId,
     base: Box<dyn Widget>,
     content: Box<dyn Widget>,
@@ -131,7 +131,7 @@ pub struct Md3Modal {
     fit_key: Cell<Option<(f32, f32, f32)>>,
     initial_focus: InitialFocus,
     /// Open order among modals: the last opened is on top.
-    stamp: iron_core::core::modal_order::ModalStamp,
+    stamp: iron_engine_core::core::modal_order::ModalStamp,
     /// Predictive Back progress (0 to 1): the dialog shrinks to 90 %.
     back: f32,
     /// Inner column of the scroll view: its height is the content's natural one.
@@ -155,7 +155,7 @@ fn dialog_column(
     close: Option<(&'static UiStrings, std::rc::Rc<Cell<bool>>)>,
 ) -> FlexContainer {
     let mut column = FlexContainer::col();
-    column.style.direction = iron_core::layout::FlexDirection::ColumnReverse;
+    column.style.direction = iron_engine_core::layout::FlexDirection::ColumnReverse;
     column.style.width = CssValue::Percent(100.0);
     column.style.height = CssValue::Percent(100.0);
     let mut scroll = scroll;
@@ -167,7 +167,7 @@ fn dialog_column(
         row.style.width = CssValue::Percent(100.0);
         row.style.height = CssValue::Dp(CLOSE_ROW_HEIGHT);
         row.style.flex_shrink = 0.0;
-        row.style.justify_content = Some(iron_core::layout::JustifyContent::FlexEnd);
+        row.style.justify_content = Some(iron_engine_core::layout::JustifyContent::FlexEnd);
         row.add_child(
             super::icon_button::Md3IconButton::new(md3_icons::Md3IconPaths::CLOSE, strings.close)
                 .with_tooltip(strings.close)
@@ -192,7 +192,7 @@ impl Md3Modal {
     /// [`layout_marked`] of the content, walked once per mark: the
     /// open modal answered every `layout_clean` by walking its whole content.
     fn content_layout_marked(&self) -> bool {
-        let now = iron_core::core::dirty::marks();
+        let now = iron_engine_core::core::dirty::marks();
         if let Some((seen, marked)) = self.content_marked.get() {
             if seen == now {
                 return marked;
@@ -250,7 +250,7 @@ impl Md3Modal {
             fit_key: Cell::new(None),
             initial_focus: InitialFocus::default(),
             confirm: None,
-            stamp: iron_core::core::modal_order::ModalStamp::new(),
+            stamp: iron_engine_core::core::modal_order::ModalStamp::new(),
             back: 0.0,
             scroll_inner,
             close_requested,
@@ -454,7 +454,7 @@ impl Md3Modal {
         self.rect(viewport).inset(16.0, 16.0)
     }
     fn owns(widget: &dyn Widget, id: WidgetId) -> bool {
-        iron_core::core::widget::find_widget(widget, id).is_some()
+        iron_engine_core::core::widget::find_widget(widget, id).is_some()
     }
     /// A modal opened later sits in the wrapped page: it is on top, whatever
     /// its place in the tree, and takes the pointer, Escape, Back and focus.
@@ -491,12 +491,12 @@ fn apply_dialog_spacing(content: &mut dyn Widget) {
         row.children.push(button);
         column.children.push(Box::new(row));
     } else if let Some(row) = last.as_any_mut().downcast_mut::<FlexContainer>() {
-        let actions = row.style.direction == iron_core::layout::FlexDirection::Row
+        let actions = row.style.direction == iron_engine_core::layout::FlexDirection::Row
             && !row.children.is_empty()
             && row.children.iter().all(|c| is_button(c.as_ref()));
         if actions {
             if row.style.justify_content.is_none() {
-                row.style.justify_content = Some(iron_core::layout::JustifyContent::FlexEnd);
+                row.style.justify_content = Some(iron_engine_core::layout::JustifyContent::FlexEnd);
             }
             if row.style.width == CssValue::Auto {
                 row.style.width = CssValue::Percent(100.0);
@@ -514,7 +514,7 @@ fn actions_row_style() -> FlexDivStyle {
     FlexDivStyle::row()
         .with_width(CssValue::Percent(100.0))
         .with_gap(8.0)
-        .with_justify_content(iron_core::layout::JustifyContent::FlexEnd)
+        .with_justify_content(iron_engine_core::layout::JustifyContent::FlexEnd)
 }
 impl Widget for Md3Modal {
     fn dirty_flags(&self) -> Option<&DirtyFlags> {
@@ -591,7 +591,11 @@ impl Widget for Md3Modal {
         }
         true
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         let strings = ctx.strings();
         if !std::ptr::eq(strings, self.strings) {
             self.strings = strings;
@@ -724,8 +728,8 @@ impl Widget for Md3Modal {
     fn accessibility_node(
         &self,
         r: LayoutRect,
-    ) -> Option<iron_core::core::accessibility::AccessibleNode> {
-        use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+    ) -> Option<iron_engine_core::core::accessibility::AccessibleNode> {
+        use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
         if !self.controller.is_open() {
             return None;
         }
@@ -756,7 +760,7 @@ impl Widget for Md3Modal {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         if overlay && self.visible() {
             if let Some(scene) = self.layout.paint(
@@ -789,18 +793,18 @@ impl Widget for Md3Modal {
                     (own.get(..0).unwrap_or_default(), own)
                 };
                 let mut commands = Vec::new();
-                iron_core::scene::paint::append_paint(&mut commands, scrim, &[]);
+                iron_engine_core::scene::paint::append_paint(&mut commands, scrim, &[]);
                 if !scrim.is_empty() {
-                    out.push(iron_core::scene::paint::PaintCommand::Transform {
+                    out.push(iron_engine_core::scene::paint::PaintCommand::Transform {
                         matrix: Affine2::IDENTITY,
                         clip,
                         opacity: self.reveal.value(),
                         commands: std::mem::take(&mut commands),
                     });
                 }
-                iron_core::scene::paint::append_paint(&mut commands, panel, &[]);
+                iron_engine_core::scene::paint::append_paint(&mut commands, panel, &[]);
                 commands.extend(scene.commands.iter().cloned());
-                out.push(iron_core::scene::paint::PaintCommand::Transform {
+                out.push(iron_engine_core::scene::paint::PaintCommand::Transform {
                     matrix,
                     clip,
                     opacity: self.reveal.value(),
@@ -809,7 +813,7 @@ impl Widget for Md3Modal {
                 return;
             }
         }
-        iron_core::scene::paint::append_paint(out, primitives, text);
+        iron_engine_core::scene::paint::append_paint(out, primitives, text);
     }
     fn render_overlay(
         &self,
@@ -1015,7 +1019,10 @@ impl Widget for Md3Modal {
     }
     fn collect_layout_diagnostics(
         &self,
-        out: &mut Vec<(WidgetId, iron_core::layout::engine::LayoutStabilization)>,
+        out: &mut Vec<(
+            WidgetId,
+            iron_engine_core::layout::engine::LayoutStabilization,
+        )>,
     ) {
         self.base.collect_layout_diagnostics(out);
         if self.controller.is_open() {

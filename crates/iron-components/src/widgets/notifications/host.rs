@@ -6,9 +6,9 @@ use super::*;
 /// the content. Place it at the root (it takes up the content area).
 pub struct Md3ToastHost {
     /// The widest a toast gets.
-    pub(super) max_width: iron_core::css::MaxWidth,
+    pub(super) max_width: iron_engine_core::css::MaxWidth,
     /// The motion policy last taken from the layout engine.
-    pub(super) motion_seen: iron_core::core::animation::MotionPolicySeen,
+    pub(super) motion_seen: iron_engine_core::core::animation::MotionPolicySeen,
     pub(super) id: WidgetId,
     pub(super) controller: NotificationController,
     pub(super) content: Vec<Box<dyn Widget>>,
@@ -28,7 +28,7 @@ pub struct Md3ToastHost {
     /// follow it: the start is the right edge in RTL).
     pub(super) rtl: bool,
     /// Retained layout of the content (the toasts are an overlay, not layout).
-    pub(super) retained: iron_core::core::dirty::RetainedContainer,
+    pub(super) retained: iron_engine_core::core::dirty::RetainedContainer,
 }
 
 impl std::fmt::Debug for Md3ToastHost {

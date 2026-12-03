@@ -1,7 +1,7 @@
 //! Ownership-preserving native-panel transactions, independent of a window backend.
 use super::{DockWorkspaceView, PanelMetadata};
-use iron_core::core::coords::LogicalPoint;
-use iron_core::core::widget::{Widget, WidgetId};
+use iron_engine_core::core::coords::LogicalPoint;
+use iron_engine_core::core::widget::{Widget, WidgetId};
 #[derive(Debug, Clone)]
 /// Origin of a panel detached into a native window.
 pub struct NativePanelOrigin {
@@ -42,8 +42,8 @@ impl NativePanelTransfer {
         self,
         root: &mut dyn Widget,
         target: WidgetId,
-        group: Option<iron_core::docking::NodeIndex>,
-        zone: iron_core::docking::DockZone,
+        group: Option<iron_engine_core::docking::NodeIndex>,
+        zone: iron_engine_core::docking::DockZone,
     ) -> Result<(), Box<Self>> {
         if owner(root, self.origin.workspace)
             .is_some_and(|source| source.model.contains_panel(&self.origin.metadata.id))
@@ -69,7 +69,7 @@ impl NativePanelTransfer {
         }
         let mut candidate = destination.model.clone();
         if candidate
-            .apply(iron_core::docking::DockCommand::DockPanel {
+            .apply(iron_engine_core::docking::DockCommand::DockPanel {
                 source_panel: id.clone(),
                 target_group: group,
                 zone,

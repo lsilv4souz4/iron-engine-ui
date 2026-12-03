@@ -1,8 +1,8 @@
 //! Structure of the `Md3TreeGrid` and the widget implementation.
 
 use super::*;
-use iron_core::core::keyboard::vk;
-use iron_core::core::prop::Bind;
+use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::core::prop::Bind;
 
 /// Local override of the central hover state-layer opacity: a hovered row
 /// keeps 8 % whatever `ThemeManager::state_layers` says. Remove it to follow
@@ -89,11 +89,11 @@ impl std::fmt::Debug for Md3TreeGrid {
 }
 
 impl Widget for Md3TreeGrid {
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Own
+    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Own
     }
 
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
     fn retained_layout(&self) -> bool {
@@ -123,8 +123,12 @@ impl Widget for Md3TreeGrid {
         true
     }
 
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
-        let touch = ctx.size_class() == iron_core::css::WindowSizeClass::Compact;
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
+        let touch = ctx.size_class() == iron_engine_core::css::WindowSizeClass::Compact;
         if ctx.ui_metrics != self.metrics || touch != self.touch {
             self.touch = touch;
             self.metrics = ctx.ui_metrics;
@@ -143,7 +147,7 @@ impl Widget for Md3TreeGrid {
         style.min_height = CssValue::Dp(0.0);
         // Column geometry is computed left to right, like the
         // data grid, so the rows must not be mirrored by the engine.
-        style.layout_direction = iron_core::layout::Direction::Ltr;
+        style.layout_direction = iron_engine_core::layout::Direction::Ltr;
         let key = RetainedContainer::children_key(&self.content);
         if self.retained.clean(&self.content) {
             if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
@@ -151,7 +155,7 @@ impl Widget for Md3TreeGrid {
             }
         }
         let start = engine.slot_cursor();
-        let children: Vec<iron_core::layout::NodeId> = self
+        let children: Vec<iron_engine_core::layout::NodeId> = self
             .content
             .iter_mut()
             .map(|c| c.layout(engine, ctx))
@@ -429,7 +433,7 @@ impl Widget for Md3TreeGrid {
             (s.focused, s.focus)
         };
         // Focus-visible.
-        if !focused || !iron_core::core::interaction::focus_visible() {
+        if !focused || !iron_engine_core::core::interaction::focus_visible() {
             return;
         }
         let row = (!self.on_header).then_some(focus);
@@ -611,10 +615,9 @@ impl Widget for Md3TreeGrid {
         }
         // The paginator is a real child; after it acts, the page
         // follows its counter.
-        let in_paginator = self
-            .content
-            .get(2)
-            .is_some_and(|p| iron_core::core::widget::find_widget(p.as_ref(), target).is_some());
+        let in_paginator = self.content.get(2).is_some_and(|p| {
+            iron_engine_core::core::widget::find_widget(p.as_ref(), target).is_some()
+        });
         if in_paginator {
             let response = match self.content.get_mut(2) {
                 Some(p) => p.dispatch_event_to_target(target, event, rect),
@@ -653,7 +656,7 @@ impl Widget for Md3TreeGrid {
             .content
             .iter()
             .take(2)
-            .any(|c| iron_core::core::widget::find_widget(c.as_ref(), target).is_some());
+            .any(|c| iron_engine_core::core::widget::find_widget(c.as_ref(), target).is_some());
         if pointer && inside {
             return self.handle_event(event, rect);
         }

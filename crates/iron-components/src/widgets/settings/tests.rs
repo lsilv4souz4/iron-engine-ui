@@ -1,15 +1,15 @@
 //! Unit tests of the settings page.
 
-use iron_core::core::accessibility::AccessibilityTreeBuild;
+use iron_engine_core::core::accessibility::AccessibilityTreeBuild;
 use std::collections::{HashMap, HashSet};
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibilityTree};
-use iron_core::core::graph::Signal;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{render_widget_tree, RenderOutput, Widget, WidgetId};
-use iron_core::css::values::CssContext;
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::Locale;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibilityTree};
+use iron_engine_core::core::graph::Signal;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{render_widget_tree, RenderOutput, Widget, WidgetId};
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::Locale;
 
 use super::slot::Slot;
 use super::*;
@@ -103,8 +103,8 @@ impl Harness {
         height: f32,
         locale: Locale,
     ) -> (
-        Vec<iron_core::core::widget::TextDrawCommand>,
-        Vec<iron_core::scene::instance::GpuPrimitiveInstance>,
+        Vec<iron_engine_core::core::widget::TextDrawCommand>,
+        Vec<iron_engine_core::scene::instance::GpuPrimitiveInstance>,
     ) {
         // The frame takes the locale from the theme.
         let ctx = CssContext::new(width, height);
@@ -205,7 +205,7 @@ fn find_node<'a>(
     tree: &'a AccessibilityTree,
     role: AccessibilityRole,
     label: &str,
-) -> Option<&'a iron_core::core::accessibility::AccessibleNode> {
+) -> Option<&'a iron_engine_core::core::accessibility::AccessibleNode> {
     tree.nodes
         .values()
         .find(|n| n.role == role && n.label.as_deref() == Some(label))
@@ -455,10 +455,13 @@ fn tick_is_false_at_rest() -> Result<(), String> {
     let mut h = Harness::new(Md3SettingsPage::new(schema));
     h.frame(COMPACT, Locale::EnUs);
     for _ in 0..3 {
-        let _ = iron_core::core::widget::tick_child(h.root.as_mut(), 1.0);
+        let _ = iron_engine_core::core::widget::tick_child(h.root.as_mut(), 1.0);
         h.frame(COMPACT, Locale::EnUs);
     }
-    assert!(!iron_core::core::widget::tick_child(h.root.as_mut(), 0.016));
+    assert!(!iron_engine_core::core::widget::tick_child(
+        h.root.as_mut(),
+        0.016
+    ));
     assert!(!h.root.tick(0.016));
     Ok(())
 }
@@ -501,7 +504,7 @@ fn security_settings_fit_as_a_section() -> Result<(), String> {
     let section = SettingsSection::security("security", policy, Locale::EnUs);
     assert_eq!(section.title, "Security");
     let schema = SettingsSchema::new().with_section(section);
-    let audit = iron_core::locale::UiStrings::of(Locale::EnUs).security_audit_label;
+    let audit = iron_engine_core::locale::UiStrings::of(Locale::EnUs).security_audit_label;
     assert_eq!(
         schema.search(audit).len(),
         1,

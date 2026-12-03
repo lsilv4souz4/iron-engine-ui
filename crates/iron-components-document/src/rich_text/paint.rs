@@ -13,11 +13,11 @@ use super::layout::{BlockGeom, Line, CODE_PAD, INDENT};
 use super::{Block, BlockKind, MarkdownAlert, SpanStyle};
 use iron_controls::widget_kit::expressive_support::baseline_offset;
 use iron_controls::widget_kit::expressive_support::shape;
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::widget::TextDrawCommand;
-use iron_core::layout::engine::LayoutRect;
-use iron_core::locale::UiStrings;
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::widget::TextDrawCommand;
+use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::locale::UiStrings;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_design::color::{Argb, DynamicScheme};
 
 /// Thickness of the alert's colored border, in dp.
@@ -130,7 +130,8 @@ pub(crate) fn alert_header(
     let style = metrics.type_style(TypeRole::TitleSmall);
     let title = kind.title(strings);
     let title_w =
-        iron_core::text::layout::TextLayout::shape_weighted(title, style.size, style.weight).width;
+        iron_engine_core::text::layout::TextLayout::shape_weighted(title, style.size, style.weight)
+            .width;
     let (icon_x, title_x) = if rtl {
         let icon_x = bounds.x + bounds.width - ALERT_BORDER - ALERT_PAD_X - ALERT_ICON;
         (icon_x, icon_x - ALERT_GAP - title_w)

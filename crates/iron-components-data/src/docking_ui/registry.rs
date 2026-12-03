@@ -3,8 +3,8 @@
 //! Decouples the stable identifiers (`PanelId`) from the widgets' lifecycle,
 //! managing metadata (title, icon, dirty indicator, closability and minimum sizes).
 
-use iron_core::core::widget::Widget;
-use iron_core::docking::PanelId;
+use iron_engine_core::core::widget::Widget;
+use iron_engine_core::docking::PanelId;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -115,7 +115,7 @@ pub struct PanelRegistry {
     default_factory: Option<PanelFactory>,
     panel_states: HashMap<PanelId, String>,
     stateful_factories: HashMap<String, StatefulPanelFactory>,
-    close_reach: HashMap<PanelId, iron_core::core::close::CloseReach>,
+    close_reach: HashMap<PanelId, iron_engine_core::core::close::CloseReach>,
     failure_boundaries: bool,
 }
 
@@ -259,13 +259,17 @@ impl PanelRegistry {
         Some(widget)
     }
     /// Sets who hears that this panel closed (default: every ancestor up to
-    /// the dock). See [`iron_core::core::close`].
-    pub fn set_close_reach(&mut self, id: PanelId, reach: iron_core::core::close::CloseReach) {
+    /// the dock). See [`iron_engine_core::core::close`].
+    pub fn set_close_reach(
+        &mut self,
+        id: PanelId,
+        reach: iron_engine_core::core::close::CloseReach,
+    ) {
         self.close_reach.insert(id, reach);
     }
 
     /// Who hears that this panel closed.
-    pub fn close_reach(&self, id: &PanelId) -> iron_core::core::close::CloseReach {
+    pub fn close_reach(&self, id: &PanelId) -> iron_engine_core::core::close::CloseReach {
         self.close_reach.get(id).copied().unwrap_or_default()
     }
 
@@ -339,7 +343,7 @@ impl PanelRegistry {
     /// [`iron_controls::failure_boundary::Md3FailureBoundary`]: a panel that fails is replaced
     /// by an error card (with Reload when a factory can rebuild it), its
     /// resources are released by the guardian, and the dock hears a close
-    /// notice with [`iron_core::core::close::CloseReason::Failure`]. Off by
+    /// notice with [`iron_engine_core::core::close::CloseReason::Failure`]. Off by
     /// default.
     pub fn set_failure_boundaries(&mut self, enabled: bool) {
         self.failure_boundaries = enabled;

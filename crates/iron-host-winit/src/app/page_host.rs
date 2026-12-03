@@ -220,7 +220,7 @@ impl WinitApp {
     /// window's tree and redraws if a widget handled it.
     pub fn dispatch_semantic_action(
         &mut self,
-        action: &iron_core::core::accessibility::SemanticAction,
+        action: &iron_engine_core::core::accessibility::SemanticAction,
     ) -> bool {
         if !self.lifecycle.is_active() {
             return false;

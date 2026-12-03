@@ -21,23 +21,23 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 
-use iron_core::core::accessibility::{
+use iron_engine_core::core::accessibility::{
     AccessibilityRole, AccessibleNode, AccessibleOrientation, AccessibleRange,
 };
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::interaction::WidgetHitBox;
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, NumberFormat, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::interaction::WidgetHitBox;
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, NumberFormat, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::expressive_support::{
     key_code, shape, styled_text_width, KEY_DOWN, KEY_END, KEY_HOME, KEY_LEFT, KEY_PAGE_DOWN,
@@ -55,7 +55,7 @@ type RangeCallback = Rc<dyn Fn((f32, f32))>;
 
 /// Slider with two thumbs (minimum and maximum of a range).
 pub struct Md3RangeSlider {
-    metrics: iron_core::core::metrics::UiMetrics,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     /// Widget identifier.
     pub id: WidgetId,
     thumb_ids: [WidgetId; 2],
@@ -465,7 +465,7 @@ impl Md3RangeSlider {
 }
 
 impl Widget for Md3RangeSlider {
-    iron_core::retained_leaf!(retained);
+    iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -489,7 +489,7 @@ impl Widget for Md3RangeSlider {
                 style
             }
         };
-        let key = iron_core::layout::engine::layout_key(&self.orientation);
+        let key = iron_engine_core::layout::engine::layout_key(&self.orientation);
         if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
             return node;
         }

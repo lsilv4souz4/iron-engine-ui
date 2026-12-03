@@ -3,7 +3,7 @@
 
 use super::*;
 use iron_components::widgets::{ButtonVariant, Md3Button};
-use iron_core::js::events::GesturePhase as P;
+use iron_engine_core::js::events::GesturePhase as P;
 use std::{cell::Cell, cell::RefCell, rc::Rc};
 
 fn app_with_button() -> (WinitApp, Rc<Cell<u32>>) {
@@ -118,7 +118,7 @@ fn the_stress_rebuild_runs_every_step_only_while_on() {
 /// change of phase once.
 #[test]
 fn the_lifecycle_observer_hears_each_change_once() {
-    use iron_runtime::guardian::AppPhase;
+    use iron_engine_runtime::guardian::AppPhase;
     let heard = Rc::new(RefCell::new(Vec::new()));
     let log = heard.clone();
     let mut app = WinitApp::new("Lifecycle", 640, 480)

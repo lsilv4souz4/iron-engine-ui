@@ -15,16 +15,16 @@
 use crate::widget_kit::expressive_support::baseline_offset;
 use md3_design::color::Argb;
 
-use iron_core::core::accessibility::AccessibleNode;
-use iron_core::core::dirty::{Dirty, DirtyFlags, Retained};
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget};
-use iron_core::css::values::CssContext;
-use iron_core::js::events::DomEvent;
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::AccessibleNode;
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget};
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::js::events::DomEvent;
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use crate::widget_kit::expressive_support::{shape, styled_text_width};
 
@@ -173,7 +173,7 @@ impl Md3BadgedBox {
 }
 
 impl Widget for Md3BadgedBox {
-    iron_core::delegate_widget! {
+    iron_engine_core::delegate_widget! {
         child;
         fn dirty_flags(&self) -> Option<&DirtyFlags> {
             Some(self.retained.flags())
@@ -194,7 +194,7 @@ impl Widget for Md3BadgedBox {
                 && self.child.tick_idle()
         }
 
-        fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+        fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_engine_core::layout::NodeId {
             self.metrics = ctx.ui_metrics;
             self.strings = ctx.strings();
             let node = self.child.layout(engine, ctx);

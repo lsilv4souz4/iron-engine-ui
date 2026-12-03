@@ -4,7 +4,7 @@
 //!   title bar: no decorations on Windows and Linux; on macOS a transparent
 //!   title bar over a full-size content view, with the title hidden and the
 //!   traffic lights kept.
-//! * Widgets post [`WindowRequest`]s (`iron_core::core::window_control`); the
+//! * Widgets post [`WindowRequest`]s (`iron_engine_core::core::window_control`); the
 //!   host drains them after input and once per loop iteration and calls winit.
 //! * The [`window_chrome`] signals follow the window: maximized (on resize),
 //!   active (on focus), custom title bar and the macOS leading inset.
@@ -25,8 +25,8 @@
 //!   answers `HTMAXBUTTON` there so Windows 11 shows the snap layouts menu.
 
 use super::*;
-use iron_core::core::cursor::CursorIcon;
-use iron_core::core::window_control::{
+use iron_engine_core::core::cursor::CursorIcon;
+use iron_engine_core::core::window_control::{
     take_maximize_button_rect_change, take_window_requests, window_chrome, WindowRequest,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -593,9 +593,9 @@ mod tests {
 
     #[test]
     fn requests_wait_in_the_queue_without_a_window() {
-        iron_core::core::window_control::request_window(WindowRequest::Minimize);
+        iron_engine_core::core::window_control::request_window(WindowRequest::Minimize);
         assert_eq!(
-            iron_core::core::window_control::pending_window_requests(),
+            iron_engine_core::core::window_control::pending_window_requests(),
             1
         );
         assert_eq!(take_window_requests(), vec![WindowRequest::Minimize]);

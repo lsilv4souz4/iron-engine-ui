@@ -26,7 +26,7 @@ const ROWS_ABOVE: usize = 14;
 /// The table of the gallery page: three modules, multi-select, 200 pt tall.
 fn grid() -> Md3DataGrid {
     let text = |s: &str| CellValue::Text(s.to_string());
-    let rows = ["iron-engine-ui", "iron-runtime", "md3-design"]
+    let rows = ["iron-engine-ui", "iron-engine-runtime", "md3-design"]
         .iter()
         .enumerate()
         .map(|(i, name)| {
@@ -113,7 +113,7 @@ fn grid_text(retained: bool, wheel: &[f32]) -> Vec<(String, i32, i32)> {
         "2",
         "3",
         "iron-engine-ui",
-        "iron-runtime",
+        "iron-engine-runtime",
         "md3-design",
     ];
     let (_, text, _, _) = app.frame_commands();
@@ -324,7 +324,7 @@ fn scroll_and_layout_in_one_frame(wrap: impl FnOnce(FlexContainer) -> Box<dyn Wi
     frame(&mut app);
     let (header_after, row_after) = (y(&app, "Módulo"), y(&app, "iron-engine-ui"));
     frame(&mut app);
-    let unsettled: Vec<String> = iron_runtime::observe::faults()
+    let unsettled: Vec<String> = iron_engine_runtime::observe::faults()
         .into_iter()
         .filter(|f| f.kind == "frame_not_settled")
         .map(|f| f.message)

@@ -19,10 +19,10 @@ use iron_components::services::ServiceError;
 use iron_components::widgets::command_palette::CommandError;
 #[cfg(feature = "components-data")]
 use iron_components::widgets::data_grid_model::{ColumnState, ColumnStateCodecError};
-use iron_core::core::keyboard::KeyChord;
+use iron_engine_core::core::keyboard::KeyChord;
 #[cfg(feature = "docking")]
-use iron_core::docking::{InvariantError, PanelId};
-use iron_core::locale::Locale;
+use iron_engine_core::docking::{InvariantError, PanelId};
+use iron_engine_core::locale::Locale;
 
 fn chord() -> Result<KeyChord, String> {
     KeyChord::parse("Ctrl+S").map_err(|e| format!("{e:?}"))

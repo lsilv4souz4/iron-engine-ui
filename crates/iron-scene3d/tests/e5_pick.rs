@@ -8,10 +8,10 @@
 #[macro_use]
 extern crate iron_wasm_test;
 
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, Widget};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::LayoutRect;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, Widget};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::LayoutRect;
 use iron_gpu_wgpu::read_texture_rgba_async;
 use iron_scene3d::{
     Camera, GpuJob, GpuSource, Light, LinearRgba, Material, Md3Scene3D, Mesh, Node, NodeId,

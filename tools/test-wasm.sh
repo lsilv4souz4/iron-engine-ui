@@ -14,7 +14,7 @@
 # ignored in Node, which has none.
 #
 #   sh tools/test-wasm.sh              every crate, in Node
-#   sh tools/test-wasm.sh iron-core    one crate
+#   sh tools/test-wasm.sh iron-engine-core    one crate
 #   sh tools/test-wasm.sh --browser    every crate, in headless Chrome
 #
 # --browser needs chromedriver at the version of the installed Chrome, on the
@@ -35,17 +35,17 @@ if [ "${1:-}" = --browser ]; then
   fi
   export WASM_BINDGEN_USE_BROWSER=1
   # One test binary runs in one page call, which the runner gives 20 s by
-  # default. iron-core's library tests (552, a 159 MB debug module) took
+  # default. iron-engine-core's library tests (552, a 159 MB debug module) took
   # 16.8 s plus the load and the call timed out: give the page room.
   # An exported WASM_BINDGEN_TEST_TIMEOUT wins.
   export WASM_BINDGEN_TEST_TIMEOUT="${WASM_BINDGEN_TEST_TIMEOUT:-120}"
   BROWSER=1
 fi
-CRATES="${*:-iron-runtime iron-semantics iron-core iron-layout iron-text iron-controls iron-components iron-components-data iron-components-document md3-design md3-charts md3-icons iron-scene3d iron-platform iron-platform-web iron-platform-detect iron-security iron-gpu-cache iron-gpu-wgpu iron-webview-core iron-webview-web iron-webview iron-js md3-fonts iron-router iron-mcp iron-host-web iron-web iron-host-winit iron-engine-ui}"
+CRATES="${*:-iron-engine-runtime iron-semantics iron-engine-core iron-layout iron-text iron-controls iron-components iron-components-data iron-components-document md3-design md3-charts md3-icons iron-scene3d iron-platform iron-platform-web iron-platform-detect iron-security iron-gpu-cache iron-gpu-wgpu iron-webview-core iron-webview-web iron-webview iron-js md3-fonts iron-router iron-mcp iron-host-web iron-web iron-host-winit iron-engine-ui}"
 FAILED=""
 for crate in $CRATES; do
   FEATURES=""
-  [ "$crate" = iron-core ] && FEATURES="--features image-png"
+  [ "$crate" = iron-engine-core ] && FEATURES="--features image-png"
   # The router's real browser history tests (they return at once
   # where there is no window, as on Node).
   [ "$crate" = iron-router ] && FEATURES="--features web"

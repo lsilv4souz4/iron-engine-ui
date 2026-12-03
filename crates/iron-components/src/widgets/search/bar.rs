@@ -5,9 +5,9 @@ use super::*;
 /// Search bar with search view.
 pub struct Md3SearchBar {
     /// A limit of the app, over the one of the theme.
-    pub(super) max_width: Option<iron_core::css::MaxWidth>,
+    pub(super) max_width: Option<iron_engine_core::css::MaxWidth>,
     /// The motion policy last taken from the layout engine.
-    pub(super) motion_seen: iron_core::core::animation::MotionPolicySeen,
+    pub(super) motion_seen: iron_engine_core::core::animation::MotionPolicySeen,
     pub(super) metrics: UiMetrics,
     /// Id of the search widget.
     pub id: WidgetId,

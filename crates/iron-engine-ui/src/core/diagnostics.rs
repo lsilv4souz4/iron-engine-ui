@@ -1,8 +1,8 @@
-//! Frame and input diagnostics (`iron_core::core::diagnostics`) plus the
+//! Frame and input diagnostics (`iron_engine_core::core::diagnostics`) plus the
 //! process CPU time reading, which depends on the operating system.
 
-// Explicit list: the same names `iron_core::core::diagnostics::*` exposed.
-pub use iron_core::core::diagnostics::{
+// Explicit list: the same names `iron_engine_core::core::diagnostics::*` exposed.
+pub use iron_engine_core::core::diagnostics::{
     AcquireWait, FrameCounters, FrameTiming, GpuFrameTiming, InputClass, InputTiming,
     LatencySummary, ReactiveWork, UiDiagnostics, WorkCounters,
 };

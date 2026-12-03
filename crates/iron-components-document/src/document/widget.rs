@@ -6,10 +6,10 @@ use iron_controls::widget_kit::expressive_support::baseline_offset;
 impl Widget for Md3DocumentEditor {
     fn cursor_at(
         &self,
-        _point: iron_core::core::coords::LogicalPoint,
+        _point: iron_engine_core::core::coords::LogicalPoint,
         _rect: LayoutRect,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
-        Some(iron_core::core::cursor::CursorIcon::Text)
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
+        Some(iron_engine_core::core::cursor::CursorIcon::Text)
     }
     fn id(&self) -> WidgetId {
         self.id
@@ -77,14 +77,18 @@ impl Widget for Md3DocumentEditor {
         }
         changed || decoded
     }
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
-        iron_core::core::widget::FocusRing::Shape {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Shape {
             rect,
             radii: [12.0; 4],
         }
     }
 
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         self.metrics = ctx.ui_metrics;
         self.strings = ctx.strings();
         // A rebuild recreated the focused editor: it keeps the focus and the caret.
@@ -217,7 +221,7 @@ impl Widget for Md3DocumentEditor {
                             .map_or(BlockKind::Paragraph, |b| b.kind),
                     ))
                     .size;
-                iron_core::text::layout::TextLayout::shape(p, size).width
+                iron_engine_core::text::layout::TextLayout::shape(p, size).width
             });
             if pre_w > 0.0 {
                 out.push(rect(
@@ -262,9 +266,9 @@ impl Widget for Md3DocumentEditor {
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::PaintCommand>,
     ) {
-        iron_core::scene::paint::append_paint(out, primitives, text);
+        iron_engine_core::scene::paint::append_paint(out, primitives, text);
         if overlay {
             return;
         }
@@ -525,7 +529,7 @@ impl Widget for Md3DocumentEditor {
             .with_focusable(true)
             .with_focused(self.focused)
             .with_multiline(true);
-        node.text = Some(iron_core::core::accessibility::AccessibleText {
+        node.text = Some(iron_engine_core::core::accessibility::AccessibleText {
             run,
             value,
             anchor,
@@ -571,10 +575,12 @@ impl Widget for Md3DocumentEditor {
                 // Code block: name with the language and, in the description,
                 // what Tab does inside it and how to leave.
                 let label = match block.kind {
-                    BlockKind::FencedCode(lang) if !lang.is_empty() => iron_core::locale::fill(
-                        self.strings.doc_code_block_template,
-                        &[lang.as_str()],
-                    ),
+                    BlockKind::FencedCode(lang) if !lang.is_empty() => {
+                        iron_engine_core::locale::fill(
+                            self.strings.doc_code_block_template,
+                            &[lang.as_str()],
+                        )
+                    }
                     _ => self.strings.doc_code_block.to_owned(),
                 };
                 AccessibleNode::new(id, AccessibilityRole::Group, bounds)
@@ -606,7 +612,7 @@ impl A11yText {
         let mut at = 0;
         for i in 0..model.len() {
             starts.push(at);
-            at += iron_core::text::grapheme_count(&model.block_text(i)) + 1;
+            at += iron_engine_core::text::grapheme_count(&model.block_text(i)) + 1;
         }
         Self {
             revision: model.revision(),
@@ -621,7 +627,8 @@ impl A11yText {
         let pos = model.clamp(pos);
         let text = model.block_text(pos.block);
         let before = text.get(..pos.offset).unwrap_or("");
-        self.starts.get(pos.block).copied().unwrap_or(0) + iron_core::text::grapheme_count(before)
+        self.starts.get(pos.block).copied().unwrap_or(0)
+            + iron_engine_core::text::grapheme_count(before)
     }
 
     /// Position of the flat grapheme index `index` (clamped to the document).
@@ -632,7 +639,7 @@ impl A11yText {
             .saturating_sub(1);
         let text = model.block_text(block);
         let within = index - self.starts.get(block).copied().unwrap_or(0);
-        let offset: usize = iron_core::text::grapheme_clusters(&text)
+        let offset: usize = iron_engine_core::text::grapheme_clusters(&text)
             .into_iter()
             .take(within)
             .map(str::len)

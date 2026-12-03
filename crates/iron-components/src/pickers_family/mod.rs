@@ -11,7 +11,7 @@
 //! applications keep using those.
 //!
 //! **Depends on:** //! `iron-controls` (text field, number field, popover, state observer),
-//! `iron-core` (widget trait, layout, scene, events, locale), `md3-design`
+//! `iron-engine-core` (widget trait, layout, scene, events, locale), `md3-design`
 //! (component metrics, colors, calendar and dial engines), `md3-icons`
 //! (symbols).
 
@@ -27,51 +27,53 @@
 /// field cannot forget what another forwards.
 macro_rules! popover_field_widget {
     () => {
-        fn id(&self) -> ::iron_core::core::widget::WidgetId {
+        fn id(&self) -> ::iron_engine_core::core::widget::WidgetId {
             self.popover.id()
         }
-        fn paint_effects(&self) -> Option<&std::sync::Arc<::iron_core::scene::GroupEffects>> {
+        fn paint_effects(
+            &self,
+        ) -> Option<&std::sync::Arc<::iron_engine_core::scene::GroupEffects>> {
             self.popover.paint_effects()
         }
         fn cursor_at(
             &self,
-            point: ::iron_core::core::coords::LogicalPoint,
-            rect: ::iron_core::layout::engine::LayoutRect,
-        ) -> Option<::iron_core::core::cursor::CursorIcon> {
+            point: ::iron_engine_core::core::coords::LogicalPoint,
+            rect: ::iron_engine_core::layout::engine::LayoutRect,
+        ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
             self.popover.cursor_at(point, rect)
         }
         fn render_text(
             &self,
-            rect: ::iron_core::layout::engine::LayoutRect,
-            clip: ::iron_core::layout::engine::LayoutRect,
-            theme: &::iron_core::core::theme::ThemeManager,
-            out: &mut Vec<::iron_core::core::widget::TextDrawCommand>,
+            rect: ::iron_engine_core::layout::engine::LayoutRect,
+            clip: ::iron_engine_core::layout::engine::LayoutRect,
+            theme: &::iron_engine_core::core::theme::ThemeManager,
+            out: &mut Vec<::iron_engine_core::core::widget::TextDrawCommand>,
         ) {
             self.popover.render_text(rect, clip, theme, out);
         }
-        fn children(&self) -> &[Box<dyn ::iron_core::core::widget::Widget>] {
+        fn children(&self) -> &[Box<dyn ::iron_engine_core::core::widget::Widget>] {
             self.popover.children()
         }
-        fn children_mut(&mut self) -> &mut [Box<dyn ::iron_core::core::widget::Widget>] {
+        fn children_mut(&mut self) -> &mut [Box<dyn ::iron_engine_core::core::widget::Widget>] {
             self.popover.children_mut()
         }
         fn child_paint_offset(&self) -> (f32, f32) {
             self.popover.child_paint_offset()
         }
-        fn semantic_children(&self) -> Vec<&dyn ::iron_core::core::widget::Widget> {
+        fn semantic_children(&self) -> Vec<&dyn ::iron_engine_core::core::widget::Widget> {
             self.popover.semantic_children()
         }
         fn visit_semantic_children<'a>(
             &'a self,
             visit: &mut dyn FnMut(
-                &'a dyn ::iron_core::core::widget::Widget,
+                &'a dyn ::iron_engine_core::core::widget::Widget,
             ) -> std::ops::ControlFlow<()>,
         ) {
             self.popover.visit_semantic_children(visit);
         }
         fn visit_children_mut<'a>(
             &'a mut self,
-            visit: &mut dyn FnMut(&'a mut (dyn ::iron_core::core::widget::Widget + 'static)),
+            visit: &mut dyn FnMut(&'a mut (dyn ::iron_engine_core::core::widget::Widget + 'static)),
         ) {
             self.popover.visit_children_mut(visit);
         }
@@ -86,15 +88,15 @@ macro_rules! popover_field_widget {
         }
         fn ime_caret_area(
             &self,
-            rect: ::iron_core::layout::engine::LayoutRect,
-        ) -> Option<::iron_core::layout::engine::LayoutRect> {
+            rect: ::iron_engine_core::layout::engine::LayoutRect,
+        ) -> Option<::iron_engine_core::layout::engine::LayoutRect> {
             self.popover.ime_caret_area(rect)
         }
         fn prepare_layout(
             &mut self,
             boxes: &std::collections::HashMap<
-                ::iron_core::core::widget::WidgetId,
-                ::iron_core::layout::engine::LayoutRect,
+                ::iron_engine_core::core::widget::WidgetId,
+                ::iron_engine_core::layout::engine::LayoutRect,
             >,
         ) -> bool {
             self.popover.prepare_layout(boxes)
@@ -102,8 +104,8 @@ macro_rules! popover_field_widget {
         fn update_layout_boxes(
             &mut self,
             boxes: &std::collections::HashMap<
-                ::iron_core::core::widget::WidgetId,
-                ::iron_core::layout::engine::LayoutRect,
+                ::iron_engine_core::core::widget::WidgetId,
+                ::iron_engine_core::layout::engine::LayoutRect,
             >,
         ) {
             self.popover.update_layout_boxes(boxes);
@@ -116,13 +118,13 @@ macro_rules! popover_field_widget {
         }
         fn ordered_paint(
             &self,
-            rect: ::iron_core::layout::engine::LayoutRect,
-            clip: ::iron_core::layout::engine::LayoutRect,
-            theme: &::iron_core::core::theme::ThemeManager,
-            primitives: &[::iron_core::scene::instance::GpuPrimitiveInstance],
-            text: &[::iron_core::core::widget::TextDrawCommand],
+            rect: ::iron_engine_core::layout::engine::LayoutRect,
+            clip: ::iron_engine_core::layout::engine::LayoutRect,
+            theme: &::iron_engine_core::core::theme::ThemeManager,
+            primitives: &[::iron_engine_core::scene::instance::GpuPrimitiveInstance],
+            text: &[::iron_engine_core::core::widget::TextDrawCommand],
             overlay: bool,
-            out: &mut Vec<::iron_core::scene::paint::PaintCommand>,
+            out: &mut Vec<::iron_engine_core::scene::paint::PaintCommand>,
         ) {
             self.popover
                 .ordered_paint(rect, clip, theme, primitives, text, overlay, out);
@@ -132,13 +134,15 @@ macro_rules! popover_field_widget {
         }
         fn dismiss_active_modal(&mut self) -> bool {
             self.marks.mark(
-                ::iron_core::core::dirty::Dirty::PAINT | ::iron_core::core::dirty::Dirty::TEXT,
+                ::iron_engine_core::core::dirty::Dirty::PAINT
+                    | ::iron_engine_core::core::dirty::Dirty::TEXT,
             );
             self.popover.dismiss_active_modal()
         }
         fn predictive_back(&mut self, progress: Option<f32>) -> bool {
             self.marks.mark(
-                ::iron_core::core::dirty::Dirty::PAINT | ::iron_core::core::dirty::Dirty::TEXT,
+                ::iron_engine_core::core::dirty::Dirty::PAINT
+                    | ::iron_engine_core::core::dirty::Dirty::TEXT,
             );
             self.popover.predictive_back(progress)
         }
@@ -148,7 +152,7 @@ macro_rules! popover_field_widget {
         fn overlay_uses_window_viewport(&self) -> bool {
             self.popover.overlay_uses_window_viewport()
         }
-        fn dirty_flags(&self) -> Option<&::iron_core::core::dirty::DirtyFlags> {
+        fn dirty_flags(&self) -> Option<&::iron_engine_core::core::dirty::DirtyFlags> {
             Some(self.marks.flags())
         }
         fn retained_layout(&self) -> bool {
@@ -167,36 +171,37 @@ macro_rules! popover_field_widget {
         }
         fn set_reduced_motion(&mut self, reduced: bool) {
             self.marks.mark(
-                ::iron_core::core::dirty::Dirty::PAINT | ::iron_core::core::dirty::Dirty::TEXT,
+                ::iron_engine_core::core::dirty::Dirty::PAINT
+                    | ::iron_engine_core::core::dirty::Dirty::TEXT,
             );
             self.popover.set_reduced_motion(reduced);
         }
         fn render_overlay(
             &self,
-            rect: ::iron_core::layout::engine::LayoutRect,
-            clip: ::iron_core::layout::engine::LayoutRect,
-            theme: &::iron_core::core::theme::ThemeManager,
-            out: &mut Vec<::iron_core::scene::instance::GpuPrimitiveInstance>,
+            rect: ::iron_engine_core::layout::engine::LayoutRect,
+            clip: ::iron_engine_core::layout::engine::LayoutRect,
+            theme: &::iron_engine_core::core::theme::ThemeManager,
+            out: &mut Vec<::iron_engine_core::scene::instance::GpuPrimitiveInstance>,
         ) {
             self.popover.render_overlay(rect, clip, theme, out);
         }
         fn render_overlay_text(
             &self,
-            rect: ::iron_core::layout::engine::LayoutRect,
-            clip: ::iron_core::layout::engine::LayoutRect,
-            theme: &::iron_core::core::theme::ThemeManager,
-            out: &mut Vec<::iron_core::core::widget::TextDrawCommand>,
+            rect: ::iron_engine_core::layout::engine::LayoutRect,
+            clip: ::iron_engine_core::layout::engine::LayoutRect,
+            theme: &::iron_engine_core::core::theme::ThemeManager,
+            out: &mut Vec<::iron_engine_core::core::widget::TextDrawCommand>,
         ) {
             self.popover.render_overlay_text(rect, clip, theme, out);
         }
         fn collect_overlay_hit_boxes(
             &self,
-            rect: ::iron_core::layout::engine::LayoutRect,
-            clip: ::iron_core::layout::engine::LayoutRect,
-            hits: &mut Vec<::iron_core::core::interaction::WidgetHitBox>,
+            rect: ::iron_engine_core::layout::engine::LayoutRect,
+            clip: ::iron_engine_core::layout::engine::LayoutRect,
+            hits: &mut Vec<::iron_engine_core::core::interaction::WidgetHitBox>,
             boxes: &mut std::collections::HashMap<
-                ::iron_core::core::widget::WidgetId,
-                ::iron_core::layout::engine::LayoutRect,
+                ::iron_engine_core::core::widget::WidgetId,
+                ::iron_engine_core::layout::engine::LayoutRect,
             >,
         ) {
             self.popover
@@ -204,21 +209,21 @@ macro_rules! popover_field_widget {
         }
         fn accessibility_node(
             &self,
-            rect: ::iron_core::layout::engine::LayoutRect,
-        ) -> Option<::iron_core::core::accessibility::AccessibleNode> {
+            rect: ::iron_engine_core::layout::engine::LayoutRect,
+        ) -> Option<::iron_engine_core::core::accessibility::AccessibleNode> {
             self.popover.accessibility_node(rect)
         }
         fn virtual_accessibility_nodes(
             &self,
-            rect: ::iron_core::layout::engine::LayoutRect,
-        ) -> Vec<::iron_core::core::accessibility::AccessibleNode> {
+            rect: ::iron_engine_core::layout::engine::LayoutRect,
+        ) -> Vec<::iron_engine_core::core::accessibility::AccessibleNode> {
             self.popover.virtual_accessibility_nodes(rect)
         }
         fn collect_layout_diagnostics(
             &self,
             out: &mut Vec<(
-                ::iron_core::core::widget::WidgetId,
-                ::iron_core::layout::engine::LayoutStabilization,
+                ::iron_engine_core::core::widget::WidgetId,
+                ::iron_engine_core::layout::engine::LayoutStabilization,
             )>,
         ) {
             self.popover.collect_layout_diagnostics(out);

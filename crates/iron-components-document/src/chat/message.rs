@@ -17,19 +17,19 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, RetainedContainer};
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{FlexContainer, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::Locale;
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{FlexContainer, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::Locale;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::attachment::Md3Attachment;
 use super::bubble::{BubbleCallbacks, IdCallback, Md3ChatBubble};
@@ -84,7 +84,7 @@ impl QuotePanel {
 }
 
 impl Widget for QuotePanel {
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -394,7 +394,7 @@ impl Md3ChatMessage {
             let mut header = FlexContainer::row();
             header.style = FlexDivStyle::row()
                 .with_gap(8.0)
-                .with_align_items(iron_core::layout::AlignItems::Baseline);
+                .with_align_items(iron_engine_core::layout::AlignItems::Baseline);
             header.style.padding_left = CssValue::Dp(4.0);
             header.style.padding_right = CssValue::Dp(4.0);
             if !is_me {
@@ -467,9 +467,9 @@ impl Md3ChatMessage {
         // Mine hugs the end side: the right in LTR, the left in RTL. The
         // engine mirrors the column in RTL, so the side is logical.
         let align = if self.message.author.is_me {
-            iron_core::layout::AlignItems::FlexEnd
+            iron_engine_core::layout::AlignItems::FlexEnd
         } else {
-            iron_core::layout::AlignItems::FlexStart
+            iron_engine_core::layout::AlignItems::FlexStart
         };
         for child in &mut self.children {
             if Some(child.id()) != column_id {
@@ -506,12 +506,12 @@ impl Md3ChatMessage {
                 2.0,
                 12.0,
             )
-            .with_align_items(iron_core::layout::AlignItems::FlexStart)
+            .with_align_items(iron_engine_core::layout::AlignItems::FlexStart)
     }
 }
 
 impl Widget for Md3ChatMessage {
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn id(&self) -> WidgetId {
         self.id
@@ -586,7 +586,7 @@ mod tests {
     use super::*;
     use crate::chat::model::{AttachmentInfo, ChatAuthor, ChatTimestamp};
     use crate::rich_text::Md3Markdown;
-    use iron_core::core::widget::tick_child;
+    use iron_engine_core::core::widget::tick_child;
     use md3_design::motion::CalendarDate;
 
     fn ana(text: &str) -> ChatMessage {

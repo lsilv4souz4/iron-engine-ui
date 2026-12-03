@@ -2,7 +2,7 @@
 //! `Ok` or `Err`, never panic, hang or allocate past the limits.
 #![no_main]
 
-use iron_core::image::{decode_webp, webp_dimensions, DecodeLimits};
+use iron_engine_core::image::{decode_webp, webp_dimensions, DecodeLimits};
 use libfuzzer_sys::fuzz_target;
 
 const LIMITS: DecodeLimits = DecodeLimits {

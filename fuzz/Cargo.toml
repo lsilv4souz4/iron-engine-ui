@@ -17,7 +17,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-iron-core = { path = "../crates/iron-core", features = ["image-png"] }
+iron-engine-core = { path = "../crates/iron-engine-core", features = ["image-png"] }
 iron-layout = { path = "../crates/iron-layout" }
 # Rich text (HTML, Markdown) and the declarative screens (JSON, TOML).
 iron-text = { path = "../crates/iron-text" }

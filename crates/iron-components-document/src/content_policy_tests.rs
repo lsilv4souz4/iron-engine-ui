@@ -6,8 +6,8 @@ use crate::document::Md3DocumentEditor;
 use crate::rich_text::{
     ContentPolicy, HtmlMode, Md3Markdown, Md3MarkdownEditor, Md3RichText, RichText,
 };
-use iron_core::core::dirty::{marks, Dirty};
-use iron_core::core::widget::Widget;
+use iron_engine_core::core::dirty::{marks, Dirty};
+use iron_engine_core::core::widget::Widget;
 
 const HOSTILE: &str = "Intro <script>alert(1)</script> end.\n\n\
 <div onclick=\"steal()\">inside <b>strong</b></div>\n\n\

@@ -17,14 +17,14 @@ use iron_components::widgets::data_grid::DataGridView;
 use iron_components::widgets::{
     CellValue, Column, ListSelection, Md3DataGrid, SortDirection, SortKey, VecRowProvider,
 };
-use iron_core::core::keyboard::KeyCode;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{
+use iron_engine_core::core::keyboard::KeyCode;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{
     layout_widget_tree_in, render_widget_tree, tick_child, RenderOutput, Widget,
 };
-use iron_core::css::values::CssContext;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 
 fn grid(rows: usize) -> Md3DataGrid {
     let data = (0..rows)
@@ -83,8 +83,8 @@ impl Harness {
     fn frame_full(
         &mut self,
     ) -> (
-        Vec<iron_core::scene::instance::GpuPrimitiveInstance>,
-        Vec<iron_core::core::widget::TextDrawCommand>,
+        Vec<iron_engine_core::scene::instance::GpuPrimitiveInstance>,
+        Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         let mut out = (Vec::new(), Vec::new());
         for _ in 0..2 {
@@ -95,8 +95,8 @@ impl Harness {
     fn frame_once(
         &mut self,
     ) -> (
-        Vec<iron_core::scene::instance::GpuPrimitiveInstance>,
-        Vec<iron_core::core::widget::TextDrawCommand>,
+        Vec<iron_engine_core::scene::instance::GpuPrimitiveInstance>,
+        Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         let (mut prims, mut text) = (Vec::new(), Vec::new());
         render_widget_tree(
@@ -138,7 +138,7 @@ impl Harness {
         self.layout();
         Ok(())
     }
-    fn press(&mut self, target: iron_core::core::widget::WidgetId) -> R {
+    fn press(&mut self, target: iron_engine_core::core::widget::WidgetId) -> R {
         let rect = self.rect();
         let enter = DomEvent::new(DomEventKind::KeyDown {
             key_code: KeyCode::Enter.vk(),
@@ -396,7 +396,7 @@ fn card_view_with_toolbar_stops_animating() -> R {
 
 #[test]
 fn cards_are_list_items_with_position_and_content_label() -> R {
-    use iron_core::core::accessibility::AccessibilityRole;
+    use iron_engine_core::core::accessibility::AccessibilityRole;
     let mut h = Harness::new(grid(12).with_view(DataGridView::Cards), 900.0, 600.0);
     let rect = h.rect();
     let Some(node) = h.grid()?.accessibility_node(rect) else {
@@ -516,7 +516,7 @@ fn toolbar_and_rows_render_with_the_gallery_configuration() -> R {
             return Err(format!("width {w}: toggle icons drawn {icons:?}"));
         }
         // The bar is on top: its icons above every row text.
-        let rows: Vec<&iron_core::core::widget::TextDrawCommand> = text
+        let rows: Vec<&iron_engine_core::core::widget::TextDrawCommand> = text
             .iter()
             .filter(|t| t.text.as_str().starts_with("Customer "))
             .collect();

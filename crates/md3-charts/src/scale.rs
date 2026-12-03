@@ -305,7 +305,7 @@ pub fn format_time(t: f64, unit: TimeUnit) -> String {
     format_time_in(
         t,
         unit,
-        iron_core::locale::UiStrings::of(iron_core::locale::Locale::default()),
+        iron_engine_core::locale::UiStrings::of(iron_engine_core::locale::Locale::default()),
     )
 }
 
@@ -328,8 +328,12 @@ fn date_parts(t: f64) -> [String; 6] {
 /// Label of an instant (UTC) for the tick unit, in the order and
 /// with the separators of `strings`' locale (dates were dd/mm in every
 /// locale). Times of day keep the 24-hour `hh:mm`.
-pub fn format_time_in(t: f64, unit: TimeUnit, strings: &iron_core::locale::UiStrings) -> String {
-    use iron_core::locale::fill;
+pub fn format_time_in(
+    t: f64,
+    unit: TimeUnit,
+    strings: &iron_engine_core::locale::UiStrings,
+) -> String {
+    use iron_engine_core::locale::fill;
     if !t.is_finite() {
         return String::new();
     }
@@ -369,17 +373,17 @@ fn format_time_pt_br(t: f64, unit: TimeUnit) -> String {
 pub fn format_datetime(t: f64) -> String {
     format_datetime_in(
         t,
-        iron_core::locale::UiStrings::of(iron_core::locale::Locale::default()),
+        iron_engine_core::locale::UiStrings::of(iron_engine_core::locale::Locale::default()),
     )
 }
 
 /// Full date (UTC) for tooltip and table in `strings`' locale.
-pub fn format_datetime_in(t: f64, strings: &iron_core::locale::UiStrings) -> String {
+pub fn format_datetime_in(t: f64, strings: &iron_engine_core::locale::UiStrings) -> String {
     if !t.is_finite() {
         return String::new();
     }
     let [d, m, y, hh, mm, _] = date_parts(t);
-    iron_core::locale::fill(strings.chart_date_time, &[&d, &m, &y, &hh, &mm])
+    iron_engine_core::locale::fill(strings.chart_date_time, &[&d, &m, &y, &hh, &mm])
 }
 
 /// The old body of [`format_datetime`] (see `format_time_pt_br`).
@@ -430,7 +434,7 @@ mod tests {
             format_datetime, format_datetime_in, format_datetime_pt_br, format_time,
             format_time_in, format_time_pt_br, TimeUnit,
         };
-        use iron_core::locale::{Locale, UiStrings};
+        use iron_engine_core::locale::{Locale, UiStrings};
         // 2026-11-22 14:05:09 UTC.
         let t = 1_795_356_309.0;
         let s = |l| UiStrings::of(l);

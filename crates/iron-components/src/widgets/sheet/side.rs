@@ -58,7 +58,7 @@ impl Md3SideSheet {
 
     /// The widest the sheet gets, in dp. The default is the one of the
     /// theme's metrics (400 dp). A wider sheet also needs [`with_width`](Self::with_width); `None` leaves only the limit of the window.
-    pub fn with_max_width(mut self, max: impl Into<iron_core::css::MaxWidth>) -> Self {
+    pub fn with_max_width(mut self, max: impl Into<iron_engine_core::css::MaxWidth>) -> Self {
         self.core.max_width = Some(max.into());
         self
     }

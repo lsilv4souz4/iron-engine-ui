@@ -23,9 +23,11 @@ struct Gpu {
 fn gpu() -> Option<Gpu> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter =
-        iron_runtime::conductor::block_on(instance.request_adapter(&Default::default())).ok()?;
+        iron_engine_runtime::conductor::block_on(instance.request_adapter(&Default::default()))
+            .ok()?;
     let (device, queue) =
-        iron_runtime::conductor::block_on(adapter.request_device(&Default::default())).ok()?;
+        iron_engine_runtime::conductor::block_on(adapter.request_device(&Default::default()))
+            .ok()?;
     Some(Gpu { device, queue })
 }
 

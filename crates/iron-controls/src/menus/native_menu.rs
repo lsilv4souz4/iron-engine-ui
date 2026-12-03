@@ -19,8 +19,8 @@
 
 use std::cell::{Cell, RefCell};
 
-use iron_core::core::dirty::{Dirty, DirtyFlags};
-use iron_core::core::keyboard::KeyChord;
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags};
+use iron_engine_core::core::keyboard::KeyChord;
 use iron_platform::{NativeMenu, NativeShortcut};
 
 #[derive(Default)]
@@ -133,7 +133,7 @@ pub(crate) fn shortcut_of(chord: KeyChord) -> NativeShortcut {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iron_core::core::keyboard::KeyCode;
+    use iron_engine_core::core::keyboard::KeyCode;
 
     #[test]
     fn shortcuts_use_lowercase_characters_and_named_keys() {

@@ -6,7 +6,7 @@
 //! both versions ([`DiffMode::Inline`]) or in two columns
 //! ([`DiffMode::SideBySide`]).
 //!
-//! - **Algorithm:** `iron_core::text::diff` (Myers line diff, word spans on
+//! - **Algorithm:** `iron_engine_core::text::diff` (Myers line diff, word spans on
 //!   replaced lines, unified patch reader). Inputs above
 //!   [`DIFF_WORKER_THRESHOLD`] bytes are compared on the conductor's compute
 //!   executor and the result shows when ready; smaller inputs, and every
@@ -76,29 +76,33 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::{contrast_ratio, Argb, DynamicScheme, Hct};
 
-use iron_core::core::accessibility::{announce, AccessibilityRole, AccessibleLive, AccessibleNode};
-use iron_core::core::conductor::{current_main_handle, Clock, TaskHandle};
-use iron_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
-use iron_core::core::interaction::WidgetHitBox;
-use iron_core::core::keyboard::KeyCode;
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::prop::{Bind, HostWake, Prop};
-use iron_core::core::scroll_controller::{ScrollAxis, ScrollController};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, FlexContainer, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::UiStrings;
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::text::diff::{
+use iron_engine_core::core::accessibility::{
+    announce, AccessibilityRole, AccessibleLive, AccessibleNode,
+};
+use iron_engine_core::core::conductor::{current_main_handle, Clock, TaskHandle};
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
+use iron_engine_core::core::interaction::WidgetHitBox;
+use iron_engine_core::core::keyboard::KeyCode;
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::prop::{Bind, HostWake, Prop};
+use iron_engine_core::core::scroll_controller::{ScrollAxis, ScrollController};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{
+    EventResponse, FlexContainer, TextDrawCommand, Widget, WidgetId,
+};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::UiStrings;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::text::diff::{
     diff_lines_with, parse_unified_patch, DiffKind, DiffLine, LineEndings, PatchError,
 };
-use iron_core::text::layout::{CaretAffinity, TextLayout};
+use iron_engine_core::text::layout::{CaretAffinity, TextLayout};
 
 use iron_controls::icon_button::Md3IconButton;
 use iron_controls::menus::menu::{Md3ContextMenu, Md3MenuItem};
@@ -185,7 +189,7 @@ struct LongPress {
 /// A comparison running on the compute executor.
 struct Job {
     /// `None`: the comparison was cancelled before it finished.
-    reply: iron_runtime::conductor::Reply<Option<DiffDoc>>,
+    reply: iron_engine_runtime::conductor::Reply<Option<DiffDoc>>,
 }
 
 /// What a rebuilt view with the same id takes over (see the module).
@@ -203,7 +207,7 @@ struct Carry {
 mod carry {
     use super::Carry;
     use iron_controls::widget_kit::popup_carry::RebuildSlots;
-    use iron_core::core::widget::WidgetId;
+    use iron_engine_core::core::widget::WidgetId;
     use std::cell::RefCell;
 
     // The rebuild is told by layout runs (the drop's run or the next),
@@ -252,7 +256,7 @@ pub struct Md3DiffView {
     job: Option<Job>,
     /// Owner of the comparison on the worker: a newer input, or dropping
     /// the view, stops the old one between its stages.
-    scope: iron_runtime::conductor::TaskScope,
+    scope: iron_engine_runtime::conductor::TaskScope,
     wake: Option<HostWake>,
     computes: u64,
     carried: Option<Carry>,
@@ -326,7 +330,7 @@ impl Md3DiffView {
             model: Rc::new(RefCell::new(Model::new(DiffMode::Inline, DEFAULT_CONTEXT))),
             commands: Rc::new(RefCell::new(Vec::new())),
             job: None,
-            scope: iron_runtime::conductor::TaskScope::new(),
+            scope: iron_engine_runtime::conductor::TaskScope::new(),
             wake: None,
             computes: 0,
             carried: None,

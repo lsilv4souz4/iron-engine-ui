@@ -1,7 +1,7 @@
 //! Structure of `Md3DatePicker`, debug output, equality and default.
 
 use super::*;
-use iron_core::core::dirty::Retained;
+use iron_engine_core::core::dirty::Retained;
 
 /// Gregorian 42-cell date picker driven by the CalendarEngine.
 ///
@@ -10,7 +10,7 @@ use iron_core::core::dirty::Retained;
 #[derive(Clone)]
 pub struct Md3DatePicker {
     /// The widest the picker gets.
-    pub(super) max_width: iron_core::css::MaxWidth,
+    pub(super) max_width: iron_engine_core::css::MaxWidth,
     pub(super) metrics: UiMetrics,
     pub(super) cell_ids: [WidgetId; 44],
     /// Whether the picker has focus.

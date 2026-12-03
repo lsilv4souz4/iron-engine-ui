@@ -5,7 +5,7 @@
 use super::*;
 use iron_components::widgets::{ButtonVariant, Md3Button};
 #[cfg(target_arch = "wasm32")]
-use iron_core::time::Instant;
+use iron_engine_core::time::Instant;
 use std::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
@@ -27,7 +27,7 @@ fn the_panel_opens_paints_and_closes_back_to_idle() {
     app.toggle_observe_hud();
     assert!(app.observe_hud_open());
     assert!(
-        iron_runtime::observe::global().is_enabled(),
+        iron_engine_runtime::observe::global().is_enabled(),
         "opening turns it on"
     );
     for _ in 0..3 {
@@ -42,7 +42,7 @@ fn the_panel_opens_paints_and_closes_back_to_idle() {
 
     app.toggle_observe_hud();
     assert!(
-        !iron_runtime::observe::global().is_enabled(),
+        !iron_engine_runtime::observe::global().is_enabled(),
         "closing turns it off"
     );
     let mut settled = false;

@@ -250,7 +250,7 @@ impl Md3DataGrid {
             header.dispatch_event_to_target(id, &DomEvent::new(DomEventKind::Focus), rect);
             header.dispatch_event_to_target(id, &enter, rect);
         }
-        iron_core::core::interaction::request_focus_after_layout(id);
+        iron_engine_core::core::interaction::request_focus_after_layout(id);
     }
 
     pub(super) fn handle_key(

@@ -3,17 +3,17 @@
 //! [`Md3NumberField`]: MD3 spinbutton over a [`Md3TextField`], with range,
 //! step, minus and plus buttons and a local [`NumberFormat`] (currency, percent).
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode, AccessibleRange};
-use iron_core::core::dirty::Dirty;
-use iron_core::core::prop::{Bind, Prop};
-use iron_core::core::widget::{EventResponse, Widget, WidgetId};
-use iron_core::css::values::CssContext;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, NumberFormat, UiStrings};
-use iron_core::text::edit::InputFilter;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode, AccessibleRange};
+use iron_engine_core::core::dirty::Dirty;
+use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::widget::{EventResponse, Widget, WidgetId};
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, NumberFormat, UiStrings};
+use iron_engine_core::text::edit::InputFilter;
 
 use super::inputs::{Md3TextField, TextFieldVariant, TrailingAction};
 use crate::widget_kit::expressive_support::{
@@ -41,7 +41,7 @@ type ValueCallback = std::rc::Rc<dyn Fn(f64)>;
 ///
 /// ```
 /// use iron_controls::number_field::Md3NumberField;
-/// use iron_core::locale::{Locale, NumberFormat};
+/// use iron_engine_core::locale::{Locale, NumberFormat};
 /// let price = Md3NumberField::new("Price", 49.9)
 ///     .with_range(0.0, 1000.0)
 ///     .with_step(0.01)
@@ -268,7 +268,7 @@ impl Md3NumberField {
         self.field.set_inline(true);
         self.field.set_value(text.to_string());
         self.field
-            .set_cursor_pos(iron_core::text::grapheme_count(text));
+            .set_cursor_pos(iron_engine_core::text::grapheme_count(text));
         self.field.mark_changes(before);
     }
 
@@ -341,7 +341,7 @@ impl Md3NumberField {
         let text = self.bare.format(self.value);
         if self.field.value() != text {
             self.field
-                .set_cursor_pos(iron_core::text::grapheme_count(&text));
+                .set_cursor_pos(iron_engine_core::text::grapheme_count(&text));
             self.field.set_selection_anchor(None);
             self.field.set_value(text);
         }
@@ -455,7 +455,7 @@ fn decimals_of(value: f64) -> i32 {
 }
 
 impl Widget for Md3NumberField {
-    iron_core::delegate_widget! {
+    iron_engine_core::delegate_widget! {
         field;
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
             let before = self.field.retained_keys();
@@ -616,12 +616,12 @@ impl Md3NumberField {
         }
         let was_focused = self.field.is_focused();
         // A hash of the text, not a copy of it per event.
-        let before = iron_core::layout::layout_key(&self.field.value());
+        let before = iron_engine_core::layout::layout_key(&self.field.value());
         let response = self.field.handle_event(event, rect);
         if was_focused && !self.field.is_focused() && !disabled {
             // Blur (or a click outside): commit and round to the step.
             self.commit_text();
-        } else if iron_core::layout::layout_key(&self.field.value()) != before {
+        } else if iron_engine_core::layout::layout_key(&self.field.value()) != before {
             self.revalidate_text();
         }
         response

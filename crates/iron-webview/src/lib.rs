@@ -1,7 +1,7 @@
 //! # iron-webview
 //!
 //! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-webview-core` (shared web view contracts), `iron-security` (the policy of a
-//! security profile, optional: feature `security`), `iron-core`
+//! security profile, optional: feature `security`), `iron-engine-core`
 //! (widget tree and layout), `iron-components` (fallback text widget), `iron-webview-windows` (WebView2 backend, on
 //! Windows), `iron-webview-web` (iframe backend, on wasm32),
 //! `iron-webview-linux` (WebKitGTK backend, on Linux), `iron-webview-macos`
@@ -46,7 +46,7 @@ pub use iron_webview_core::{
 };
 pub use widget::Md3WebView;
 
-use iron_core::core::graph::Signal;
+use iron_engine_core::core::graph::Signal;
 use iron_webview_core::{Backend, Sink, SinkTarget};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -520,7 +520,7 @@ fn schedule_pump() {
     if PUMP_POSTED.with(Cell::get) {
         return;
     }
-    let Some(handle) = iron_core::core::conductor::current_main_handle() else {
+    let Some(handle) = iron_engine_core::core::conductor::current_main_handle() else {
         return;
     };
     let posted = handle
@@ -697,7 +697,7 @@ mod tests {
     /// leaves the screen; a hidden page or one without history does not.
     #[test]
     fn system_back_walks_the_page_history_first() {
-        use iron_core::core::widget::Widget;
+        use iron_engine_core::core::widget::Widget;
         let view = WebView::default();
         let mut widget = crate::widget::Md3WebView::new(view.clone());
         assert!(!widget.dismiss_active_modal(), "no history yet");

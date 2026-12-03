@@ -1465,7 +1465,7 @@ mod tests {
     /// tokens as re-tokenizing everything from scratch, under random edits.
     #[test]
     fn apply_change_equals_full_retokenization_on_random_edits() {
-        use iron_core::text::edit::LineChange;
+        use iron_engine_core::text::edit::LineChange;
         let pieces = [
             "/*", "*/", "\"", "'", "\"\"\"", "<!--", "-->", "#", "//", "x", " ", "```", "{",
         ];

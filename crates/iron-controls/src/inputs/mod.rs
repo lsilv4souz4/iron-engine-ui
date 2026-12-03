@@ -13,9 +13,9 @@ pub use select::Md3Select;
 pub use sensitivity::zeroize_string;
 pub use text_field::{KeyFilter, Md3TextField, TextFieldVariant, TrailingAction};
 
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::widget::WidgetId;
-use iron_core::text::layout::{wrap_lines, TextLayout};
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::widget::WidgetId;
+use iron_engine_core::text::layout::{wrap_lines, TextLayout};
 
 /// Caret, selection anchor and IME composition of the focused field, by id
 /// (one slot: only one field has focus).
@@ -68,9 +68,9 @@ pub fn recall_caret(id: WidgetId) -> Option<FocusedEdit> {
 #[doc(hidden)]
 pub fn adopts_rebuilt_focus(fresh: &mut bool, id: WidgetId) -> bool {
     let adopts = std::mem::replace(fresh, false)
-        && iron_core::core::interaction::focused_widget_hint() == Some(id);
+        && iron_engine_core::core::interaction::focused_widget_hint() == Some(id);
     if adopts {
-        iron_core::core::interaction::note_focus_adopted(id);
+        iron_engine_core::core::interaction::note_focus_adopted(id);
     }
     adopts
 }
@@ -85,7 +85,7 @@ type HostWake = std::sync::Arc<dyn Fn() + Send + Sync>;
 // Shared with iron-components.
 #[doc(hidden)]
 pub fn support_row_height(
-    metrics: iron_core::core::metrics::UiMetrics,
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     support: Option<&str>,
     counter: Option<&str>,
     width: f32,
@@ -109,7 +109,10 @@ pub(crate) const INLINE_LINE_HEIGHT: f32 = 32.0;
 
 // Shared with iron-components.
 #[doc(hidden)]
-pub fn field_body_height(metrics: iron_core::core::metrics::UiMetrics, label_inside: bool) -> f32 {
+pub fn field_body_height(
+    metrics: iron_engine_core::core::metrics::UiMetrics,
+    label_inside: bool,
+) -> f32 {
     let line = if label_inside { 40.0 } else { 24.0 };
     let padding = if label_inside { 8.0 } else { 16.0 };
     metrics.row_height(metrics.components().control.field_height, line, padding)

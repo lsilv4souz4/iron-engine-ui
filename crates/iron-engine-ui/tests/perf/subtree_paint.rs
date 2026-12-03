@@ -310,7 +310,10 @@ fn a_change_in_one_card_walks_only_that_card() {
 }
 
 /// One frame after `change`, with the paint counters it spent.
-fn frame_after(host: &mut Host, change: impl FnOnce()) -> iron_core::core::paint_cache::PaintStats {
+fn frame_after(
+    host: &mut Host,
+    change: impl FnOnce(),
+) -> iron_engine_core::core::paint_cache::PaintStats {
     let before = host.diagnostics.frame_counters();
     change();
     host.app.drain_pending_tasks();

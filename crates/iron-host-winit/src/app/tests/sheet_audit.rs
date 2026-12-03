@@ -96,8 +96,8 @@ impl Host {
     }
 }
 
-fn long_content(n: usize) -> (iron_core::core::FlexContainer, Vec<WidgetId>) {
-    let mut col = iron_core::core::FlexContainer::col();
+fn long_content(n: usize) -> (iron_engine_core::core::FlexContainer, Vec<WidgetId>) {
+    let mut col = iron_engine_core::core::FlexContainer::col();
     let mut ids = Vec::new();
     for i in 0..n {
         let b = Md3Button::new(format!("Item {i}"), ButtonVariant::Text);
@@ -420,7 +420,7 @@ fn a_refused_change_keeps_the_sheet_open() {
 #[test]
 fn a_modal_inside_a_standard_sheet_takes_input_and_refuses_to_close() -> Result<(), &'static str> {
     use iron_components::widgets::Md3TextField;
-    use iron_core::core::graph::Signal;
+    use iron_engine_core::core::graph::Signal;
     let draft = Signal::new(String::new());
     let modal = SheetController::new();
     let field = Md3TextField::new("Nota").with_value(draft);
@@ -575,17 +575,18 @@ fn predictive_back_reaches_the_modal_through_main_context_jobs() {
     let sheet = Md3BottomSheet::modal(base(), base(), c.clone());
     let mut h = Host::new(sheet);
     let answers = Arc::new(Mutex::new(Vec::new()));
-    let post = |h: &mut Host, job: fn(&mut dyn iron_core::core::conductor::MainContext) -> bool| {
-        let out = answers.clone();
-        let _ = h.app.main_handle().post(move |ctx| {
-            let taken = job(ctx);
-            if let Ok(mut out) = out.lock() {
-                out.push(taken);
-            }
-        });
-        h.app.drain_pending_tasks();
-        h.frames(20);
-    };
+    let post =
+        |h: &mut Host, job: fn(&mut dyn iron_engine_core::core::conductor::MainContext) -> bool| {
+            let out = answers.clone();
+            let _ = h.app.main_handle().post(move |ctx| {
+                let taken = job(ctx);
+                if let Ok(mut out) = out.lock() {
+                    out.push(taken);
+                }
+            });
+            h.app.drain_pending_tasks();
+            h.frames(20);
+        };
     assert_eq!(scene_scale(&h), 1.0, "full size before the gesture");
     post(&mut h, |ctx| ctx.system_back_progress(0.9));
     let shrunk = scene_scale(&h);

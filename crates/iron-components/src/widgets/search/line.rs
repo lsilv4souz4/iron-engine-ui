@@ -8,7 +8,7 @@ pub(super) struct SearchLayout {
 
 impl SearchLayout {
     pub(super) fn widths(&self, line: &str) -> Vec<f32> {
-        iron_core::text::grapheme_clusters(line)
+        iron_engine_core::text::grapheme_clusters(line)
             .into_iter()
             .map(|c| styled_text_width(c, &self.style))
             .collect()

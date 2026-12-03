@@ -1,6 +1,6 @@
 //! Opt-in GPU timestamp envelopes. No polling, waiting, submission or timers.
 //! Device creation must explicitly request TIMESTAMP_QUERY when supported.
-pub use iron_core::scene::GpuTimingSample;
+pub use iron_engine_core::scene::GpuTimingSample;
 use std::{
     collections::VecDeque,
     sync::{

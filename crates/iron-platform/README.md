@@ -25,7 +25,7 @@ no dependencies (no `wgpu`, `winit`, `accesskit`), contains no
 
 All methods return `Result<_, PlatformError>`; `PlatformError::Unsupported`
 is the honest answer of the stubs, never a false success. The methods are
-blocking by contract and `Send + Sync`: call them from an `iron-runtime`
+blocking by contract and `Send + Sync`: call them from an `iron-engine-runtime`
 worker (`conductor::spawn_blocking`) when they may take long.
 
 ## Service bundle and detection
@@ -62,7 +62,7 @@ with floors of 64 and 48 MiB.
 
 ## What is not here
 
-No clock, no text, no window: that is `iron-core`. The browser is served
+No clock, no text, no window: that is `iron-engine-core`. The browser is served
 by `iron-platform-web` (preferences, storage, clipboard and URL; the rest
 stays `Unsupported`). There is no native macOS/Linux implementation for some
 contracts yet; they use the stubs, with file storage.

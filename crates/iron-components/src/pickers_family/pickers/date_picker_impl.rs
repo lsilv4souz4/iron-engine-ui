@@ -1,7 +1,7 @@
 //! Implementation of `Md3DatePicker`: construction, configuration and state.
 
 use super::*;
-use iron_core::core::dirty::Retained;
+use iron_engine_core::core::dirty::Retained;
 
 /// Diameter of the day indicator of the MD3 date picker.
 const DAY_INDICATOR_DP: f32 = 40.0;
@@ -13,7 +13,7 @@ impl Md3DatePicker {
     /// Creates a picker for month `month` of year `year`, with no selected date.
     pub fn new(year: i32, month: u8) -> Self {
         Self {
-            max_width: iron_core::css::MaxWidth::dp(360.0),
+            max_width: iron_engine_core::css::MaxWidth::dp(360.0),
             metrics: UiMetrics::default(),
             cell_ids: std::array::from_fn(|_| WidgetId::next()),
             id: WidgetId::next(),

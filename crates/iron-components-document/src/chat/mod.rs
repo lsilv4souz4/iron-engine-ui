@@ -23,7 +23,7 @@
 //!
 //! **Depends on:** `iron-controls` (buttons, icon button, menus, popup host, chips,
 //! text, images, avatar, progress, virtual list), `iron-components-document`
-//! (Markdown body), `iron-core` (widget trait, layout, scene, events, locale),
+//! (Markdown body), `iron-engine-core` (widget trait, layout, scene, events, locale),
 //! `md3-design` (colors, calendar dates and springs) and `md3-icons`
 //! (symbols).
 

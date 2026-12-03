@@ -10,7 +10,7 @@
 //! applications keep using those.
 //!
 //! **Depends on:** `iron-controls` (badges, menus, popup host,
-//! status bar), `iron-core` (widget trait, layout, scene, events, locale),
+//! status bar), `iron-engine-core` (widget trait, layout, scene, events, locale),
 //! `md3-design` (component metrics, window size classes, colors and
 //! springs), `md3-icons` (symbols).
 

@@ -9,11 +9,11 @@ use std::sync::Arc;
 
 use crate::memo::{at, Memo, SizeMemo};
 
-use iron_core::core::metrics::TypeRole;
-use iron_core::core::theme::ThemeManager;
-use iron_core::layout::engine::LayoutRect;
-use iron_core::locale::{fill, Locale, NumberFormat, UiStrings};
-use iron_core::scene::canvas::CanvasColor;
+use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::locale::{fill, Locale, NumberFormat, UiStrings};
+use iron_engine_core::scene::canvas::CanvasColor;
 use md3_design::color::{Argb, Hct};
 
 use crate::plot::{

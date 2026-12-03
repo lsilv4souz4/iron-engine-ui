@@ -9,10 +9,10 @@ use super::{
 };
 use crate::json::Json;
 use iron_components::security::AuditKind;
-use iron_core::core::accessibility::{
+use iron_engine_core::core::accessibility::{
     AccessibilityTree, AccessibleNode, AccessibleToggled, SemanticAction,
 };
-use iron_core::core::widget::WidgetId;
+use iron_engine_core::core::widget::WidgetId;
 
 /// Steps a script may hold (a recorded session fits).
 const MAX_STEPS: usize = super::tester::MAX_RECORDED;
@@ -165,7 +165,7 @@ impl McpServer {
         let mut undone: Vec<&str> = Vec::new();
         if self.state.froze_clock.is_some_and(mine) {
             self.state.froze_clock = None;
-            iron_runtime::conductor::resume_time();
+            iron_engine_runtime::conductor::resume_time();
             undone.push("clock");
         }
         if self.recording.as_ref().is_some_and(|r| mine(r.channel())) {
@@ -379,7 +379,7 @@ fn time_floor(args: &Json, default_frames: u64) -> Option<std::time::Duration> {
 fn wait_over(pending: &mut Pending, args: &Json, frames: u64, limit: u64, default: u64) -> bool {
     let since = *pending
         .since
-        .get_or_insert_with(iron_core::time::Instant::now);
+        .get_or_insert_with(iron_engine_core::time::Instant::now);
     frames >= limit && time_floor(args, default).is_none_or(|floor| since.elapsed() >= floor)
 }
 
@@ -594,11 +594,11 @@ impl McpServer {
         }
         match name {
             "capture_screenshot" => {
-                let started = iron_core::time::Instant::now();
+                let started = iron_engine_core::time::Instant::now();
                 let image = self.capture(host, args)?;
                 let captured = started.elapsed();
                 let ignored = self.ignored_boxes(host, args, &image)?;
-                let started = iron_core::time::Instant::now();
+                let started = iron_engine_core::time::Instant::now();
                 let png = crate::png::encode_rgba(image.width, image.height, &image.rgba)?;
                 let encoded = started.elapsed();
                 // What a capture costs, so a slow or heavy one is seen.
@@ -682,7 +682,7 @@ impl McpServer {
                 let locale = match args.get("locale").and_then(Json::as_str) {
                     None => None,
                     Some(tag) => Some(
-                        iron_core::locale::Locale::ALL
+                        iron_engine_core::locale::Locale::ALL
                             .iter()
                             .map(|l| l.tag())
                             .find(|t| t.eq_ignore_ascii_case(tag))
@@ -723,7 +723,7 @@ impl McpServer {
                 act(
                     host.inject_pointer(PointerInput::Move, x, y),
                     "hover",
-                    iron_core::core::widget::WidgetId(1),
+                    iron_engine_core::core::widget::WidgetId(1),
                 )
                 .map(|t| Out::Text(format!("{t} at {x},{y}")))
             }
@@ -1267,7 +1267,7 @@ fn compare(
 }
 
 fn read_logs(args: &Json) -> String {
-    use iron_runtime::observe::Severity;
+    use iron_engine_runtime::observe::Severity;
     let min = match args.get("min_level").and_then(Json::as_str) {
         Some("warn") => Severity::Warn,
         Some("error") => Severity::Error,
@@ -1279,7 +1279,7 @@ fn read_logs(args: &Json) -> String {
         .and_then(Json::as_u64)
         .unwrap_or(100)
         .clamp(1, 1000) as usize;
-    let observer = iron_runtime::observe::global();
+    let observer = iron_engine_runtime::observe::global();
     let snapshot = observer.snapshot();
     let severity = |s: Severity| Json::String(format!("{s:?}").to_lowercase());
     let logs: Vec<Json> = snapshot
@@ -1322,7 +1322,7 @@ fn read_logs(args: &Json) -> String {
 }
 
 fn guardian_report() -> String {
-    let report = iron_runtime::guardian::report();
+    let report = iron_engine_runtime::guardian::report();
     let held = report
         .held_by_label
         .iter()
@@ -1333,7 +1333,7 @@ fn guardian_report() -> String {
             ])
         })
         .collect();
-    let failures = iron_runtime::guardian::failures()
+    let failures = iron_engine_runtime::guardian::failures()
         .into_iter()
         .map(|f| {
             Json::object([
@@ -1386,8 +1386,11 @@ fn save_png(file: &std::path::Path, png: &[u8]) -> Result<(), String> {
 
 fn load_png(file: &std::path::Path) -> Result<Image, String> {
     let bytes = std::fs::read(file).map_err(|e| format!("baseline {}: {e}", file.display()))?;
-    let image = iron_core::image::decode_png(&bytes, &iron_core::image::DecodeLimits::default())
-        .map_err(|e| format!("baseline {}: {e:?}", file.display()))?;
+    let image = iron_engine_core::image::decode_png(
+        &bytes,
+        &iron_engine_core::image::DecodeLimits::default(),
+    )
+    .map_err(|e| format!("baseline {}: {e:?}", file.display()))?;
     Ok(Image {
         width: image.width,
         height: image.height,
@@ -1617,7 +1620,7 @@ fn idle_holds() -> Vec<String> {
             )
         })
         .collect();
-    let executors = iron_runtime::conductor::executor_stats();
+    let executors = iron_engine_runtime::conductor::executor_stats();
     for (name, stats) in [
         ("compute", executors.compute),
         ("io", executors.io),

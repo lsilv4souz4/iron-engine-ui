@@ -222,7 +222,7 @@ impl Md3Chart {
         &self,
         view: View,
         plot: LayoutRect,
-        style: &iron_core::core::metrics::TypeStyle,
+        style: &iron_engine_core::core::metrics::TypeStyle,
     ) -> Vec<(f32, String)> {
         let xs = LinearScale::new((view.x0, view.x1), self.x_range(plot));
         let target = ((plot.width / 90.0).floor() as usize).clamp(2, 10);
@@ -290,7 +290,7 @@ impl Md3Chart {
         &self,
         lo: usize,
         hi: usize,
-        style: &iron_core::core::metrics::TypeStyle,
+        style: &iron_engine_core::core::metrics::TypeStyle,
     ) -> f32 {
         const SHAPED: usize = 64;
         let width = |i: usize| TextLayout::shape_styled(&self.x_text(i as f64), style).width;

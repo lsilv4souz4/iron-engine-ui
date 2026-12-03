@@ -31,24 +31,28 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleHasPopup, AccessibleNode};
-use iron_core::core::anchored::{AnchorAlign, AnchorSide, Anchored, PhysicalSide, Placement};
-use iron_core::core::animation::InteractiveTransition;
-use iron_core::core::interaction::{request_focus_after_layout, WidgetHitBox};
-use iron_core::core::keyboard::{FocusRestore, KeyCode};
-use iron_core::core::subtree::SubtreeLayout;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{
+use iron_engine_core::core::accessibility::{
+    AccessibilityRole, AccessibleHasPopup, AccessibleNode,
+};
+use iron_engine_core::core::anchored::{
+    AnchorAlign, AnchorSide, Anchored, PhysicalSide, Placement,
+};
+use iron_engine_core::core::animation::InteractiveTransition;
+use iron_engine_core::core::interaction::{request_focus_after_layout, WidgetHitBox};
+use iron_engine_core::core::keyboard::{FocusRestore, KeyCode};
+use iron_engine_core::core::subtree::SubtreeLayout;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{
     find_widget, walk_semantic, EventResponse, FlexContainer, TextDrawCommand, Widget, WidgetId,
 };
-use iron_core::core::{graph::Signal, reactive::WidgetWakeBinding};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::CssContext;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::layout::AlignItems;
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::scene::Affine2;
+use iron_engine_core::core::{graph::Signal, reactive::WidgetWakeBinding};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::layout::AlignItems;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::scene::Affine2;
 use md3_design::motion::SpringPreset;
 use md3_design::tokens::shape::ShapeCorner;
 use md3_design::tokens::Elevation;
@@ -133,9 +137,13 @@ impl Widget for PopoverSurface {
     fn paints_self(&self) -> bool {
         false
     }
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+    fn layout(
+        &mut self,
+        engine: &mut LayoutEngine,
+        ctx: &CssContext,
+    ) -> iron_engine_core::layout::NodeId {
         let style = FlexDivStyle::col().with_padding_all(self.padding);
-        let kids: Vec<iron_core::layout::NodeId> = self
+        let kids: Vec<iron_engine_core::layout::NodeId> = self
             .children
             .iter_mut()
             .map(|child| child.layout(engine, ctx))
@@ -212,7 +220,7 @@ pub struct Md3Popover<A> {
     rule: Anchored,
     trigger: PopoverTrigger,
     arrow: bool,
-    max_width: iron_core::css::MaxWidth,
+    max_width: iron_engine_core::css::MaxWidth,
     reveal: InteractiveTransition,
     /// Text direction.
     rtl: bool,
@@ -238,10 +246,10 @@ pub struct Md3Popover<A> {
     laid: bool,
     /// Marks the trigger (whose marks the popover shares) whenever
     /// the controller opens or closes it, from inside or from the app.
-    controller_watch: Option<iron_core::core::graph::DisposableSubscription>,
+    controller_watch: Option<iron_engine_core::core::graph::DisposableSubscription>,
     /// The accessible name's source when it is a signal or a
     /// computed value.
-    label_bind: Option<iron_core::core::prop::Bind<String>>,
+    label_bind: Option<iron_engine_core::core::prop::Bind<String>>,
 }
 
 impl<A: std::fmt::Debug> std::fmt::Debug for Md3Popover<A> {
@@ -298,8 +306,8 @@ impl<A: Widget> Md3Popover<A> {
         let frame = FlexContainer::new(
             FlexDivStyle::row()
                 .with_align_items(AlignItems::FlexStart)
-                .with_width(iron_core::css::values::CssValue::Percent(100.0))
-                .with_height(iron_core::css::values::CssValue::Percent(100.0)),
+                .with_width(iron_engine_core::css::values::CssValue::Percent(100.0))
+                .with_height(iron_engine_core::css::values::CssValue::Percent(100.0)),
         )
         .with_id(id("popover-frame"))
         .with_child(surface);
@@ -316,7 +324,7 @@ impl<A: Widget> Md3Popover<A> {
             rule: Anchored::MENU,
             trigger: PopoverTrigger::Click,
             arrow: false,
-            max_width: iron_core::css::MaxWidth::dp(360.0),
+            max_width: iron_engine_core::css::MaxWidth::dp(360.0),
             reveal: InteractiveTransition::new(0.0, SpringPreset::FastSpatial),
             size: Cell::new((0.0, 0.0)),
             rtl: false,
@@ -351,7 +359,8 @@ impl<A: Widget> Md3Popover<A> {
         self.controller_watch = self.anchor.dirty_flags().cloned().map(|flags| {
             self.controller.0.subscribe_disposable(move || {
                 flags.mark(
-                    iron_core::core::dirty::Dirty::LAYOUT | iron_core::core::dirty::Dirty::PAINT,
+                    iron_engine_core::core::dirty::Dirty::LAYOUT
+                        | iron_engine_core::core::dirty::Dirty::PAINT,
                 );
             })
         });
@@ -412,13 +421,16 @@ impl<A: Widget> Md3Popover<A> {
 
     /// Accessible name of the surface: a fixed text or a signal the popover
     /// follows.
-    pub fn with_label(mut self, label: impl Into<iron_core::core::prop::Prop<String>>) -> Self {
+    pub fn with_label(
+        mut self,
+        label: impl Into<iron_engine_core::core::prop::Prop<String>>,
+    ) -> Self {
         let (label, bind) = label.into().into_parts();
         self.set_label(label);
         // The popover shares the trigger's marks: a new name marks it.
         let flags = self.anchor.dirty_flags().cloned();
         self.label_bind = bind.map(|b| match flags {
-            Some(flags) => b.marking(flags, iron_core::core::dirty::Dirty::PAINT),
+            Some(flags) => b.marking(flags, iron_engine_core::core::dirty::Dirty::PAINT),
             None => b,
         });
         self
@@ -451,8 +463,8 @@ impl<A: Widget> Md3Popover<A> {
         self.update_flags();
         self.restore = FocusRestore::new();
         self.restore.save(Some(self.anchor.id()));
-        self.content_focused =
-            iron_core::core::interaction::focused_widget_hint().is_some_and(|id| self.owns(id));
+        self.content_focused = iron_engine_core::core::interaction::focused_widget_hint()
+            .is_some_and(|id| self.owns(id));
     }
 
     /// Notes the open state of an own controller for a rebuild before
@@ -715,7 +727,7 @@ impl<A: Widget> Md3Popover<A> {
         clip: LayoutRect,
         theme: &ThemeManager,
         refresh: bool,
-    ) -> Option<Rc<iron_core::core::subtree::SubtreePaint>> {
+    ) -> Option<Rc<iron_engine_core::core::subtree::SubtreePaint>> {
         let placement = self.place(anchor, clip);
         let (w, h) = self.room.get();
         let origin = LayoutRect::new(placement.rect.x, placement.rect.y, w, h);
@@ -781,7 +793,7 @@ impl<A: Widget> Md3Popover<A> {
 }
 
 impl<A: Widget + 'static> Widget for Md3Popover<A> {
-    iron_core::delegate_widget! {
+    iron_engine_core::delegate_widget! {
         anchor;
         fn retained_layout(&self) -> bool {
             self.anchor.retained_layout()
@@ -837,12 +849,12 @@ impl<A: Widget + 'static> Widget for Md3Popover<A> {
             }
         }
         fn set_wakeup_notifier(&mut self, wakeup: Arc<dyn Fn() + Send + Sync>) {
-            iron_core::core::prop::Bind::wake(self.label_bind.as_ref(), &wakeup);
+            iron_engine_core::core::prop::Bind::wake(self.label_bind.as_ref(), &wakeup);
             self.wake_binding.bind(&self.controller.0, wakeup.clone());
             self.anchor.set_wakeup_notifier(wakeup.clone());
             self.frame.set_wakeup_notifier(wakeup);
         }
-        fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_core::layout::NodeId {
+        fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_engine_core::layout::NodeId {
             // Rebuilt by the app while open (own controller, same trigger
             // id): open again as it was, with no entrance animation.
             if self.own_controller {
@@ -894,21 +906,21 @@ impl<A: Widget + 'static> Widget for Md3Popover<A> {
             primitives: &[GpuPrimitiveInstance],
             text: &[TextDrawCommand],
             overlay: bool,
-            out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+            out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
         ) {
             if overlay && self.visible() {
                 if let Some(scene) = self.content_paint(rect, clip, theme, false) {
                     let own_p = primitives.len().saturating_sub(scene.primitives.len());
                     let own_t = text.len().saturating_sub(scene.text.len());
                     let mut commands = Vec::new();
-                    iron_core::scene::paint::append_paint(
+                    iron_engine_core::scene::paint::append_paint(
                         &mut commands,
                         primitives.get(..own_p).unwrap_or_default(),
                         text.get(..own_t).unwrap_or_default(),
                     );
                     commands.extend(scene.commands.iter().cloned());
                     let placement = self.place(rect, clip);
-                    out.push(iron_core::scene::paint::PaintCommand::Transform {
+                    out.push(iron_engine_core::scene::paint::PaintCommand::Transform {
                         matrix: self.reveal_matrix(&placement),
                         clip,
                         opacity: self.reveal.value(),
@@ -922,7 +934,7 @@ impl<A: Widget + 'static> Widget for Md3Popover<A> {
                     .ordered_paint(rect, clip, theme, primitives, text, overlay, out);
                 return;
             }
-            iron_core::scene::paint::append_paint(out, primitives, text);
+            iron_engine_core::scene::paint::append_paint(out, primitives, text);
         }
         /// Its own panel counts (it answered only for the anchor).
         fn has_open_popup(&self) -> bool {
@@ -963,7 +975,7 @@ impl<A: Widget + 'static> Widget for Md3Popover<A> {
             if let Some(label) = self
                 .label_bind
                 .as_ref()
-                .and_then(iron_core::core::prop::Bind::take)
+                .and_then(iron_engine_core::core::prop::Bind::take)
             {
                 self.set_label(label);
             }
@@ -976,7 +988,7 @@ impl<A: Widget + 'static> Widget for Md3Popover<A> {
             }
             self.reveal.set_target(if open { 1.0 } else { 0.0 });
             let moving = self.reveal.tick(dt);
-            let content = open && iron_core::core::widget::tick_child(self.frame.as_mut(), dt);
+            let content = open && iron_engine_core::core::widget::tick_child(self.frame.as_mut(), dt);
             self.anchor.tick(dt) | content | changed | moving
         }
         fn render_overlay(
@@ -1148,7 +1160,7 @@ impl<A: Widget + 'static> Widget for Md3Popover<A> {
         }
         fn collect_layout_diagnostics(
             &self,
-            out: &mut Vec<(WidgetId, iron_core::layout::engine::LayoutStabilization)>,
+            out: &mut Vec<(WidgetId, iron_engine_core::layout::engine::LayoutStabilization)>,
         ) {
             self.anchor.collect_layout_diagnostics(out);
             if self.controller.is_open() {

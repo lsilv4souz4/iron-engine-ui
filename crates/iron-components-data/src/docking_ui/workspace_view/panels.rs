@@ -21,7 +21,9 @@ impl DockWorkspaceView {
             Ok(())
         } else {
             let target_group = self.model.root.as_ref().and_then(|r| {
-                fn find_first_group(node: &DockNode) -> Option<iron_core::docking::NodeIndex> {
+                fn find_first_group(
+                    node: &DockNode,
+                ) -> Option<iron_engine_core::docking::NodeIndex> {
                     match node {
                         DockNode::Tabs(g) => Some(g.id),
                         DockNode::Split { first, .. } => find_first_group(first),
@@ -35,7 +37,7 @@ impl DockWorkspaceView {
                 .apply(DockCommand::DockPanel {
                     source_panel: panel_id.clone(),
                     target_group,
-                    zone: iron_core::docking::DockZone::CenterTab,
+                    zone: iron_engine_core::docking::DockZone::CenterTab,
                 })
                 .is_err()
             {
@@ -99,7 +101,7 @@ impl DockWorkspaceView {
     }
 
     /// Cycles to the next tab in the workspace (Ctrl+Tab).
-    pub fn cycle_tab(&mut self, forward: bool) -> Option<iron_core::docking::PanelId> {
+    pub fn cycle_tab(&mut self, forward: bool) -> Option<iron_engine_core::docking::PanelId> {
         let res = self.model.cycle_active_tab(forward);
         if res.is_some() {
             self.sync_active_tabs_from_model();
@@ -108,7 +110,7 @@ impl DockWorkspaceView {
     }
 
     /// Closes the currently active tab (Ctrl+W) and restructures the workspace if needed, respecting the application's veto.
-    pub fn close_active_tab(&mut self) -> Option<iron_core::docking::PanelId> {
+    pub fn close_active_tab(&mut self) -> Option<iron_engine_core::docking::PanelId> {
         let to_close = self.model.active_panel_id()?;
         // A vetoed close is a normal outcome reported by the return value.
         if !self.registry.can_close(&to_close) {
@@ -121,7 +123,7 @@ impl DockWorkspaceView {
                 panel: to_close.clone(),
             })
             .ok()?;
-        self.announce_panel_closed(&to_close, iron_core::core::close::CloseReason::User);
+        self.announce_panel_closed(&to_close, iron_engine_core::core::close::CloseReason::User);
         self.rebuild_widget_tree();
         Some(to_close)
     }
@@ -149,7 +151,7 @@ impl DockWorkspaceView {
 
     pub(super) fn sync_tabs_recursive(
         w: &mut Box<dyn Widget>,
-        model_active: &HashMap<NodeIndex, iron_core::docking::PanelId>,
+        model_active: &HashMap<NodeIndex, iron_engine_core::docking::PanelId>,
     ) {
         if let Some(tg) = w.downcast_mut::<DockTabGroup>() {
             if let Some(active_panel) = model_active.get(&tg.group_id) {
@@ -163,7 +165,7 @@ impl DockWorkspaceView {
 
     pub(super) fn collect_model_active_tabs(
         node: &DockNode,
-        out: &mut HashMap<NodeIndex, iron_core::docking::PanelId>,
+        out: &mut HashMap<NodeIndex, iron_engine_core::docking::PanelId>,
     ) {
         match node {
             DockNode::Split { first, second, .. } => {
@@ -208,7 +210,7 @@ impl DockWorkspaceView {
                         // Announced only after the model confirms the close.
                         self.announce_panel_closed(
                             &panel,
-                            iron_core::core::close::CloseReason::User,
+                            iron_engine_core::core::close::CloseReason::User,
                         );
                         closed_any = true;
                     }
@@ -233,10 +235,10 @@ impl DockWorkspaceView {
 impl DockWorkspaceView {
     /// Registers an observer of every close notice that reaches this dock:
     /// its own panels (the notice key is the panel id) and any component
-    /// inside them that announced a close (see [`iron_core::core::close`]).
+    /// inside them that announced a close (see [`iron_engine_core::core::close`]).
     pub fn on_close_notice(
         &mut self,
-        observer: impl Fn(&iron_core::core::close::CloseNotice) + 'static,
+        observer: impl Fn(&iron_engine_core::core::close::CloseNotice) + 'static,
     ) {
         self.close_observers.0.push(std::rc::Rc::new(observer));
     }
@@ -246,10 +248,10 @@ impl DockWorkspaceView {
     /// it still hear it.
     pub(super) fn announce_panel_closed(
         &mut self,
-        panel: &iron_core::docking::PanelId,
-        reason: iron_core::core::close::CloseReason,
+        panel: &iron_engine_core::docking::PanelId,
+        reason: iron_engine_core::core::close::CloseReason,
     ) {
-        use iron_core::core::close::{deliver_close, deliver_close_at, CloseNotice};
+        use iron_engine_core::core::close::{deliver_close, deliver_close_at, CloseNotice};
         let Some((holder, source)) = self.panel_holder(panel) else {
             return;
         };
@@ -265,17 +267,17 @@ impl DockWorkspaceView {
 
     /// Tells the screen reader that `panel` was docked into a group,
     /// with its title. Queued through the announcer like every other notice.
-    pub(super) fn announce_panel_docked(&self, panel: &iron_core::docking::PanelId) {
+    pub(super) fn announce_panel_docked(&self, panel: &iron_engine_core::docking::PanelId) {
         let title = self
             .registry
             .get_meta(panel)
             .map_or_else(|| panel.as_str().to_string(), |meta| meta.title.clone());
-        let text = iron_core::locale::UiStrings::of(self.locale.get())
+        let text = iron_engine_core::locale::UiStrings::of(self.locale.get())
             .panel_docked_template
             .replace("{0}", &title);
-        iron_core::core::accessibility::announce(
+        iron_engine_core::core::accessibility::announce(
             text,
-            iron_core::core::accessibility::AccessibleLive::Polite,
+            iron_engine_core::core::accessibility::AccessibleLive::Polite,
         );
     }
 
@@ -283,11 +285,11 @@ impl DockWorkspaceView {
     /// widget id.
     fn panel_holder(
         &self,
-        panel: &iron_core::docking::PanelId,
+        panel: &iron_engine_core::docking::PanelId,
     ) -> Option<(WidgetId, Option<WidgetId>)> {
         fn find(
             w: &dyn Widget,
-            panel: &iron_core::docking::PanelId,
+            panel: &iron_engine_core::docking::PanelId,
         ) -> Option<(WidgetId, Option<WidgetId>)> {
             if let Some(tg) = w.downcast_ref::<DockTabGroup>() {
                 if tg.tabs.contains(panel) {

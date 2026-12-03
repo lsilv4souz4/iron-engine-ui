@@ -14,9 +14,9 @@ use iron_components::widgets::{
     icon_button::Md3IconButton, Md3NavigationDrawer, Md3Rating, Md3SelectableTile, Md3Slider,
     Md3Toolbar,
 };
-use iron_core::core::dirty::Dirty;
-use iron_core::core::graph::Signal;
-use iron_core::core::widget::{Widget, WidgetId};
+use iron_engine_core::core::dirty::Dirty;
+use iron_engine_core::core::graph::Signal;
+use iron_engine_core::core::widget::{Widget, WidgetId};
 
 fn clear(w: &dyn Widget) {
     assert!(w.dirty_flags().is_some(), "retained widget");

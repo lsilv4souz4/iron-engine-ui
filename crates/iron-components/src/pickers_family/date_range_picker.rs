@@ -21,22 +21,22 @@
 
 use std::rc::Rc;
 
-use iron_core::layout::NodeId;
+use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
 use md3_design::motion::CalendarDate;
 use md3_icons::Md3IconPaths;
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, Retained};
-use iron_core::core::metrics::{TypeRole, UiMetrics};
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
-use iron_core::css::flexbox::FlexDivStyle;
-use iron_core::css::values::{CssContext, CssValue};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::locale::{Locale, UiStrings};
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
+use iron_engine_core::css::flexbox::FlexDivStyle;
+use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::locale::{Locale, UiStrings};
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use crate::pickers_family::pickers::{
     month_grid, CalendarLocale, DateFormat, FIRST_DATE, LAST_DATE,
@@ -69,7 +69,7 @@ fn add_days(d: CalendarDate, n: i64) -> CalendarDate {
 /// Range picker.
 pub struct Md3DateRangePicker {
     /// A limit of the app, over the one of the theme.
-    max_width: Option<iron_core::css::MaxWidth>,
+    max_width: Option<iron_engine_core::css::MaxWidth>,
     metrics: UiMetrics,
     /// Widget identifier.
     pub id: WidgetId,
@@ -475,7 +475,7 @@ impl Widget for Md3DateRangePicker {
         self.id
     }
 
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
 
@@ -671,7 +671,7 @@ impl Widget for Md3DateRangePicker {
             ink(s.on_surface_variant),
             inner,
         ));
-        let text = iron_core::text::layout::ellipsize_weighted(
+        let text = iron_engine_core::text::layout::ellipsize_weighted(
             &self.range_text(),
             range_style.size,
             range_style.weight,
@@ -897,7 +897,7 @@ impl Widget for Md3DateRangePicker {
         !self.disabled
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_core::core::widget::FocusRing {
+    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
         // The focus state is painted on the circular day cell of the focused date.
         let day = self.sizes().day_size;
         let focus = key_of(self.focus_date);
@@ -906,11 +906,11 @@ impl Widget for Md3DateRangePicker {
             .find(|(_, d)| key_of(*d) == focus)
             .and_then(|(i, _)| self.day_bounds(rect, i));
         match cell {
-            Some(cell) => iron_core::core::widget::FocusRing::Shape {
+            Some(cell) => iron_engine_core::core::widget::FocusRing::Shape {
                 rect: centered(cell, day, day),
                 radii: [day * 0.5; 4],
             },
-            None => iron_core::core::widget::FocusRing::Own,
+            None => iron_engine_core::core::widget::FocusRing::Own,
         }
     }
 

@@ -1,8 +1,8 @@
 //! Small JSON value and writer; the reader is
-//! `iron_runtime::common::json` (strict RFC 8259, line and column in errors).
+//! `iron_engine_runtime::common::json` (strict RFC 8259, line and column in errors).
 //! Limits: 1 MiB input, nesting depth 64. Numbers are `f64`.
 
-use iron_runtime::common::json::{parse_into, JsonBuilder, ParseError, ParseOptions};
+use iron_engine_runtime::common::json::{parse_into, JsonBuilder, ParseError, ParseOptions};
 use std::collections::BTreeMap;
 
 /// A JSON value. Objects keep their keys sorted (output is deterministic).

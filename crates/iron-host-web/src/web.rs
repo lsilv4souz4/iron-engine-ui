@@ -1,6 +1,6 @@
 //! The wasm32 implementation of the browser host glue.
-use iron_core::core::diagnostics::UiDiagnostics;
-use iron_core::time::{set_clock_source, set_wall_clock, ClockSource, Duration};
+use iron_engine_core::core::diagnostics::UiDiagnostics;
+use iron_engine_core::time::{set_clock_source, set_wall_clock, ClockSource, Duration};
 use iron_host_winit::log::{set_log_sink, LogLevel};
 use iron_host_winit::WinitApp;
 use std::cell::RefCell;
@@ -63,7 +63,7 @@ pub fn init() {
         }));
         // Panics and the page's uncaught errors are kept as faults
         // (the MCP `read_logs` shows them), the console still gets them.
-        iron_runtime::observe::capture_panics();
+        iron_engine_runtime::observe::capture_panics();
         install_error_listeners();
         // Each installer takes effect once. A refusal means
         // someone installed (or used) it first, so the page works with what
@@ -80,14 +80,14 @@ pub fn init() {
         );
         refused(
             "the task spawner",
-            iron_core::core::conductor::set_local_spawner(|task| {
+            iron_engine_core::core::conductor::set_local_spawner(|task| {
                 wasm_bindgen_futures::spawn_local(task)
             })
             .is_err(),
             "async work uses the earlier spawner",
         );
         // Compute jobs run in slices between the page's own tasks.
-        let yield_refused = iron_core::core::conductor::set_yield_scheduler(|job| {
+        let yield_refused = iron_engine_core::core::conductor::set_yield_scheduler(|job| {
             let callback = Closure::once(job);
             let armed = web_sys::window().is_some_and(|window| {
                 window
@@ -118,7 +118,7 @@ pub fn init() {
         // the browser's own Canvas 2D text, with the system emoji font.
         refused(
             "the emoji and script rasterizer",
-            iron_core::text::install_cluster_rasterizer(Arc::new(
+            iron_engine_core::text::install_cluster_rasterizer(Arc::new(
                 iron_platform_web::CanvasClusterRasterizer,
             ))
             .is_err(),
@@ -191,7 +191,9 @@ pub fn try_run(app: WinitApp) -> Result<(), iron_host_winit::HostError> {
 /// `setTimeout` for the earliest deadline, re-armed only when it changes.
 /// The callback is a single JS closure created here, once; it only wakes the
 /// `MainHandle`, and the drain runs the due timers. No timer, no timeout.
-fn timer_arm(handle: iron_core::core::conductor::MainHandle) -> Box<dyn FnMut(Option<Duration>)> {
+fn timer_arm(
+    handle: iron_engine_core::core::conductor::MainHandle,
+) -> Box<dyn FnMut(Option<Duration>)> {
     use std::cell::Cell;
     use std::rc::Rc;
     // (timeout id, target in page milliseconds) of the armed timeout.
@@ -279,7 +281,7 @@ fn install_error_listeners() {
             Some(e) => format!("{} at {}:{}", e.message(), e.filename(), e.lineno()),
             None => event.type_(),
         };
-        iron_runtime::observe::record_fault("js_error", message);
+        iron_engine_runtime::observe::record_fault("js_error", message);
     });
     let on_rejection: ErrorListener = Closure::new(|event: web_sys::Event| {
         let reason = event
@@ -295,7 +297,7 @@ fn install_error_listeners() {
                     .unwrap_or_else(|| format!("{r:?}"))
             })
             .unwrap_or_default();
-        iron_runtime::observe::record_fault("js_rejection", reason);
+        iron_engine_runtime::observe::record_fault("js_rejection", reason);
     });
     for (name, listener) in [("error", on_error), ("unhandledrejection", on_rejection)] {
         if window
@@ -314,7 +316,7 @@ fn install_error_listeners() {
 /// `localStorage` is synchronous: the write ends before the handler returns.
 /// Unchanged state is not written again. Two closures, created once.
 fn install_saved_state_listeners() {
-    use iron_core::core::saved_state::{save, SaveMode};
+    use iron_engine_core::core::saved_state::{save, SaveMode};
     let Some(window) = web_sys::window() else {
         return;
     };

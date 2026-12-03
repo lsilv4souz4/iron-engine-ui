@@ -1,7 +1,7 @@
 //! A reusable backdrop surface. The host composes the background before its children.
 use crate::prelude::*;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::scene::material::GLASS_CLEAR_DIM;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::scene::material::GLASS_CLEAR_DIM;
 
 /// Time the interaction light of glass takes to fade, seconds.
 pub const GLASS_GLOW_FADE_S: f32 = 0.45;
@@ -90,7 +90,7 @@ impl Md3Material {
 
     fn mark_paint(&self) {
         if let Some(flags) = self.container.dirty_flags() {
-            flags.mark(iron_core::core::dirty::Dirty::PAINT);
+            flags.mark(iron_engine_core::core::dirty::Dirty::PAINT);
         }
     }
 
@@ -118,7 +118,7 @@ impl Md3Material {
         self.glow = 1.0;
         self.glow_center = [x - r.x, y - r.y];
         if let Some(flags) = self.container.dirty_flags() {
-            flags.mark(iron_core::core::dirty::Dirty::PAINT);
+            flags.mark(iron_engine_core::core::dirty::Dirty::PAINT);
         }
     }
 
@@ -209,25 +209,25 @@ impl Widget for Md3Material {
     fn id(&self) -> WidgetId {
         self.container.id()
     }
-    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_core::scene::GroupEffects>> {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         self.container.paint_effects()
     }
     fn cursor_at(
         &self,
-        point: ::iron_core::core::coords::LogicalPoint,
-        rect: ::iron_core::layout::engine::LayoutRect,
-    ) -> Option<::iron_core::core::cursor::CursorIcon> {
+        point: ::iron_engine_core::core::coords::LogicalPoint,
+        rect: ::iron_engine_core::layout::engine::LayoutRect,
+    ) -> Option<::iron_engine_core::core::cursor::CursorIcon> {
         self.container.cursor_at(point, rect)
     }
     fn layout(
         &mut self,
-        engine: &mut iron_core::layout::LayoutEngine,
+        engine: &mut iron_engine_core::layout::LayoutEngine,
         ctx: &CssContext,
-    ) -> iron_core::layout::NodeId {
+    ) -> iron_engine_core::layout::NodeId {
         self.container.layout(engine, ctx)
     }
     // The container (a `FlexContainer`) is already retained; the material only passes it through.
-    fn dirty_flags(&self) -> Option<&iron_core::core::dirty::DirtyFlags> {
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         self.container.dirty_flags()
     }
     fn retained_layout(&self) -> bool {
@@ -240,7 +240,7 @@ impl Widget for Md3Material {
         self.glow <= 0.0 && self.container.tick_idle()
     }
     fn tick(&mut self, dt: f32) -> bool {
-        let children = iron_core::core::widget::tick_child(&mut self.container, dt);
+        let children = iron_engine_core::core::widget::tick_child(&mut self.container, dt);
         if self.glow > 0.0 {
             self.glow = (self.glow - dt.max(0.0) / GLASS_GLOW_FADE_S).max(0.0);
         }
@@ -297,14 +297,14 @@ impl Widget for Md3Material {
         _: &[GpuPrimitiveInstance],
         _: &[TextDrawCommand],
         overlay: bool,
-        out: &mut Vec<iron_core::scene::paint::PaintCommand>,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         if !overlay && !rect.intersect(clip).is_empty() {
             self.painted.set(rect);
             let style = self.resolved_style(theme);
-            out.push(iron_core::scene::paint::PaintCommand::Material { rect, clip, style });
+            out.push(iron_engine_core::scene::paint::PaintCommand::Material { rect, clip, style });
             if let Some(outline) = self.contrast_outline(rect, clip, theme) {
-                out.push(iron_core::scene::paint::PaintCommand::Paint {
+                out.push(iron_engine_core::scene::paint::PaintCommand::Paint {
                     primitives: vec![outline],
                     text: Vec::new(),
                 });

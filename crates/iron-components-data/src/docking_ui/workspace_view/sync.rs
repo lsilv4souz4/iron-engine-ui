@@ -14,7 +14,9 @@ impl DockWorkspaceView {
 
     /// Fallible, transactional version of `sync_state_to_model`: validates and allocates IDs via `allocate_id()`,
     /// aborting without corrupting the model if the `NodeIndex` space is exhausted or invalid.
-    pub fn try_sync_state_to_model(&mut self) -> Result<(), iron_core::docking::InvariantError> {
+    pub fn try_sync_state_to_model(
+        &mut self,
+    ) -> Result<(), iron_engine_core::docking::InvariantError> {
         let mut candidate = self.model.clone();
         let original_focus = candidate.focused_panel.clone();
 
@@ -95,15 +97,20 @@ impl DockWorkspaceView {
             });
             let win_node = if let Some(panel) = stable_direct {
                 if !used_panels.insert(panel.clone()) {
-                    return Err(iron_core::docking::InvariantError::PanelAlreadyExists(
-                        panel.clone(),
-                    ));
+                    return Err(
+                        iron_engine_core::docking::InvariantError::PanelAlreadyExists(
+                            panel.clone(),
+                        ),
+                    );
                 }
                 let group = match existing_root.as_ref() {
                     Some(DockNode::Tabs(group)) => group.id,
                     _ => candidate.allocate_id()?,
                 };
-                DockNode::Tabs(iron_core::docking::TabGroupModel::new(group, panel.clone()))
+                DockNode::Tabs(iron_engine_core::docking::TabGroupModel::new(
+                    group,
+                    panel.clone(),
+                ))
             } else if let Some(child) = &win.child {
                 Self::project_widget_to_dock_node(
                     child.as_ref(),
@@ -121,27 +128,34 @@ impl DockWorkspaceView {
                 } else {
                     win.title.clone()
                 };
-                let candidate_panel = iron_core::docking::PanelId::new(&base_title);
+                let candidate_panel = iron_engine_core::docking::PanelId::new(&base_title);
                 let panel_id = if used_panels.contains(&candidate_panel) {
-                    iron_core::docking::PanelId::new(format!("{}#{}", base_title, group_id.0))
+                    iron_engine_core::docking::PanelId::new(format!(
+                        "{}#{}",
+                        base_title, group_id.0
+                    ))
                 } else {
                     candidate_panel
                 };
                 used_panels.insert(panel_id.clone());
-                DockNode::Tabs(iron_core::docking::TabGroupModel::new(group_id, panel_id))
+                DockNode::Tabs(iron_engine_core::docking::TabGroupModel::new(
+                    group_id, panel_id,
+                ))
             };
 
-            updated_floating.push(iron_core::docking::FloatingWindowModel {
+            updated_floating.push(iron_engine_core::docking::FloatingWindowModel {
                 id: win_id,
                 title: win.title.clone(),
                 root: win_node,
-                bounds: iron_core::docking::DockRect::new(win.x, win.y, win.width, win.height),
+                bounds: iron_engine_core::docking::DockRect::new(
+                    win.x, win.y, win.width, win.height,
+                ),
                 z_order: idx as u32,
                 is_minimized: win.is_minimized,
                 is_maximized: win.is_maximized,
-                restore_bounds: win
-                    .restore_bounds
-                    .map(|(rx, ry, rw, rh)| iron_core::docking::DockRect::new(rx, ry, rw, rh)),
+                restore_bounds: win.restore_bounds.map(|(rx, ry, rw, rh)| {
+                    iron_engine_core::docking::DockRect::new(rx, ry, rw, rh)
+                }),
             });
         }
 
@@ -202,7 +216,7 @@ impl DockWorkspaceView {
 
     pub(super) fn collect_node_panels_recursive(
         node: &DockNode,
-        out: &mut std::collections::HashSet<iron_core::docking::PanelId>,
+        out: &mut std::collections::HashSet<iron_engine_core::docking::PanelId>,
     ) {
         match node {
             DockNode::Tabs(g) => {
@@ -221,7 +235,7 @@ impl DockWorkspaceView {
     pub(super) fn build_floating_node(
         node: &DockNode,
         registry: &mut PanelRegistry,
-        direct: &std::collections::HashSet<iron_core::docking::PanelId>,
+        direct: &std::collections::HashSet<iron_engine_core::docking::PanelId>,
     ) -> Box<dyn Widget> {
         if let DockNode::Tabs(group) = node {
             if let [only] = group.tabs.as_slice() {
@@ -239,8 +253,8 @@ impl DockWorkspaceView {
         w: &dyn Widget,
         existing: Option<&DockNode>,
         model: &mut WorkspaceModel,
-        used_panels: &mut std::collections::HashSet<iron_core::docking::PanelId>,
-    ) -> Result<DockNode, iron_core::docking::InvariantError> {
+        used_panels: &mut std::collections::HashSet<iron_engine_core::docking::PanelId>,
+    ) -> Result<DockNode, iron_engine_core::docking::InvariantError> {
         if let Some(split) = w.downcast_ref::<DockSplitView>() {
             let split_id = match split.split_id {
                 Some(id) => id,
@@ -268,9 +282,9 @@ impl DockWorkspaceView {
                 }
                 (None, None) => {
                     let id = model.allocate_id()?;
-                    let pid = iron_core::docking::PanelId::new(format!("panel_{}", id.0));
+                    let pid = iron_engine_core::docking::PanelId::new(format!("panel_{}", id.0));
                     used_panels.insert(pid.clone());
-                    DockNode::Tabs(iron_core::docking::TabGroupModel::new(id, pid))
+                    DockNode::Tabs(iron_engine_core::docking::TabGroupModel::new(id, pid))
                 }
             };
 
@@ -282,9 +296,9 @@ impl DockWorkspaceView {
                 }
                 (None, None) => {
                     let id = model.allocate_id()?;
-                    let pid = iron_core::docking::PanelId::new(format!("panel_{}", id.0));
+                    let pid = iron_engine_core::docking::PanelId::new(format!("panel_{}", id.0));
                     used_panels.insert(pid.clone());
-                    DockNode::Tabs(iron_core::docking::TabGroupModel::new(id, pid))
+                    DockNode::Tabs(iron_engine_core::docking::TabGroupModel::new(id, pid))
                 }
             };
 
@@ -315,7 +329,7 @@ impl DockWorkspaceView {
             for t in &tg.tabs {
                 used_panels.insert(t.clone());
             }
-            Ok(DockNode::Tabs(iron_core::docking::TabGroupModel {
+            Ok(DockNode::Tabs(iron_engine_core::docking::TabGroupModel {
                 id: group_id,
                 tabs: tg.tabs.clone(),
                 active_tab: tg
@@ -330,15 +344,16 @@ impl DockWorkspaceView {
                 Some(DockNode::Tabs(g)) => g.id,
                 _ => model.allocate_id()?,
             };
-            let fallback_panel = || iron_core::docking::PanelId::new(format!("panel_{}", id.0));
+            let fallback_panel =
+                || iron_engine_core::docking::PanelId::new(format!("panel_{}", id.0));
             let panel_id = match existing {
                 Some(DockNode::Tabs(g)) => g.tabs.first().cloned().unwrap_or_else(fallback_panel),
                 _ => fallback_panel(),
             };
             used_panels.insert(panel_id.clone());
-            Ok(DockNode::Tabs(iron_core::docking::TabGroupModel::new(
-                id, panel_id,
-            )))
+            Ok(DockNode::Tabs(
+                iron_engine_core::docking::TabGroupModel::new(id, panel_id),
+            ))
         }
     }
 
@@ -355,7 +370,7 @@ impl DockWorkspaceView {
 
     pub(super) fn collect_active_tabs_recursive(
         w: &dyn Widget,
-        out: &mut Vec<iron_core::docking::PanelId>,
+        out: &mut Vec<iron_engine_core::docking::PanelId>,
     ) {
         if let Some(tg) = w.downcast_ref::<DockTabGroup>() {
             if let Some(active) = &tg.active_tab {

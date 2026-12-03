@@ -13,14 +13,14 @@
 
 use std::ops::Range;
 
-use iron_core::core::dirty::{Dirty, DirtyFlags};
-use iron_core::core::graph::Signal;
-use iron_core::core::metrics::TypeStyle;
-use iron_core::core::reactive::DisposableSubscription;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::TextDrawCommand;
-use iron_core::scene::instance::GpuPrimitiveInstance;
-use iron_core::text::layout::TextLayout;
+use iron_engine_core::core::dirty::{Dirty, DirtyFlags};
+use iron_engine_core::core::graph::Signal;
+use iron_engine_core::core::metrics::TypeStyle;
+use iron_engine_core::core::reactive::DisposableSubscription;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::TextDrawCommand;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::text::layout::TextLayout;
 
 use super::autocomplete::for_each_match;
 

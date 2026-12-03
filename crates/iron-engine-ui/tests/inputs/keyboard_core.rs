@@ -1,4 +1,4 @@
-//! Shared focus and keyboard (`iron_core::core::keyboard`) and the
+//! Shared focus and keyboard (`iron_engine_core::core::keyboard`) and the
 //! first consumers: `Md3List` (roving + type-ahead), `Md3Tabs`
 //! (horizontal roving), `Md3Modal` (`FocusTrap`) and `Md3ScrollView` (`KeyCode`).
 

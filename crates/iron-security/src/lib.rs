@@ -5,7 +5,7 @@
 //! stay in `iron_components::security`, which re-exports this crate at the
 //! old path.
 //!
-//! **Depends on:** `iron-runtime` (conductors, telemetry, guardian, shared helpers), `iron-core` (localized texts, the clock, telemetry),
+//! **Depends on:** `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (localized texts, the clock, telemetry),
 //! `iron-platform` (key-value storage for [`SecurityStore`]) and `iron-webview-core`
 //! (the WebView policy of a profile, optional: feature `webview`).
 //!

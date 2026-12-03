@@ -10,9 +10,9 @@
 //! recursive methods (which also walked the tree on every call). The
 //! per-node type test is a `TypeId` comparison.
 use super::{DockWorkspaceView, NativeDockTarget, NativePanelFrame, NativePanelTransfer};
-use iron_core::core::coords::LogicalPoint;
-use iron_core::core::widget::{Widget, WidgetId};
-use iron_core::docking::PanelId;
+use iron_engine_core::core::coords::LogicalPoint;
+use iron_engine_core::core::widget::{Widget, WidgetId};
+use iron_engine_core::docking::PanelId;
 
 /// Native undocking request: panel, title, position and live widget.
 pub type PendingNativeUndock = (PanelId, String, LogicalPoint, Option<Box<dyn Widget>>);

@@ -16,7 +16,7 @@ any distribution.
 | Material Symbols (Google) | `crates/md3-icons/assets/material-symbols/` | Apache-2.0 (`LICENSE` in the folder) | `provenance.json` in the folder |
 | Geist (Vercel) | `crates/md3-fonts/assets/geist/` | SIL OFL 1.1 | `provenance.json` in the folder |
 | Roboto (Google) | `crates/md3-fonts/assets/roboto/` | SIL OFL 1.1 | `provenance.json` in the folder |
-| PngSuite (tests) | `crates/iron-core/tests/data/pngsuite/` | Free use, see `provenance.json` | `provenance.json` in the folder |
+| PngSuite (tests) | `crates/iron-engine-core/tests/data/pngsuite/` | Free use, see `provenance.json` | `provenance.json` in the folder |
 | HctSolver from material-color-utilities (Google, Copyright 2021 Google LLC), ported to Rust | `crates/md3-design/src/color/hct_solver.rs` | Apache-2.0 | file header |
 | winit 0.30.13 (rust-windowing, Apache-2.0), copy with Android delivering mouse wheel and hover, and the web delivering modifiers before the key | `third_party/winit` (changes in `src/platform_impl/android/mod.rs` and `src/platform_impl/web/event_loop/window_target.rs`, marked "Iron Engine patch") | Apache-2.0 | `third_party/winit/LICENSE` |
 

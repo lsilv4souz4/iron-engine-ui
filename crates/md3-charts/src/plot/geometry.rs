@@ -67,7 +67,7 @@ impl PlotGeo {
 }
 
 impl<S: PlotSpec> Md3Plot<S> {
-    pub(super) fn style(&self, role: TypeRole) -> iron_core::core::metrics::TypeStyle {
+    pub(super) fn style(&self, role: TypeRole) -> iron_engine_core::core::metrics::TypeStyle {
         self.metrics.type_style(role)
     }
 

@@ -6,7 +6,9 @@
 //! `IRON_TIME_BUDGETS` is set (the serial test step).
 //! Release only: `cargo test --release -p iron-engine-ui --test docking drag_cost -- --nocapture`.
 
-use iron_core::docking::{DockCommand, DockZone, NodeIndex, PanelId, SplitAxis, WorkspaceModel};
+use iron_engine_core::docking::{
+    DockCommand, DockZone, NodeIndex, PanelId, SplitAxis, WorkspaceModel,
+};
 use iron_engine_ui::core::coords::LogicalPoint;
 use iron_engine_ui::core::theme::ThemeManager;
 use iron_engine_ui::core::widget::{render_widget_tree, EventResponse, RenderOutput, Widget};

@@ -25,10 +25,13 @@ static SINK: OnceLock<LogSink> = OnceLock::new();
 
 /// Run telemetry that also receives every warning (etapa 11). Set by
 /// `WinitApp::with_telemetry`; the last recorder attached wins.
-static TELEMETRY_TAP: std::sync::Mutex<Option<iron_core::core::telemetry::TelemetryRecorder>> =
-    std::sync::Mutex::new(None);
+static TELEMETRY_TAP: std::sync::Mutex<
+    Option<iron_engine_core::core::telemetry::TelemetryRecorder>,
+> = std::sync::Mutex::new(None);
 
-pub(crate) fn set_telemetry_tap(recorder: Option<iron_core::core::telemetry::TelemetryRecorder>) {
+pub(crate) fn set_telemetry_tap(
+    recorder: Option<iron_engine_core::core::telemetry::TelemetryRecorder>,
+) {
     if let Ok(mut tap) = TELEMETRY_TAP.lock() {
         *tap = recorder;
     }
@@ -42,14 +45,14 @@ pub fn set_log_sink(sink: LogSink) -> Result<(), LogSink> {
 
 #[doc(hidden)]
 pub fn emit(level: LogLevel, args: fmt::Arguments<'_>) {
-    let observer = iron_runtime::observe::global();
+    let observer = iron_engine_runtime::observe::global();
     if observer.is_enabled() {
         let severity = match level {
-            LogLevel::Info => iron_runtime::observe::Severity::Info,
-            LogLevel::Warn => iron_runtime::observe::Severity::Warn,
+            LogLevel::Info => iron_engine_runtime::observe::Severity::Info,
+            LogLevel::Warn => iron_engine_runtime::observe::Severity::Warn,
         };
         observer.log(
-            iron_runtime::observe::now_ms(),
+            iron_engine_runtime::observe::now_ms(),
             severity,
             "host",
             args.to_string(),
@@ -59,8 +62,8 @@ pub fn emit(level: LogLevel, args: fmt::Arguments<'_>) {
         if let Ok(tap) = TELEMETRY_TAP.lock() {
             if let Some(recorder) = tap.as_ref() {
                 recorder.record_issue(
-                    iron_core::core::telemetry::Severity::Warn,
-                    iron_core::core::telemetry::Area::Stability,
+                    iron_engine_core::core::telemetry::Severity::Warn,
+                    iron_engine_core::core::telemetry::Area::Stability,
                     "host_warning",
                     &args.to_string(),
                 );

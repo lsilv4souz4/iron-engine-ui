@@ -10,11 +10,11 @@
 extern crate iron_wasm_test;
 
 use iron_components::security::SecurityProfile;
-use iron_core::core::accessibility::{
+use iron_engine_core::core::accessibility::{
     AccessibilityRole, AccessibilityTree, AccessibleNode, SemanticAction,
 };
-use iron_core::core::widget::WidgetId;
-use iron_core::layout::engine::LayoutRect;
+use iron_engine_core::core::widget::WidgetId;
+use iron_engine_core::layout::engine::LayoutRect;
 use iron_mcp::json::Json;
 use iron_mcp::{AppHooks, McpConfig, McpHost, McpServer, RequestHeaders};
 use std::cell::{Cell, RefCell};
@@ -42,8 +42,8 @@ impl McpHost for FakeHost {
     }
     fn note_inert_request(&mut self) {}
     fn clear_focus(&mut self) {}
-    fn frame_counters(&self) -> Option<iron_core::core::diagnostics::FrameCounters> {
-        Some(iron_core::core::diagnostics::FrameCounters::default())
+    fn frame_counters(&self) -> Option<iron_engine_core::core::diagnostics::FrameCounters> {
+        Some(iron_engine_core::core::diagnostics::FrameCounters::default())
     }
     fn theme_json(&self) -> Json {
         Json::object([("dark", Json::Bool(false))])

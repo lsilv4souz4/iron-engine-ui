@@ -11,8 +11,8 @@
 
 use super::*;
 use iron_components::docking::NativePanelTransfer;
-use iron_core::core::keyboard::KeyCode;
-use iron_core::js::events::EventModifiers;
+use iron_engine_core::core::keyboard::KeyCode;
+use iron_engine_core::js::events::EventModifiers;
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 
 /// Wheel lines are turned into this many logical pixels.
@@ -38,8 +38,8 @@ impl HeldKeys<'_> {
         *self.shift = state.shift_key();
         *self.alt = state.alt_key();
         *self.super_key = state.super_key();
-        iron_core::js::events::set_held_modifiers(self.event_modifiers());
-        iron_core::js::events::set_held_control(state.control_key());
+        iron_engine_core::js::events::set_held_modifiers(self.event_modifiers());
+        iron_engine_core::js::events::set_held_control(state.control_key());
     }
 
     /// The window lost focus: nothing is held any more.
@@ -48,8 +48,8 @@ impl HeldKeys<'_> {
         *self.shift = false;
         *self.alt = false;
         *self.super_key = false;
-        iron_core::js::events::set_held_modifiers(Default::default());
-        iron_core::js::events::set_held_control(false);
+        iron_engine_core::js::events::set_held_modifiers(Default::default());
+        iron_engine_core::js::events::set_held_control(false);
     }
 
     /// Modifiers stamped on events, by [`super::input::platform_event_modifiers`].
@@ -433,7 +433,7 @@ impl WinitApp {
     /// A trackpad scroll gesture ended: every scroll view releases its
     /// stretch (the system's own momentum events follow as wheel deltas).
     pub(super) fn main_scroll_end(&mut self) {
-        iron_core::js::events::set_scroll_gesture_active(false);
+        iron_engine_core::js::events::set_scroll_gesture_active(false);
         let pos = self.last_cursor_logical;
         let Some(root) = &mut self.root_widget else {
             return;

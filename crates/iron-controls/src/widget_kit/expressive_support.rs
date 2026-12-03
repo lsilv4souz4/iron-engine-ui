@@ -2,17 +2,17 @@
 //! interaction flags with MD3 state-layer opacities, theme-derived disabled
 //! colors, an Expressive spring that settles to idle and primitive builders.
 
-use iron_core::core::keyboard::vk;
+use iron_engine_core::core::keyboard::vk;
 use md3_design::color::Argb;
 use md3_design::motion::{MotionScheme, SpringPreset, SpringSolver};
 use md3_design::tokens::StateLayerOpacity;
 
-use iron_core::core::keyboard::KeyCode;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, TextDrawCommand};
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::LayoutRect;
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::keyboard::KeyCode;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, TextDrawCommand};
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 // The VK constants are re-exported from `KeyCode`, the single source
 // of key codes, so the existing `match` arms keep working.
@@ -84,7 +84,7 @@ pub enum ActivationKey {
     /// A new press of Enter or Space: activate.
     Press,
     /// The system's automatic repeat of a held Enter or Space
-    /// ([`iron_core::js::events::key_is_repeat`]): take it, so it does not
+    /// ([`iron_engine_core::js::events::key_is_repeat`]): take it, so it does not
     /// reach a parent, and do nothing.
     Repeat,
 }
@@ -109,7 +109,9 @@ pub fn activation_key(event: &DomEvent) -> ActivationKey {
 #[doc(hidden)]
 pub fn activation_code(key_code: u32) -> ActivationKey {
     match key_code {
-        KEY_ENTER | KEY_SPACE if iron_core::js::events::key_is_repeat() => ActivationKey::Repeat,
+        KEY_ENTER | KEY_SPACE if iron_engine_core::js::events::key_is_repeat() => {
+            ActivationKey::Repeat
+        }
         KEY_ENTER | KEY_SPACE => ActivationKey::Press,
         _ => ActivationKey::None,
     }
@@ -155,16 +157,16 @@ impl InteractionFlags {
         levels.interaction(
             disabled,
             self.pressed,
-            self.focused && iron_core::core::interaction::focus_visible(),
+            self.focused && iron_engine_core::core::interaction::focus_visible(),
             self.hovered,
         )
     }
 
     /// The focus ring or focus state layer this widget should paint
     /// now: focused, and the focus is visible (keyboard input; see
-    /// [`iron_core::core::interaction::focus_visible`]).
+    /// [`iron_engine_core::core::interaction::focus_visible`]).
     pub fn focus_shown(self) -> bool {
-        self.focused && iron_core::core::interaction::focus_visible()
+        self.focused && iron_engine_core::core::interaction::focus_visible()
     }
 
     /// Handles focus, hover and press bookkeeping. Returns `None` for events
@@ -308,7 +310,7 @@ pub fn focus_ring_instance(
 /// a font of `size` dp: the widgets' usual approximation of 0.35 em
 /// (`size as f32 * 0.35`). Add it to the center of the line box.
 pub fn baseline_offset(size: u32) -> f32 {
-    iron_core::text::layout::baseline_offset(size)
+    iron_engine_core::text::layout::baseline_offset(size)
 }
 
 /// Centered `width` x `height` box inside `rect`.
@@ -351,7 +353,7 @@ pub fn styled_label_command(
     text: &str,
     x: f32,
     rect: LayoutRect,
-    style: &iron_core::core::metrics::TypeStyle,
+    style: &iron_engine_core::core::metrics::TypeStyle,
     color: Argb,
     clip: LayoutRect,
 ) -> TextDrawCommand {
@@ -361,8 +363,8 @@ pub fn styled_label_command(
 /// [`text_width`] in a resolved type style.
 // Shared with iron-components.
 #[doc(hidden)]
-pub fn styled_text_width(text: &str, style: &iron_core::core::metrics::TypeStyle) -> f32 {
-    iron_core::text::layout::TextLayout::shape_styled(text, style)
+pub fn styled_text_width(text: &str, style: &iron_engine_core::core::metrics::TypeStyle) -> f32 {
+    iron_engine_core::text::layout::TextLayout::shape_styled(text, style)
         .width
         .ceil()
 }

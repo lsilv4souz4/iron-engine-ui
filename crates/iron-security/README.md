@@ -21,6 +21,6 @@ Security policy models of Iron Engine UI, without widgets. Moved out of `iron-co
 ## Known limits
 
 - Attempt counters live in memory: restarting the app clears them.
-- Idle time is measured with `iron_core::time::Instant`; whether it advances while the device is suspended depends on the platform.
+- Idle time is measured with `iron_engine_core::time::Instant`; whether it advances while the device is suspended depends on the platform.
 
-**Depends on:** `iron-runtime` (conductors, telemetry, guardian, shared helpers), `iron-core` (localized texts, the clock, telemetry), `iron-platform` (key-value storage), `iron-webview-core` (the WebView policy of a profile, optional: feature `webview`).
+**Depends on:** `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (localized texts, the clock, telemetry), `iron-platform` (key-value storage), `iron-webview-core` (the WebView policy of a profile, optional: feature `webview`).

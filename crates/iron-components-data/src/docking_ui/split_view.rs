@@ -3,17 +3,17 @@
 //! Horizontal and vertical splits with resizable bars, normalized proportions,
 //! respect for minimum size constraints and Material Design 3 visual feedback.
 
-use iron_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use iron_core::core::dirty::{Dirty, RetainedContainer};
-use iron_core::core::keyboard::vk;
-use iron_core::core::theme::ThemeManager;
-use iron_core::core::widget::{EventResponse, FocusRing, Widget, WidgetId};
-use iron_core::css::values::CssContext;
-use iron_core::docking::SplitAxis;
-use iron_core::js::events::{DomEvent, DomEventKind};
-use iron_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_core::layout::NodeId;
-use iron_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::core::theme::ThemeManager;
+use iron_engine_core::core::widget::{EventResponse, FocusRing, Widget, WidgetId};
+use iron_engine_core::css::values::CssContext;
+use iron_engine_core::docking::SplitAxis;
+use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::layout::NodeId;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 // Material 3 defaults from IronDesign `ComponentMetrics` (the split view
 // has no theme at construction; `splitter_size` and `min_size_*` stay editable).
@@ -63,7 +63,7 @@ pub enum SplitterState {
 pub struct DockSplitView {
     id: WidgetId,
     /// Id of the split node in the workspace model.
-    pub split_id: Option<iron_core::docking::NodeIndex>,
+    pub split_id: Option<iron_engine_core::docking::NodeIndex>,
     /// Axis of the split.
     pub axis: SplitAxis,
     /// Proportion occupied by the first pane.
@@ -91,7 +91,7 @@ pub struct DockSplitView {
     /// everything.
     retained: RetainedContainer,
     /// Texts of the last layout's locale (the divider's name).
-    strings: &'static iron_core::locale::UiStrings,
+    strings: &'static iron_engine_core::locale::UiStrings,
 }
 
 impl DockSplitView {
@@ -113,7 +113,9 @@ impl DockSplitView {
             min_size_first: MIN_PANE_SIZE_DP,
             min_size_second: MIN_PANE_SIZE_DP,
             retained: RetainedContainer::new(),
-            strings: iron_core::locale::UiStrings::of(iron_core::locale::Locale::default()),
+            strings: iron_engine_core::locale::UiStrings::of(
+                iron_engine_core::locale::Locale::default(),
+            ),
         }
     }
 
@@ -138,7 +140,7 @@ impl DockSplitView {
     with_id_builder!();
 
     /// Associates the split with a model node.
-    pub fn with_split_id(mut self, split_id: iron_core::docking::NodeIndex) -> Self {
+    pub fn with_split_id(mut self, split_id: iron_engine_core::docking::NodeIndex) -> Self {
         self.split_id = Some(split_id);
         self
     }
@@ -213,10 +215,10 @@ impl DockSplitView {
 impl Widget for DockSplitView {
     fn cursor_at(
         &self,
-        point: iron_core::core::coords::LogicalPoint,
+        point: iron_engine_core::core::coords::LogicalPoint,
         rect: LayoutRect,
-    ) -> Option<iron_core::core::cursor::CursorIcon> {
-        use iron_core::core::cursor::CursorIcon;
+    ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
+        use iron_engine_core::core::cursor::CursorIcon;
         let known = self.split_rect.get();
         let rect = if known.width > 0.0 && known.height > 0.0 {
             known
@@ -261,11 +263,11 @@ impl Widget for DockSplitView {
         )
     }
 
-    iron_core::retained_container!(retained, children);
+    iron_engine_core::retained_container!(retained, children);
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.strings = ctx.strings();
-        let flex = iron_core::css::flexbox::FlexDivStyle::row();
+        let flex = iron_engine_core::css::flexbox::FlexDivStyle::row();
         let key = self.layout_key();
         if self.retained.clean(&self.children) {
             if let Some(node) = self.retained.recall(engine, ctx, &flex, key) {
@@ -290,22 +292,22 @@ impl Widget for DockSplitView {
         if let Some(mut cur_style1) = engine.node_style(child1) {
             match self.axis {
                 SplitAxis::Horizontal => {
-                    cur_style1.size.width = iron_core::layout::Length::Auto;
-                    cur_style1.size.height = iron_core::layout::Length::Percent(100.0);
+                    cur_style1.size.width = iron_engine_core::layout::Length::Auto;
+                    cur_style1.size.height = iron_engine_core::layout::Length::Percent(100.0);
                     cur_style1.min_size.width =
-                        iron_core::layout::Length::Points(self.min_size_first);
+                        iron_engine_core::layout::Length::Points(self.min_size_first);
                     cur_style1.flex_grow = self.ratio;
                     cur_style1.flex_shrink = 1.0;
-                    cur_style1.flex_basis = iron_core::layout::Length::Points(0.0);
+                    cur_style1.flex_basis = iron_engine_core::layout::Length::Points(0.0);
                 }
                 SplitAxis::Vertical => {
-                    cur_style1.size.width = iron_core::layout::Length::Percent(100.0);
-                    cur_style1.size.height = iron_core::layout::Length::Auto;
+                    cur_style1.size.width = iron_engine_core::layout::Length::Percent(100.0);
+                    cur_style1.size.height = iron_engine_core::layout::Length::Auto;
                     cur_style1.min_size.height =
-                        iron_core::layout::Length::Points(self.min_size_first);
+                        iron_engine_core::layout::Length::Points(self.min_size_first);
                     cur_style1.flex_grow = self.ratio;
                     cur_style1.flex_shrink = 1.0;
-                    cur_style1.flex_basis = iron_core::layout::Length::Points(0.0);
+                    cur_style1.flex_basis = iron_engine_core::layout::Length::Points(0.0);
                 }
             }
             let _ = engine.set_style(child1, cur_style1);
@@ -314,51 +316,51 @@ impl Widget for DockSplitView {
         if let Some(mut cur_style2) = engine.node_style(child2) {
             match self.axis {
                 SplitAxis::Horizontal => {
-                    cur_style2.size.width = iron_core::layout::Length::Auto;
-                    cur_style2.size.height = iron_core::layout::Length::Percent(100.0);
+                    cur_style2.size.width = iron_engine_core::layout::Length::Auto;
+                    cur_style2.size.height = iron_engine_core::layout::Length::Percent(100.0);
                     cur_style2.min_size.width =
-                        iron_core::layout::Length::Points(self.min_size_second);
+                        iron_engine_core::layout::Length::Points(self.min_size_second);
                     cur_style2.flex_grow = 1.0 - self.ratio;
                     cur_style2.flex_shrink = 1.0;
-                    cur_style2.flex_basis = iron_core::layout::Length::Points(0.0);
+                    cur_style2.flex_basis = iron_engine_core::layout::Length::Points(0.0);
                 }
                 SplitAxis::Vertical => {
-                    cur_style2.size.width = iron_core::layout::Length::Percent(100.0);
-                    cur_style2.size.height = iron_core::layout::Length::Auto;
+                    cur_style2.size.width = iron_engine_core::layout::Length::Percent(100.0);
+                    cur_style2.size.height = iron_engine_core::layout::Length::Auto;
                     cur_style2.min_size.height =
-                        iron_core::layout::Length::Points(self.min_size_second);
+                        iron_engine_core::layout::Length::Points(self.min_size_second);
                     cur_style2.flex_grow = 1.0 - self.ratio;
                     cur_style2.flex_shrink = 1.0;
-                    cur_style2.flex_basis = iron_core::layout::Length::Points(0.0);
+                    cur_style2.flex_basis = iron_engine_core::layout::Length::Points(0.0);
                 }
             }
             let _ = engine.set_style(child2, cur_style2);
         }
 
-        let parent_style = iron_core::layout::LayoutStyle {
-            display: iron_core::layout::Display::Flex,
+        let parent_style = iron_engine_core::layout::LayoutStyle {
+            display: iron_engine_core::layout::Display::Flex,
             // The engine needs every container to be
             // the containing block of its absolute children.
-            position_type: iron_core::layout::PositionType::Relative,
+            position_type: iron_engine_core::layout::PositionType::Relative,
             flex_direction: match self.axis {
-                SplitAxis::Horizontal => iron_core::layout::FlexDirection::Row,
-                SplitAxis::Vertical => iron_core::layout::FlexDirection::Column,
+                SplitAxis::Horizontal => iron_engine_core::layout::FlexDirection::Row,
+                SplitAxis::Vertical => iron_engine_core::layout::FlexDirection::Column,
             },
-            gap: iron_core::layout::Gap {
+            gap: iron_engine_core::layout::Gap {
                 column: if self.axis == SplitAxis::Horizontal {
-                    iron_core::layout::Length::Points(self.splitter_size)
+                    iron_engine_core::layout::Length::Points(self.splitter_size)
                 } else {
-                    iron_core::layout::Length::Points(0.0)
+                    iron_engine_core::layout::Length::Points(0.0)
                 },
                 row: if self.axis == SplitAxis::Vertical {
-                    iron_core::layout::Length::Points(self.splitter_size)
+                    iron_engine_core::layout::Length::Points(self.splitter_size)
                 } else {
-                    iron_core::layout::Length::Points(0.0)
+                    iron_engine_core::layout::Length::Points(0.0)
                 },
             },
-            size: iron_core::layout::Size {
-                width: iron_core::layout::Length::Percent(100.0),
-                height: iron_core::layout::Length::Percent(100.0),
+            size: iron_engine_core::layout::Size {
+                width: iron_engine_core::layout::Length::Percent(100.0),
+                height: iron_engine_core::layout::Length::Percent(100.0),
             },
             ..Default::default()
         };
@@ -383,12 +385,12 @@ impl Widget for DockSplitView {
         &self,
         rect: LayoutRect,
         clip: LayoutRect,
-        hits: &mut Vec<iron_core::core::interaction::WidgetHitBox>,
+        hits: &mut Vec<iron_engine_core::core::interaction::WidgetHitBox>,
         _boxes: &mut std::collections::HashMap<WidgetId, LayoutRect>,
     ) {
         self.split_rect.set(rect);
         let grab = self.splitter_grab_rect(rect);
-        hits.push(iron_core::core::interaction::WidgetHitBox {
+        hits.push(iron_engine_core::core::interaction::WidgetHitBox {
             geometry: None,
             id: self.id,
             rect: grab,

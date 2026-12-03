@@ -72,7 +72,7 @@ pub(super) fn node_json(node: &AccessibleNode, path: &str) -> Json {
             ),
         ),
     ];
-    if let Some(tag) = iron_core::core::test_tag::test_tag(node.id) {
+    if let Some(tag) = iron_engine_core::core::test_tag::test_tag(node.id) {
         map.push(("tag", Json::String(tag)));
     }
     if let Some(label) = &node.label {
@@ -169,8 +169,11 @@ pub fn tree_json(tree: &AccessibilityTree) -> Json {
 }
 
 /// The text line of one node, as `inspect_tree` prints it, without indentation.
-pub(super) fn single_node_text(snapshot: &iron_core::inspector::Snapshot, id: u64) -> String {
-    let one = iron_core::inspector::Snapshot {
+pub(super) fn single_node_text(
+    snapshot: &iron_engine_core::inspector::Snapshot,
+    id: u64,
+) -> String {
+    let one = iron_engine_core::inspector::Snapshot {
         nodes: snapshot
             .find(id)
             .map(|n| {
