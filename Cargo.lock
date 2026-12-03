@@ -124,21 +124,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "accesskit_winit"
-version = "0.34.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee96dd150375c05912d8a473f98c2fb155fb3234fac88292d396548a2460fa77"
-dependencies = [
- "accesskit",
- "accesskit_ios",
- "accesskit_macos",
- "accesskit_unix",
- "accesskit_windows",
- "raw-window-handle",
- "winit",
-]
-
-[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1674,6 +1659,56 @@ dependencies = [
 ]
 
 [[package]]
+name = "iron-engine-winit"
+version = "0.30.13"
+dependencies = [
+ "ahash",
+ "android-activity",
+ "atomic-waker",
+ "bitflags 2.13.2",
+ "block2 0.5.1",
+ "bytemuck",
+ "calloop",
+ "cfg_aliases",
+ "concurrent-queue",
+ "core-foundation",
+ "core-graphics",
+ "cursor-icon",
+ "dpi",
+ "js-sys",
+ "libc",
+ "memmap2",
+ "ndk",
+ "objc2 0.5.3",
+ "objc2-app-kit 0.2.2",
+ "objc2-foundation 0.2.2",
+ "objc2-ui-kit",
+ "orbclient",
+ "percent-encoding",
+ "pin-project",
+ "raw-window-handle",
+ "redox_syscall 0.4.1",
+ "rustix 0.38.44",
+ "sctk-adwaita",
+ "smithay-client-toolkit",
+ "smol_str",
+ "tracing",
+ "unicode-segmentation",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-plasma",
+ "web-sys",
+ "web-time",
+ "windows-sys 0.52.0",
+ "x11-dl",
+ "x11rb",
+ "xkbcommon-dl",
+]
+
+[[package]]
 name = "iron-export"
 version = "0.1.0"
 dependencies = [
@@ -1762,10 +1797,10 @@ name = "iron-host-winit"
 version = "0.1.0"
 dependencies = [
  "accesskit",
- "accesskit_winit",
  "iron-components",
  "iron-engine-core",
  "iron-engine-runtime",
+ "iron-engine-winit",
  "iron-gpu-cache",
  "iron-gpu-wgpu",
  "iron-platform",
@@ -1779,7 +1814,6 @@ dependencies = [
  "wasm-bindgen-test",
  "web-time",
  "wgpu",
- "winit",
 ]
 
 [[package]]
@@ -1843,6 +1877,9 @@ dependencies = [
 name = "iron-platform-detect"
 version = "0.1.0"
 dependencies = [
+ "accesskit",
+ "accesskit_unix",
+ "accesskit_windows",
  "iron-platform",
  "iron-platform-android",
  "iron-platform-ios",
@@ -1852,6 +1889,7 @@ dependencies = [
  "iron-platform-web",
  "iron-platform-windows",
  "iron-wasm-test",
+ "raw-window-handle",
  "wasm-bindgen-test",
 ]
 
@@ -1859,11 +1897,14 @@ dependencies = [
 name = "iron-platform-ios"
 version = "0.1.0"
 dependencies = [
+ "accesskit",
+ "accesskit_ios",
  "block2 0.6.2",
  "iron-platform",
  "iron-platform-unix",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
+ "raw-window-handle",
 ]
 
 [[package]]
@@ -1879,12 +1920,15 @@ dependencies = [
 name = "iron-platform-macos"
 version = "0.1.0"
 dependencies = [
+ "accesskit",
+ "accesskit_macos",
  "block2 0.6.2",
  "iron-platform",
  "iron-platform-unix",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "raw-window-handle",
 ]
 
 [[package]]
@@ -2000,6 +2044,7 @@ name = "iron-web"
 version = "0.1.0"
 dependencies = [
  "iron-engine-ui",
+ "iron-engine-winit",
  "iron-host-web",
  "iron-js",
  "iron-wasm-test",
@@ -2008,7 +2053,6 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "web-sys",
- "winit",
 ]
 
 [[package]]
@@ -4675,56 +4719,6 @@ name = "windows_x86_64_msvc"
 version = "0.52.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
-
-[[package]]
-name = "winit"
-version = "0.30.13"
-dependencies = [
- "ahash",
- "android-activity",
- "atomic-waker",
- "bitflags 2.13.2",
- "block2 0.5.1",
- "bytemuck",
- "calloop",
- "cfg_aliases",
- "concurrent-queue",
- "core-foundation",
- "core-graphics",
- "cursor-icon",
- "dpi",
- "js-sys",
- "libc",
- "memmap2",
- "ndk",
- "objc2 0.5.3",
- "objc2-app-kit 0.2.2",
- "objc2-foundation 0.2.2",
- "objc2-ui-kit",
- "orbclient",
- "percent-encoding",
- "pin-project",
- "raw-window-handle",
- "redox_syscall 0.4.1",
- "rustix 0.38.44",
- "sctk-adwaita",
- "smithay-client-toolkit",
- "smol_str",
- "tracing",
- "unicode-segmentation",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "wayland-backend",
- "wayland-client",
- "wayland-protocols",
- "wayland-protocols-plasma",
- "web-sys",
- "web-time",
- "windows-sys 0.52.0",
- "x11-dl",
- "x11rb",
- "xkbcommon-dl",
-]
 
 [[package]]
 name = "winnow"

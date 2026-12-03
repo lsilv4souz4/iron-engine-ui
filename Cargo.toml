@@ -92,8 +92,3 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
-
-# winit 0.30.13 with the Android mouse wheel and hover delivered (upstream drops
-# them). Apps that use iron-host-winit on Android add the same two lines.
-[patch.crates-io]
-winit = { path = "third_party/winit" }

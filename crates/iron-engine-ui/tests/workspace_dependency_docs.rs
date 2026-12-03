@@ -238,11 +238,16 @@ fn check_doc(
         failures.push(format!("{member}/{file}: no `{MARKER}` line"));
         return;
     };
-    let named: BTreeSet<String> = code_spans(&sentence)
-        .into_iter()
-        .filter(|name| workspace.contains(name))
+    // A path dependency outside the workspace (the winit copy in
+    // `third_party/`) must be named too, so "missing" looks at every name;
+    // "extra" only at names of workspace crates.
+    let spans = code_spans(&sentence);
+    let missing: Vec<&String> = package.path_deps.difference(&spans).collect();
+    let named: BTreeSet<String> = spans
+        .iter()
+        .filter(|name| workspace.contains(*name))
+        .cloned()
         .collect();
-    let missing: Vec<&String> = package.path_deps.difference(&named).collect();
     let extra: Vec<&String> = named.difference(&package.path_deps).collect();
     if !missing.is_empty() {
         failures.push(format!("{member}/{file}: missing {missing:?}"));

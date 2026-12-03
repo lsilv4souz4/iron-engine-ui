@@ -221,7 +221,6 @@ impl ApplicationHandler for WinitApp {
         if self.native_accessibility.is_none() {
             self.native_accessibility =
                 Some(crate::native_accessibility::NativeAccessibility::new(
-                    event_loop,
                     &win,
                     self.main_handle.clone(),
                 ));

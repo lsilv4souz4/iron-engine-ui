@@ -11,6 +11,10 @@ readme = "README.md"
 [lints]
 workspace = true
 
+[features]
+# (`a11y`): the AccessKit tree of a view to UIAccessibility, for the window host.
+accessibility = ["dep:accesskit", "dep:accesskit_ios", "dep:raw-window-handle"]
+
 [dependencies]
 iron-platform = { version = "0.1.0", path = "../iron-platform" }
 
@@ -18,6 +22,9 @@ iron-platform = { version = "0.1.0", path = "../iron-platform" }
 # iron-platform-macos already uses (no new crate). The UIKit classes are
 # called through `msg_send!`, without objc2-ui-kit. The `unsafe` stays only in `src/native/`.
 [target.'cfg(target_os = "ios")'.dependencies]
+accesskit = { version = "0.25.1", optional = true }
+accesskit_ios = { version = "0.2.1", optional = true }
+raw-window-handle = { version = "0.6.2", optional = true }
 # Process CPU time (`getrusage`) shared with macOS.
 iron-platform-unix = { version = "0.1.0", path = "../iron-platform-unix" }
 objc2 = "0.6.3"

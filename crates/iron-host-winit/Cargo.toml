@@ -14,7 +14,7 @@ workspace = true
 [features]
 default = ["native-accessibility"]
 # AccessKit bridge (`native_accessibility`). Off for minimal consumers.
-native-accessibility = ["dep:accesskit", "dep:accesskit_winit"]
+native-accessibility = ["dep:accesskit", "iron-platform-detect/accessibility"]
 # In-app inspector (Ctrl+Shift+I): highlight, audit and panel. Off by default.
 inspector = ["iron-engine-core/inspector"]
 
@@ -30,7 +30,10 @@ iron-platform-detect = { version = "0.1.0", path = "../iron-platform-detect" }
 
 unicode-segmentation = "1.13.3"
 md3-design = { version = "0.1.0", path = "../md3-design" }
-winit = "0.30.13"
+# winit 0.30.13 as this project builds it (`third_party/winit`, published as
+# iron-engine-winit): Android mouse wheel, hover and system Back, Windows
+# custom title bar and popup windows, web modifiers before the key.
+winit = { package = "iron-engine-winit", version = "0.30.13", path = "../../third_party/winit" }
 wgpu = "30.0.1"
 raw-window-handle = "0.6.2"
 accesskit = { version = "0.25.1", optional = true }
@@ -38,15 +41,11 @@ accesskit = { version = "0.25.1", optional = true }
 # Native hosts scan the OS font directories; the browser has none.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 iron-engine-core = { version = "0.1.0", path = "../iron-engine-core", features = ["system-fonts", "gpu-pod"] }
-# The system adapter of `native-accessibility`. The browser has none
-# (the page host mirrors the tree into the DOM), so wasm does not build it
-# (see build.rs).
-accesskit_winit = { version = "0.34.1", optional = true }
 
 # Android runs as a NativeActivity (`android_main(AndroidApp)`); winit needs
 # the backend feature there and `WinitApp::with_android_app` hands it the app.
 [target.'cfg(target_os = "android")'.dependencies]
-winit = { version = "0.30.13", features = ["android-native-activity"] }
+winit = { package = "iron-engine-winit", version = "0.30.13", path = "../../third_party/winit", features = ["android-native-activity"] }
 # Android tells native code about neither theme nor system bars;
 # the host asks the platform to look again after window events.
 iron-platform-android = { version = "0.1.0", path = "../iron-platform-android" }

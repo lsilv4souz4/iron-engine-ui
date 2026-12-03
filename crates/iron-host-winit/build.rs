@@ -1,7 +1,6 @@
 //! One place decides whether the native accessibility adapter is built.
 //! `native_adapter` is on with the `native-accessibility` feature, except in
-//! the browser: there `accesskit_winit` has no platform (its adapter is an
-//! empty one) and the page host mirrors the tree into the DOM instead, so the
+//! the browser: AccessKit has no platform adapter there and the page host mirrors the tree into the DOM instead, so the
 //! adapter would only add size. The conversion to AccessKit nodes and
 //! `dispatch_action` stay on every target.
 fn main() {

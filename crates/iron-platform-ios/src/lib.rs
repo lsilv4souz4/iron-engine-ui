@@ -24,6 +24,9 @@
 // Outside iOS the conversions only serve the tests.
 #![cfg_attr(not(target_os = "ios"), allow(dead_code))]
 
+#[cfg(all(target_os = "ios", feature = "accessibility"))]
+#[allow(unsafe_code)]
+pub mod a11y;
 mod clipboard;
 #[cfg(target_os = "ios")]
 #[allow(unsafe_code)]

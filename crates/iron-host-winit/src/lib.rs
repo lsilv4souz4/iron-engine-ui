@@ -4,8 +4,10 @@
 //! (component library), `iron-gpu-wgpu` (GPU renderer), `iron-gpu-cache`
 //! (pipeline cache on disk), `iron-video` (zero-copy video frames), `iron-docking`
 //! (multi-window docking model), `iron-platform` (platform contracts),
-//! `iron-platform-detect` (current platform services), `iron-platform-android` (Android services and the TalkBack bridge, on
-//! Android).
+//! `iron-platform-detect` (current platform services and the system
+//! accessibility adapter), `iron-platform-android` (Android services and the
+//! TalkBack bridge, on Android), `iron-engine-winit` (winit 0.30.13 as this
+//! project builds it; the library is still named `winit`).
 //!
 //! Desktop host (and the event loop that the browser reuses) of Iron
 //! Engine UI: `WinitApp` creates the windows with winit, connects the
@@ -27,6 +29,8 @@ extern crate iron_wasm_test;
 pub mod log;
 #[cfg(feature = "native-accessibility")]
 pub mod native_accessibility;
+#[cfg(native_adapter)]
+mod system_adapter;
 
 /// Platform contracts and the choice of the system implementation (the
 /// same ones that `iron_engine_ui::platform` exposes).

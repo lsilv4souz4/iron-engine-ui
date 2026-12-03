@@ -1,15 +1,37 @@
-# winit - Cross-platform window creation and management in Rust
+# iron-engine-winit
 
-[![Crates.io](https://img.shields.io/crates/v/winit.svg)](https://crates.io/crates/winit)
-[![Docs.rs](https://docs.rs/winit/badge.svg)](https://docs.rs/winit)
-[![Master Docs](https://img.shields.io/github/actions/workflow/status/rust-windowing/winit/docs.yml?branch=master&label=master%20docs
-)](https://rust-windowing.github.io/winit/winit/index.html)
-[![CI Status](https://github.com/rust-windowing/winit/workflows/CI/badge.svg)](https://github.com/rust-windowing/winit/actions)
+**This is not the official winit.** It is [winit](https://github.com/rust-windowing/winit)
+0.30.13 (Apache-2.0, by the winit contributors) with the changes
+[Iron Engine UI](https://github.com/lsilv4souz4/iron-engine-ui) needs from it.
+The library is still named `winit`, so the code that uses it does not change.
+Use the official crate unless you need these changes:
+
+- **Android:** the mouse wheel and hover are delivered, and
+  `ActiveEventLoopExtAndroid::leave_key_to_system` hands an unhandled key
+  (Back) to the activity.
+- **Title bar:** `WindowAttributes::with_custom_title_bar`: the app draws
+  its own title bar. macOS keeps the traffic lights over the content;
+  Windows keeps the system shadow and the rounded corners.
+- **Popups:** `WindowAttributes::with_os_popup`: a window with no
+  decorations and, on Windows, no taskbar button.
+- **Web:** modifier changes are delivered before the key event.
+
+Every changed place is marked "Iron Engine" in the source: `src/window.rs`,
+`src/platform/android.rs`, `src/platform_impl/android/mod.rs`,
+`src/platform_impl/web/event_loop/window_target.rs` and
+`src/platform_impl/windows/{event_loop,window,window_state}.rs`.
 
 ```toml
 [dependencies]
-winit = "0.30.13"
+winit = { package = "iron-engine-winit", version = "0.30.13" }
 ```
+
+The rest of this file is the README of winit 0.30.13.
+
+---
+
+# winit - Cross-platform window creation and management in Rust
+
 
 ## [Documentation](https://docs.rs/winit)
 

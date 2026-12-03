@@ -2,7 +2,8 @@
 //!
 //! **Depends on:** `iron-engine-ui` (the UI facade), `iron-host-web` (the
 //! browser host, wasm32 only), `iron-js` (declarative JS exports, optional:
-//! feature `declarative`, wasm32 only).
+//! feature `declarative`, wasm32 only), `iron-engine-winit` (winit as this
+//! project builds it, wasm32 only).
 //!
 //! `mountScreen(canvas, json, onEvent)` loads a declarative screen, draws it
 //! on the page's `<canvas>` through the browser host and reports every

@@ -21,10 +21,7 @@ use std::sync::{
     Arc, Mutex,
 };
 #[cfg(native_adapter)]
-use winit::{
-    event_loop::ActiveEventLoop,
-    window::{Window, WindowId},
-};
+use winit::window::{Window, WindowId};
 
 /// AccessKit role for a native role of the role table. The `match` has no
 /// wildcard arm: a new [`NativeRole`] does not compile until it is converted
@@ -538,8 +535,8 @@ impl DeactivationHandler for Deactivate {
 }
 #[cfg(native_adapter)]
 pub(crate) struct NativeAccessibility {
-    pub adapter: accesskit_winit::Adapter,
-    /// Accesskit_winit has no Android adapter; there the tree goes to
+    pub adapter: crate::system_adapter::SystemAdapter,
+    /// The system adapter is empty on Android; there the tree goes to
     /// TalkBack and UI tests through the activity view instead.
     #[cfg(target_os = "android")]
     android: Option<iron_platform_android::a11y::AndroidAccessibility>,
@@ -555,7 +552,7 @@ impl std::fmt::Debug for NativeAccessibility {
 }
 #[cfg(native_adapter)]
 impl NativeAccessibility {
-    pub fn new(event_loop: &ActiveEventLoop, window: &Window, sender: MainHandle) -> Self {
+    pub fn new(window: &Window, sender: MainHandle) -> Self {
         let state = BridgeState::new();
         #[cfg(target_os = "android")]
         let android = iron_platform_android::a11y::AndroidAccessibility::new(
@@ -570,8 +567,7 @@ impl NativeAccessibility {
         )
         .map_err(|error| crate::log::log_warn!("[iron-engine-ui] Android accessibility: {error}"))
         .ok();
-        let adapter = accesskit_winit::Adapter::with_direct_handlers(
-            event_loop,
+        let adapter = crate::system_adapter::SystemAdapter::new(
             window,
             Activate {
                 state: state.clone(),

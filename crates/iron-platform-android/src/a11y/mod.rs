@@ -8,7 +8,7 @@
 //! View as an `AccessibilityDelegate` (the Java class comes in an embedded
 //! `.dex`, with no Java or Kotlin code in the app).
 //!
-//! Usage mirrors the desktop's `accesskit_winit::Adapter`: create it with the
+//! Usage mirrors the desktop's system adapter (`iron-host-winit`): create it with the
 //! activation and action handlers and call
 //! `AndroidAccessibility::update_if_active` on every new tree.
 //!

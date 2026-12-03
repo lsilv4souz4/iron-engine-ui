@@ -1,6 +1,6 @@
 # iron-host-winit
 
-**Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (widget tree, scene, events), `iron-components` (component library), `iron-gpu-wgpu` (GPU renderer), `iron-gpu-cache` (pipeline cache on disk), `iron-video` (zero-copy video frames), `iron-platform` (platform contracts), `iron-platform-detect` (current platform services), `iron-platform-android` (Android services, on Android).
+**Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (widget tree, scene, events), `iron-components` (component library), `iron-gpu-wgpu` (GPU renderer), `iron-gpu-cache` (pipeline cache on disk), `iron-video` (zero-copy video frames), `iron-platform` (platform contracts), `iron-platform-detect` (current platform services and the system accessibility adapter), `iron-platform-android` (Android services, on Android), `iron-engine-winit` (winit 0.30.13 as this project builds it; the library is still named `winit`).
 
 winit host of Iron Engine UI: it creates the windows, receives input, builds
 the scene from the widget tree and hands it to the renderer.

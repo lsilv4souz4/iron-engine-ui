@@ -138,7 +138,7 @@ Tools, outside the library: `iron` (command line: `iron test`, `iron serve`, `ir
   - In the browser, `iron-platform-web` implements preferences, `localStorage` storage, clipboard, URL opening and `DomSemantics` (a DOM mirror of the accessibility tree).
   - In the browser, native dialogs, the GPU memory budget and native windows still answer `Unsupported`.
   - See [crates/iron-platform/README.md](crates/iron-platform/README.md).
-- **Main dependencies:** winit 0.30 (with a small local patch for the Android mouse wheel and hover), wgpu 30, swash 0.2, fontdb 0.24, accesskit 0.25 and accesskit_winit 0.34 (optional). Layout is our own engine (`iron-layout`); Taffy appears only as a development dependency, for a speed comparison.
+- **Main dependencies:** winit 0.30 (our modified copy, the crate `iron-engine-winit`: Android mouse wheel, hover and Back, Windows title bar and popups), wgpu 30, swash 0.2, fontdb 0.24 and accesskit 0.25 with its platform adapters (optional). Layout is our own engine (`iron-layout`); Taffy appears only as a development dependency, for a speed comparison.
 
 ## Status by feature
 

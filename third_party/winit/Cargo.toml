@@ -12,7 +12,7 @@
 [package]
 edition = "2021"
 rust-version = "1.70.0"
-name = "winit"
+name = "iron-engine-winit"
 version = "0.30.13"
 authors = [
     "The winit contributors",
@@ -35,13 +35,13 @@ autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "Cross-platform window creation library."
-documentation = "https://docs.rs/winit"
+description = "winit 0.30.13 as built by Iron Engine UI: Android mouse wheel, hover and system Back, Windows custom title bar and popup windows, web modifiers before the key. Not the official winit."
+documentation = "https://docs.rs/iron-engine-winit"
 readme = "README.md"
 keywords = ["windowing"]
 categories = ["gui"]
 license = "Apache-2.0"
-repository = "https://github.com/rust-windowing/winit"
+repository = "https://github.com/lsilv4souz4/iron-engine-ui"
 
 [package.metadata.docs.rs]
 features = [

@@ -25,11 +25,6 @@ iron-engine-ui = { path = "../crates/iron-engine-ui", default-features = false, 
 
 [workspace]
 
-# The same winit as the repository (its own fork, with the popup and title
-# bar attributes the window host uses).
-[patch.crates-io]
-winit = { path = "../third_party/winit" }
-
 [[bin]]
 name = "jpeg_decode"
 path = "fuzz_targets/jpeg_decode.rs"

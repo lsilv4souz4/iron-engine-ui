@@ -11,11 +11,26 @@ readme = "README.md"
 [lints]
 workspace = true
 
+[features]
+# (`a11y`): the system accessibility adapter of a window (AccessKit), for the
+# window host.
+accessibility = [
+    "dep:accesskit",
+    "dep:raw-window-handle",
+    "dep:accesskit_windows",
+    "dep:accesskit_unix",
+    "iron-platform-macos/accessibility",
+    "iron-platform-ios/accessibility",
+]
+
 [dependencies]
 iron-platform = { version = "0.1.0", path = "../iron-platform" }
+accesskit = { version = "0.25.1", optional = true }
+raw-window-handle = { version = "0.6.2", optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 iron-platform-windows = { version = "0.1.0", path = "../iron-platform-windows" }
+accesskit_windows = { version = "0.35.1", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The Unix socket single-instance channel lives in iron-platform-unix.
@@ -25,6 +40,10 @@ iron-platform-unix = { version = "0.1.0", path = "../iron-platform-unix" }
 [target.'cfg(target_os = "linux")'.dependencies]
 iron-platform-linux = { version = "0.1.0", path = "../iron-platform-linux" }
 iron-platform-unix = { version = "0.1.0", path = "../iron-platform-unix" }
+
+# AT-SPI (`a11y`), on Linux and the BSDs.
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
+accesskit_unix = { version = "0.24.0", optional = true, default-features = false, features = ["async-io"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 iron-platform-android = { version = "0.1.0", path = "../iron-platform-android" }

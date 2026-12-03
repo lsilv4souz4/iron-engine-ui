@@ -766,7 +766,6 @@ impl WinitApp {
         let win = Arc::new(win);
         #[cfg(native_adapter)]
         let native_accessibility = Some(crate::native_accessibility::NativeAccessibility::new(
-            event_loop,
             &win,
             self.main_handle.clone(),
         ));

@@ -35,6 +35,9 @@ mod screen;
 mod url;
 mod window;
 
+#[cfg(all(target_os = "macos", feature = "accessibility"))]
+#[allow(unsafe_code)]
+pub mod a11y;
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 mod native;
