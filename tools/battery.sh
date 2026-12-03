@@ -24,7 +24,7 @@
 # Logs and the summary (SUMMARY.md) go to target/battery/<date-time>/.
 #
 # Needs: what tools/test-wasm.sh needs; for Chrome, chromedriver in
-# CHROMEDRIVER (default: the copy in ~/.cache/chromedriver-157). The Android
+# CHROMEDRIVER (default: the copy in ~/.cache/chromedriver-158). The Android
 # step needs what tools/package-gallery-android.sh needs and a device in
 # `adb devices`; without one it is reported as skipped, unless --android starts
 # the emulator (IRON_ANDROID_AVD, default the first of `emulator -list-avds`).
@@ -176,7 +176,7 @@ step "size budget: router (wasm)" size-router sh tools/check-router-size.sh
 step "size budget: reactive graph (wasm)" size-graph sh tools/check-graph-size.sh
 step "bindings (C and Python)" bindings powershell -NoProfile -File tools/check-bindings.ps1
 step "wasm (Node)" wasm-node sh tools/test-wasm.sh
-CHROMEDRIVER=${CHROMEDRIVER:-$HOME/.cache/chromedriver-157/chromedriver-win64/chromedriver.exe}
+CHROMEDRIVER=${CHROMEDRIVER:-$HOME/.cache/chromedriver-158/chromedriver-win64/chromedriver.exe}
 if [ -n "$SKIP_CHROME" ]; then skip "wasm (Chrome)" "--skip-chrome"
 elif [ ! -x "$CHROMEDRIVER" ] && ! command -v chromedriver >/dev/null 2>&1; then skip "wasm (Chrome)" "no chromedriver"
 else

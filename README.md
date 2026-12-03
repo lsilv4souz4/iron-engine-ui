@@ -3,7 +3,7 @@
 [![Rust 1.90+](https://img.shields.io/badge/rust-1.90%2B-blue.svg)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
-Rust library for native interfaces with **Material Design 3** components, Flexbox/Grid layout, spring-based motion and panel docking. It renders on the GPU with SDF shaders and keeps `unsafe` out of the UI code. Every app can carry a built-in **MCP server**, so AI agents and end-to-end tests drive the real running app.
+Rust library for native interfaces with more than **140 Material Design 3 components**, Flexbox/Grid layout, spring-based motion and panel docking. It renders on the GPU with SDF shaders and keeps `unsafe` out of the UI code. Every app can carry a built-in **MCP server**, so AI agents and end-to-end tests drive the real running app.
 
 ![The Iron Gallery home page: navigation rail, search, and cards that open live component examples](.github/images/gallery-home.png)
 
@@ -146,7 +146,7 @@ Tools, outside the library: `iron` (command line: `iron test`, `iron serve`, `ir
 
 | Feature | Implemented | Test | Native acceptance |
 |---|---|---|---|
-| MD3 components (buttons, fields, selection, cards, table, menus, modal, pickers, navigation, progress, carousel) | Yes, partial catalog of M3 Expressive | Yes | Pending |
+| MD3 components, more than 140 (buttons, fields, selection, cards, table, menus, modal, pickers, navigation, progress, carousel) | Yes, partial catalog of M3 Expressive | Yes | Pending |
 | Fields: `Md3TextField` (filled/outlined, input group), text area, number with locale, mask, password, OTP, rating, range and vertical slider, chips, autocomplete | Yes | Yes | Pending |
 | Containment: accordion, disclosure, panel, fieldset, expansion panel, breadcrumb, stepper, tabs with panels, toolbar, split pane | Yes | Yes | Pending |
 | Overlays: popover, confirmation and dialog service, notification queue, inline alert, skeleton, blocker, in-place edit, back to top, deferred mount | Yes | Yes | Pending |

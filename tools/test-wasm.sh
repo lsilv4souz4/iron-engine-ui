@@ -39,6 +39,14 @@ if [ "${1:-}" = --browser ]; then
   # 16.8 s plus the load and the call timed out: give the page room.
   # An exported WASM_BINDGEN_TEST_TIMEOUT wins.
   export WASM_BINDGEN_TEST_TIMEOUT="${WASM_BINDGEN_TEST_TIMEOUT:-120}"
+  # The runner asks the page for its output while the tests run, and
+  # ChromeDriver gives each such call 30 s by default. One test that keeps the
+  # page busy longer than that (two do in a debug module: about 43 s and 50 s)
+  # made the call fail whenever it landed inside the test: every test still
+  # ran, the output was lost and the runner ended in "missing field `chunk`",
+  # in about half the runs. tools/webdriver.json raises that limit to 120 s.
+  # An exported WASM_BINDGEN_TEST_WEBDRIVER_JSON wins.
+  export WASM_BINDGEN_TEST_WEBDRIVER_JSON="${WASM_BINDGEN_TEST_WEBDRIVER_JSON:-$(pwd -W 2>/dev/null || pwd)/tools/webdriver.json}"
   BROWSER=1
 fi
 CRATES="${*:-iron-engine-runtime iron-semantics iron-engine-core iron-layout iron-text iron-controls iron-components iron-components-data iron-components-document md3-design md3-charts md3-icons iron-scene3d iron-platform iron-platform-web iron-platform-detect iron-security iron-gpu-cache iron-gpu-wgpu iron-webview-core iron-webview-web iron-webview iron-js md3-fonts iron-router iron-mcp iron-host-web iron-web iron-host-winit iron-engine-ui}"

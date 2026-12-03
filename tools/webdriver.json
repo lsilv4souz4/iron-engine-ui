@@ -1,0 +1,3 @@
+{
+  "timeouts": { "script": 120000 }
+}
