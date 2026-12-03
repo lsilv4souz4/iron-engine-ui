@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 readme = "README.md"
 description = "wgpu renderer of Iron Engine UI: primitive and text pipelines, material composer, ordered renderer, damage, upload ring and GPU memory budget; depends on iron-engine-core, not on winit or the widgets"
@@ -21,11 +22,11 @@ wgpu = "30.0.1"
 bytemuck = { version = "1.25.2", features = ["derive"] }
 
 [dev-dependencies]
-iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
-iron-gpu-cache = { version = "0.1.0", path = "../iron-gpu-cache" }
+iron-engine-runtime = { path = "../iron-engine-runtime" }
+iron-gpu-cache = { path = "../iron-gpu-cache" }
 
 # Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
 # wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.79"
-iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }
+iron-wasm-test = { path = "../iron-wasm-test" }

@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 readme = "README.md"
 description = "Basic Material Design 3 controls of Iron Engine UI: buttons, icon buttons, text fields, selection controls, lists, menus, popups, text, images, avatars, badges, alerts and loading indicators"
@@ -33,4 +34,4 @@ md3-icons = { version = "0.1.0", path = "../md3-icons", default-features = false
 # wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.79"
-iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }
+iron-wasm-test = { path = "../iron-wasm-test" }

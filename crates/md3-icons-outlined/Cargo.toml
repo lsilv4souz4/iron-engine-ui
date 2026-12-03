@@ -1,0 +1,22 @@
+[package]
+name = "md3-icons-outlined"
+version.workspace = true
+edition.workspace = true
+# The crate is the font file: it keeps the license of Material Symbols.
+license = "Apache-2.0"
+repository.workspace = true
+readme = "README.md"
+rust-version.workspace = true
+authors.workspace = true
+description = "Material Symbols Outlined variable font (Google, Apache-2.0) for md3-icons: the file, embedded only with the feature `embed`"
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[features]
+# Embeds the font in the binary (10.7 MB). Without it the crate is empty
+# and only carries the file, which `iron icons` reads to build an app subset.
+default = []
+embed = []

@@ -24,7 +24,9 @@ const license=await fetch(licenseUrl);if(!license.ok)throw Error('License unavai
 const quote=String.fromCharCode(39),slash=String.fromCharCode(92);
 const entriesRust=entries.map(([name,cp])=>'MaterialSymbol {name:'+JSON.stringify(name)+',codepoint:'+quote+slash+'u{'+cp+'}'+quote+'},').join('\n');
 const source=fs.readFileSync(path.join(root,'tools/symbols.template.rs'),'utf8').replace('/*ENTRIES*/',entriesRust);
-fs.mkdirSync(dir,{recursive:true});for(const a of fetched)fs.writeFileSync(path.join(dir,a.file),a.bytes);
+// The full fonts go to the style's own package (md3-icons-<style>/assets), with the license beside them.
+const fontDir=file=>path.join(root,'..','md3-icons-'+file.replace('.ttf','').toLowerCase());
+fs.mkdirSync(dir,{recursive:true});for(const a of fetched){if(a.file.endsWith('.ttf')){const d=fontDir(a.file);fs.mkdirSync(path.join(d,'assets'),{recursive:true});fs.writeFileSync(path.join(d,'assets',a.file),a.bytes);fs.writeFileSync(path.join(d,'LICENSE'),licenseText);}else fs.writeFileSync(path.join(dir,a.file),a.bytes);}
 fs.writeFileSync(path.join(dir,'LICENSE'),licenseText);fs.writeFileSync(path.join(root,'src/symbols.rs'),source);
 fs.writeFileSync(path.join(dir,'provenance.json'),JSON.stringify({repository:'https://github.com/google/material-design-icons',revision,imported:new Date().toISOString().slice(0,10),license:'Apache-2.0',assets:fetched.map(a=>({file:a.file,url:a.url,bytes:a.bytes.length,sha256:crypto.createHash('sha256').update(a.bytes).digest('hex')}))},null,2));
 // The generated file must pass cargo fmt --check in CI; fail loudly otherwise.

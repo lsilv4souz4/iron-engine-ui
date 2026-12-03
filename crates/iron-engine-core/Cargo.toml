@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 readme = "README.md"
 description = "IronCore: reactivity, layout, CSS, widget tree, CPU text, accessibility tree, interaction and a neutral scene for Iron Engine UI, with no GPU, window or native accessibility dependency (compiles for wasm32)"
@@ -93,7 +94,7 @@ serde_json = { version = "1.0", optional = true }
 # Reference decoder for the PngSuite conformance test only (never in the product).
 png = "0.18.1"
 # Subset vs full-font rendering test (tests/symbol_subset.rs).
-md3-icons = { version = "0.1.0", path = "../md3-icons", default-features = false, features = ["symbols-outlined", "subsetter"] }
+md3-icons = { path = "../md3-icons", default-features = false, features = ["symbols-outlined", "subsetter"] }
 
 # Property tests of the Myers diff (text::diff). Native only: proptest
 # does not build for wasm32, and with it here the crate's examples (the
@@ -106,7 +107,7 @@ proptest = "1"
 # version follows the wasm-bindgen pinned by the web crates.
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.79"
-iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }
+iron-wasm-test = { path = "../iron-wasm-test" }
 
 [[test]]
 name = "decode_cache_clear"

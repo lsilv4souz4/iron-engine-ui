@@ -342,6 +342,9 @@ const LAYERS: &[(&str, u8)] = &[
     ("iron-semantics", 0),
     ("md3-design", 0),
     ("md3-icons", 0),
+    ("md3-icons-outlined", 0),
+    ("md3-icons-rounded", 0),
+    ("md3-icons-sharp", 0),
     ("md3-fonts", 0),
     ("iron-wasm-test", 0),
     // 1 Platform

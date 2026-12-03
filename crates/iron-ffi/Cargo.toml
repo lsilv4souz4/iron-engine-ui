@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 description = "Stable C ABI of Iron Engine UI: opaque app handle, declarative screens, values, event callbacks, theme and navigation"
 

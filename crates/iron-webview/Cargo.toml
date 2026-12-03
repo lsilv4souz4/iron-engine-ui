@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 description = "Optional WebView for Iron Engine UI: own window or Md3WebView embedded in the widget tree; picks the backend crate of the target"
 
@@ -41,4 +42,4 @@ iron-webview-macos = { version = "0.1.0", path = "../iron-webview-macos" }
 # wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.79"
-iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }
+iron-wasm-test = { path = "../iron-wasm-test" }

@@ -3,6 +3,7 @@ name = "md3-icons"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 readme = "README.md"
 rust-version.workspace = true
 authors.workspace = true
@@ -12,6 +13,12 @@ description = "Material Symbols catalog (names and codepoints) with optional emb
 workspace = true
 
 [dependencies]
+# The full fonts, one package per style (a package cannot pass 10 MB on
+# crates.io). Always dependencies, so the files are on disk for `iron icons`;
+# each one is embedded only by its `symbols-*` feature below.
+md3-icons-outlined = { version = "0.1.0", path = "../md3-icons-outlined" }
+md3-icons-rounded = { version = "0.1.0", path = "../md3-icons-rounded" }
+md3-icons-sharp = { version = "0.1.0", path = "../md3-icons-sharp" }
 
 [dev-dependencies]
 # Test-only: verifies the published SHA-256 of the bundled font assets.
@@ -23,9 +30,9 @@ swash = "0.2.10"
 [features]
 # Fonts are opt-in (34.8 MB together). Enable only the styles the app shows.
 default = []
-symbols-outlined = []
-symbols-rounded = []
-symbols-sharp = []
+symbols-outlined = ["md3-icons-outlined/embed"]
+symbols-rounded = ["md3-icons-rounded/embed"]
+symbols-sharp = ["md3-icons-sharp/embed"]
 # TrueType subsetter (`md3_icons::subset`), used by `iron icons` to build the
 # app's own font with only the symbols it uses. Not needed at runtime.
 subsetter = []
@@ -34,4 +41,4 @@ subsetter = []
 # wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.79"
-iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }
+iron-wasm-test = { path = "../iron-wasm-test" }

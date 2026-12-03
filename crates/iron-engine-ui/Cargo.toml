@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 description = "Facade of Iron Engine UI: re-exports iron-engine-core, md3-design, iron-components, iron-gpu-wgpu and iron-host-winit at the original public paths, plus the prelude"
 readme = "README.md"
@@ -144,7 +145,7 @@ required-features = ["components-data"]
 # wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.79"
-iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }
+iron-wasm-test = { path = "../iron-wasm-test" }
 
 [[example]]
 name = "canvas_bench"

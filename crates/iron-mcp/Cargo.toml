@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 description = "Model Context Protocol server for Iron Engine UI apps: own JSON-RPC, stdio and loopback HTTP, accessibility tree, tools and prompts, gated by the security profile"
 
@@ -34,7 +35,7 @@ js-sys = "=0.3.106"
 # wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.79"
-iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }
+iron-wasm-test = { path = "../iron-wasm-test" }
 
 # Tests and the example that drive a real `WinitApp`.
 [[test]]

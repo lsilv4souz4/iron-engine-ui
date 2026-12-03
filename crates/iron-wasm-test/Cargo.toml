@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 publish = false
 description = "Test-only shim: lets a crate's ordinary #[test] functions run under wasm-bindgen-test on wasm32 (never part of a product build)"

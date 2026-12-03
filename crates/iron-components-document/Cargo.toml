@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 readme = "README.md"
 description = "Material Design 3 document components of Iron Engine UI: document editor, code editor, diff view, rich text and Markdown widgets, and text area"
@@ -21,10 +22,10 @@ md3-icons = { version = "0.1.0", path = "../md3-icons", default-features = false
 
 [dev-dependencies]
 # The font-backed benches (tests/r67_with_font.rs) register Roboto.
-md3-fonts = { version = "0.1.0", path = "../md3-fonts", features = ["roboto"] }
+md3-fonts = { path = "../md3-fonts", features = ["roboto"] }
 
 # Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
 # wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.79"
-iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }
+iron-wasm-test = { path = "../iron-wasm-test" }

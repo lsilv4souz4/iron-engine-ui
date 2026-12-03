@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 readme = "README.md"
 description = "Text models for Iron Engine UI: rich text (blocks and styled spans, HTML subset, CommonMark + GFM, Markdown commands) and incremental syntax highlighting; no widgets"
@@ -19,4 +20,4 @@ md3-design = { version = "0.1.0", path = "../md3-design" }
 # wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.79"
-iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }
+iron-wasm-test = { path = "../iron-wasm-test" }

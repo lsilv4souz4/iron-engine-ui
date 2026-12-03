@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 readme = "README.md"
 description = "3D scenes for Iron Engine UI apps: scene graph, cameras, PBR lights and materials, glTF, orbit controls and picking, rendered with wgpu into a texture the UI composes"
@@ -27,4 +28,4 @@ wasm-bindgen-test = "=0.3.79"
 # On every target: `gpu_test` lets one async test body run on native and in
 # a browser with WebGPU.
 [dev-dependencies]
-iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }
+iron-wasm-test = { path = "../iron-wasm-test" }

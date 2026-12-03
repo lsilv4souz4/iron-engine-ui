@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 readme = "README.md"
 description = "Typed navigation for Iron Engine UI: routes as an app enum, URL patterns and matcher, per-tab stacks, guards, navigation diffs; no UI and no platform code in the core"
@@ -44,10 +45,10 @@ proptest = "1"
 # `iron-wasm-test` maps `#[test]` to its attribute.
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.79"
-iron-wasm-test = { version = "0.1.0", path = "../iron-wasm-test" }
+iron-wasm-test = { path = "../iron-wasm-test" }
 # tests/browser_history.rs drives the real History API of the page
 # (Chrome only). The same versions as iron-platform-web.
-iron-platform-web = { version = "0.1.0", path = "../iron-platform-web" }
+iron-platform-web = { path = "../iron-platform-web" }
 wasm-bindgen-futures = "=0.4.79"
 js-sys = "=0.3.106"
 web-sys = { version = "=0.3.106", features = ["History", "Window"] }
@@ -64,7 +65,7 @@ required-features = ["ui"]
 
 [dev-dependencies]
 # The guide example starts its thread through the conductor.
-iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
+iron-engine-runtime = { path = "../iron-engine-runtime" }
 # The UI tests drive a WinitApp: the facade's native host, for tests only
 # (the router's own `ui` feature needs no window host).
-iron-engine-ui = { version = "0.1.0", path = "../iron-engine-ui", default-features = false, features = ["native-host"] }
+iron-engine-ui = { path = "../iron-engine-ui", default-features = false, features = ["native-host"] }

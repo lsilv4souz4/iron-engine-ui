@@ -11,11 +11,12 @@ use md3_icons::{MaterialSymbol, MATERIAL_SYMBOLS};
 /// The three font styles of the embedded Material Symbols fonts.
 pub const STYLES: [&str; 3] = ["Outlined", "Rounded", "Sharp"];
 
-/// The full embedded font of `style` (the 9 to 15 MB file in `assets/`).
+/// The full embedded font of `style` (the 9 to 15 MB file in the style's own package).
 pub fn full(style: &str) -> Vec<u8> {
     let path = format!(
-        "{}/assets/material-symbols/{style}.ttf",
-        env!("CARGO_MANIFEST_DIR")
+        "{}/../md3-icons-{}/assets/{style}.ttf",
+        env!("CARGO_MANIFEST_DIR"),
+        style.to_lowercase()
     );
     std::fs::read(path).unwrap()
 }

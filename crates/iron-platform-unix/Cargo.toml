@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 description = "What Linux and macOS share in the iron-platform contracts: the Unix socket single-instance channel and (Apple systems) process CPU time through getrusage"
 readme = "README.md"

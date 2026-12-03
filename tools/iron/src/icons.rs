@@ -55,12 +55,45 @@ pub fn read_manifest(app_dir: &Path) -> Result<IconManifest, String> {
     icons_scan::parse_manifest(&text)
 }
 
-/// Builds the subset of the app in `app_dir`; `symbols_dir` is the
-/// `assets/material-symbols` folder of `md3-icons` (full fonts and license).
+/// Where the Material Symbols files are on disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SymbolAssets {
+    /// `assets/material-symbols` of `md3-icons`: the license and the
+    /// provenance record.
+    pub notices: PathBuf,
+    /// Folder of the packages `md3-icons-outlined`, `-rounded` and `-sharp`,
+    /// in that order; `None` for a package the app's workspace does not have.
+    font_dirs: [Option<PathBuf>; 3],
+}
+
+impl SymbolAssets {
+    /// `notices` plus the folder of each style's package, in the order
+    /// outlined, rounded, sharp. A style whose package is missing is `None`.
+    pub fn new(notices: PathBuf, font_dirs: [Option<PathBuf>; 3]) -> Self {
+        Self { notices, font_dirs }
+    }
+
+    /// The full font of `style` (`assets/<File>.ttf` of its package).
+    fn font(&self, style: MaterialSymbolStyle, file: &str) -> Result<PathBuf, String> {
+        self.font_dirs
+            .get(style.index())
+            .and_then(Option::as_ref)
+            .map(|dir| dir.join("assets").join(format!("{file}.ttf")))
+            .ok_or_else(|| {
+                format!(
+                    "md3-icons-{} is not among the app dependencies (cargo metadata)",
+                    style.as_str()
+                )
+            })
+    }
+}
+
+/// Builds the subset of the app in `app_dir` from the full fonts and the
+/// license in `assets`.
 pub fn generate(
     app_dir: &Path,
     manifest: &IconManifest,
-    symbols_dir: &Path,
+    assets: &SymbolAssets,
 ) -> Result<IconsReport, String> {
     let roots: Vec<PathBuf> = if manifest.scan.is_empty() {
         vec![app_dir.to_path_buf()]
@@ -106,7 +139,7 @@ pub fn generate(
     for style_name in &manifest.styles {
         let (style, file) =
             style_of(style_name).ok_or_else(|| format!("unknown style: {style_name}"))?;
-        let full_path = symbols_dir.join(format!("{file}.ttf"));
+        let full_path = assets.font(style, file)?;
         let full = fs::read(&full_path).map_err(|e| format!("{}: {e}", full_path.display()))?;
         let subset = md3_icons::subset::subset_font(&full, &codepoints)
             .map_err(|e| format!("{}: {e}", full_path.display()))?;
@@ -135,7 +168,7 @@ pub fn generate(
         );
     }
     for name in ["LICENSE", "provenance.json"] {
-        let from = symbols_dir.join(name);
+        let from = assets.notices.join(name);
         fs::copy(&from, out.join(name)).map_err(|e| format!("{}: {e}", from.display()))?;
     }
     fs::write(out.join("icons.lock"), lock).map_err(|e| e.to_string())?;
@@ -143,12 +176,16 @@ pub fn generate(
     Ok(report)
 }
 
-/// `assets/material-symbols` of the `md3-icons` package resolved by the
-/// app's workspace (`cargo metadata`), wherever it lives.
-pub fn symbols_dir(metadata: &Value) -> Option<PathBuf> {
-    bundle::package_dir(metadata, "md3-icons")
+/// The Material Symbols files of the packages resolved by the app's
+/// workspace (`cargo metadata`), wherever they live: the notices of
+/// `md3-icons` and the full font of each style's package.
+pub fn symbol_assets(metadata: &Value) -> Option<SymbolAssets> {
+    let notices = bundle::package_dir(metadata, "md3-icons")
         .map(|d| d.join("assets").join("material-symbols"))
-        .filter(|d| d.is_dir())
+        .filter(|d| d.is_dir())?;
+    let font_dirs = MaterialSymbolStyle::ALL
+        .map(|style| bundle::package_dir(metadata, &format!("md3-icons-{}", style.as_str())));
+    Some(SymbolAssets::new(notices, font_dirs))
 }
 
 /// Command-line options of `iron icons`.
@@ -187,7 +224,7 @@ pub fn generate_for(metadata: &Value, package: &Value) -> Result<IconsReport, St
         .and_then(|m| Path::new(m).parent())
         .ok_or("package without manifest_path")?
         .to_path_buf();
-    let symbols = symbols_dir(metadata)
+    let symbols = symbol_assets(metadata)
         .ok_or("md3-icons is not among the app dependencies (cargo metadata)")?;
     generate(&app_dir, &read_manifest(&app_dir)?, &symbols)
 }

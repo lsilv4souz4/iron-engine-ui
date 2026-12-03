@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 description = "Linux implementation of the iron-platform contracts (preferences, clipboard, URLs, dialogs, process metrics) without FFI"
 readme = "README.md"

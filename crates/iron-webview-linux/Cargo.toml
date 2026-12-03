@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 description = "WebKitGTK 6.0 backend of the Iron Engine UI WebView (Linux only; empty elsewhere)"
 readme = "README.md"

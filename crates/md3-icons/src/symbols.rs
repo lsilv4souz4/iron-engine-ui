@@ -36,16 +36,15 @@ impl std::error::Error for RegisterFontError {}
 static REGISTERED_OUTLINED: std::sync::OnceLock<&'static [u8]> = std::sync::OnceLock::new();
 static REGISTERED_ROUNDED: std::sync::OnceLock<&'static [u8]> = std::sync::OnceLock::new();
 static REGISTERED_SHARP: std::sync::OnceLock<&'static [u8]> = std::sync::OnceLock::new();
-/// The embedded full fonts. Each one is a `static`, so it is one symbol in
-/// the executable: as a literal inside `builtin_font_data`, the bytes were
-/// copied into every crate that inlined the function, and a `--release`
-/// build without LTO carried each font twice.
+/// The embedded full fonts, one `static` each in the style's own package
+/// (`md3-icons-outlined`, `-rounded`, `-sharp`), so each is one symbol in
+/// the executable.
 #[cfg(feature = "symbols-outlined")]
-static OUTLINED_FONT: &[u8] = include_bytes!("../assets/material-symbols/Outlined.ttf");
+use md3_icons_outlined::FONT as OUTLINED_FONT;
 #[cfg(feature = "symbols-rounded")]
-static ROUNDED_FONT: &[u8] = include_bytes!("../assets/material-symbols/Rounded.ttf");
+use md3_icons_rounded::FONT as ROUNDED_FONT;
 #[cfg(feature = "symbols-sharp")]
-static SHARP_FONT: &[u8] = include_bytes!("../assets/material-symbols/Sharp.ttf");
+use md3_icons_sharp::FONT as SHARP_FONT;
 
 /// Glyph atlases holding each style's font, see [`MaterialSymbolStyle::mark_font_in_use`].
 static FONT_IN_USE: [std::sync::atomic::AtomicUsize; MaterialSymbolStyle::COUNT] = [

@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 description = "Video frames from the Android decoder (AHardwareBuffer) shown without any copy: imported into Vulkan and converted to RGB on the GPU with a YCbCr sampler; the unsafe Vulkan bridge lives here"
 readme = "README.md"
@@ -28,4 +29,4 @@ iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
 ndk = { version = "0.9.0", default-features = false, features = ["api-level-26"] }
 
 [dev-dependencies]
-iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
+iron-engine-runtime = { path = "../iron-engine-runtime" }

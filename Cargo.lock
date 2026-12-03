@@ -2369,10 +2369,25 @@ name = "md3-icons"
 version = "0.1.0"
 dependencies = [
  "iron-wasm-test",
+ "md3-icons-outlined",
+ "md3-icons-rounded",
+ "md3-icons-sharp",
  "sha2",
  "swash",
  "wasm-bindgen-test",
 ]
+
+[[package]]
+name = "md3-icons-outlined"
+version = "0.1.0"
+
+[[package]]
+name = "md3-icons-rounded"
+version = "0.1.0"
+
+[[package]]
+name = "md3-icons-sharp"
+version = "0.1.0"
 
 [[package]]
 name = "memchr"

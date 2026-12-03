@@ -49,7 +49,14 @@ fn every_asset_matches_recorded_size_and_sha256() -> Result<(), String> {
             .and_then(|b| b.parse().ok())
             .ok_or_else(|| format!("{file}: invalid bytes"))?;
         let expected = field(object, "sha256").ok_or_else(|| format!("{file}: no sha256"))?;
-        let data = std::fs::read(dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
+        // The full fonts live in the style's own package.
+        let path = match file.strip_suffix(".ttf") {
+            Some(style) => Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("../md3-icons-{}/assets", style.to_lowercase()))
+                .join(file),
+            None => dir.join(file),
+        };
+        let data = std::fs::read(&path).map_err(|e| format!("{file}: {e}"))?;
         assert_eq!(
             data.len(),
             bytes,

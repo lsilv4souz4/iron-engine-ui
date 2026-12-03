@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 description = "WebView2 backend of the Iron Engine UI WebView (Windows only; empty elsewhere)"
 readme = "README.md"

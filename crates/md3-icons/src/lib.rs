@@ -1,6 +1,8 @@
 //! # MD3-Icons: Vector Catalog of Material Design 3 Icons Embedded in the Binary
 //!
-//! **Depends on:** no other workspace crate.
+//! **Depends on:** `md3-icons-outlined`, `md3-icons-rounded` and
+//! `md3-icons-sharp` (the full font of each style, embedded only by its
+//! `symbols-*` feature).
 //!
 //! Provides:
 //!

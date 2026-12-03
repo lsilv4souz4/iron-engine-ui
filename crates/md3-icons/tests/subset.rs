@@ -31,8 +31,9 @@ const NAMES: &[&str] = &[
 
 fn full(style: &str) -> Vec<u8> {
     let path = format!(
-        "{}/assets/material-symbols/{style}.ttf",
-        env!("CARGO_MANIFEST_DIR")
+        "{}/../md3-icons-{}/assets/{style}.ttf",
+        env!("CARGO_MANIFEST_DIR"),
+        style.to_lowercase()
     );
     std::fs::read(path).unwrap()
 }

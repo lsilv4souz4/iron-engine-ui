@@ -15,6 +15,9 @@ members = [
     "crates/iron-layout",
     "crates/md3-charts",
     "crates/md3-icons",
+    "crates/md3-icons-outlined",
+    "crates/md3-icons-rounded",
+    "crates/md3-icons-sharp",
     "crates/md3-fonts",
     "crates/md3-design",
     "crates/iron-engine-core",
@@ -56,6 +59,8 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.90"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/lsilv4souz4/iron-engine-ui"
+homepage = "https://github.com/lsilv4souz4/iron-engine-ui"
 authors = ["iron_engine_ui contributors"]
 readme = "README.md"
 description = "Material Design 3 UI library for Rust with GPU rendering, layout, motion and docking"

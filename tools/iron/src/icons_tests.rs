@@ -16,8 +16,16 @@ fn fixture(tag: &str) -> PathBuf {
     dir
 }
 
-fn symbols_dir() -> PathBuf {
+fn notices_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/md3-icons/assets/material-symbols")
+}
+
+fn symbols_dir() -> SymbolAssets {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
+    SymbolAssets::new(
+        notices_dir(),
+        ["outlined", "rounded", "sharp"].map(|s| Some(crates.join(format!("md3-icons-{s}")))),
+    )
 }
 
 fn strings(items: &[&str]) -> Vec<String> {
@@ -73,7 +81,7 @@ fn generate_builds_subset_fonts_and_support_files() {
         report.unknown
     );
 
-    let md3 = symbols_dir();
+    let md3 = notices_dir();
     for file in ["LICENSE", "provenance.json"] {
         let copied = fs::read(out.join(file)).unwrap();
         let original = fs::read(md3.join(file)).unwrap();

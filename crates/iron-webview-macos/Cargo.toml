@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 description = "WKWebView backend of the Iron Engine UI WebView (macOS only; empty elsewhere)"
 readme = "README.md"

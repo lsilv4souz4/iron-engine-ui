@@ -13,7 +13,7 @@ any distribution.
 
 | Material | Where | License | Provenance |
 |---|---|---|---|
-| Material Symbols (Google) | `crates/md3-icons/assets/material-symbols/` | Apache-2.0 (`LICENSE` in the folder) | `provenance.json` in the folder |
+| Material Symbols (Google) | `crates/md3-icons/assets/material-symbols/` (catalog) and `crates/md3-icons-{outlined,rounded,sharp}/assets/` (fonts) | Apache-2.0 (`LICENSE` in the folder) | `provenance.json` in the folder |
 | Geist (Vercel) | `crates/md3-fonts/assets/geist/` | SIL OFL 1.1 | `provenance.json` in the folder |
 | Roboto (Google) | `crates/md3-fonts/assets/roboto/` | SIL OFL 1.1 | `provenance.json` in the folder |
 | PngSuite (tests) | `crates/iron-engine-core/tests/data/pngsuite/` | Free use, see `provenance.json` | `provenance.json` in the folder |

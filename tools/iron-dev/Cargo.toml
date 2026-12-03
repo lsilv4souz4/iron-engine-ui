@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 description = "Live preview runner: watches sources, rebuilds and restarts an Iron Engine UI app restoring its state"
 publish = false

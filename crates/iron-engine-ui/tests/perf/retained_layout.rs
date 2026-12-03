@@ -518,7 +518,7 @@ fn a_font_change_makes_clean_retained_text_measure_again() -> Result<(), Box<dyn
 
     // A different primary face changes every width, though no widget was marked.
     let symbols: std::sync::Arc<[u8]> = std::sync::Arc::from(
-        include_bytes!("../../../md3-icons/assets/material-symbols/Outlined.ttf").as_slice(),
+        include_bytes!("../../../md3-icons-outlined/assets/Outlined.ttf").as_slice(),
     );
     TextLayout::set_primary_font(symbols, 0)?;
     let work = rig.pass(&mut root);

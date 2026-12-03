@@ -1,6 +1,6 @@
 # md3-icons
 
-**Depends on:** no other workspace crate.
+**Depends on:** `md3-icons-outlined`, `md3-icons-rounded` and `md3-icons-sharp` (the full font of each style, embedded only by its `symbols-*` feature).
 
 Official Google Material Symbols catalog, embedded for native Rust applications. Imported snapshot: **4,301 names, 4,001 distinct codepoints**, in the **Outlined, Rounded and Sharp** families. Some names are aliases of the same glyph; the cache deduplicates them by codepoint.
 
@@ -22,7 +22,7 @@ if let Some(symbol) = find_symbol("home") {
 
 ## Storage and rendering
 
-- The three original TTF fonts are embedded with `include_bytes!`. There is no need to install fonts, access the network or read thousands of SVGs when the application runs.
+- The three original TTF fonts live in their own packages (`md3-icons-outlined`, `md3-icons-rounded`, `md3-icons-sharp`: one package cannot pass 10 MB on crates.io) and are embedded with `include_bytes!`. There is no need to install fonts, access the network or read thousands of SVGs when the application runs.
 - TTF is the choice of this implementation because the Swash rasterizer consumes that format directly. WOFF2 would need an extra decoding step; fixed bitmaps would need per-size variants. The decision is specific to the current backend.
 - The font is vector; Swash rasterizes masks with antialiasing. The UI R8 atlas stores the result per family, codepoint and size. Color and position reuse the same mask.
 - The atlas has a limited size and recycles the caches between scenes, before the base pass. It is not invalidated between the base/overlay passes.
@@ -37,7 +37,7 @@ An app can replace the full font with a subset generated with only the icons it 
 
 The fonts are optional by feature: `symbols-outlined`, `symbols-rounded`, `symbols-sharp` (all **off** by default; turn on the ones you use). An SVG consumer can use `default-features = false`. `MaterialSymbolStyle::is_available` and `try_font_data` expose the compiled capability; `font_data` returns an empty slice for disabled families. The name catalog remains available for search/metadata.
 
-`assets/material-symbols/provenance.json` records the revision, URLs, sizes and SHA-256. The `.codepoints` maps are kept for checking; `src/symbols.rs` is the Rust table derived from them. `assets/material-symbols/LICENSE` preserves the Apache 2.0 license of the source project. Distribute that license with the assets/binaries that embed them.
+`assets/material-symbols/provenance.json` records the revision, URLs, sizes and SHA-256 (the `.ttf` files it lists are in `md3-icons-<style>/assets`, each with its own copy of the license). The `.codepoints` maps are kept for checking; `src/symbols.rs` is the Rust table derived from them. `assets/material-symbols/LICENSE` preserves the Apache 2.0 license of the source project. Distribute that license with the assets/binaries that embed them.
 
 Reproducible update, from the workspace root:
 

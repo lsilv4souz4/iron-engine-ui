@@ -16,6 +16,12 @@ tools/linux/AppRun text eol=lf
 # Byte-exact files: their SHA-256 is published (provenance.json) or must match
 # the official text. Never convert line endings on checkout.
 crates/md3-icons/assets/** -text
+crates/md3-icons-outlined/assets/** -text
+crates/md3-icons-rounded/assets/** -text
+crates/md3-icons-sharp/assets/** -text
+crates/md3-icons-outlined/LICENSE -text
+crates/md3-icons-rounded/LICENSE -text
+crates/md3-icons-sharp/LICENSE -text
 crates/md3-fonts/assets/** -text
 LICENSE-APACHE -text
 *.rgba binary

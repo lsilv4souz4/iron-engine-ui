@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 authors.workspace = true
 description = "macOS implementation of the iron-platform contracts (live preferences, native dialogs, clipboard with HTML, URLs, process and GPU metrics, window queries, capture protection, system menu bar)"
 readme = "README.md"
