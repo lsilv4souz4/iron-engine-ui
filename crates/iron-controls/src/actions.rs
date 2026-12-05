@@ -83,6 +83,8 @@ pub struct Md3Button {
     /// Container color replacing the variant's, and its reactive source.
     container_color: Option<Argb>,
     container_color_bind: Option<Bind<Argb>>,
+    /// Plain tooltip shown while hovered or focused ([`with_tooltip`](Self::with_tooltip)).
+    tooltip: Option<crate::menus::menu::Md3Tooltip>,
 }
 
 impl std::fmt::Debug for Md3Button {
@@ -111,6 +113,7 @@ impl PartialEq for Md3Button {
             && self.corner_radii == other.corner_radii
             && self.selected == other.selected
             && self.destructive == other.destructive
+            && self.tooltip_text() == other.tooltip_text()
     }
 }
 
@@ -159,10 +162,50 @@ impl Md3Button {
             accessible_label_bind: None,
             container_color: None,
             container_color_bind: None,
+            tooltip: None,
         }
     }
 
     with_id_builder!();
+
+    /// Plain tooltip (the library's [`Md3Tooltip`](crate::menus::menu::Md3Tooltip))
+    /// shown below the button while it is hovered or has keyboard focus, as
+    /// [`Md3IconButton::with_tooltip`](crate::icon_button::Md3IconButton::with_tooltip).
+    /// Screen readers get it as the button's description unless it repeats
+    /// the label.
+    /// ```
+    /// use iron_controls::actions::{ButtonVariant, Md3Button};
+    ///
+    /// let send = Md3Button::new("Send", ButtonVariant::Filled).with_tooltip("Send the message");
+    /// assert_eq!(send.tooltip_text(), Some("Send the message"));
+    /// ```
+    pub fn with_tooltip(mut self, text: impl Into<String>) -> Self {
+        self.tooltip = Some(crate::menus::menu::Md3Tooltip::new(text));
+        self
+    }
+
+    /// Tooltip with a keyboard shortcut, shown as `"Send (Ctrl+Enter)"`.
+    pub fn with_tooltip_shortcut(self, text: impl Into<String>, shortcut: &str) -> Self {
+        let text = text.into();
+        self.with_tooltip(format!("{text} ({shortcut})"))
+    }
+
+    /// The tooltip text, if any.
+    pub fn tooltip_text(&self) -> Option<&str> {
+        self.tooltip.as_ref().map(|t| t.text())
+    }
+
+    /// The tooltip placed for the button at `anchor`, when it shows.
+    pub fn visible_tooltip(
+        &self,
+        anchor: LayoutRect,
+        clip: LayoutRect,
+    ) -> Option<crate::menus::menu::Md3Tooltip> {
+        if self.disabled || !(self.is_hovered || self.is_focused) {
+            return None;
+        }
+        Some(self.tooltip.as_ref()?.placed_for(anchor, clip))
+    }
 
     /// Paints the container in this color instead of the variant's,
     /// fixed or reactive (a `Signal`, or a `MotionValue` to animate it). A
@@ -676,10 +719,41 @@ impl Widget for Md3Button {
         self.id
     }
 
+    fn overlay_uses_window_viewport(&self) -> bool {
+        self.tooltip.is_some()
+    }
+
+    fn render_overlay(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        if let Some(tip) = self.visible_tooltip(rect, clip) {
+            tip.render(tip.bounds(), clip, theme, out);
+        }
+    }
+
+    fn render_overlay_text(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
+    ) {
+        if let Some(tip) = self.visible_tooltip(rect, clip) {
+            tip.render_text(tip.bounds(), clip, theme, out);
+        }
+    }
+
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.sync_props();
         self.sync_accessible_label();
         self.sync_container_color();
+        if let Some(tip) = &mut self.tooltip {
+            tip.set_ui_metrics(ctx.ui_metrics);
+        }
         self.metrics = ctx.ui_metrics;
         // The theme's central state-layer opacities.
         if self.state_layers != ctx.state_layers {
@@ -909,6 +983,13 @@ impl Widget for Md3Button {
         .with_focused(self.is_focused && !self.disabled)
         .with_disabled(self.disabled);
         node.selected = self.selected;
+        // The tooltip describes the button (`aria-describedby`),
+        // unless it only repeats the name.
+        if let Some(tip) = self.tooltip_text() {
+            if node.label.as_deref() != Some(tip) {
+                node = node.with_description(Some(tip.to_owned()));
+            }
+        }
         Some(node)
     }
 }
@@ -1290,5 +1371,73 @@ impl Widget for Md3Fab {
             node.label = Some(self.label.clone());
         }
         Some(node)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tooltip_tests {
+    use super::*;
+
+    fn hover(button: &mut Md3Button, rect: LayoutRect) {
+        let at = DomEvent::with_coords(
+            DomEventKind::PointerMove {
+                x: rect.x + 10.0,
+                y: rect.y + 10.0,
+            },
+            rect.x + 10.0,
+            rect.y + 10.0,
+        );
+        button.handle_event(&at, rect);
+    }
+
+    #[test]
+    fn a_button_tooltip_shows_on_hover_and_describes_the_button() {
+        let rect = LayoutRect::new(100.0, 40.0, 120.0, 40.0);
+        let clip = LayoutRect::new(0.0, 0.0, 400.0, 300.0);
+        let mut send =
+            Md3Button::new("Send", ButtonVariant::Filled).with_tooltip("Send the message");
+        assert_eq!(send.tooltip_text(), Some("Send the message"));
+        assert!(send.overlay_uses_window_viewport());
+        let node = send.accessibility_node(rect).expect("a node");
+        assert_eq!(node.description.as_deref(), Some("Send the message"));
+        // Hidden until hovered or focused.
+        assert!(send.visible_tooltip(rect, clip).is_none());
+        let mut out = Vec::new();
+        send.render_overlay(rect, clip, &ThemeManager::default(), &mut out);
+        assert!(out.is_empty(), "nothing drawn while hidden");
+        hover(&mut send, rect);
+        let tip = send.visible_tooltip(rect, clip).expect("shown on hover");
+        let b = tip.bounds();
+        assert!(b.y >= rect.y + rect.height, "below the button: {b:?}");
+        assert!(
+            (b.x + b.width * 0.5 - (rect.x + rect.width * 0.5)).abs() < 0.5,
+            "centered: {b:?}"
+        );
+        send.render_overlay(rect, clip, &ThemeManager::default(), &mut out);
+        assert!(!out.is_empty(), "the tooltip draws in the overlay");
+        let mut text = Vec::new();
+        send.render_overlay_text(rect, clip, &ThemeManager::default(), &mut text);
+        assert!(!text.is_empty(), "and its text");
+    }
+
+    #[test]
+    fn a_tooltip_that_repeats_the_label_is_not_a_description_and_a_disabled_button_hides_it() {
+        let rect = LayoutRect::new(0.0, 0.0, 120.0, 40.0);
+        let clip = LayoutRect::new(0.0, 0.0, 400.0, 300.0);
+        let same = Md3Button::new("Send", ButtonVariant::Text).with_tooltip("Send");
+        assert_eq!(
+            same.accessibility_node(rect).expect("node").description,
+            None
+        );
+        let mut keyed =
+            Md3Button::new("Send", ButtonVariant::Text).with_tooltip_shortcut("Send", "Ctrl+Enter");
+        assert_eq!(keyed.tooltip_text(), Some("Send (Ctrl+Enter)"));
+        hover(&mut keyed, rect);
+        assert!(keyed.visible_tooltip(rect, clip).is_some());
+        keyed.set_disabled(true);
+        assert!(keyed.visible_tooltip(rect, clip).is_none(), "disabled");
+        // Without a tooltip the button keeps its overlay off.
+        assert!(!Md3Button::new("Plain", ButtonVariant::Text).overlay_uses_window_viewport());
     }
 }

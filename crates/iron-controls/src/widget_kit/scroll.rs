@@ -26,7 +26,7 @@
 //!   auto-hide; the thumb can be dragged and a drawn track pages.
 use iron_engine_core::core::keyboard::KeyCode;
 use iron_engine_core::core::scroll_controller::{
-    chain_wheel, paint_scrollbars, ScrollRequest, ScrollWake, ScrollbarInteraction,
+    chain_wheel, paint_scrollbars, ScrollRequest, ScrollWake, ScrollbarInteraction, WheelClaim,
 };
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{tick_child, EventResponse, FlexContainer, Widget, WidgetId};
@@ -696,12 +696,7 @@ impl Md3ScrollView {
     }
 
     fn owns(&self, target: WidgetId) -> bool {
-        fn walk(children: &[Box<dyn Widget>], target: WidgetId) -> bool {
-            children
-                .iter()
-                .any(|c| c.id() == target || walk(c.children(), target))
-        }
-        target == self.id || walk(&self.content, target)
+        iron_engine_core::core::widget::subtree_owns(self.id, &self.content, target)
     }
 
     /// Content coordinates of a layout box (boxes carry the paint shift).
@@ -865,20 +860,20 @@ impl Md3ScrollView {
         event: &DomEvent,
         rect: LayoutRect,
     ) -> EventResponse {
-        let DomEventKind::Wheel { delta_x, delta_y } = event.kind else {
+        if !matches!(event.kind, DomEventKind::Wheel { .. }) {
             return EventResponse::Ignored;
-        };
-        let child = match self.content.first_mut() {
+        }
+        let content = &mut self.content;
+        let child = WheelClaim::offer_children(self.id, target, || match content.first_mut() {
             Some(c) => c.dispatch_event_to_target(target, event, rect),
             None => EventResponse::Ignored,
-        };
+        });
         if child != EventResponse::Ignored {
             return child;
         }
-        if self.bounds.contains_point(event.client_x, event.client_y)
-            && self
-                .scroll
-                .handle_wheel(delta_x, delta_y, event.modifiers.shift)
+        // Only when the hit-test target is this view or inside it.
+        if WheelClaim::new(self.id, &self.content, target, self.bounds, event)
+            .is_some_and(|claim| self.scroll.take_wheel(claim))
         {
             self.after_scroll();
             return EventResponse::Consumed;
@@ -1242,12 +1237,20 @@ impl Widget for Md3ScrollView {
                 velocity_y,
             } => {
                 // Every view on the path lets go; the last to move flings.
-                let child = match self.content.first_mut() {
-                    Some(c) => c.dispatch_event_to_target(target, event, rect),
-                    None => EventResponse::Ignored,
-                };
+                let content = &mut self.content;
+                let child =
+                    WheelClaim::offer_children(self.id, target, || match content.first_mut() {
+                        Some(c) => c.dispatch_event_to_target(target, event, rect),
+                        None => EventResponse::Ignored,
+                    });
                 self.sync_motion();
-                let mine = self.scroll.end_gesture(velocity_x, velocity_y, &self.snaps);
+                let (vx, vy) = WheelClaim::end_velocity(
+                    self.id,
+                    &self.content,
+                    target,
+                    (velocity_x, velocity_y),
+                );
+                let mine = self.scroll.end_gesture(vx, vy, &self.snaps);
                 if mine {
                     self.after_scroll();
                 }

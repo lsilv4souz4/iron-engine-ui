@@ -106,7 +106,19 @@ pub fn tick_child(widget: &mut dyn Widget, dt: f32) -> bool {
     active
 }
 
-/// Helper to compute and render a complete hierarchical tree of widgets and texts.
+/// Whether `target` is the widget `id` itself or one of `children` (its
+/// owned children, [`Widget::children`]) or their descendants. The test a
+/// widget makes before acting on an event that walks the whole tree, such as
+/// the wheel ([`crate::core::scroll_controller::WheelClaim`]).
+pub fn subtree_owns(id: WidgetId, children: &[Box<dyn Widget>], target: WidgetId) -> bool {
+    fn walk(children: &[Box<dyn Widget>], target: WidgetId) -> bool {
+        children
+            .iter()
+            .any(|c| c.id() == target || walk(c.children(), target))
+    }
+    target == id || walk(children, target)
+}
+
 /// Finds a mounted widget by id, including detached semantic children such
 /// as MDI windows. Depth-first, no allocation beyond the traversal.
 pub fn find_widget(root: &dyn Widget, id: WidgetId) -> Option<&dyn Widget> {

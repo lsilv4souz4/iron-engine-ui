@@ -73,7 +73,13 @@ pub(crate) fn item_node(
     };
     let mut node = AccessibleNode::new(id, role, rect)
         .with_label(parse_mnemonic(&item.label).text)
-        .with_description(item.shortcut.clone())
+        // The supporting text says what the item does; the shortcut is
+        // also in `key_shortcuts`.
+        .with_description(
+            item.supporting_text
+                .clone()
+                .or_else(|| item.shortcut.clone()),
+        )
         .with_key_shortcuts(item.shortcut.clone())
         .with_disabled(item.is_disabled)
         .with_focusable(!item.is_disabled)

@@ -288,6 +288,10 @@ pub enum LifecycleEvent {
     /// (a validation fault): the host shows its error screen, whose
     /// "Try again" starts the GPU again.
     GpuExhausted,
+    /// The user closes the main window (its close button, Alt+F4): the
+    /// app's close handler decides, and when nothing keeps the window the
+    /// app shuts down as it would by hand.
+    CloseRequested,
 }
 
 /// Mouse button of [`McpHost::inject_pointer_button`].

@@ -87,6 +87,9 @@ struct Pending {
     started: bool,
     /// Frames a realistic click has held the button down (`None`: not pressed yet).
     held: Option<u32>,
+    /// Whether a widget took the press of that click. A press nobody takes
+    /// still goes on to its release, which emits the `Click`.
+    press_took: bool,
     /// When this wait started (real time: see `dev::time_floor`).
     since: Option<iron_engine_core::time::Instant>,
     /// The transport's handle on this request (0: none); a transport that
@@ -799,6 +802,7 @@ impl McpServer {
             quiet: 0,
             started: false,
             held: None,
+            press_took: false,
             since: None,
             ticket,
             era,

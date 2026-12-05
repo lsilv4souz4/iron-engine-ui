@@ -39,7 +39,7 @@ use iron_engine_core::core::prop::{Bind, Prop};
 use iron_engine_core::core::scroll_controller::{
     chain_wheel, paint_scrollbars, NoSnap, OverscrollEffect, ScrollAlign, ScrollAxis,
     ScrollBehavior, ScrollController, ScrollWake, ScrollbarInteraction, ScrollbarStyle, SnapAlign,
-    SnapSource, SnapType,
+    SnapSource, SnapType, WheelClaim,
 };
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{EventResponse, FlexContainer, Widget, WidgetId};
@@ -1485,22 +1485,23 @@ impl Widget for VirtualList {
         rect: LayoutRect,
     ) -> EventResponse {
         self.scroll.set_motion_scheme(self.scheme.get());
-        if let DomEventKind::Wheel { delta_x, delta_y } = event.kind {
+        if let DomEventKind::Wheel { .. } = event.kind {
             // Nested chaining (inner first, then outer, then stretch).
             return chain_wheel(|| {
-                let child = self
-                    .content
-                    .first_mut()
-                    .map_or(EventResponse::Ignored, |content| {
-                        content.dispatch_event_to_target(target, event, rect)
-                    });
+                let content = &mut self.content;
+                let child = WheelClaim::offer_children(self.id, target, || {
+                    content
+                        .first_mut()
+                        .map_or(EventResponse::Ignored, |content| {
+                            content.dispatch_event_to_target(target, event, rect)
+                        })
+                });
                 if child != EventResponse::Ignored {
                     return child;
                 }
-                if self.bounds.contains_point(event.client_x, event.client_y)
-                    && self
-                        .scroll
-                        .handle_wheel(delta_x, delta_y, event.modifiers.shift)
+                // Only when the hit-test target is this list or inside it.
+                if WheelClaim::new(self.id, &self.content, target, self.bounds, event)
+                    .is_some_and(|claim| self.scroll.take_wheel(claim))
                 {
                     self.after_scroll();
                     return EventResponse::Consumed;
@@ -1513,14 +1514,18 @@ impl Widget for VirtualList {
             velocity_y,
         } = event.kind
         {
-            let child = self
-                .content
-                .first_mut()
-                .map_or(EventResponse::Ignored, |content| {
-                    content.dispatch_event_to_target(target, event, rect)
-                });
+            let content = &mut self.content;
+            let child = WheelClaim::offer_children(self.id, target, || {
+                content
+                    .first_mut()
+                    .map_or(EventResponse::Ignored, |content| {
+                        content.dispatch_event_to_target(target, event, rect)
+                    })
+            });
+            let (vx, vy) =
+                WheelClaim::end_velocity(self.id, &self.content, target, (velocity_x, velocity_y));
             let snaps = item_snaps!(self);
-            if self.scroll.end_gesture(velocity_x, velocity_y, &snaps) {
+            if self.scroll.end_gesture(vx, vy, &snaps) {
                 self.after_scroll();
             }
             // A broadcast: the end must reach every scroll view.

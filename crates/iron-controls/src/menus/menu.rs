@@ -46,6 +46,9 @@ pub struct Md3MenuItem {
     pub id: String,
     /// Displayed label.
     pub label: String,
+    /// Second line under the label, in a smaller style
+    /// ([`with_supporting_text`](Self::with_supporting_text)).
+    pub supporting_text: Option<String>,
     /// Shortcut displayed next to the label, if any.
     pub shortcut: Option<String>,
     /// Marks a destructive action (error highlight).
@@ -86,6 +89,7 @@ impl Md3MenuItem {
         Self {
             id: id.into(),
             label: label.into(),
+            supporting_text: None,
             shortcut: None,
             is_destructive: false,
             is_disabled: false,
@@ -96,6 +100,22 @@ impl Md3MenuItem {
             leading_icon: None,
             trailing_icon: None,
         }
+    }
+
+    /// A second line under the label that says more about the action
+    /// (`body-small`, `on_surface_variant`): the row grows to hold it, and
+    /// screen readers get it as the item's description. One line, clipped
+    /// at the label's width.
+    /// ```
+    /// use iron_controls::menus::menu::Md3MenuItem;
+    ///
+    /// let item = Md3MenuItem::new("export", "Export")
+    ///     .with_supporting_text("Saves a copy as PDF");
+    /// assert_eq!(item.supporting_text.as_deref(), Some("Saves a copy as PDF"));
+    /// ```
+    pub fn with_supporting_text(mut self, text: impl Into<String>) -> Self {
+        self.supporting_text = Some(text.into());
+        self
     }
 
     /// Leading icon (Material Symbol name, 24dp, `on_surface_variant`).
@@ -264,6 +284,7 @@ impl Md3ContextMenu {
         self.items.len().hash(&mut hasher);
         for item in &self.items {
             item.label.hash(&mut hasher);
+            item.supporting_text.hash(&mut hasher);
             item.shortcut.hash(&mut hasher);
             (item.kind as u8).hash(&mut hasher);
             item.leading_icon.hash(&mut hasher);
@@ -297,7 +318,7 @@ impl Md3ContextMenu {
                 continue;
             }
             let wrapped = mm.wrapped(item, row, lead);
-            heights.push(mm.wrapped_height(wrapped.len()));
+            heights.push(mm.wrapped_height(item, wrapped.len()));
             lines.push(wrapped);
         }
         let rows = Rc::new(MeasuredRows {
@@ -1460,6 +1481,25 @@ impl Md3Tooltip {
             .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
     }
 
+    /// A copy shown for the control at `anchor`: centered under it, 4 dp
+    /// below, or above when there is no room below, kept inside `clip` and
+    /// no wider than it. The placement of the buttons' tooltips
+    /// (`Md3IconButton`, `Md3Button`).
+    pub fn placed_for(&self, anchor: LayoutRect, clip: LayoutRect) -> Self {
+        let mut tip = self.clone().with_max_width(clip.width);
+        let b = tip.bounds();
+        let x = (anchor.x + (anchor.width - b.width) * 0.5)
+            .clamp(clip.x, (clip.x + clip.width - b.width).max(clip.x));
+        let below = anchor.y + anchor.height + 4.0;
+        let y = if below + b.height <= clip.y + clip.height {
+            below
+        } else {
+            (anchor.y - 4.0 - b.height).max(clip.y)
+        };
+        tip.show_at(x, y);
+        tip
+    }
+
     /// Hides the tooltip.
     pub fn hide(&mut self) {
         self.is_visible = false;
@@ -1614,6 +1654,82 @@ mod measure_tests {
     use super::*;
     use iron_engine_core::core::metrics::{UiDensity, UiMetrics};
     use iron_engine_core::text::layout::TextLayout;
+
+    /// An item with supporting text: a taller row, the second line under
+    /// the label in body-small, and the text as the item's description.
+    /// The other rows stay as they were.
+    #[test]
+    fn supporting_text_adds_a_second_line_under_the_label() -> Result<(), String> {
+        let roboto: &[u8] = include_bytes!("../../../md3-fonts/assets/roboto/Roboto-Variable.ttf");
+        TextLayout::set_primary_font(std::sync::Arc::from(roboto), 0)
+            .map_err(|e| format!("{e:?}"))?;
+        let mut menu = Md3ContextMenu::new(vec![
+            Md3MenuItem::new("copy", "Copy"),
+            Md3MenuItem::new("export", "Export")
+                .with_supporting_text("Saves a copy as PDF")
+                .with_shortcut("Ctrl+E"),
+        ]);
+        let plain = Md3ContextMenu::new(vec![Md3MenuItem::new("copy", "Copy")]);
+        let viewport = LayoutRect::new(0.0, 0.0, 1280.0, 900.0);
+        let at = LayoutRect::new(10.0, 10.0, 0.0, 0.0);
+        menu.place_in(at, viewport);
+        menu.show(menu.x(), menu.y());
+        let mut alone = plain.clone();
+        alone.place_in(at, viewport);
+        alone.show(alone.x(), alone.y());
+        let (copy, export) = (menu.item_rect(0), menu.item_rect(1));
+        assert_eq!(
+            copy.height,
+            alone.item_rect(0).height,
+            "a plain row is unchanged"
+        );
+        assert!(export.height > copy.height, "{export:?} vs {copy:?}");
+        // Wide enough for the supporting line: the label does not wrap.
+        assert!(menu.width() >= alone.width());
+
+        let theme = ThemeManager::default();
+        let mut text = Vec::new();
+        menu.render_text(menu.bounds(), viewport, &theme, &mut text);
+        let find = |t: &str| {
+            text.iter().find(|c| c.text.as_str() == t).ok_or(format!(
+                "{t:?} not drawn in {:?}",
+                text.iter().map(|c| c.text.as_str()).collect::<Vec<_>>()
+            ))
+        };
+        let (label, support) = (find("Export")?, find("Saves a copy as PDF")?);
+        assert!(support.baseline_y > label.baseline_y, "under the label");
+        assert!(
+            support.size_pt < label.size_pt || support.size_pt <= 12,
+            "smaller type"
+        );
+        assert_eq!(support.x, label.x, "aligned with the label");
+        for c in [label, support] {
+            assert!(
+                c.baseline_y > export.y && c.baseline_y < export.y + export.height,
+                "inside the row: {} at {}",
+                c.text,
+                c.baseline_y
+            );
+        }
+
+        let nodes = menu.virtual_accessibility_nodes(menu.bounds());
+        let node = nodes
+            .iter()
+            .find(|n| n.label.as_deref() == Some("Export"))
+            .ok_or("export node")?;
+        assert_eq!(node.description.as_deref(), Some("Saves a copy as PDF"));
+        let copy_node = nodes
+            .iter()
+            .find(|n| n.label.as_deref() == Some("Copy"))
+            .ok_or("copy node")?;
+        assert_eq!(copy_node.description, None);
+
+        // The cascading menus (menu bar, tiered) size their rows the same way.
+        let mm = super::super::menu_cascade::MenuMetrics::new(UiMetrics::default());
+        let item = Md3MenuItem::new("export", "Export").with_supporting_text("Saves a copy");
+        assert!(mm.row(&item) > mm.row(&Md3MenuItem::new("copy", "Copy")));
+        Ok(())
+    }
 
     /// What a menu draws and where its rows are, for comparing two menus.
     fn drawn(menu: &Md3ContextMenu) -> String {

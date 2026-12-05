@@ -366,7 +366,12 @@ fn lifecycle(host: &mut dyn McpHost, args: &Json) -> Result<String, String> {
         Some("background") => LifecycleEvent::BackgroundAndBack,
         Some("memory_warning") => LifecycleEvent::MemoryWarning,
         Some("gpu_exhausted") => LifecycleEvent::GpuExhausted,
-        _ => return Err("action must be background, memory_warning or gpu_exhausted".to_owned()),
+        Some("close") => LifecycleEvent::CloseRequested,
+        _ => {
+            return Err(
+                "action must be background, memory_warning, gpu_exhausted or close".to_owned(),
+            )
+        }
     };
     let done = host.lifecycle(event)?;
     host.request_frame();

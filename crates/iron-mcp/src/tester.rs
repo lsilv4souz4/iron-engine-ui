@@ -1029,6 +1029,13 @@ impl McpServer {
 
     /// A click as a hand makes it: press, hold the button down for some
     /// frames (the app may draw, animate or rebuild meanwhile), release.
+    ///
+    /// It always releases, the way the real host does: a widget that reacts
+    /// only to the full `Click` (an image with a tap handler) takes nothing
+    /// on the press, yet the interaction manager records it as the press
+    /// target and sends it the `Click` on release. The answer is an error
+    /// only when neither the press nor the release was taken, and even then
+    /// the button is up again.
     fn held_click(
         &mut self,
         host: &mut dyn McpHost,
@@ -1046,11 +1053,7 @@ impl McpServer {
         match pending.held {
             None => {
                 host.inject_pointer_button(PointerInput::Move, button, x, y);
-                if !host.inject_pointer_button(PointerInput::Press, button, x, y) {
-                    return Some(Err(format!(
-                        "pointer: nothing took the {button:?} button at {x},{y}"
-                    )));
-                }
+                pending.press_took = host.inject_pointer_button(PointerInput::Press, button, x, y);
                 pending.held = Some(0);
                 None
             }
@@ -1059,11 +1062,18 @@ impl McpServer {
                 None
             }
             Some(frames) => {
-                host.inject_pointer_button(PointerInput::Release, button, x, y);
-                Some(Ok(format!(
-                    "pointer click {button:?} at {x},{y}, held {} frame(s)",
-                    frames + 1
-                )))
+                let released = host.inject_pointer_button(PointerInput::Release, button, x, y);
+                pending.held = None;
+                Some(if pending.press_took || released {
+                    Ok(format!(
+                        "pointer click {button:?} at {x},{y}, held {} frame(s)",
+                        frames + 1
+                    ))
+                } else {
+                    Err(format!(
+                        "pointer: nothing took the {button:?} button at {x},{y}"
+                    ))
+                })
             }
         }
     }

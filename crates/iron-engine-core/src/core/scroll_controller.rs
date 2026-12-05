@@ -603,6 +603,94 @@ pub mod chain {
 
 pub use chain::chain_wheel;
 
+thread_local! {
+    /// Inside [`WheelClaim::offer_children`] of the hit-test target.
+    static BELOW_TARGET: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The hit-test rule every scroll area follows for the wheel and the end
+/// of a scroll gesture.
+///
+/// The host delivers a wheel turn to the widget under the pointer (the
+/// hit-test target), and the event walks the whole tree on its way there.
+/// A scroll area may move with it only when the pointer is inside its
+/// bounds and the target is the area itself, one of its descendants, or a
+/// scroll area around it (the pointer is over a gap of a scrolling
+/// `FlexContainer`, which has no hit box of its own). A scroll view in
+/// another branch (a conversation behind an open side sheet) never takes a
+/// wheel aimed at the layer on top, whatever the tree order: the wheel goes
+/// where a click would go. Chaining to the scroll areas around the target
+/// is unchanged, since they own it too.
+///
+/// [`ScrollController::take_wheel`] only accepts a claim, so a scroll area
+/// cannot skip the rule; [`ScrollController::handle_wheel`] stays for
+/// leaves that are themselves the target and for direct use.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WheelClaim {
+    delta_x: f32,
+    delta_y: f32,
+    shift: bool,
+}
+
+impl WheelClaim {
+    /// The claim of the scroll area `area` (with `children`, its owned
+    /// children, and `bounds`, its viewport in window dp) on `event`: `None`
+    /// unless `event` is a wheel turn, the pointer is inside `bounds` and
+    /// `target` is `area` or a descendant.
+    pub fn new(
+        area: WidgetId,
+        children: &[Box<dyn crate::core::widget::Widget>],
+        target: WidgetId,
+        bounds: LayoutRect,
+        event: &crate::js::events::DomEvent,
+    ) -> Option<Self> {
+        let crate::js::events::DomEventKind::Wheel { delta_x, delta_y } = event.kind else {
+            return None;
+        };
+        (bounds.contains_point(event.client_x, event.client_y)
+            && (BELOW_TARGET.with(Cell::get)
+                || crate::core::widget::subtree_owns(area, children, target)))
+        .then_some(Self {
+            delta_x,
+            delta_y,
+            shift: event.modifiers.shift,
+        })
+    }
+
+    /// Runs `children` (the scroll area `area` offering a wheel to its
+    /// children) and marks them as below the target when `area` is the
+    /// target: the pointer is then over a part of `area` no widget took, and
+    /// a scrolling container there may claim the wheel.
+    pub fn offer_children<R>(area: WidgetId, target: WidgetId, children: impl FnOnce() -> R) -> R {
+        if area != target {
+            return children();
+        }
+        let before = BELOW_TARGET.with(|b| b.replace(true));
+        let out = children();
+        BELOW_TARGET.with(|b| b.set(before));
+        out
+    }
+
+    /// The release speed the scroll area `area` may fling with at the end
+    /// of a scroll gesture targeted at `target`: the gesture's own speed
+    /// when the area owns the target, zero otherwise. Every area still
+    /// releases its hold (the end is a broadcast), but only one that owns
+    /// the target can fling.
+    pub fn end_velocity(
+        area: WidgetId,
+        children: &[Box<dyn crate::core::widget::Widget>],
+        target: WidgetId,
+        velocity: (f32, f32),
+    ) -> (f32, f32) {
+        if BELOW_TARGET.with(Cell::get) || crate::core::widget::subtree_owns(area, children, target)
+        {
+            velocity
+        } else {
+            (0.0, 0.0)
+        }
+    }
+}
+
 impl ScrollController {
     /// Vertical scroll.
     pub fn new() -> Self {
@@ -1259,6 +1347,17 @@ impl ScrollController {
     /// until [`end_gesture`](Self::end_gesture). Otherwise it is released
     /// [`WHEEL_IDLE_SECONDS`] after the last event.
     pub fn handle_wheel(&mut self, delta_x: f32, delta_y: f32, shift: bool) -> bool {
+        self.wheel_by(delta_x, delta_y, shift)
+    }
+
+    /// [`handle_wheel`](Self::handle_wheel) for a scroll area that passed
+    /// the hit-test rule ([`WheelClaim`]): the one way a widget with
+    /// children scrolls with the wheel.
+    pub fn take_wheel(&mut self, claim: WheelClaim) -> bool {
+        self.wheel_by(claim.delta_x, claim.delta_y, claim.shift)
+    }
+
+    fn wheel_by(&mut self, delta_x: f32, delta_y: f32, shift: bool) -> bool {
         let dx = if delta_x.is_finite() { delta_x } else { 0.0 };
         let dy = if delta_y.is_finite() { delta_y } else { 0.0 };
         let sideways = self.horizontal && (shift || self.vertical_disabled);

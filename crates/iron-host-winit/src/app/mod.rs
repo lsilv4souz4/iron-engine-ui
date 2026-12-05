@@ -84,7 +84,7 @@ use input::*;
 use scene::*;
 
 pub use automation::{InputRecorder, UserInput, UserTouch};
-pub use conductor::{host_job, post_cursor_move, TimerArm};
+pub use conductor::{host_job, post_cursor_move, MainCloseOutcome, TimerArm};
 pub use failure_screen::GpuFailureObserver;
 pub use frame_capture::{FrameImage, PresentedFrameReader};
 pub use secondary::SpawnWindowError;

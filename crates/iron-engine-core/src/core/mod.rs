@@ -62,7 +62,7 @@ pub use interaction::{InteractionManager, PointerCapture, PointerState, WidgetHi
 pub use keyboard::{KeyChord, KeyCode, RovingFocus, TypeAhead};
 pub use metrics::{TypeRole, TypeStyle, UiDensity, UiMetrics};
 pub use prop::{Bind, Prop, Watch};
-pub use scroll_controller::{ScrollAxis, ScrollController, ScrollState};
+pub use scroll_controller::{ScrollAxis, ScrollController, ScrollState, WheelClaim};
 pub use selector::{Selector, SelectorError};
 pub use theme::ThemeManager;
 pub use widget::{

@@ -3,7 +3,7 @@
 use super::*;
 use crate::core::scroll_controller::{
     chain_wheel, paint_scrollbars, NoSnap, ScrollController, ScrollWake, ScrollbarInteraction,
-    ScrollbarStyle,
+    ScrollbarStyle, WheelClaim,
 };
 use crate::js::events::DomEventKind;
 use crate::layout::Overflow;
@@ -246,12 +246,7 @@ impl FlexContainer {
     }
 
     fn owns(&self, target: WidgetId) -> bool {
-        fn walk(children: &[Box<dyn Widget>], target: WidgetId) -> bool {
-            children
-                .iter()
-                .any(|c| c.id() == target || walk(c.children(), target))
-        }
-        target == self.id || walk(&self.children, target)
+        super::subtree_owns(self.id, &self.children, target)
     }
 
     /// Scrollbar pointer interaction (thumb drag, track click), like the
@@ -304,20 +299,29 @@ impl FlexContainer {
         event: &DomEvent,
         rect: LayoutRect,
     ) -> EventResponse {
-        let DomEventKind::Wheel { delta_x, delta_y } = event.kind else {
+        if !matches!(event.kind, DomEventKind::Wheel { .. }) {
+            return EventResponse::Ignored;
+        }
+        let id = self.id;
+        let children = &mut self.children;
+        let res = WheelClaim::offer_children(id, target, || {
+            for child in children.iter_mut() {
+                let res = child.dispatch_event_to_target(target, event, rect);
+                if res != EventResponse::Ignored {
+                    return res;
+                }
+            }
+            EventResponse::Ignored
+        });
+        if res != EventResponse::Ignored {
+            return res;
+        }
+        let Some(s) = self.scroller.as_mut() else {
             return EventResponse::Ignored;
         };
-        for child in &mut self.children {
-            let res = child.dispatch_event_to_target(target, event, rect);
-            if res != EventResponse::Ignored {
-                return res;
-            }
-        }
-        let scrolled = self.scroller.as_mut().is_some_and(|s| {
-            s.bounds.contains_point(event.client_x, event.client_y)
-                && s.scroll
-                    .handle_wheel(delta_x, delta_y, event.modifiers.shift)
-        });
+        // Only when the hit-test target is this container or inside it.
+        let scrolled = WheelClaim::new(self.id, &self.children, target, s.bounds, event)
+            .is_some_and(|claim| s.scroll.take_wheel(claim));
         if scrolled {
             self.after_scroll();
             return EventResponse::Consumed;
@@ -429,10 +433,10 @@ impl Widget for FlexContainer {
     }
 
     fn is_hit_testable(&self) -> bool {
-        // Scrolling needs no hit box of its own: a wheel with no target under
-        // it reaches the root, whose `wheel_pass` offers it to every container
-        // on the way down, and each one scrolls only when the pointer is
-        // inside its bounds. Empty areas stay transparent, as before.
+        // Scrolling needs no hit box of its own (pointer moves over its gaps
+        // stay as cheap as the hit test): a wheel over a gap targets the
+        // scroll area around it, whose children get the wheel as "below the
+        // target" (`WheelClaim::offer_children`), so this one can claim it.
         self.cursor.is_some()
     }
 
@@ -517,17 +521,26 @@ impl Widget for FlexContainer {
                     velocity_x,
                     velocity_y,
                 } => {
-                    let mut child = EventResponse::Ignored;
-                    for c in &mut self.children {
-                        child = c.dispatch_event_to_target(target, event, rect);
-                        if child != EventResponse::Ignored {
-                            break;
+                    let children = &mut self.children;
+                    let child = WheelClaim::offer_children(self.id, target, || {
+                        for c in children.iter_mut() {
+                            let child = c.dispatch_event_to_target(target, event, rect);
+                            if child != EventResponse::Ignored {
+                                return child;
+                            }
                         }
-                    }
+                        EventResponse::Ignored
+                    });
+                    let (vx, vy) = WheelClaim::end_velocity(
+                        self.id,
+                        &self.children,
+                        target,
+                        (velocity_x, velocity_y),
+                    );
                     let mine = self
                         .scroller
                         .as_mut()
-                        .is_some_and(|s| s.scroll.end_gesture(velocity_x, velocity_y, &NoSnap));
+                        .is_some_and(|s| s.scroll.end_gesture(vx, vy, &NoSnap));
                     if mine {
                         self.after_scroll();
                     }

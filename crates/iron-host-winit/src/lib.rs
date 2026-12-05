@@ -82,8 +82,8 @@ mod native_queries;
 
 pub use app::{
     post_cursor_move, FlatDamageTally, FrameImage, GpuCacheStorage, IncomingUrlStats,
-    InputRecorder, KeyValueStateStore, PresentedFrameReader, UserInput, UserTouch, WinitApp,
-    SAVED_STATE_KEY,
+    InputRecorder, KeyValueStateStore, MainCloseOutcome, PresentedFrameReader, UserInput,
+    UserTouch, WinitApp, SAVED_STATE_KEY,
 };
 // The inspector lives in the core, so the MCP needs no winit.
 #[cfg(feature = "inspector")]

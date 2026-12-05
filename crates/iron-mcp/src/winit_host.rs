@@ -322,6 +322,19 @@ impl McpHost for WinitApp {
                     Err("no GPU generation is running".to_owned())
                 }
             }
+            LifecycleEvent::CloseRequested => Ok(match self.request_close() {
+                iron_host_winit::MainCloseOutcome::Closing => {
+                    "close requested: nothing kept the window; the app exits".to_owned()
+                }
+                iron_host_winit::MainCloseOutcome::Vetoed => {
+                    "close requested: the close handler answered Cancel; the window stays"
+                        .to_owned()
+                }
+                iron_host_winit::MainCloseOutcome::PanelsKeptOpen => {
+                    "close requested: a detached panel cannot close yet; the window stays"
+                        .to_owned()
+                }
+            }),
         }
     }
     fn platform_accessibility(&mut self) -> Option<String> {

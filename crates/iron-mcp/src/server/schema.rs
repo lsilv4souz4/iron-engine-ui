@@ -443,7 +443,10 @@ pub(super) fn tool_schema(name: &str) -> Json {
         "lifecycle" => {
             props.push((
                 "action",
-                prop("string", "background, memory_warning or gpu_exhausted"),
+                prop(
+                    "string",
+                    "background, memory_warning, gpu_exhausted or close",
+                ),
             ));
             required.push("action");
         }

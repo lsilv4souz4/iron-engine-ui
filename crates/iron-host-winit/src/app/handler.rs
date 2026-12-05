@@ -683,23 +683,9 @@ impl ApplicationHandler for WinitApp {
         // 2. Handle events of the main native window
         match event {
             WindowEvent::CloseRequested => {
-                if self.close_vetoed() {
-                    // The handler may have opened a confirmation dialog.
-                    if let Some(window) = &self.window {
-                        request_redraw(window.as_ref(), &self.diagnostics);
-                    }
-                    return;
+                if self.request_close() == super::MainCloseOutcome::Closing {
+                    event_loop.exit();
                 }
-                if !self.approve_native_shutdown() {
-                    if let Some(window) = &self.window {
-                        request_redraw(window.as_ref(), &self.diagnostics);
-                    }
-                    return;
-                }
-                self.telemetry_finish("window_closed");
-                // The final save, before the process can end.
-                self.save_state_now();
-                event_loop.exit();
             }
             WindowEvent::Resized(_) => {
                 // Maximize and restore arrive as resizes.

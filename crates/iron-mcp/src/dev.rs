@@ -573,6 +573,7 @@ impl McpServer {
             pending.since = None;
             pending.started = false;
             pending.held = None;
+            pending.press_took = false;
         }
         // The next frame on the display's clock. An immediate redraw
         // here, asked after every frame a request waited, spun the loop

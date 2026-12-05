@@ -828,3 +828,132 @@ fn items_are_collected_again_only_after_a_real_layout() -> Result<(), String> {
     );
     Ok(())
 }
+
+/// A full-size layer over the 300x200 window, or (with `left`) one that
+/// starts `left` dp from the left edge, as a side sheet does.
+fn layer(view: &mut Md3ScrollView, left: f32) {
+    use iron_engine_core::css::flexbox::LayoutPosition;
+    view.style.position = LayoutPosition::Absolute;
+    view.style.width = CssValue::Auto;
+    view.style.height = CssValue::Auto;
+    view.style.inset_top = CssValue::Dp(0.0);
+    view.style.inset_right = CssValue::Dp(0.0);
+    view.style.inset_bottom = CssValue::Dp(0.0);
+    view.style.inset_left = CssValue::Dp(left);
+}
+
+/// Wheel `dy` at `(x, y)` the way the host sends it: the hit test picks
+/// the target, the root dispatches.
+fn wheel_at(root: &mut Box<dyn Widget>, frame: &Frame, x: f32, y: f32, dy: f32) -> EventResponse {
+    use iron_engine_core::core::coords::LogicalPoint;
+    use iron_engine_core::core::interaction::InteractionManager;
+    let target = InteractionManager::hit_test(&frame.hits, LogicalPoint::new(x, y))
+        .map_or_else(|| root.id(), |hit| hit.id);
+    let event = DomEvent::with_coords(
+        DomEventKind::Wheel {
+            delta_x: 0.0,
+            delta_y: dy,
+        },
+        x,
+        y,
+    );
+    let rect = frame.boxes.get(&target).copied().unwrap_or_default();
+    root.dispatch_event_to_target(target, &event, rect)
+}
+
+fn offset_of(root: &dyn Widget, id: WidgetId) -> Option<f32> {
+    iron_engine_core::core::widget::find_widget(root, id)
+        .and_then(|w| w.as_any().downcast_ref::<Md3ScrollView>())
+        .map(|v| v.scroll.offset_y())
+}
+
+#[test]
+fn the_wheel_scrolls_the_layer_on_top_not_the_first_view_in_tree_order() -> Result<(), String> {
+    // A conversation filling the window and a side sheet floating over its
+    // right half; both overflow. The conversation comes first in the tree.
+    let mut below = sv(rows(20, 50.0));
+    layer(&mut below, 0.0);
+    let below_id = below.id();
+    let mut above = sv(rows(20, 50.0));
+    layer(&mut above, 150.0);
+    let above_id = above.id();
+    let mut stack = FlexContainer::col().with_child(below).with_child(above);
+    stack.style.width = CssValue::Dp(300.0);
+    stack.style.height = CssValue::Dp(200.0);
+    let mut root: Box<dyn Widget> = Box::new(stack);
+    let mut engine = LayoutEngine::new();
+    let frame = draw(&mut root, &mut engine);
+    let sheet = frame.boxes.get(&above_id).copied().ok_or("sheet box")?;
+    assert_eq!((sheet.x, sheet.width), (150.0, 150.0), "the sheet's layout");
+
+    // Inside both: only the sheet scrolls.
+    let res = wheel_at(&mut root, &frame, 200.0, 50.0, -40.0);
+    assert_eq!(res, EventResponse::Consumed);
+    assert_eq!(offset_of(root.as_ref(), above_id), Some(40.0), "the sheet");
+    assert_eq!(
+        offset_of(root.as_ref(), below_id),
+        Some(0.0),
+        "not the one below"
+    );
+
+    // At the sheet's end the wheel does not leak into the layer below.
+    wheel_at(&mut root, &frame, 200.0, 50.0, -5000.0);
+    wheel_at(&mut root, &frame, 200.0, 50.0, -40.0);
+    assert_eq!(offset_of(root.as_ref(), below_id), Some(0.0));
+
+    // Outside the sheet the conversation still scrolls.
+    let frame = draw(&mut root, &mut engine);
+    wheel_at(&mut root, &frame, 50.0, 50.0, -40.0);
+    assert_eq!(offset_of(root.as_ref(), below_id), Some(40.0));
+    Ok(())
+}
+
+#[test]
+fn a_scrolling_container_takes_the_wheel_over_its_gaps_inside_a_scroll_view() -> Result<(), String>
+{
+    // A plain overflow container (no hit box of its own) inside a scroll
+    // view: over its gaps the hit test lands on the outer view, and the
+    // inner container still scrolls first, as nested views do.
+    let mut inner = FlexContainer::col();
+    for _ in 0..20 {
+        let mut b = block(50.0);
+        b.style.width = CssValue::Dp(40.0);
+        inner = inner.with_child(b);
+    }
+    inner.style.overflow = iron_engine_core::layout::Overflow::Auto;
+    inner.style.width = CssValue::Dp(300.0);
+    inner.style.height = CssValue::Dp(150.0);
+    inner.style.flex_shrink = 0.0;
+    let inner_id = inner.id();
+    let mut page = FlexContainer::col().with_child(inner);
+    for _ in 0..10 {
+        page = page.with_child(block(50.0));
+    }
+    let mut root: Box<dyn Widget> = Box::new(sv(page));
+    let outer_id = root.id();
+    let mut engine = LayoutEngine::new();
+    draw(&mut root, &mut engine);
+    // The second frame sees the overflow measured by the first.
+    let frame = draw(&mut root, &mut engine);
+    // x = 250: right of the 40 dp blocks, a gap of the inner container.
+    use iron_engine_core::core::coords::LogicalPoint;
+    use iron_engine_core::core::interaction::InteractionManager;
+    let hit = InteractionManager::hit_test(&frame.hits, LogicalPoint::new(250.0, 50.0));
+    assert_eq!(
+        hit.map(|h| h.id),
+        Some(outer_id),
+        "the gap is the outer view's"
+    );
+    let res = wheel_at(&mut root, &frame, 250.0, 50.0, -40.0);
+    assert_eq!(res, EventResponse::Consumed);
+    let container = iron_engine_core::core::widget::find_widget(root.as_ref(), inner_id)
+        .and_then(|w| w.as_any().downcast_ref::<FlexContainer>())
+        .ok_or("container")?;
+    assert_eq!(
+        container.scroll_offset().1,
+        40.0,
+        "the inner container first"
+    );
+    assert_eq!(view(root.as_ref()).map(|v| v.scroll.offset_y()), Some(0.0));
+    Ok(())
+}

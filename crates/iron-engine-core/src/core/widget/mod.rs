@@ -31,8 +31,8 @@ use tree::any_semantic_child;
 pub use tree::{
     begin_layout_run, dispatch_event_to_tree, find_mounted_widget, find_widget,
     floating_overlay_painted, layout_run, layout_widget_tree, layout_widget_tree_in, paint_culling,
-    render_widget_tree, set_paint_culling, take_widget, take_widget_if, tick_child, walk_semantic,
-    RenderOutput,
+    render_widget_tree, set_paint_culling, subtree_owns, take_widget, take_widget_if, tick_child,
+    walk_semantic, RenderOutput,
 };
 pub(crate) use tree::{render_widget_recursive, transform_geometry};
 

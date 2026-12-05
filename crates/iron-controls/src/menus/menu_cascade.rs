@@ -106,6 +106,8 @@ pub(crate) struct MenuMetrics {
     /// Vertical padding of a multi-line item.
     pub line_pad: f32,
     pub label: TypeStyle,
+    /// Style of an item's supporting text (M3: body-small).
+    pub supporting: TypeStyle,
 }
 
 impl MenuMetrics {
@@ -125,14 +127,26 @@ impl MenuMetrics {
             corner: i.container_corner,
             line_pad: m.padding(8.0),
             label: m.type_style(TypeRole::LabelLarge),
+            supporting: m.type_style(TypeRole::BodySmall),
         }
     }
 
     pub(crate) fn row(&self, item: &Md3MenuItem) -> f32 {
         if item.is_separator() {
             self.separator
+        } else if item.supporting_text.is_some() {
+            self.wrapped_height(item, 1)
         } else {
             self.item
+        }
+    }
+
+    /// Height of the supporting line of an item (0 without one).
+    pub(crate) fn supporting_height(&self, item: &Md3MenuItem) -> f32 {
+        if item.supporting_text.is_some() {
+            self.supporting.line_height
+        } else {
+            0.0
         }
     }
 
@@ -194,7 +208,10 @@ impl MenuMetrics {
 
     /// Natural width of an item (without line wrapping).
     pub(crate) fn natural_item_width(&self, item: &Md3MenuItem, lead: f32) -> f32 {
-        let label = styled_text_width(&parse_mnemonic(&item.label).text, &self.label);
+        let mut label = styled_text_width(&parse_mnemonic(&item.label).text, &self.label);
+        if let Some(text) = &item.supporting_text {
+            label = label.max(styled_text_width(text, &self.supporting));
+        }
         let trailing = self.trailing(item);
         let gap = if trailing > 0.0 {
             self.trailing_gap
@@ -214,11 +231,15 @@ impl MenuMetrics {
         )
     }
 
-    /// Height of an item whose label wrapped into `lines` lines (at least
-    /// `item`; `Md3ContextMenu` measures its rows once with it).
-    pub(crate) fn wrapped_height(&self, lines: usize) -> f32 {
-        self.item
-            .max(lines.max(1) as f32 * self.label.line_height + 2.0 * self.line_pad)
+    /// Height of an item whose label wrapped into `lines` lines, with its
+    /// supporting line if any (at least `item`; `Md3ContextMenu` measures its
+    /// rows once with it).
+    pub(crate) fn wrapped_height(&self, item: &Md3MenuItem, lines: usize) -> f32 {
+        self.item.max(
+            lines.max(1) as f32 * self.label.line_height
+                + self.supporting_height(item)
+                + 2.0 * self.line_pad,
+        )
     }
 }
 

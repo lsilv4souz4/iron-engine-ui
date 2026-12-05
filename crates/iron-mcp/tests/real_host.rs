@@ -288,3 +288,112 @@ fn inspect_idle_names_the_owners_of_rest_frames() {
         "{woke}"
     );
 }
+
+/// A leaf that takes only the full `Click` (an image with a tap handler):
+/// the press and the release pass through it. It logs what reaches it.
+#[derive(Debug)]
+struct ClickOnly {
+    id: iron_engine_core::core::widget::WidgetId,
+    seen: std::rc::Rc<std::cell::RefCell<Vec<&'static str>>>,
+}
+
+impl iron_engine_core::core::widget::Widget for ClickOnly {
+    fn id(&self) -> iron_engine_core::core::widget::WidgetId {
+        self.id
+    }
+    fn layout(
+        &mut self,
+        engine: &mut iron_engine_core::layout::LayoutEngine,
+        ctx: &iron_engine_core::css::values::CssContext,
+    ) -> iron_engine_core::layout::NodeId {
+        use iron_engine_core::css::values::CssValue;
+        let style = iron_engine_core::css::flexbox::FlexDivStyle::col()
+            .with_width(CssValue::Dp(200.0))
+            .with_height(CssValue::Dp(100.0));
+        engine
+            .create_flex_node(&style, ctx)
+            .unwrap_or_else(|_| engine.fallback_leaf_node())
+    }
+    fn render(
+        &self,
+        _: iron_engine_core::layout::LayoutRect,
+        _: iron_engine_core::layout::LayoutRect,
+        _: &iron_engine_core::core::theme::ThemeManager,
+        _: &mut Vec<iron_engine_core::scene::instance::GpuPrimitiveInstance>,
+    ) {
+    }
+    fn handle_event(
+        &mut self,
+        event: &iron_engine_core::js::events::DomEvent,
+        _: iron_engine_core::layout::LayoutRect,
+    ) -> iron_engine_core::core::widget::EventResponse {
+        use iron_engine_core::core::widget::EventResponse;
+        use iron_engine_core::js::events::DomEventKind;
+        match event.kind {
+            DomEventKind::PointerDown { .. } => self.seen.borrow_mut().push("down"),
+            DomEventKind::PointerUp { .. } => self.seen.borrow_mut().push("up"),
+            DomEventKind::Click => {
+                self.seen.borrow_mut().push("click");
+                return EventResponse::Consumed;
+            }
+            _ => {}
+        }
+        EventResponse::Ignored
+    }
+}
+
+/// A realistic click (`pointer` at a point, which `click` with
+/// `realistic` also runs) on a widget that takes only `Click` goes the real
+/// host's way: press (nobody takes it), release, `Click` on the pressed
+/// widget. It used to answer "nothing took the Primary button" after the
+/// press and leave the button down.
+#[test]
+fn a_realistic_click_releases_and_clicks_what_ignores_the_press() {
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let leaf = ClickOnly {
+        id: iron_engine_core::core::widget::WidgetId::from_key("click-only"),
+        seen: seen.clone(),
+    };
+    let mut session = Session::with(|app| app.with_root(leaf));
+    let reply = session
+        .call("pointer", "{\"x\":100,\"y\":50}", 60)
+        .expect("the click answered");
+    assert!(!reply.contains("\"isError\":true"), "{reply}");
+    assert_eq!(*seen.borrow(), ["down", "up", "click"], "{reply}");
+    // The button is up: a second click is a whole click again.
+    seen.borrow_mut().clear();
+    let reply = session
+        .call("pointer", "{\"x\":100,\"y\":50}", 60)
+        .expect("the second click answered");
+    assert!(!reply.contains("\"isError\":true"), "{reply}");
+    assert_eq!(*seen.borrow(), ["down", "up", "click"]);
+}
+
+/// `lifecycle` `close` runs the main window's close path: the app's close
+/// handler decides, as with the title bar's button.
+#[test]
+fn a_close_request_asks_the_close_handler_and_exits_when_nothing_keeps_the_window() {
+    use iron_engine_core::core::conductor::CloseDecision;
+    let asked = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = asked.clone();
+    let mut kept = Session::with(move |app| {
+        app.with_on_close_requested(move |_| {
+            seen.set(seen.get() + 1);
+            CloseDecision::Cancel
+        })
+    });
+    let reply = kept
+        .call("lifecycle", "{\"action\":\"close\"}", 60)
+        .expect("the close answered");
+    assert!(!reply.contains("\"isError\":true"), "{reply}");
+    assert!(reply.contains("answered Cancel"), "{reply}");
+    assert_eq!(asked.get(), 1, "the handler was asked once");
+    assert!(!kept.app.exit_requested(), "a vetoed close does not exit");
+
+    let mut closing = Session::new();
+    let reply = closing
+        .call("lifecycle", "{\"action\":\"close\"}", 60)
+        .expect("the close answered");
+    assert!(reply.contains("the app exits"), "{reply}");
+    assert!(closing.app.exit_requested());
+}

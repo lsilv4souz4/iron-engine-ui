@@ -218,9 +218,32 @@ pub(crate) fn paint_item_text(
     // rows once), or on one line.
     let label_box = mirror(mm.label_box(item, r, lead), r, rtl);
     let label_clip = label_box.intersect(clip);
+    let lh = mm.label.line_height;
+    let label_lines = wrapped.map_or(1, <[String]>::len).max(1) as f32;
+    // The label (and the supporting line under it) centered as a block.
+    let top = r.y + (r.height - label_lines * lh - mm.supporting_height(item)) * 0.5;
+    if let Some(text) = &item.supporting_text {
+        let row = LayoutRect::new(
+            r.x,
+            top + label_lines * lh,
+            r.width,
+            mm.supporting.line_height,
+        );
+        let x = if rtl {
+            label_box.x + label_box.width - styled_text_width(text, &mm.supporting)
+        } else {
+            label_box.x
+        };
+        out.push(styled_label_command(
+            text,
+            x,
+            row,
+            &mm.supporting,
+            icon,
+            label_clip,
+        ));
+    }
     if let Some(lines) = wrapped {
-        let lh = mm.label.line_height;
-        let top = r.y + (r.height - lines.len() as f32 * lh) * 0.5;
         for (n, line) in lines.iter().enumerate() {
             let row = LayoutRect::new(r.x, top + n as f32 * lh, r.width, lh);
             let x = if rtl {
@@ -239,8 +262,14 @@ pub(crate) fn paint_item_text(
         } else {
             label_box.x
         };
+        // Without a supporting line the label is centered in the row, as before.
+        let row = if item.supporting_text.is_some() {
+            LayoutRect::new(r.x, top, r.width, lh)
+        } else {
+            r
+        };
         out.push(styled_label_command(
-            &text, x, r, &mm.label, color, label_clip,
+            &text, x, row, &mm.label, color, label_clip,
         ));
     }
     // Trailing elements, from the end of the row: arrow, icon, shortcut.

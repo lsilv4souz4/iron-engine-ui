@@ -603,6 +603,18 @@ impl WinitApp {
     }
 }
 
+/// What a close request of the main window came to
+/// ([`WinitApp::request_close`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MainCloseOutcome {
+    /// Nothing held it: the app exits at the next idle point.
+    Closing,
+    /// The close handler answered `Cancel` (it may show a confirmation).
+    Vetoed,
+    /// A detached panel cannot close yet; the window stays.
+    PanelsKeptOpen,
+}
+
 /// Main window control.
 impl WinitApp {
     /// Start the main window maximized. Applies to the window created after the call.
@@ -628,6 +640,30 @@ impl WinitApp {
     ) -> Self {
         self.close_handler = Some(Box::new(handler));
         self
+    }
+
+    /// Closes the main window the way its close button (or Alt+F4) does:
+    /// the [`with_on_close_requested`](Self::with_on_close_requested) handler
+    /// decides first, then the detached panels that cannot close yet; when
+    /// both let it go, the telemetry ends, the state is saved and the app
+    /// exits at the next idle point ([`request_exit`](Self::request_exit)).
+    /// The one path of the system's close request and of automation (the
+    /// MCP `lifecycle` tool, action `close`).
+    pub fn request_close(&mut self) -> MainCloseOutcome {
+        if self.close_vetoed() {
+            // The handler may have opened a confirmation dialog.
+            self.redraw_main();
+            return MainCloseOutcome::Vetoed;
+        }
+        if !self.approve_native_shutdown() {
+            self.redraw_main();
+            return MainCloseOutcome::PanelsKeptOpen;
+        }
+        self.telemetry_finish("window_closed");
+        // The final save, before the process can end.
+        self.save_state_now();
+        self.request_exit();
+        MainCloseOutcome::Closing
     }
 
     /// Runs the close handler; `true` when it vetoed the close.

@@ -234,7 +234,7 @@ pub const AUTOMATION_TOOLS: [(&str, bool, &str); 7] = [
     (
         "lifecycle",
         true,
-        "The app's life: action background (goes to the background and comes back, as switching apps) memory_warning (the system asks to free memory) or gpu_exhausted (the GPU fails for good: the error screen drawn without the GPU shows, and its Try again button starts the GPU again).",
+        "The app's life: action background (goes to the background and comes back, as switching apps) memory_warning (the system asks to free memory) gpu_exhausted (the GPU fails for good: the error screen drawn without the GPU shows, and its Try again button starts the GPU again) or close (the user closes the main window: the app's close handler decides; the answer says whether the app exits or the window stays).",
     ),
     (
         "dialog_answer",

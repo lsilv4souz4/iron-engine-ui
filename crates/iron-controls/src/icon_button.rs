@@ -296,18 +296,7 @@ impl Md3IconButton {
         if self.disabled || !(self.flags.hovered || self.flags.focused) {
             return None;
         }
-        let mut tip = self.tooltip.clone()?.with_max_width(clip.width);
-        let b = tip.bounds();
-        let x = (anchor.x + (anchor.width - b.width) * 0.5)
-            .clamp(clip.x, (clip.x + clip.width - b.width).max(clip.x));
-        let below = anchor.y + anchor.height + 4.0;
-        let y = if below + b.height <= clip.y + clip.height {
-            below
-        } else {
-            (anchor.y - 4.0 - b.height).max(clip.y)
-        };
-        tip.show_at(x, y);
-        Some(tip)
+        Some(self.tooltip.as_ref()?.placed_for(anchor, clip))
     }
 
     /// Draws the Material Symbol `name` (for example `"play_arrow"`) when the font of
