@@ -20,17 +20,17 @@ native-accessibility = ["dep:accesskit", "iron-platform-detect/accessibility"]
 inspector = ["iron-engine-core/inspector"]
 
 [dependencies]
-iron-engine-core = { version = "0.1.0", path = "../iron-engine-core", features = ["gpu-pod"] }
-iron-components = { version = "0.1.0", path = "../iron-components", default-features = false, features = ["docking"] }
-iron-gpu-wgpu = { version = "0.1.0", path = "../iron-gpu-wgpu" }
-iron-gpu-cache = { version = "0.1.0", path = "../iron-gpu-cache" }
-iron-video = { version = "0.1.0", path = "../iron-video" }
-iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
-iron-platform = { version = "0.1.0", path = "../iron-platform" }
-iron-platform-detect = { version = "0.1.0", path = "../iron-platform-detect" }
+iron-engine-core = { version = "0.1.1", path = "../iron-engine-core", features = ["gpu-pod"] }
+iron-components = { version = "0.1.1", path = "../iron-components", default-features = false, features = ["docking"] }
+iron-gpu-wgpu = { version = "0.1.1", path = "../iron-gpu-wgpu" }
+iron-gpu-cache = { version = "0.1.1", path = "../iron-gpu-cache" }
+iron-video = { version = "0.1.1", path = "../iron-video" }
+iron-engine-runtime = { version = "0.1.1", path = "../iron-engine-runtime" }
+iron-platform = { version = "0.1.1", path = "../iron-platform" }
+iron-platform-detect = { version = "0.1.1", path = "../iron-platform-detect" }
 
 unicode-segmentation = "1.13.3"
-md3-design = { version = "0.1.0", path = "../md3-design" }
+md3-design = { version = "0.1.1", path = "../md3-design" }
 # winit 0.30.13 as this project builds it (`third_party/winit`, published as
 # iron-engine-winit): Android mouse wheel, hover and system Back, Windows
 # custom title bar and popup windows, web modifiers before the key.
@@ -41,7 +41,7 @@ accesskit = { version = "0.25.1", optional = true }
 
 # Native hosts scan the OS font directories; the browser has none.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-iron-engine-core = { version = "0.1.0", path = "../iron-engine-core", features = ["system-fonts", "gpu-pod"] }
+iron-engine-core = { version = "0.1.1", path = "../iron-engine-core", features = ["system-fonts", "gpu-pod"] }
 
 # Android runs as a NativeActivity (`android_main(AndroidApp)`); winit needs
 # the backend feature there and `WinitApp::with_android_app` hands it the app.
@@ -49,7 +49,7 @@ iron-engine-core = { version = "0.1.0", path = "../iron-engine-core", features =
 winit = { package = "iron-engine-winit", version = "0.30.13", path = "../../third_party/winit", features = ["android-native-activity"] }
 # Android tells native code about neither theme nor system bars;
 # the host asks the platform to look again after window events.
-iron-platform-android = { version = "0.1.0", path = "../iron-platform-android" }
+iron-platform-android = { version = "0.1.1", path = "../iron-platform-android" }
 
 # winit's web backend measures time with web-time; the host converts its
 # deadlines to that type (already in the tree through winit).

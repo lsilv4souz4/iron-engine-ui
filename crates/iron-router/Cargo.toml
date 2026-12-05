@@ -15,9 +15,9 @@ workspace = true
 # The core needs only the URL code of `iron-platform` (RFC 3986, `%`,
 # form-encoded queries). No third-party crate, no UI, no platform `cfg`.
 [dependencies]
-iron-platform = { version = "0.1.0", path = "../iron-platform" }
+iron-platform = { version = "0.1.1", path = "../iron-platform" }
 # Only with the `ui` feature.
-iron-engine-ui = { version = "0.1.0", path = "../iron-engine-ui", default-features = false, optional = true }
+iron-engine-ui = { version = "0.1.1", path = "../iron-engine-ui", default-features = false, optional = true }
 
 [features]
 default = []

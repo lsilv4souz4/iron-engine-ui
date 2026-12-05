@@ -18,10 +18,10 @@ webview = ["dep:iron-webview-core"]
 workspace = true
 
 [dependencies]
-iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
-iron-engine-core = { version = "0.1.0", path = "../iron-engine-core" }
-iron-platform = { version = "0.1.0", path = "../iron-platform" }
-iron-webview-core = { version = "0.1.0", path = "../iron-webview-core", optional = true }
+iron-engine-runtime = { version = "0.1.1", path = "../iron-engine-runtime" }
+iron-engine-core = { version = "0.1.1", path = "../iron-engine-core" }
+iron-platform = { version = "0.1.1", path = "../iron-platform" }
+iron-webview-core = { version = "0.1.1", path = "../iron-webview-core", optional = true }
 
 # Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
 # wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.

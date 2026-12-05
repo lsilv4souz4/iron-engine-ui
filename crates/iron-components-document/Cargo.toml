@@ -13,12 +13,12 @@ description = "Material Design 3 document components of Iron Engine UI: document
 workspace = true
 
 [dependencies]
-iron-controls = { version = "0.1.0", path = "../iron-controls", default-features = false }
-iron-text = { version = "0.1.0", path = "../iron-text" }
-iron-engine-core = { version = "0.1.0", path = "../iron-engine-core" }
-iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
-md3-design = { version = "0.1.0", path = "../md3-design" }
-md3-icons = { version = "0.1.0", path = "../md3-icons", default-features = false }
+iron-controls = { version = "0.1.1", path = "../iron-controls", default-features = false }
+iron-text = { version = "0.1.1", path = "../iron-text" }
+iron-engine-core = { version = "0.1.1", path = "../iron-engine-core" }
+iron-engine-runtime = { version = "0.1.1", path = "../iron-engine-runtime" }
+md3-design = { version = "0.1.1", path = "../md3-design" }
+md3-icons = { version = "0.1.1", path = "../md3-icons", default-features = false }
 
 [dev-dependencies]
 # The font-backed benches (tests/r67_with_font.rs) register Roboto.

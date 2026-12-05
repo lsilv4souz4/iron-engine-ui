@@ -25,13 +25,13 @@ docking-ui = ["iron-engine-core/docking-persistence", "dep:iron-platform"]
 persistence-fs = ["docking-ui", "dep:iron-platform-detect"]
 
 [dependencies]
-iron-controls = { version = "0.1.0", path = "../iron-controls", default-features = false }
-iron-engine-core = { version = "0.1.0", path = "../iron-engine-core" }
-md3-design = { version = "0.1.0", path = "../md3-design" }
-iron-engine-runtime = { version = "0.1.0", path = "../iron-engine-runtime" }
-iron-platform = { version = "0.1.0", path = "../iron-platform", optional = true }
-iron-platform-detect = { version = "0.1.0", path = "../iron-platform-detect", optional = true }
-md3-icons = { version = "0.1.0", path = "../md3-icons", default-features = false }
+iron-controls = { version = "0.1.1", path = "../iron-controls", default-features = false }
+iron-engine-core = { version = "0.1.1", path = "../iron-engine-core" }
+md3-design = { version = "0.1.1", path = "../md3-design" }
+iron-engine-runtime = { version = "0.1.1", path = "../iron-engine-runtime" }
+iron-platform = { version = "0.1.1", path = "../iron-platform", optional = true }
+iron-platform-detect = { version = "0.1.1", path = "../iron-platform-detect", optional = true }
+md3-icons = { version = "0.1.1", path = "../md3-icons", default-features = false }
 
 # Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
 # wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.

@@ -17,7 +17,7 @@ workspace = true
 accessibility = ["dep:accesskit", "dep:accesskit_macos", "dep:raw-window-handle"]
 
 [dependencies]
-iron-platform = { version = "0.1.0", path = "../iron-platform" }
+iron-platform = { version = "0.1.1", path = "../iron-platform" }
 
 # AppKit/Foundation through objc2, approved for the macOS platform crates
 # (the same ones as iron-webview-macos). The `unsafe` stays only in `src/native/`.
@@ -26,7 +26,7 @@ accesskit = { version = "0.25.1", optional = true }
 accesskit_macos = { version = "0.27.1", optional = true }
 raw-window-handle = { version = "0.6.2", optional = true }
 # Process CPU time (`getrusage`) shared with iOS.
-iron-platform-unix = { version = "0.1.0", path = "../iron-platform-unix" }
+iron-platform-unix = { version = "0.1.1", path = "../iron-platform-unix" }
 # Without the default features (which pull in CloudKit, CoreData, CoreImage...).
 objc2 = "0.6.3"
 block2 = "0.6.2"
