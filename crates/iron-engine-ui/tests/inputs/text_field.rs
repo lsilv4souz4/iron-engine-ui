@@ -415,7 +415,7 @@ fn input_group_shares_the_outer_shape() -> Result<(), String> {
     let outlines: Vec<_> = frame
         .instances
         .iter()
-        .filter(|i| i.notch_data[2] > 0.0)
+        .filter(|i| i.border_width() > 0.0)
         .collect();
     assert_eq!(outlines.len(), 1, "one shared outline");
     assert_eq!(outlines[0].bounds[0], group_rect.x);
@@ -460,7 +460,7 @@ fn input_group_shares_the_outer_shape() -> Result<(), String> {
     let mut filled: Box<dyn Widget> =
         Box::new(Md3InputGroup::new(Md3TextField::filled("Peso")).with_trailing_text("kg"));
     let frame = Frame::draw(&mut filled, 480.0, 200.0);
-    assert!(frame.instances.iter().all(|i| i.notch_data[2] == 0.0));
+    assert!(frame.instances.iter().all(|i| i.border_width() == 0.0));
     assert!(frame
         .instances
         .iter()
@@ -528,5 +528,98 @@ fn fields_page_snapshot_and_idle() -> Result<(), String> {
     A11yQuery::of_frame(root.as_ref(), &frame).assert_tree_valid()?;
     settle(root.as_mut()).ok_or("page settles")?;
     assert!(!root.tick(FRAME));
+    Ok(())
+}
+
+/// The non-icon text commands of a field painted in `r`.
+fn label_commands(field: &Md3TextField, r: LayoutRect) -> Vec<TextDrawCommand> {
+    texts(field, r)
+        .into_iter()
+        .filter(|c| c.icon_path.is_none())
+        .collect()
+}
+
+/// IMM-V9: the floating label of an outlined field is one line, cut with
+/// an ellipsis inside the 16 dp padding of each side, and the notch it
+/// cuts in the outline never passes the field (`Buscar na biblioteca`
+/// in a 140 dp field at text scale 2.0 used to wrap onto the outline).
+#[test]
+fn imm_v9_floating_label_is_one_line_in_a_narrow_field() -> Result<(), String> {
+    use iron_engine_ui::text::layout::TextLayout;
+    let label = "Buscar na biblioteca";
+    for (scale, width) in [(2.0_f32, 140.0_f32), (1.0, 100.0), (1.0, 40.0)] {
+        let metrics = UiMetrics::new(scale, UiDensity::Standard).map_err(str::to_owned)?;
+        let style = metrics.type_style(TypeRole::BodySmall);
+        let mut f = Md3TextField::new(label);
+        let r = layout(&mut f, width, metrics)?;
+        let what = format!("scale {scale}, {width} dp");
+        // The slot above the body holds one line, whatever the label.
+        let body = f.body_rect(r);
+        assert_eq!(body.y - r.y, metrics.text_height(8.0), "{what}: slot");
+        assert_eq!(
+            r.height,
+            metrics.text_height(8.0) + body.height,
+            "{what}: height"
+        );
+
+        let commands = label_commands(&f, r);
+        assert!(commands.len() <= 1, "{what}: one label line {commands:?}");
+        let inner = (r.x + 16.0, r.x + r.width - 16.0);
+        if let Some(line) = commands.first() {
+            assert!(
+                line.text.as_str().ends_with('…'),
+                "{what}: cut: {}",
+                line.text
+            );
+            assert!(
+                label.starts_with(line.text.as_str().trim_end_matches('…')),
+                "{what}: a prefix of the label"
+            );
+            let painted =
+                TextLayout::shape_weighted(line.text.as_str(), style.size, style.weight).width;
+            assert!(
+                line.x >= inner.0 && line.x + painted <= inner.1 + 0.01,
+                "{what}: label {}..{} inside {inner:?}",
+                line.x,
+                line.x + painted
+            );
+            assert!(
+                line.baseline_y < body.y + style.size as f32,
+                "{what}: on the outline"
+            );
+        }
+
+        let outline = paint(&f, r).0[0];
+        let [start, end, ..] = outline.notch_data;
+        assert!(
+            end - start <= r.width - 24.0,
+            "{what}: notch {start}..{end}"
+        );
+        if end > start {
+            assert!(
+                start >= r.x + 12.0 && end <= r.x + r.width - 12.0,
+                "{what}: notch {start}..{end} inside the field"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// IMM-V9: the resting label inside a Filled field follows the same rule:
+/// one line, cut with an ellipsis before the trailing padding.
+#[test]
+fn imm_v9_resting_label_is_one_line() -> Result<(), String> {
+    use iron_engine_ui::text::layout::TextLayout;
+    let metrics = UiMetrics::new(2.0, UiDensity::Standard).map_err(str::to_owned)?;
+    let style = metrics.type_style(TypeRole::BodyLarge);
+    let mut f = Md3TextField::filled("Buscar na biblioteca");
+    let r = layout(&mut f, 140.0, metrics)?;
+    let commands = label_commands(&f, r);
+    assert_eq!(commands.len(), 1, "{commands:?}");
+    let line = &commands[0];
+    assert!(line.text.as_str().ends_with('…'), "{}", line.text);
+    let painted = TextLayout::shape_weighted(line.text.as_str(), line.size_pt, style.weight).width;
+    assert!(line.x >= r.x + 16.0);
+    assert!(line.x + painted <= r.x + r.width - 16.0 + 0.01);
     Ok(())
 }

@@ -3,7 +3,7 @@
 //! A [`ThemeOverride`] lists what a subtree changes in the theme it inherits:
 //! the dark or light scheme, the seed color (the scheme is regenerated), the
 //! variant, the contrast level, the density, the text scale, the state-layer
-//! opacities and glass on the navigation layer. Everything left `None` is
+//! opacities. Everything left `None` is
 //! inherited, like a CSS custom property that an element does not redefine.
 //!
 //! [`ThemeManager::derive`] resolves it against the inherited theme. The
@@ -26,8 +26,13 @@
 //! assert_ne!(panel.scheme().primary, app.scheme().primary);
 //! ```
 
+use crate::app_style::{
+    MaterialKind, SlotPatch, StyleSheet, StyleSlot, SurfaceGroup, SurfacePatch,
+};
 use crate::color::{Argb, ContrastLevel, Variant};
+use crate::shape::{CornerGeometry, ShapeScalePatch};
 use crate::tokens::StateLayerOpacity;
+use crate::tokens::{CornerRole, ElevationConfig};
 
 use crate::metrics::UiDensity;
 use crate::theme::ThemeManager;
@@ -36,7 +41,7 @@ use crate::theme::ThemeManager;
 ///
 /// Build it with the `with_*` methods or a struct literal ending in
 /// `..Default::default()`. The default value changes nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ThemeOverride {
     /// Dark (`true`) or light (`false`) scheme.
     pub dark: Option<bool>,
@@ -54,9 +59,21 @@ pub struct ThemeOverride {
     pub text_scale: Option<f32>,
     /// Central state-layer opacities (hover, focus, press, drag, disabled).
     pub state_layers: Option<StateLayerOpacity>,
-    /// Glass on the navigation layer. Reduced transparency and high contrast
-    /// still turn it off, as at the root.
-    pub glass_chrome: Option<bool>,
+    /// Corner family of the subtree.
+    pub shape_family: Option<CornerGeometry>,
+    /// Factor over the inherited corner scale, clamped to `0..=4`; a factor
+    /// that is not finite is ignored.
+    pub corner_scale: Option<f32>,
+    /// Radii (dp) of single roles over the inherited scale.
+    pub corners: Option<ShapeScalePatch>,
+    /// Patches per group and per slot (fill, border, material, elevation,
+    /// corners). Several calls to the `with_surface*` and `with_slot_style`
+    /// builders accumulate: fields set later win, the rest stays.
+    pub style: Option<Box<StyleSheet>>,
+    /// Replaces the elevation config of the subtree.
+    pub elevation: Option<ElevationConfig>,
+    /// Factor over the inherited shadow strength (result clamped to `0..=2`).
+    pub shadow_strength_factor: Option<f32>,
 }
 
 impl ThemeOverride {
@@ -107,9 +124,50 @@ impl ThemeOverride {
         self.state_layers = Some(state_layers);
         self
     }
-    /// Glass on the navigation layer.
-    pub fn with_glass_chrome(mut self, glass: bool) -> Self {
-        self.glass_chrome = Some(glass);
+    /// Corner family.
+    pub fn with_shape_family(mut self, family: CornerGeometry) -> Self {
+        self.shape_family = Some(family);
+        self
+    }
+    /// Factor over the inherited corner scale (`0.0` makes every role square).
+    pub fn with_corner_scale(mut self, factor: f32) -> Self {
+        self.corner_scale = Some(factor);
+        self
+    }
+    /// One role of the scale, in dp.
+    pub fn with_corner(mut self, role: CornerRole, dp: f32) -> Self {
+        self.corners = Some(self.corners.unwrap_or_default().with_corner(role, dp));
+        self
+    }
+    fn edit_style(mut self, edit: impl FnOnce(StyleSheet) -> StyleSheet) -> Self {
+        let sheet = self.style.take().map_or_else(StyleSheet::default, |b| *b);
+        self.style = Some(Box::new(edit(sheet)));
+        self
+    }
+    /// A surface patch over every group, merged over earlier patches.
+    pub fn with_surface(self, patch: SurfacePatch) -> Self {
+        self.edit_style(|s| s.with_all_groups(patch))
+    }
+    /// A surface patch over one group, merged over earlier patches.
+    pub fn with_surface_in(self, group: SurfaceGroup, patch: SurfacePatch) -> Self {
+        self.edit_style(|s| s.with_group(group, patch))
+    }
+    /// A patch over one slot, merged over earlier patches.
+    pub fn with_slot_style(self, slot: StyleSlot, patch: SlotPatch) -> Self {
+        self.edit_style(|s| s.with_slot(slot, patch))
+    }
+    /// Material of every group (solid, glass, outline).
+    pub fn with_material(self, material: MaterialKind) -> Self {
+        self.with_surface(SurfacePatch::default().with_material(material))
+    }
+    /// Replaces the elevation config.
+    pub fn with_elevation(mut self, config: ElevationConfig) -> Self {
+        self.elevation = Some(config);
+        self
+    }
+    /// Factor over the inherited shadow strength.
+    pub fn with_shadow_strength_factor(mut self, factor: f32) -> Self {
+        self.shadow_strength_factor = Some(factor);
         self
     }
     /// `true` when nothing is overridden: the subtree inherits the theme as is.
@@ -151,8 +209,28 @@ impl ThemeManager {
         if let Some(state_layers) = changes.state_layers {
             config.state_layers = state_layers.sanitized();
         }
-        if let Some(glass) = changes.glass_chrome {
-            config.glass_chrome = glass;
+        if let Some(family) = changes.shape_family {
+            config = config.with_shape_family(family);
+        }
+        if let Some(factor) = changes.corner_scale.filter(|f| f.is_finite()) {
+            config.shape_scale = config.shape_scale.scaled(factor.clamp(0.0, 4.0));
+        }
+        if let Some(patch) = &changes.corners {
+            config.shape_scale = config.shape_scale.patched(patch);
+        }
+        if let Some(sheet) = &changes.style {
+            config.style = config.style.clone().merged(sheet);
+        }
+        if let Some(elevation) = changes.elevation {
+            config.elevation = elevation.sanitized();
+        }
+        if let Some(f) = changes
+            .shadow_strength_factor
+            .filter(|f| f.is_finite() && *f >= 0.0)
+        {
+            config.elevation = config
+                .elevation
+                .with_shadow_strength(config.elevation.shadow_strength * f);
         }
         let mut theme = self.clone();
         // The only failure is an invalid text scale, excluded by the clamp
@@ -202,10 +280,13 @@ mod tests {
             &ThemeOverride::default()
                 .with_contrast(ContrastLevel::Standard)
                 .with_text_scale(0.5)
-                .with_glass_chrome(true),
+                .with_material(MaterialKind::Glass(crate::GlassKind::Regular)),
         );
         assert_eq!(scoped.contrast(), ContrastLevel::High);
-        assert!(!scoped.glass_chrome(), "high contrast keeps glass off");
+        assert!(
+            scoped.glass_slots().is_empty(),
+            "high contrast keeps glass off"
+        );
         // App scale 1.0 x 0.5, times the system's 200 %.
         assert!((scoped.ui_metrics().text_scale() - 1.0).abs() < 1e-4);
     }

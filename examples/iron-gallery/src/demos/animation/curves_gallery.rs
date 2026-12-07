@@ -29,7 +29,12 @@ fn lane(name: &str, props: &MotionProps) -> FlexContainer {
     lane.add_child(Md3Text::new(name));
     lane.add_child(track(
         28.0,
-        animated_block(props, 28.0, 28.0, |s| s.primary),
+        animated_block(
+            props,
+            28.0,
+            28.0,
+            iron_engine_ui::design::app_style::FillRole::Primary,
+        ),
     ));
     lane
 }

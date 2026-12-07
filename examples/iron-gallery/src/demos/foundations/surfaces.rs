@@ -4,6 +4,7 @@ use crate::demos::common::wrap_row;
 use crate::i18n::{is_pt, tr};
 use crate::page::Page;
 use crate::template::{section, Playground};
+use iron_engine_ui::design::app_style::{BorderRole, FillRole, StyleOverride};
 use iron_engine_ui::design::color::{contrast_ratio, readable_foreground, Argb, Oklch};
 use iron_engine_ui::prelude::motion::*;
 use iron_engine_ui::prelude::*;
@@ -21,16 +22,21 @@ fn stripes_backdrop() -> FlexContainer {
             .with_height(CssValue::Percent(100.0));
         style.flex_grow = 1.0;
         style.flex_shrink = 0.0;
-        stripes.add_child(Md3Surface {
-            bg_color: if index % 2 == 0 {
-                Argb::from_rgb(57, 112, 199)
-            } else {
-                Argb::from_rgb(228, 170, 100)
-            },
-            flex_style: style,
-            corner_radii: iron_engine_ui::design::tokens::CornerRadius4::all(0.0),
-            ..Default::default()
-        });
+        stripes.add_child(
+            Md3Surface {
+                bg_color: Some(if index % 2 == 0 {
+                    Argb::from_rgb(57, 112, 199)
+                } else {
+                    Argb::from_rgb(228, 170, 100)
+                }),
+                flex_style: style,
+                ..Default::default()
+            }
+            .with_style(
+                iron_engine_ui::design::app_style::StyleOverride::NONE
+                    .corner(iron_engine_ui::design::tokens::CornerRole::None),
+            ),
+        );
     }
     stripes
 }
@@ -73,7 +79,7 @@ pub fn build_material_playground() -> Box<dyn Widget> {
             Md3Text::new(tr("Library material")),
         )
         .with_theme_surface()
-        .with_style(style);
+        .with_layout_style(style);
         stage.add_child(stripes_backdrop());
         stage.add_child(material);
         Box::new(stage)
@@ -106,16 +112,18 @@ pub fn build_geometry_playground() -> Box<dyn Widget> {
             CornerGeometry::Continuous
         };
         Box::new(Md3Surface {
-            corner_radii: iron_engine_ui::design::tokens::CornerRadius4::all(radius),
             corner_geometry,
-            bg_color: Argb::from_rgb(103, 80, 164),
-            border_color: Argb::from_rgb(220, 200, 255),
-            border_width: 2.0,
+            bg_color: Some(Argb::from_rgb(103, 80, 164)),
             flex_style: FlexDivStyle::col()
                 .with_width(CssValue::Dp(200.0))
                 .with_height(CssValue::Dp(140.0)),
             ..Default::default()
-        })
+        }
+        .with_style(
+            iron_engine_ui::design::app_style::StyleOverride::NONE
+                .radii(iron_engine_ui::design::tokens::CornerRadius4::all(radius))
+                .border(iron_engine_ui::design::app_style::BorderRole::Outline, 2.0),
+        ))
     })
     .select(
         tr("Geometry"),
@@ -159,7 +167,7 @@ pub fn build_material_demo() -> Box<dyn Widget> {
             .with_on_click(move || reduce.set(!reduce.get())),
     );
     let backdrop = Md3Transform::new(Affine2::IDENTITY, stripes_backdrop())
-        .with_style(FlexDivStyle::col().with_width(CssValue::Percent(120.0)))
+        .with_layout_style(FlexDivStyle::col().with_width(CssValue::Percent(120.0)))
         .with_motion(
             background,
             TransformPose::default(),
@@ -207,7 +215,7 @@ pub fn build_material_demo() -> Box<dyn Widget> {
         content,
     )
     .with_theme_surface()
-    .with_style(style);
+    .with_layout_style(style);
     // The radius and the reduced transparency are declared layout
     // inputs (applied when they change, not polled on every layout).
     let material = StateObserver::new(material, |_| {})
@@ -256,15 +264,17 @@ pub fn build_geometry_demo() -> Box<dyn Widget> {
     samples.style.gap_row = CssValue::Dp(16.0);
     for radius in [12.0, 28.0, 48.0] {
         let surface = Md3Surface {
-            corner_radii: iron_engine_ui::design::tokens::CornerRadius4::all(radius),
-            bg_color: Argb::from_rgb(103, 80, 164),
-            border_color: Argb::from_rgb(220, 200, 255),
-            border_width: 2.0,
+            bg_color: Some(Argb::from_rgb(103, 80, 164)),
             flex_style: FlexDivStyle::col()
                 .with_width(CssValue::Dp(140.0))
                 .with_height(CssValue::Dp(110.0)),
             ..Default::default()
-        };
+        }
+        .with_style(
+            iron_engine_ui::design::app_style::StyleOverride::NONE
+                .radii(iron_engine_ui::design::tokens::CornerRadius4::all(radius))
+                .border(iron_engine_ui::design::app_style::BorderRole::Outline, 2.0),
+        );
         let state = geometry;
         samples.add_child(
             FlexContainer::col()
@@ -290,44 +300,38 @@ pub fn build_geometry_demo() -> Box<dyn Widget> {
 }
 
 /// Background and border roles of [`Md3Surface`] used in the sample (background, border, label).
-type RolePair = (
-    fn(&iron_engine_ui::design::color::DynamicScheme) -> Argb,
-    fn(&iron_engine_ui::design::color::DynamicScheme) -> Argb,
-    &'static str,
-);
+type RolePair = (FillRole, BorderRole, &'static str);
 const ROLE_SURFACES: [RolePair; 3] = [
     (
-        |s| s.surface_container_high,
-        |s| s.outline_variant,
+        FillRole::ContainerHigh,
+        BorderRole::OutlineVariant,
         "surface_container_high · outline_variant",
     ),
     (
-        |s| s.secondary_container,
-        |s| s.secondary,
+        FillRole::SecondaryContainer,
+        BorderRole::Secondary,
         "secondary_container · secondary",
     ),
     (
-        |s| s.tertiary_container,
-        |s| s.tertiary,
+        FillRole::TertiaryContainer,
+        BorderRole::Tertiary,
         "tertiary_container · tertiary",
     ),
 ];
 
-/// Surfaces with `with_bg_role` and `with_border_role`.
+/// Surfaces whose fill and border are roles of the style.
 fn role_surfaces() -> AdaptiveBox {
     let mut row = AdaptiveBox::new(480.0);
     row.style.gap_col = CssValue::Dp(16.0);
     row.style.gap_row = CssValue::Dp(16.0);
     for (bg, border, label) in ROLE_SURFACES {
         let surface = Md3Surface {
-            border_width: 2.0,
             flex_style: FlexDivStyle::col()
                 .with_width(CssValue::Dp(140.0))
                 .with_height(CssValue::Dp(72.0)),
             ..Default::default()
         }
-        .with_bg_role(bg)
-        .with_border_role(border);
+        .with_style(StyleOverride::NONE.fill(bg).border(border, 2.0));
         row.add_child(
             FlexContainer::col()
                 .with_child(Md3Text::new(label))
@@ -386,8 +390,7 @@ pub fn build_perceptual_color_demo() -> Box<dyn Widget> {
                         )
                     })
                     .with_color(foreground);
-                    let mut card = Md3Card::new(CardVariant::Filled);
-                    card.bg_color_override = Some(color);
+                    let mut card = Md3Card::new(CardVariant::Filled).with_bg_color(color);
                     card.add_child(label);
                     Box::new(card) as Box<dyn Widget>
                 })
@@ -438,12 +441,17 @@ fn color_backdrop() -> FlexContainer {
             .with_height(CssValue::Percent(100.0));
         style.flex_grow = 1.0;
         style.flex_shrink = 0.0;
-        tiles.add_child(Md3Surface {
-            bg_color: *color,
-            flex_style: style,
-            corner_radii: iron_engine_ui::design::tokens::CornerRadius4::all(0.0),
-            ..Default::default()
-        });
+        tiles.add_child(
+            Md3Surface {
+                bg_color: Some(*color),
+                flex_style: style,
+                ..Default::default()
+            }
+            .with_style(
+                iron_engine_ui::design::app_style::StyleOverride::NONE
+                    .corner(iron_engine_ui::design::tokens::CornerRole::None),
+            ),
+        );
     }
     tiles
 }
@@ -451,7 +459,7 @@ fn color_backdrop() -> FlexContainer {
 /// A moving backdrop and one glass element laid over it.
 fn glass_stage(glass: impl Widget + 'static, background: MotionController) -> FlexContainer {
     let backdrop = Md3Transform::new(Affine2::IDENTITY, color_backdrop())
-        .with_style(FlexDivStyle::col().with_width(CssValue::Percent(130.0)))
+        .with_layout_style(FlexDivStyle::col().with_width(CssValue::Percent(130.0)))
         .with_motion(
             background,
             TransformPose::default(),
@@ -512,7 +520,7 @@ pub fn build_glass_demo() -> Box<dyn Widget> {
         .with_child(Md3Button::new(tr("Action"), ButtonVariant::Text)),
     )
     .with_interactive(true)
-    .with_style(floating(24.0, 24.0, CssValue::Percent(80.0), 64.0));
+    .with_layout_style(floating(24.0, 24.0, CssValue::Percent(80.0), 64.0));
     bar.material_mut().corner_radius = 32.0;
 
     // Clear: media controls over the picture, optional dimming layer.
@@ -526,7 +534,7 @@ pub fn build_glass_demo() -> Box<dyn Widget> {
         .with_child(Md3Text::new(tr("Play · 01:24 / 03:10"))),
     )
     .with_interactive(true)
-    .with_style(floating(120.0, 48.0, CssValue::Dp(320.0), 56.0));
+    .with_layout_style(floating(120.0, 48.0, CssValue::Dp(320.0), 56.0));
     controls_pill.material_mut().corner_radius = 28.0;
     let read = dimming;
     let clear = StateObserver::new(controls_pill, |_| {})
@@ -613,8 +621,8 @@ mod tests {
             let primitives = paint(&mut root, &theme);
             for (bg, border, label) in ROLE_SURFACES {
                 let (bg, border) = (
-                    bg(theme.scheme()).to_linear_f32_rgba(),
-                    border(theme.scheme()).to_linear_f32_rgba(),
+                    bg.color(theme.scheme()).to_linear_f32_rgba(),
+                    border.color(theme.scheme()).to_linear_f32_rgba(),
                 );
                 assert!(
                     primitives

@@ -448,7 +448,7 @@ fn prim_line(out: &mut String, tag: &str, p: &GpuPrimitiveInstance) {
         p.corner_radii[0],
         hex(p.bg_color),
         hex(p.border_color),
-        p.notch_data[2],
+        p.border_width(),
         hex(p.state_color),
     );
 }

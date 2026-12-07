@@ -323,7 +323,7 @@ impl Md3Text {
         let style = self.type_style();
         let color = self
             .color
-            .or_else(|| self.color_role.map(|role| role(t.scheme())))
+            .or_else(|| self.color_role.map(|role| role.color(t.scheme())))
             .unwrap_or(t.scheme().on_surface)
             .to_linear_f32_rgba();
         let clip = self.styled_clip(r, clip);
@@ -448,7 +448,7 @@ impl Md3Text {
                     out.push(GpuPrimitiveInstance {
                         bounds: [r.x + line.x + x0, r.y + i as f32 * lh, x1 - x0, lh],
                         clip_bounds: clip,
-                        corner_radii: [2.0; 4],
+                        corner_radii: [2.0; 4], // geometry: text highlight
                         bg_color: background,
                         ..Default::default()
                     });
@@ -471,7 +471,7 @@ impl Md3Text {
         let style = self.type_style();
         let plain = self
             .color
-            .or_else(|| self.color_role.map(|role| role(t.scheme())))
+            .or_else(|| self.color_role.map(|role| role.color(t.scheme())))
             .unwrap_or(t.scheme().on_surface)
             .to_linear_f32_rgba();
         let (_, marked) = search_highlight::mark_colors(t);

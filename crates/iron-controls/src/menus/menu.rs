@@ -240,6 +240,10 @@ pub struct Md3ContextMenu {
     pressed: Option<usize>,
     /// Glass on the navigation layer, read from the layout context.
     glass: bool,
+    /// Floating surfaces of the last paint (they become glass).
+    surfaces: crate::widget_kit::glass_chrome::SurfaceMarks,
+    /// Explicit changes over the theme's `Menu` slot (the submenus take them).
+    style: crate::widget_kit::style::StyleOverride,
     /// Open at its point across the app's rebuild (`popup_carry`).
     carry: crate::widget_kit::popup_carry::OpenCarry,
     retained: Retained,
@@ -276,6 +280,8 @@ struct MeasuredRows {
 }
 
 impl Md3ContextMenu {
+    style_override_builders!(method touch);
+
     /// What the rows read of the items (labels, shortcuts, kinds,
     /// icons, submenus).
     fn items_key(&self) -> u64 {
@@ -373,6 +379,8 @@ impl Md3ContextMenu {
             keyboard: false,
             pressed: None,
             glass: false,
+            surfaces: Default::default(),
+            style: Default::default(),
             carry: crate::widget_kit::popup_carry::OpenCarry::new("context menu"),
             retained: Retained::new(),
             measured: MenuMeasure::default(),
@@ -434,8 +442,14 @@ impl Md3ContextMenu {
         self.scroll_offset
     }
 
+    /// Floating surfaces of the last paint.
+    pub(crate) fn surfaces(&self) -> &crate::widget_kit::glass_chrome::SurfaceMarks {
+        &self.surfaces
+    }
+
     /// A copy drawn as open (the popup host paints a closed menu while it
-    /// fades out). The copy shares the marks; nothing is marked.
+    /// fades out). The copy starts with no marks of its own (a clone of the
+    /// marks begins afresh); nothing is marked on `self`.
     pub(crate) fn opened_copy(&self) -> Self {
         let mut menu = self.clone();
         menu.is_open = true;
@@ -957,8 +971,6 @@ impl Md3ContextMenu {
     /// without separators, `has_popup` + `expanded`) and, for each open submenu,
     /// a `Menu` node (key `path + MENU_NODE`) followed by its items. The
     /// key of an item is the index path leading to it. Does not depend on layout.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn push_tree_nodes(
         &self,
         path: &mut Vec<usize>,
@@ -1006,6 +1018,57 @@ impl Md3ContextMenu {
             );
             sub.push_tree_nodes(path, id_of, out);
             path.pop();
+        }
+    }
+}
+
+impl Md3ContextMenu {
+    /// Paints the menu and its open submenus; the submenus take the style of
+    /// the menu they came out of.
+    fn paint(
+        &self,
+        style: &crate::widget_kit::style::StyleOverride,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        instances: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        self.surfaces.begin(instances.len());
+        if !self.is_open || self.items.is_empty() {
+            return;
+        }
+        // M3 container and items through the shared menu painter.
+        let mm = self.mm();
+        let bounds = self.bounds();
+        let eff_clip = clip.intersect(rect);
+        paint_surface(
+            bounds,
+            eff_clip,
+            theme,
+            true,
+            style,
+            &self.surfaces,
+            instances,
+        );
+        let item_clip = eff_clip.intersect(bounds);
+        let lead = mm.lead(&self.items);
+        let open = self.submenu.as_ref().map(|(i, _)| *i);
+        for (i, (item, r)) in self.items.iter().zip(self.item_rects()).enumerate() {
+            let lit = self.hovered_index == Some(i);
+            let st = ItemState {
+                hovered: lit || open == Some(i),
+                focus_visible: lit && self.keyboard,
+                pressed: self.pressed == Some(i),
+            };
+            paint_item(
+                item, r, lead, &mm, theme, item_clip, st, self.rtl, instances,
+            );
+        }
+
+        // The open submenu paints above its parent, clipped by the same viewport.
+        if let Some((_, sub)) = &self.submenu {
+            sub.paint(style, sub.bounds(), clip, theme, instances);
+            self.surfaces.absorb(&sub.surfaces);
         }
     }
 }
@@ -1076,7 +1139,13 @@ impl Widget for Md3ContextMenu {
         out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         crate::widget_kit::glass_chrome::paint_menu_glass(
-            self.glass, clip, theme, primitives, text, out,
+            self.glass,
+            &self.surfaces,
+            clip,
+            theme,
+            primitives,
+            text,
+            out,
         );
     }
 
@@ -1122,7 +1191,10 @@ impl Widget for Md3ContextMenu {
             }
         }
         self.set_ui_metrics(ctx.ui_metrics);
-        let (rtl, glass) = (self.forced_rtl || ctx.is_rtl(), ctx.glass_chrome());
+        let (rtl, glass) = (
+            self.forced_rtl || ctx.is_rtl(),
+            ctx.is_glass(md3_design::StyleSlot::Menu),
+        );
         if (self.rtl, self.glass) != (rtl, glass) {
             self.touch(Dirty::PAINT | Dirty::TEXT);
         }
@@ -1156,33 +1228,7 @@ impl Widget for Md3ContextMenu {
         theme: &ThemeManager,
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        if !self.is_open || self.items.is_empty() {
-            return;
-        }
-        // M3 container and items through the shared menu painter.
-        let mm = self.mm();
-        let bounds = self.bounds();
-        let eff_clip = clip.intersect(rect);
-        paint_surface(bounds, eff_clip, theme, true, mm.corner, instances);
-        let item_clip = eff_clip.intersect(bounds);
-        let lead = mm.lead(&self.items);
-        let open = self.submenu.as_ref().map(|(i, _)| *i);
-        for (i, (item, r)) in self.items.iter().zip(self.item_rects()).enumerate() {
-            let lit = self.hovered_index == Some(i);
-            let st = ItemState {
-                hovered: lit || open == Some(i),
-                focus_visible: lit && self.keyboard,
-                pressed: self.pressed == Some(i),
-            };
-            paint_item(
-                item, r, lead, &mm, theme, item_clip, st, self.rtl, instances,
-            );
-        }
-
-        // The open submenu paints above its parent, clipped by the same viewport.
-        if let Some((_, sub)) = &self.submenu {
-            sub.render(sub.bounds(), clip, theme, instances);
-        }
+        self.paint(&self.style, rect, clip, theme, instances);
     }
 
     fn render_text(
@@ -1387,10 +1433,13 @@ pub struct Md3Tooltip {
     is_visible: bool,
     x: f32,
     y: f32,
+    style: crate::widget_kit::style::StyleOverride,
     retained: Retained,
 }
 
 impl Md3Tooltip {
+    style_override_builders!();
+
     /// Creates a tooltip with the given text.
     /// ```
     /// use iron_controls::menus::menu::Md3Tooltip;
@@ -1407,6 +1456,7 @@ impl Md3Tooltip {
             is_visible: false,
             x: 0.0,
             y: 0.0,
+            style: crate::widget_kit::style::StyleOverride::NONE,
             retained: Retained::new(),
         }
     }
@@ -1598,23 +1648,17 @@ impl Widget for Md3Tooltip {
             return;
         }
 
-        let s = theme.scheme();
         let b = self.bounds();
 
-        let mut surface = GpuPrimitiveInstance {
-            bounds: b.to_array(),
-            clip_bounds: clip.to_array(),
-            corner_radii: [4.0, 4.0, 4.0, 4.0],
-            bg_color: s.inverse_surface.to_linear_f32_rgba(),
-            state_color: [0.0; 4],
-            border_color: [0.0; 4],
-            ripple_data: [0.0; 4],
-            shadow_data: [0.0; 4],
-            shadow_key: [0.0; 4],
-            notch_data: [0.0; 4],
-        };
-        crate::widget_kit::popup_surface::apply(theme, &mut surface);
-        instances.push(surface);
+        let r = crate::widget_kit::style::resolve(
+            theme,
+            md3_design::app_style::StyleSlot::Tooltip,
+            &self.style,
+            b.height,
+        );
+        instances.push(crate::widget_kit::style::paint_surface(
+            theme, &r, b, clip, 1.0,
+        ));
     }
 
     fn render_text(
@@ -1628,7 +1672,6 @@ impl Widget for Md3Tooltip {
             return;
         }
 
-        let s = theme.scheme();
         let b = self.bounds();
 
         let lines = self.lines();
@@ -1641,8 +1684,14 @@ impl Widget for Md3Tooltip {
                 b.x + 8.0,
                 top + (index as f32 + 0.5) * line_height + baseline_offset(style.size),
                 &style,
-                crate::widget_kit::popup_surface::text_on_inverse(theme, s.inverse_on_surface)
-                    .to_linear_f32_rgba(),
+                crate::widget_kit::style::resolve(
+                    theme,
+                    md3_design::app_style::StyleSlot::Tooltip,
+                    &self.style,
+                    b.height,
+                )
+                .on_fill
+                .to_linear_f32_rgba(),
                 clip.intersect(b).to_array(),
             ));
         }

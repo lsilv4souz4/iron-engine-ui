@@ -35,6 +35,14 @@ const ISSUE_RATE_LIMIT_MS: f64 = 1000.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SubscriptionId(u64);
 
+/// Name of a trace counter; the `queue:` prefix is added when exporting, so
+/// recording needs no allocation.
+#[derive(Clone, Copy, Debug)]
+enum CounterName {
+    Fixed(&'static str),
+    Queue(&'static str),
+}
+
 #[derive(Clone, Debug)]
 enum TraceEvent {
     Slice {
@@ -51,7 +59,7 @@ enum TraceEvent {
         at_ms: f64,
     },
     Counter {
-        name: String,
+        name: CounterName,
         at_ms: f64,
         value: f64,
     },
@@ -101,6 +109,8 @@ struct State {
     tick_ms: VecDeque<f64>,
     /// Frames of continuous runs only (see `frame`), for `frame_pacing`.
     pace_ms: VecDeque<f64>,
+    /// Reused buffer for `pace_p50_p99`, so the pacing check allocates nothing.
+    scratch: Vec<f64>,
     last_frame_end: Option<f64>,
     frames: u64,
     jank: u64,
@@ -130,7 +140,9 @@ struct Inner {
     cores: u32,
     next_sub: AtomicU64,
     state: Mutex<State>,
-    subs: Mutex<Vec<(u64, Callback)>>,
+    /// Immutable list, replaced whole on (un)subscribe: a notification only
+    /// clones the `Arc`.
+    subs: Mutex<Arc<Vec<(u64, Callback)>>>,
 }
 
 /// Thread-safe, cheaply clonable observability hub.
@@ -231,6 +243,39 @@ fn percentiles<'a>(it: impl Iterator<Item = &'a f64>) -> Percentiles {
 }
 
 impl State {
+    /// `(p50, p99)` (nearest rank) of `pace_ms` when `p99 / p50` exceeds 3,
+    /// else `None`. Same answer as sorting the window, without sorting it.
+    fn uneven_pace(&mut self) -> Option<(f64, f64)> {
+        // p50 >= min and p99 <= max, so max / min <= 3 rules out an uneven
+        // run with one pass and no copy (the common case); otherwise select
+        // the two ranks in a reused buffer (O(n), no allocation).
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for &x in &self.pace_ms {
+            lo = lo.min(x);
+            hi = hi.max(x);
+        }
+        if lo > 0.0 && hi.is_finite() && hi / lo <= 3.0 {
+            return None;
+        }
+        self.scratch.clear();
+        self.scratch
+            .extend(self.pace_ms.iter().copied().filter(|x| x.is_finite()));
+        let n = self.scratch.len();
+        if n == 0 {
+            return None;
+        }
+        let rank = |percent: usize| (n * percent).div_ceil(100).saturating_sub(1);
+        let (r50, r99) = (rank(50), rank(99));
+        let (low, p99, _) = self.scratch.select_nth_unstable_by(r99, f64::total_cmp);
+        let p99 = *p99;
+        let p50 = if r50 == r99 {
+            p99
+        } else {
+            *low.select_nth_unstable_by(r50, f64::total_cmp).1
+        };
+        (p50 > 0.0 && p99 / p50 > 3.0).then_some((p50, p99))
+    }
+
     fn raise_unlimited(&mut self, out: &mut Vec<Issue>, issue: Issue) {
         if let Some(c) = self.counts.get_mut(issue.severity.index()) {
             *c += 1;
@@ -247,7 +292,7 @@ impl State {
         severity: Severity,
         area: Area,
         at_ms: f64,
-        message: String,
+        message: impl FnOnce() -> String,
     ) {
         if let Some(slot) = self.last_issue.iter_mut().find(|(c, _)| *c == code) {
             let dt = at_ms - slot.1;
@@ -265,7 +310,7 @@ impl State {
                 severity,
                 area,
                 code,
-                message,
+                message: message(),
             },
         );
     }
@@ -302,7 +347,7 @@ impl Observer {
             cfg: config,
             next_sub: AtomicU64::new(1),
             state: Mutex::new(State::default()),
-            subs: Mutex::new(Vec::new()),
+            subs: Mutex::new(Arc::new(Vec::new())),
         }))
     }
 
@@ -350,9 +395,9 @@ impl Observer {
         if raised.is_empty() {
             return;
         }
-        let callbacks: Vec<Callback> = lock(&self.0.subs).iter().map(|(_, c)| c.clone()).collect();
+        let callbacks = lock(&self.0.subs).clone();
         for issue in &raised {
-            for cb in &callbacks {
+            for (_, cb) in callbacks.iter() {
                 cb(issue);
             }
         }
@@ -361,5 +406,35 @@ impl Observer {
     /// Clears all recorded data (configuration, enabled flag and subscriptions stay).
     pub fn reset(&self) {
         *lock(&self.0.state) = State::default();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uneven_pace_matches_sorting_the_window() {
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let mut s = State::default();
+        for round in 0..400 {
+            let len = 1 + (next() % 240) as usize;
+            let spread = 1 + next() % 6;
+            s.pace_ms = (0..len)
+                .map(|_| (next() % 20) as f64 * spread as f64 * 0.5 + (round % 3) as f64)
+                .collect();
+            let p = percentiles(s.pace_ms.iter());
+            let expect = match (p.p50, p.p99) {
+                (Some(a), Some(b)) if a > 0.0 && b / a > 3.0 => Some((a, b)),
+                _ => None,
+            };
+            assert_eq!(s.uneven_pace(), expect, "round {round}, len {len}");
+        }
     }
 }

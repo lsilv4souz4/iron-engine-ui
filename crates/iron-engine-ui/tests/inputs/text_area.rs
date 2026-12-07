@@ -454,3 +454,28 @@ fn focused_area_settles_to_zero_frames() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// The resting label of the outlined area is painted in the label color, not
+/// the border's: it stays visible when the theme hides the border.
+#[test]
+fn outlined_label_is_readable_with_a_transparent_border() -> Result<(), String> {
+    use iron_engine_ui::design::color::contrast_ratio;
+    use md3_design::app_style::{SlotPatch, StyleSlot, SurfacePatch};
+    let mut theme = ThemeManager::default();
+    theme.set_slot_style(
+        StyleSlot::TextField,
+        SlotPatch::default().with_surface(SurfacePatch::default().with_border_width(0.0)),
+    );
+    let mut area = Md3TextArea::new("Notas").with_rows(2, Some(4));
+    let r = frame_layout(&mut area, 320.0, UiMetrics::default())?;
+    let (_, text) = paint_with(&area, r, &theme);
+    let label = text
+        .iter()
+        .find(|t| &*t.text == "Notas")
+        .ok_or("label not painted")?;
+    let s = theme.scheme();
+    assert_eq!(label.color, s.on_surface_variant.to_linear_f32_rgba());
+    let ratio = contrast_ratio(s.on_surface_variant, s.surface).ok_or("contrast")?;
+    assert!(ratio >= 4.5, "label contrast {ratio}");
+    Ok(())
+}

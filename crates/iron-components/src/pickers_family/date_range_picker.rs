@@ -897,7 +897,11 @@ impl Widget for Md3DateRangePicker {
         !self.disabled
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // The focus state is painted on the circular day cell of the focused date.
         let day = self.sizes().day_size;
         let focus = key_of(self.focus_date);
@@ -906,10 +910,12 @@ impl Widget for Md3DateRangePicker {
             .find(|(_, d)| key_of(*d) == focus)
             .and_then(|(i, _)| self.day_bounds(rect, i));
         match cell {
-            Some(cell) => iron_engine_core::core::widget::FocusRing::Shape {
-                rect: centered(cell, day, day),
-                radii: [day * 0.5; 4],
-            },
+            Some(cell) => iron_engine_core::core::widget::FocusRing::role(
+                theme,
+                centered(cell, day, day),
+                md3_design::tokens::CornerRole::Full,
+                md3_design::shape::CornerSides::All,
+            ),
             None => iron_engine_core::core::widget::FocusRing::Own,
         }
     }

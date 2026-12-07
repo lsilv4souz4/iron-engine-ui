@@ -702,6 +702,7 @@ impl Widget for Md3RichText {
         let visible_lines = layout.lines_of(visible.clone());
         // Block backgrounds and frames (the same painting as
         // Md3DocumentEditor, in rich_text/paint.rs).
+        let (block_corner, inline_corner) = super::paint::Painter::corners(theme);
         let painter = super::paint::Painter {
             s,
             clip: eff,
@@ -710,6 +711,8 @@ impl Widget for Md3RichText {
             width: r.width,
             fill_width: r.width,
             code_header: false,
+            block_corner,
+            inline_corner,
         };
         for (b, geom) in layout
             .blocks
@@ -770,7 +773,7 @@ impl Widget for Md3RichText {
                 for frag in &line.frags {
                     if frag.range.start < lr.end && frag.range.end > lr.start {
                         out.push(GpuPrimitiveInstance {
-                            corner_radii: [4.0; 4],
+                            corner_radii: [inline_corner; 4],
                             border_color: s.secondary.to_linear_f32_rgba(),
                             ..rect(
                                 [r.x + frag.x - 2.0, r.y + line.top, frag.width + 4.0, lh],
@@ -797,6 +800,7 @@ impl Widget for Md3RichText {
         // Only the blocks that cross the clip (the rest is not visible).
         let visible = layout.visible_blocks(r, visible_rect);
         // The same painting as Md3DocumentEditor (rich_text/paint.rs).
+        let (block_corner, inline_corner) = super::paint::Painter::corners(theme);
         let painter = super::paint::Painter {
             s,
             clip: visible_rect,
@@ -805,6 +809,8 @@ impl Widget for Md3RichText {
             width: r.width,
             fill_width: r.width,
             code_header: false,
+            block_corner,
+            inline_corner,
         };
         for (b, geom) in layout
             .blocks

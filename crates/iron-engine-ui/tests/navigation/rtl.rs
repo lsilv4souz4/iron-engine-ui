@@ -69,7 +69,7 @@ fn bar_ltr_rects_are_unchanged() -> Result<(), String> {
         if style == NavigationBarStyle::IconStart && !embedded_font {
             continue;
         }
-        let mut bar = Md3NavigationBar::new("Nav", dests()).with_style(style);
+        let mut bar = Md3NavigationBar::new("Nav", dests()).with_bar_style(style);
         let rect = layout_in(&mut bar, width, TextDirection::Ltr)?;
         assert_eq!(
             spans(&bar.item_rects(rect)),
@@ -86,13 +86,13 @@ fn bar_item_rects_are_mirrored_in_rtl() -> Result<(), String> {
     // Each RTL area is the exact reflection of the LTR one: x' = width - x - w.
     for width in [360.0, 480.0] {
         for style in [NavigationBarStyle::IconTop, NavigationBarStyle::IconStart] {
-            let mut ltr = Md3NavigationBar::new("Nav", dests()).with_style(style);
+            let mut ltr = Md3NavigationBar::new("Nav", dests()).with_bar_style(style);
             let rect = layout_in(&mut ltr, width, TextDirection::Ltr)?;
             let expected: Vec<(f32, f32)> = spans(&ltr.item_rects(rect))
                 .into_iter()
                 .map(|(x, w)| (rect.x + rect.width - (x - rect.x) - w, w))
                 .collect();
-            let mut bar = Md3NavigationBar::new("Nav", dests()).with_style(style);
+            let mut bar = Md3NavigationBar::new("Nav", dests()).with_bar_style(style);
             let rect = layout_in(&mut bar, width, TextDirection::Rtl)?;
             assert_eq!(
                 spans(&bar.item_rects(rect)),

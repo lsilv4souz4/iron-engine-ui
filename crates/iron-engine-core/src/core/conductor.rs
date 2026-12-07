@@ -135,11 +135,23 @@ pub trait MainContext: Any {
     fn set_text_direction(&mut self, _direction: md3_design::TextDirection) -> bool {
         false
     }
-    /// Glass on the navigation layer: bars,
-    /// menus, sheets and floating buttons paint regular glass. Every window
-    /// is laid out and redrawn once if it changed. `false` when nothing
-    /// changed. The default implementation ignores the request.
-    fn set_glass_chrome(&mut self, _glass: bool) -> bool {
+    /// Patches the surface rule (fill, border, material, elevation) of a group
+    /// of slots in the app theme. Every window is laid out and redrawn once if
+    /// it changed. `false` when nothing changed. The default implementation
+    /// ignores the request.
+    fn set_surface_group(
+        &mut self,
+        _group: md3_design::SurfaceGroup,
+        _patch: md3_design::SurfacePatch,
+    ) -> bool {
+        false
+    }
+    /// Patches one slot in the app theme, as [`Self::set_surface_group`].
+    fn set_slot_style(
+        &mut self,
+        _slot: md3_design::StyleSlot,
+        _patch: md3_design::SlotPatch,
+    ) -> bool {
         false
     }
     /// Locale override of the interface (BCP 47 tag such as `"en-US"`; the
@@ -541,13 +553,27 @@ impl MainContext for HeadlessHost {
         self.redraw_all = true;
         true
     }
-    fn set_glass_chrome(&mut self, glass: bool) -> bool {
-        if self.theme.config().glass_chrome == glass {
-            return false;
-        }
-        self.theme.set_glass_chrome(glass);
-        self.redraw_all = true;
-        true
+    fn set_surface_group(
+        &mut self,
+        group: md3_design::SurfaceGroup,
+        patch: md3_design::SurfacePatch,
+    ) -> bool {
+        let before = self.theme.revision();
+        self.theme.set_surface_group(group, patch);
+        let changed = self.theme.revision() != before;
+        self.redraw_all |= changed;
+        changed
+    }
+    fn set_slot_style(
+        &mut self,
+        slot: md3_design::StyleSlot,
+        patch: md3_design::SlotPatch,
+    ) -> bool {
+        let before = self.theme.revision();
+        self.theme.set_slot_style(slot, patch);
+        let changed = self.theme.revision() != before;
+        self.redraw_all |= changed;
+        changed
     }
     fn set_locale_tag(&mut self, tag: &'static str) -> bool {
         if self.theme.locale_tag() == tag {

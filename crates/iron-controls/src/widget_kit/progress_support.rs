@@ -14,8 +14,6 @@ use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use super::expressive_support::shape;
 
 /// Filled bar with corners of radius `radius`, without a border.
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn progress_bar(
     bounds: LayoutRect,
     clip: LayoutRect,
@@ -26,8 +24,6 @@ pub fn progress_bar(
 }
 
 /// Round dot of diameter `d` centered at (`cx`, `cy`).
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn progress_dot(
     cx: f32,
     cy: f32,
@@ -46,9 +42,7 @@ pub fn progress_dot(
 /// Advances the phase (0..1) of an indeterminate indicator with a cycle of `cycle`
 /// seconds. When stopped (determinate, reduced motion or invalid `dt`)
 /// it returns false and does not request another frame.
-// Shared with iron-components.
-#[doc(hidden)]
-pub fn advance_phase(
+pub(crate) fn advance_phase(
     phase: &mut f32,
     dt: f32,
     cycle: f32,

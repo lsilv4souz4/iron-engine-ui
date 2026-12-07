@@ -25,16 +25,16 @@ fn scheme() -> DynamicScheme {
 fn icon_button_keeps_round_shape_when_selected() {
     let unselected = Md3IconButton::new("star", "Favorito")
         .toggleable(None, false)
-        .corner_radii();
+        .corner_radii(&iron_engine_core::core::theme::ThemeManager::default());
     let selected = Md3IconButton::new("star", "Favorito")
         .toggleable(None, true)
-        .corner_radii();
+        .corner_radii(&iron_engine_core::core::theme::ThemeManager::default());
     assert_eq!(selected, unselected);
 
     let expressive = Md3IconButton::new("star", "Favorito")
         .with_expressive_selection(true)
         .toggleable(None, true)
-        .corner_radii();
+        .corner_radii(&iron_engine_core::core::theme::ThemeManager::default());
     assert!(expressive.top_left < unselected.top_left);
 }
 
@@ -53,13 +53,23 @@ fn toggle_button_keeps_shape_and_outline_when_selected() {
     let s = scheme();
     let off = Md3ToggleButton::new("Negrito", ToggleButtonVariant::Outlined);
     let on = Md3ToggleButton::new("Negrito", ToggleButtonVariant::Outlined).with_selected(true);
-    assert_eq!(on.corner_radii_for(40.0), off.corner_radii_for(40.0));
+    assert_eq!(
+        on.corner_radii_for(&md3_design::shape::ShapeTokens::default(), 40.0),
+        off.corner_radii_for(&md3_design::shape::ShapeTokens::default(), 40.0)
+    );
     assert_ne!(on.resolve_colors(&s).2, Argb::TRANSPARENT);
 
     let expressive = Md3ToggleButton::new("Negrito", ToggleButtonVariant::Outlined)
         .with_expressive_selection(true)
         .with_selected(true);
-    assert!(expressive.corner_radii_for(40.0).top_left < off.corner_radii_for(40.0).top_left);
+    assert!(
+        expressive
+            .corner_radii_for(&md3_design::shape::ShapeTokens::default(), 40.0)
+            .top_left
+            < off
+                .corner_radii_for(&md3_design::shape::ShapeTokens::default(), 40.0)
+                .top_left
+    );
 }
 
 fn group(variant: ButtonGroupVariant, expressive: bool) -> Md3ButtonGroup {
@@ -83,14 +93,14 @@ fn button_group_keeps_shape_when_selected() {
         let g = group(variant, false);
         let plain = group(variant, false).with_selected(&[]);
         assert_eq!(
-            g.corner_radii(1, 40.0),
-            plain.corner_radii(1, 40.0),
+            g.corner_radii(1, 40.0, &md3_design::ThemeManager::default()),
+            plain.corner_radii(1, 40.0, &md3_design::ThemeManager::default()),
             "{variant:?}"
         );
         let expressive = group(variant, true);
         assert_ne!(
-            expressive.corner_radii(1, 40.0),
-            plain.corner_radii(1, 40.0),
+            expressive.corner_radii(1, 40.0, &md3_design::ThemeManager::default()),
+            plain.corner_radii(1, 40.0, &md3_design::ThemeManager::default()),
             "{variant:?}"
         );
     }
@@ -104,13 +114,13 @@ fn pressing_keeps_the_shape() {
     let rect = LayoutRect::new(0.0, 0.0, 136.0, 136.0);
     for expressive in [false, true] {
         let mut b = Md3IconButton::new("add", "Adicionar").with_expressive_selection(expressive);
-        let round = b.corner_radii();
+        let round = b.corner_radii(&iron_engine_core::core::theme::ThemeManager::default());
         b.handle_event(&DomEvent::pointer_down(68.0, 68.0, 0), rect);
         for _ in 0..120 {
             b.tick(1.0 / 60.0);
         }
         assert_eq!(
-            b.corner_radii() == round,
+            b.corner_radii(&iron_engine_core::core::theme::ThemeManager::default()) == round,
             !expressive,
             "expressive = {expressive}"
         );
@@ -121,11 +131,26 @@ fn pressing_keeps_the_shape() {
 fn open_split_menu_keeps_the_shape() {
     use iron_components::widgets::{Md3SplitButton, SplitButtonPart};
     let mut plain = Md3SplitButton::new("Save", "More options");
-    let closed = plain.corner_radii(SplitButtonPart::Trailing);
+    let closed = plain.corner_radii(
+        SplitButtonPart::Trailing,
+        &md3_design::ThemeManager::default(),
+    );
     plain.set_expanded(true);
-    assert_eq!(plain.corner_radii(SplitButtonPart::Trailing), closed);
+    assert_eq!(
+        plain.corner_radii(
+            SplitButtonPart::Trailing,
+            &md3_design::ThemeManager::default()
+        ),
+        closed
+    );
     let mut expressive =
         Md3SplitButton::new("Save", "More options").with_expressive_selection(true);
     expressive.set_expanded(true);
-    assert_ne!(expressive.corner_radii(SplitButtonPart::Trailing), closed);
+    assert_ne!(
+        expressive.corner_radii(
+            SplitButtonPart::Trailing,
+            &md3_design::ThemeManager::default()
+        ),
+        closed
+    );
 }

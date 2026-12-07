@@ -25,6 +25,8 @@ pub struct NativeDockTarget {
     /// Computed docking candidate.
     pub candidate: DropCandidate,
 }
+/// Opacity of the drop-zone tint (the fill of the slot at alpha 50/255).
+const PREVIEW_FADE: f32 = 50.0 / 255.0;
 /// Draws the docking preview over the screen.
 pub fn paint_native_drop_preview(
     rect: LayoutRect,
@@ -35,15 +37,24 @@ pub fn paint_native_drop_preview(
     if rect.is_empty() || rect.intersect(viewport).is_empty() {
         return;
     }
-    out.push(GpuPrimitiveInstance {
-        bounds: rect.to_array(),
-        clip_bounds: rect.intersect(viewport).to_array(),
-        corner_radii: [8.0; 4],
-        bg_color: theme.scheme().primary.with_alpha(50).to_linear_f32_rgba(),
-        border_color: theme.scheme().primary.to_linear_f32_rgba(),
-        notch_data: [0.0, 0.0, 2.0, 0.0],
-        ..Default::default()
-    });
+    let look = iron_controls::widget_kit::style::resolve(
+        theme,
+        md3_design::app_style::StyleSlot::DragPreview,
+        &iron_controls::widget_kit::style::StyleOverride::NONE,
+        rect.height,
+    );
+    let mut preview = iron_controls::widget_kit::style::paint_surface(
+        theme,
+        &look,
+        rect,
+        rect.intersect(viewport),
+        PREVIEW_FADE,
+    );
+    // Only the tint is faded: the outline of the drop zone stays opaque.
+    if let Some((border, _)) = look.border {
+        preview.border_color = border.to_linear_f32_rgba();
+    }
+    out.push(preview);
 }
 /// Reject a workspace hidden by a sibling/overlay or clipped by an ancestor.
 pub fn visible_native_dock_target(
@@ -334,7 +345,10 @@ impl Widget for NativeDockingHandle {
         out.push(GpuPrimitiveInstance {
             bounds: r.to_array(),
             clip_bounds: r.intersect(c).to_array(),
-            bg_color: t.scheme().surface_container_high.to_linear_f32_rgba(),
+            bg_color: t
+                .slot(md3_design::app_style::StyleSlot::DragGhost, r.height)
+                .fill
+                .to_linear_f32_rgba(),
             ..Default::default()
         });
     }

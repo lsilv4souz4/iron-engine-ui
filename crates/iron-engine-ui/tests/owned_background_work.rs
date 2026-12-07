@@ -16,9 +16,18 @@
 #[macro_use]
 extern crate iron_wasm_test;
 
-use std::path::{Path, PathBuf};
+// Reads the sources as text: native only.
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "support/source.rs"]
+mod source;
+
+#[cfg(not(target_arch = "wasm32"))]
+use source::{rs_files, Source};
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::Path;
 
 /// Crates whose widgets start background work.
+#[cfg(not(target_arch = "wasm32"))]
 const COMPONENT_CRATES: [&str; 5] = [
     "iron-controls",
     "iron-components",
@@ -27,41 +36,22 @@ const COMPONENT_CRATES: [&str; 5] = [
     "md3-charts",
 ];
 
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
-}
-
 #[test]
-#[cfg_attr(
-    target_arch = "wasm32",
-    ignore = "reads or writes files; wasm32 has no file system"
-)]
+#[cfg(not(target_arch = "wasm32"))]
 fn components_own_their_background_work() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut offenders = Vec::new();
     for name in COMPONENT_CRATES {
-        let mut files = Vec::new();
-        rust_files(&crates.join(name).join("src"), &mut files);
+        let files = rs_files(&crates.join(name).join("src"));
         assert!(!files.is_empty(), "{name}: no sources found");
         for file in files {
             let text = std::fs::read_to_string(&file).unwrap();
-            let lines: Vec<&str> = text.lines().collect();
-            for (index, line) in lines.iter().enumerate() {
-                let code = line.split("//").next().unwrap_or("");
+            let source = Source::parse(&text);
+            for (index, code) in source.code.iter().enumerate() {
                 if !code.contains("spawn_with(") {
                     continue;
                 }
-                let marked = lines[index.saturating_sub(3)..index]
+                let marked = source.raw[index.saturating_sub(3)..index]
                     .iter()
                     .any(|above| above.contains("detached:"));
                 if !marked {
@@ -72,7 +62,11 @@ fn components_own_their_background_work() {
     }
     assert!(
         offenders.is_empty(),
-        "unowned background work (use TaskScope::spawn, or say why with `detached:`):\n{}",
-        offenders.join("\n")
+        "unowned background work (use TaskScope::spawn, or say why with `detached:`):
+{}",
+        offenders.join(
+            "
+"
+        )
     );
 }

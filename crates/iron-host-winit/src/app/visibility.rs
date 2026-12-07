@@ -271,7 +271,8 @@ impl WinitApp {
                         self.pre_acquired = None;
                         config.width = width;
                         config.height = height;
-                        surface.configure(device, config);
+                        // A failure is caught by the frame (`surface_matches`).
+                        let _ = super::surface_config::configure_surface(device, surface, config);
                         if let Some(t) = &self.telemetry {
                             t.surface_reconfigured("resize");
                         }
@@ -307,7 +308,11 @@ impl WinitApp {
                 if secondary.config.width != width || secondary.config.height != height {
                     secondary.config.width = width;
                     secondary.config.height = height;
-                    surface.configure(device, &secondary.config);
+                    let _ = super::surface_config::configure_surface(
+                        device,
+                        surface,
+                        &secondary.config,
+                    );
                 }
             }
             if secondary.surface.is_none() {

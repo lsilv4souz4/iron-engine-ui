@@ -94,7 +94,7 @@ pub(super) fn restore_surface(
     if !cap.alpha_modes.contains(&config.alpha_mode) {
         config.alpha_mode = *cap.alpha_modes.first().ok_or("no alpha mode")?;
     }
-    surface.configure(device, config);
+    super::surface_config::configure_surface(device, &surface, config)?;
     Ok(surface)
 }
 
@@ -295,22 +295,24 @@ pub(super) async fn initialize_gpu_backend_async(
     let lost_telemetry = telemetry.clone();
     let error_telemetry = telemetry.clone();
     device.set_device_lost_callback(move |reason, message| {
-        if reason != wgpu::DeviceLostReason::Destroyed {
-            if let Some(t) = &lost_telemetry {
-                t.gpu_device_event(
-                    iron_engine_core::core::telemetry::GpuDeviceEventKind::Lost,
-                    generation,
-                    &format!("{reason:?}: {message}"),
-                );
-            }
+        if reason == wgpu::DeviceLostReason::Destroyed {
+            return;
         }
-        if reason != wgpu::DeviceLostReason::Destroyed
-            && lost.report_fault(
+        let message = format!("{reason:?}: {message}");
+        if let Some(t) = &lost_telemetry {
+            t.gpu_device_event(
+                iron_engine_core::core::telemetry::GpuDeviceEventKind::Lost,
                 generation,
-                crate::GpuFault::DeviceLost,
-                iron_engine_core::time::Instant::now(),
-            )
-        {
+                &message,
+            );
+        }
+        if lost.report_fault_with_detail(
+            generation,
+            crate::GpuFault::DeviceLost,
+            &message,
+            iron_engine_core::time::Instant::now(),
+        ) {
+            log_warn!("[iron-engine-ui] GPU device lost in generation {generation}: {message}");
             lost_wake.wake();
         }
     });
@@ -320,16 +322,19 @@ pub(super) async fn initialize_gpu_backend_async(
             wgpu::Error::Validation { .. } => crate::GpuFault::Validation,
             _ => crate::GpuFault::Internal,
         };
+        let message = error.to_string();
         if let Some(t) = &error_telemetry {
-            use iron_engine_core::core::telemetry::GpuDeviceEventKind as Kind;
-            let kind = match fault {
-                crate::GpuFault::OutOfMemory => Kind::OutOfMemory,
-                crate::GpuFault::Validation => Kind::Validation,
-                _ => Kind::Internal,
-            };
-            t.gpu_device_event(kind, generation, &error.to_string());
+            t.gpu_device_event(gpu_event_kind(fault), generation, &message);
         }
-        if recovery.report_fault(generation, fault, iron_engine_core::time::Instant::now()) {
+        if recovery.report_fault_with_detail(
+            generation,
+            fault,
+            &message,
+            iron_engine_core::time::Instant::now(),
+        ) {
+            // Once per generation: later errors of a faulted generation are
+            // stale and go to telemetry only.
+            log_warn!("[iron-engine-ui] GPU fault {fault:?} in generation {generation}: {message}");
             wake.wake();
         }
     }));
@@ -340,6 +345,16 @@ pub(super) async fn initialize_gpu_backend_async(
         device,
         queue,
     })
+}
+
+/// The telemetry kind of an uncaptured wgpu error.
+fn gpu_event_kind(fault: crate::GpuFault) -> iron_engine_core::core::telemetry::GpuDeviceEventKind {
+    use iron_engine_core::core::telemetry::GpuDeviceEventKind as Kind;
+    match fault {
+        crate::GpuFault::OutOfMemory => Kind::OutOfMemory,
+        crate::GpuFault::Validation => Kind::Validation,
+        _ => Kind::Internal,
+    }
 }
 
 impl WinitApp {
@@ -829,8 +844,13 @@ impl WinitApp {
             view_formats: vec![],
             color_space,
         };
-        if self.lifecycle.is_active() {
-            surface.configure(&device, &config);
+        if self.lifecycle.is_active()
+            && super::surface_config::configure_surface(&device, &surface, &config).is_err()
+        {
+            // Not installed: this generation's initialization failed, and
+            // recovery starts another after its backoff. A surface never
+            // configured must not be acquired.
+            return;
         }
 
         log_info!("[WinitApp::resumed] Compiling SDF and text render pipelines...");

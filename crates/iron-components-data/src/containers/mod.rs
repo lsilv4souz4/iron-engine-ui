@@ -5,7 +5,7 @@
 
 use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
-use md3_design::tokens::{CornerRadius4, Elevation};
+use md3_design::tokens::Elevation;
 
 use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
 use iron_engine_core::core::widget::{EventResponse, Widget, WidgetId};

@@ -194,3 +194,51 @@ fn r82_number_and_password_fields_take_a_leading_icon() -> Result<(), String> {
     );
     Ok(())
 }
+
+/// IMM-V3: an Outlined menu button with Material Symbol names on both
+/// sides draws both symbols (a name was handed to the atlas as SVG path
+/// data and drew nothing), and the glyphs rasterize to visible pixels.
+#[test]
+fn imm_v3_menu_button_draws_symbol_names() -> Result<(), String> {
+    use iron_engine_ui::text::GlyphAtlas;
+    use md3_icons::{find_symbol, MaterialSymbolStyle};
+    let mut button = Md3MenuButton::new("Edição", vec![Md3MenuItem::new("a", "Open")])
+        .with_variant(ButtonVariant::Outlined)
+        .with_icon("dashboard")
+        .with_trailing_icon("arrow_drop_down");
+    let rect = std_layout(&mut button, 900.0)?;
+    let text = paint(&button, rect).1;
+    let symbol_x = |name: &str| {
+        let cp = find_symbol(name).map(|s| s.codepoint);
+        text.iter()
+            .find(|c| c.material_symbol.map(|(ch, _)| ch) == cp && cp.is_some())
+            .map(|c| (c.x, c.size_pt))
+    };
+    let (start, size) = symbol_x("dashboard").ok_or("dashboard not drawn")?;
+    let (end, _) = symbol_x("arrow_drop_down").ok_or("arrow_drop_down not drawn")?;
+    let label = label_x(&text).ok_or("label")?;
+    assert!(start < label && label < end, "{start} {label} {end}");
+    assert!(
+        text.iter().all(|c| c.icon_path.is_none()),
+        "a name was taken as path data"
+    );
+    // The glyphs exist in the symbol font and cover pixels.
+    let mut atlas = GlyphAtlas::new(512);
+    for name in ["dashboard", "arrow_drop_down"] {
+        let cp = find_symbol(name).ok_or(name)?.codepoint;
+        let g = atlas
+            .get_or_rasterize_symbol(cp, MaterialSymbolStyle::Outlined, size)
+            .ok_or(name)?;
+        let x0 = (g.uv_bounds[0] * atlas.width as f32).round() as usize;
+        let y0 = (g.uv_bounds[1] * atlas.height as f32).round() as usize;
+        let inked = (0..g.height as usize)
+            .flat_map(|row| {
+                let start = (y0 + row) * atlas.width as usize + x0;
+                atlas.pixels[start..start + g.width as usize].to_vec()
+            })
+            .filter(|&a| a > 0)
+            .count();
+        assert!(inked > 10, "{name}: {inked} inked pixels");
+    }
+    Ok(())
+}

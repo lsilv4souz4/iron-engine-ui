@@ -307,8 +307,10 @@ fn scroll_view_scrolls_sideways_and_keeps_the_scroll_state_path() -> Result<(), 
         .downcast_ref::<Md3ScrollView>()
         .ok_or("scroll view")?;
     assert_eq!(view.controller().max_offset(), (700.0, 400.0));
-    // Two thumbs on the overlay.
-    assert!(frame.overlay_instances.len() >= 2);
+    // Two thumbs, raised paint of the view: in the base layer, not the
+    // overlay, so a sibling painted later covers them (IMM-V7).
+    assert!(frame.overlay_instances.is_empty());
+    assert!(frame.instances.len() >= 2);
 
     let id = root.id();
     let shift_wheel = DomEvent::with_coords(

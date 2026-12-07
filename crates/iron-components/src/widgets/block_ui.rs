@@ -42,7 +42,6 @@ use super::loading_indicator::{Md3LoadingIndicator, LOADING_CONTAINER_DP};
 const CARD_MAX_WIDTH: f32 = 280.0;
 const CARD_PADDING: f32 = 16.0;
 const CARD_GAP: f32 = 8.0;
-const CARD_RADIUS: f32 = 16.0;
 const MESSAGE_HEIGHT: f32 = 24.0;
 const MESSAGE_SIZE: u32 = 14;
 /// Curtain: 40 % of `scrim` over the blocked content.
@@ -292,7 +291,11 @@ impl Widget for Md3BlockUi {
         out.push(shape(
             layout.card,
             clip,
-            [CARD_RADIUS; 4],
+            iron_controls::widget_kit::style::corners(
+                theme,
+                md3_design::tokens::CornerRole::Large,
+                0.0,
+            ),
             scheme.surface_container_high,
             Argb::TRANSPARENT,
             0.0,

@@ -233,8 +233,12 @@ impl Widget for GroupField {
         self.field.is_focusable()
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-        self.field.focus_ring(rect)
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        self.field.focus_ring(rect, theme)
     }
 
     fn ime_caret_area(&self, rect: LayoutRect) -> Option<LayoutRect> {

@@ -17,7 +17,10 @@ pub enum GpuFault {
     Initialization,
     /// The GPU operation timed out.
     Timeout,
-    /// A validation error was raised by the GPU API.
+    /// A validation error was raised by the GPU API. Recovered like the
+    /// others, within the same attempt budget: one that comes back on every
+    /// generation (a bug in what is drawn, not a passing state) uses the
+    /// budget up and ends in [`GpuRecoveryStatus::Exhausted`].
     Validation,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,9 +91,15 @@ pub struct GpuRecoverySnapshot {
     /// Deadline for the current initialization attempt, if one is running.
     pub deadline: Option<Instant>,
 }
+/// Longest fault message kept, in bytes: a validation message names the
+/// resources involved and is rarely past a few hundred bytes.
+const MAX_FAULT_DETAIL: usize = 4096;
+
 #[derive(Debug)]
 struct State {
     snapshot: GpuRecoverySnapshot,
+    /// The message of `snapshot.last_fault` (the snapshot stays `Copy`).
+    last_fault_detail: Option<String>,
     ready_at: Option<Instant>,
     policy: GpuRecoveryPolicy,
 }
@@ -106,6 +115,7 @@ impl GpuRecovery {
     fn from_valid_policy(policy: GpuRecoveryPolicy) -> Self {
         Self(Arc::new(Mutex::new(State {
             policy,
+            last_fault_detail: None,
             ready_at: None,
             snapshot: GpuRecoverySnapshot {
                 generation: 0,
@@ -124,8 +134,30 @@ impl GpuRecovery {
     pub fn snapshot(&self) -> GpuRecoverySnapshot {
         self.0.lock().unwrap_or_else(|p| p.into_inner()).snapshot
     }
+    /// The message that came with the last fault (the wgpu error text, for
+    /// example), when the reporter had one.
+    pub fn last_fault_detail(&self) -> Option<String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .last_fault_detail
+            .clone()
+    }
     /// Records a fault for `generation` at `now`; returns false if the fault is stale.
     pub fn report_fault(&self, generation: u64, fault: GpuFault, now: Instant) -> bool {
+        self.report_fault_with_detail(generation, fault, "", now)
+    }
+    /// [`report_fault`](Self::report_fault) with the message the GPU API gave
+    /// (kept up to 4 KiB, read back with
+    /// [`last_fault_detail`](Self::last_fault_detail)). A stale fault keeps
+    /// the message of the fault that counted.
+    pub fn report_fault_with_detail(
+        &self,
+        generation: u64,
+        fault: GpuFault,
+        detail: &str,
+        now: Instant,
+    ) -> bool {
         let mut s = self.0.lock().unwrap_or_else(|p| p.into_inner());
         if generation != s.snapshot.generation
             || !matches!(
@@ -143,12 +175,16 @@ impl GpuRecovery {
             s.snapshot.attempts = 0;
         }
         s.snapshot.last_fault = Some(fault);
-        s.snapshot.status =
-            if fault == GpuFault::Validation || s.snapshot.attempts >= s.policy.max_attempts {
-                GpuRecoveryStatus::Exhausted
-            } else {
-                GpuRecoveryStatus::Faulted
-            };
+        s.last_fault_detail = bounded_detail(detail);
+        // Every class, validation included, is retried within the same
+        // budget: a passing error (a surface reconfigured while another
+        // thread submits) gets a new generation, and one that comes back on
+        // every generation uses the budget up.
+        s.snapshot.status = if s.snapshot.attempts >= s.policy.max_attempts {
+            GpuRecoveryStatus::Exhausted
+        } else {
+            GpuRecoveryStatus::Faulted
+        };
         s.snapshot.deadline = None;
         true
     }
@@ -200,6 +236,7 @@ impl GpuRecovery {
         }
         s.snapshot.attempts = s.snapshot.attempts.max(1);
         s.snapshot.last_fault = Some(fault);
+        s.last_fault_detail = None;
         if s.snapshot.attempts >= s.policy.max_attempts {
             s.snapshot.status = GpuRecoveryStatus::Exhausted;
             s.snapshot.deadline = None;
@@ -231,6 +268,19 @@ impl GpuRecovery {
         s.snapshot.deadline = None;
         true
     }
+}
+/// `detail` trimmed, cut at [`MAX_FAULT_DETAIL`] on a character boundary;
+/// `None` when empty.
+fn bounded_detail(detail: &str) -> Option<String> {
+    let detail = detail.trim();
+    if detail.is_empty() {
+        return None;
+    }
+    let mut end = detail.len().min(MAX_FAULT_DETAIL);
+    while !detail.is_char_boundary(end) {
+        end -= 1;
+    }
+    Some(detail[..end].to_owned())
 }
 #[cfg(test)]
 mod tests {
@@ -295,19 +345,79 @@ mod tests {
             .begin_attempt(t + Duration::from_secs(61))
             .ok_or("retry")?;
         assert!(r.report_fault(g, GpuFault::Validation, t));
-        assert_eq!(r.snapshot().status, GpuRecoveryStatus::Exhausted);
+        assert_eq!(r.snapshot().status, GpuRecoveryStatus::Faulted);
         Ok(())
     }
-    /// The "Try again" of the error screen. A validation fault ends
-    /// recovery at once; the user's retry gives back the whole attempt
-    /// budget, and the next `begin_attempt` starts a new generation.
+    /// Reports `fault` on each new generation, right after it is ready,
+    /// until recovery gives up; returns how many generations ran.
+    fn fault_every_generation(r: &GpuRecovery, fault: GpuFault, t: Instant) -> u32 {
+        let mut generations = 0;
+        while let Some(g) = r.begin_attempt(t) {
+            generations += 1;
+            assert!(r.mark_ready(g, t));
+            assert!(r.report_fault(g, fault, t));
+            assert!(generations <= 16, "recovery must be bounded");
+        }
+        generations
+    }
+    /// A validation fault (the F11 case: a surface reconfigured while
+    /// another thread submits) gets a new generation, which draws again.
     #[test]
-    fn user_retry_after_a_validation_fault_starts_a_fresh_generation() -> Result<(), &'static str> {
+    fn a_passing_validation_fault_recovers_in_a_new_generation() -> Result<(), &'static str> {
         let r = GpuRecovery::default();
         let t = Instant::now();
         let first = r.begin_attempt(t).ok_or("startup")?;
         assert!(r.mark_ready(first, t));
         assert!(r.report_fault(first, GpuFault::Validation, t));
+        assert_eq!(r.snapshot().status, GpuRecoveryStatus::Faulted);
+        let second = r.begin_attempt(t).ok_or("recovery")?;
+        assert_eq!(second, first + 1);
+        assert!(r.mark_ready(second, t));
+        assert_eq!(r.snapshot().status, GpuRecoveryStatus::Ready);
+        assert_eq!(r.snapshot().attempts, 1);
+        Ok(())
+    }
+    /// A validation fault that comes back on every generation (every
+    /// frame) ends on the error screen after the policy's attempts, and
+    /// does not loop.
+    #[test]
+    fn a_validation_fault_on_every_generation_exhausts() -> Result<(), &'static str> {
+        let r = GpuRecovery::default();
+        let t = Instant::now();
+        let startup = r.begin_attempt(t).ok_or("startup")?;
+        assert!(r.mark_ready(startup, t));
+        assert!(r.report_fault(startup, GpuFault::Validation, t));
+        let max = GpuRecoveryPolicy::default().max_attempts;
+        assert_eq!(fault_every_generation(&r, GpuFault::Validation, t), max);
+        let s = r.snapshot();
+        assert_eq!(s.status, GpuRecoveryStatus::Exhausted);
+        assert_eq!(s.attempts, max);
+        assert_eq!(s.last_fault, Some(GpuFault::Validation));
+        assert!(r.begin_attempt(t + Duration::from_secs(3600)).is_none());
+        // A stricter policy stops sooner.
+        let r = GpuRecovery::new(GpuRecoveryPolicy {
+            max_attempts: 1,
+            ..Default::default()
+        })?;
+        let startup = r.begin_attempt(t).ok_or("startup")?;
+        assert!(r.mark_ready(startup, t));
+        assert!(r.report_fault(startup, GpuFault::Validation, t));
+        assert_eq!(fault_every_generation(&r, GpuFault::Validation, t), 1);
+        assert_eq!(r.snapshot().status, GpuRecoveryStatus::Exhausted);
+        Ok(())
+    }
+    /// The "Try again" of the error screen. Validation faults on every
+    /// generation end recovery; the user's retry gives back the whole
+    /// attempt budget, and the next `begin_attempt` starts a new generation.
+    #[test]
+    fn user_retry_after_a_validation_fault_starts_a_fresh_generation() -> Result<(), &'static str> {
+        let r = GpuRecovery::default();
+        let t = Instant::now();
+        let startup = r.begin_attempt(t).ok_or("startup")?;
+        assert!(r.mark_ready(startup, t));
+        assert!(r.report_fault(startup, GpuFault::Validation, t));
+        fault_every_generation(&r, GpuFault::Validation, t);
+        let first = r.snapshot().generation;
         assert_eq!(r.snapshot().status, GpuRecoveryStatus::Exhausted);
         assert!(r.begin_attempt(t).is_none(), "no attempt without the user");
         assert!(r.retry());
@@ -334,12 +444,44 @@ mod tests {
         assert!(r.mark_ready(g, t));
         assert!(!r.retry(), "ready");
         assert!(r.report_fault(g, GpuFault::Validation, t));
+        assert!(!r.retry(), "faulted, still within the budget");
+        fault_every_generation(&r, GpuFault::Validation, t);
         assert!(r.retry());
-        let g = r.begin_attempt(t).ok_or("retry")?;
-        assert!(r.report_fault(g, GpuFault::Validation, t));
+        fault_every_generation(&r, GpuFault::Validation, t);
         assert_eq!(r.snapshot().status, GpuRecoveryStatus::Exhausted);
         assert!(r.retry());
         assert!(r.begin_attempt(t).is_some());
+        Ok(())
+    }
+
+    /// The GPU API's message travels with the fault that counted: a
+    /// stale report does not replace it, a long one is cut on a character
+    /// boundary, and a fault without a message clears the previous one.
+    #[test]
+    fn the_fault_message_is_kept_with_the_fault_that_counted() -> Result<(), &'static str> {
+        let r = GpuRecovery::default();
+        let t = Instant::now();
+        let g = r.begin_attempt(t).ok_or("startup")?;
+        assert!(r.mark_ready(g, t));
+        assert_eq!(r.last_fault_detail(), None);
+        let message = "Validation Error
+
+Caused by:
+  In a set_scissor_rect command";
+        assert!(r.report_fault_with_detail(g, GpuFault::DeviceLost, message, t));
+        assert_eq!(r.last_fault_detail().as_deref(), Some(message));
+        assert!(!r.report_fault_with_detail(g, GpuFault::Internal, "late", t));
+        assert_eq!(r.last_fault_detail().as_deref(), Some(message), "stale");
+        let g = r.begin_attempt(t).ok_or("retry")?;
+        assert!(r.mark_ready(g, t));
+        let long = "é".repeat(MAX_FAULT_DETAIL);
+        assert!(r.report_fault_with_detail(g, GpuFault::DeviceLost, &long, t));
+        let kept = r.last_fault_detail().ok_or("kept")?;
+        assert!(kept.len() <= MAX_FAULT_DETAIL && kept.len() >= MAX_FAULT_DETAIL - 1);
+        assert!(kept.chars().all(|c| c == 'é'));
+        let g = r.begin_attempt(t).ok_or("retry")?;
+        assert!(r.report_fault(g, GpuFault::DeviceLost, t));
+        assert_eq!(r.last_fault_detail(), None);
         Ok(())
     }
 

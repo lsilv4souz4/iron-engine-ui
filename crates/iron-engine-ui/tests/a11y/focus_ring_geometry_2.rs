@@ -5,11 +5,7 @@
 
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::{
-    core::{
-        interaction::{InteractionManager, WidgetHitBox},
-        widget::RenderOutput,
-    },
-    js::events::{DomEvent, DomEventKind},
+    core::interaction::{InteractionManager, WidgetHitBox},
     layout::LayoutEngine,
     prelude::*,
     widgets::{
@@ -26,79 +22,7 @@ const ENTER: u32 = 13;
 const RIGHT: u32 = 39;
 const DOWN: u32 = 40;
 
-#[derive(Default)]
-struct Frame {
-    engine: LayoutEngine,
-    p: Vec<GpuPrimitiveInstance>,
-    text: Vec<TextDrawCommand>,
-    op: Vec<GpuPrimitiveInstance>,
-    ot: Vec<TextDrawCommand>,
-    hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
-}
-
-impl Frame {
-    fn draw(&mut self, root: &mut Box<dyn Widget>) {
-        self.p.clear();
-        self.text.clear();
-        self.op.clear();
-        self.ot.clear();
-        self.hits.clear();
-        self.boxes.clear();
-        render_widget_tree(
-            root,
-            &mut self.engine,
-            &CssContext::new(800.0, 600.0),
-            &ThemeManager::default(),
-            800.0,
-            600.0,
-            &mut RenderOutput::new(
-                &mut self.p,
-                &mut self.text,
-                &mut self.op,
-                &mut self.ot,
-                &mut self.hits,
-                &mut self.boxes,
-            ),
-        );
-    }
-
-    fn key(&self, root: &mut Box<dyn Widget>, m: &mut InteractionManager, key_code: u32) {
-        m.dispatch_keyboard_event(
-            &DomEvent::new(DomEventKind::KeyDown {
-                key_code,
-                ctrl: false,
-                shift: false,
-                alt: false,
-            }),
-            root,
-            &self.hits,
-            &self.boxes,
-        );
-    }
-
-    /// Repaints after `keys` and returns the central ring primitives.
-    fn ring(
-        &mut self,
-        root: &mut Box<dyn Widget>,
-        m: &mut InteractionManager,
-        keys: &[u32],
-    ) -> Vec<GpuPrimitiveInstance> {
-        for &k in keys {
-            self.key(root, m, k);
-        }
-        self.draw(root);
-        let mut ring = Vec::new();
-        m.paint_focus_indicator(
-            root.as_ref(),
-            &self.hits,
-            &self.boxes,
-            &ThemeManager::default(),
-            &mut ring,
-        );
-        ring
-    }
-}
+use super::focus_ring_frame::Frame;
 
 /// Mounts `widget`, focuses it with Tab, presses `keys`, and checks that the
 /// central ring is painted and that every ring primitive matches one primitive
@@ -273,4 +197,153 @@ fn snackbar_ring_is_a_pill_on_the_action() {
     let h = r.bounds[3];
     assert!(r.bounds[2] > h, "snackbar: the action is wider than tall");
     assert_eq!(r.corner_radii, [h * 0.5; 4], "snackbar: pill radii");
+}
+
+/// IMM-V5: with focus on the dialog itself (`InitialFocus::Dialog`) and a key
+/// pressed, the ring goes around the dialog card (its painted rectangle and
+/// the `Dialog` slot's corners), never around the window the scrim covers.
+#[test]
+fn modal_focused_on_the_dialog_rings_the_card_not_the_window() {
+    use iron_engine_ui::widgets::InitialFocus;
+
+    const SPACE: u32 = 32;
+    let controller = ModalController::new();
+    let modal = Md3Modal::new(
+        Md3Text::new("fundo"),
+        Md3Button::new("Ok", ButtonVariant::Text),
+        controller.clone(),
+    )
+    .with_initial_focus(InitialFocus::Dialog)
+    .with_animated_reveal(false);
+    let modal_id = modal.id();
+    let mut root: Box<dyn Widget> = Box::new(modal);
+    let mut f = Frame::default();
+    let mut m = InteractionManager::new();
+    controller.open();
+    f.draw(&mut root);
+    m.reconcile_keyboard_focus(&mut root, &f.hits, &f.boxes);
+    assert_eq!(m.focused_widget, Some(modal_id), "focus on the dialog");
+    let ring = f.ring(&mut root, &mut m, &[SPACE]);
+    assert_eq!(m.focused_widget, Some(modal_id), "Space keeps the focus");
+    assert!(!ring.is_empty(), "the focused dialog shows a ring");
+    let window = [0.0, 0.0, 800.0, 600.0];
+    let card = ring[0];
+    assert_ne!(card.bounds, window, "the ring is not the window");
+    assert!(
+        card.bounds[2] < 800.0 && card.bounds[3] < 600.0,
+        "the ring is inside the window: {:?}",
+        card.bounds
+    );
+    let theme = ThemeManager::default();
+    let radii = theme
+        .slot(
+            iron_engine_ui::design::app_style::StyleSlot::Dialog,
+            card.bounds[3],
+        )
+        .radii
+        .to_array();
+    for r in &ring {
+        assert_eq!(r.bounds, card.bounds, "one ring shape");
+        assert_eq!(r.corner_radii, radii, "the Dialog slot's corners");
+    }
+    let painted =
+        f.op.iter()
+            .any(|p| p.bounds == card.bounds && p.corner_radii == card.corner_radii);
+    assert!(
+        painted,
+        "ring {:?} radii {:?} matches the painted card: {:?}",
+        card.bounds,
+        card.corner_radii,
+        f.op.iter()
+            .map(|p| (p.bounds, p.corner_radii))
+            .collect::<Vec<_>>()
+    );
+}
+
+/// A full-screen view fills the window: focused itself, it shows no central
+/// ring (it would outline the app window, IMM-V5).
+#[test]
+fn fullscreen_view_focused_shows_no_window_ring() {
+    let controller = FullscreenController::new();
+    let view = FullscreenView::new(Md3Text::new("foto"), controller.clone())
+        .with_window_fullscreen(false)
+        .with_animated_reveal(false);
+    let id = view.id();
+    let mut root: Box<dyn Widget> = Box::new(view);
+    let mut f = Frame::default();
+    let mut m = InteractionManager::new();
+    controller.enter();
+    f.draw(&mut root);
+    m.reconcile_keyboard_focus(&mut root, &f.hits, &f.boxes);
+    if m.focused_widget != Some(id) {
+        m.set_keyboard_focus(Some(id), &mut root, &f.boxes);
+    }
+    assert_eq!(m.focused_widget, Some(id), "focus on the view");
+    m.set_focus_visible(true);
+    let ring = f.ring(&mut root, &mut m, &[]);
+    assert!(ring.is_empty(), "no ring around the window: {ring:?}");
+}
+
+/// Modal overlay that keeps the default `focus_ring` (its layout box).
+#[derive(Debug)]
+struct WindowOverlayProbe {
+    id: WidgetId,
+    modal: bool,
+}
+
+impl Widget for WindowOverlayProbe {
+    fn id(&self) -> WidgetId {
+        self.id
+    }
+    fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_ui::layout::NodeId {
+        e.create_flex_node(&FlexDivStyle::default(), c)
+            .unwrap_or_else(|_| e.fallback_leaf_node())
+    }
+    fn render(
+        &self,
+        _: LayoutRect,
+        _: LayoutRect,
+        _: &ThemeManager,
+        _: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+    }
+    fn is_focusable(&self) -> bool {
+        true
+    }
+    fn overlay_is_modal(&self) -> bool {
+        self.modal
+    }
+}
+
+/// The default is safe for the whole class (IMM-V5): a modal overlay whose
+/// ring would cover its whole hit clip (the window) gets no central ring,
+/// while the same box on a widget that is not a modal overlay keeps its ring.
+#[test]
+fn modal_overlay_with_the_default_ring_never_outlines_the_window() {
+    let window = LayoutRect::new(0.0, 0.0, 800.0, 600.0);
+    for modal in [true, false] {
+        let id = WidgetId::next();
+        let root: Box<dyn Widget> = Box::new(WindowOverlayProbe { id, modal });
+        let hits = vec![WidgetHitBox {
+            geometry: None,
+            id,
+            rect: window,
+            clip: window,
+            z_layer: u32::MAX / 2,
+            is_focusable: true,
+        }];
+        let boxes = HashMap::from([(id, window)]);
+        let mut m = InteractionManager::new();
+        m.focused_widget = Some(id);
+        m.set_focus_visible(true);
+        let mut ring = Vec::new();
+        m.paint_focus_indicator(
+            root.as_ref(),
+            &hits,
+            &boxes,
+            &ThemeManager::default(),
+            &mut ring,
+        );
+        assert_eq!(ring.is_empty(), modal, "modal overlay {modal}: {ring:?}");
+    }
 }

@@ -63,10 +63,10 @@ fn ratio_of(index: usize) -> (f32, &'static str) {
 /// A filled tile with a label, laid out with `style`.
 fn tile(label: &str, style: FlexDivStyle) -> Md3Card {
     Md3Card::new(CardVariant::Filled)
-        .with_color_role(|s| s.secondary_container)
-        .with_corner_radius(8.0)
+        .with_color_role(iron_engine_ui::design::ColorRole::SecondaryContainer)
+        .with_style(iron_engine_ui::design::app_style::StyleOverride::NONE.radii(iron_engine_ui::design::tokens::CornerRadius4::all(8.0)))
         .with_hover_lift(false)
-        .with_style(style.with_padding_all(8.0))
+        .with_layout_style(style.with_padding_all(8.0))
         .with_child(Label::new(label).with_role(TypeRole::LabelLarge))
 }
 
@@ -75,9 +75,9 @@ fn frame(style: FlexDivStyle) -> Md3Card {
     let mut style = style.with_gap(8.0);
     style.max_width = CssValue::Percent(100.0);
     Md3Card::new(CardVariant::Outlined)
-        .with_corner_radius(12.0)
+        .with_style(iron_engine_ui::design::app_style::StyleOverride::NONE.radii(iron_engine_ui::design::tokens::CornerRadius4::all(12.0)))
         .with_hover_lift(false)
-        .with_style(style)
+        .with_layout_style(style)
 }
 
 /// Border drawn by the box style, as wide as the layout border.

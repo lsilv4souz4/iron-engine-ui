@@ -340,7 +340,10 @@ fn markdown_alert_draws_a_box_with_border_icon_and_title_and_names_its_type() ->
                 .any(|t| t.material_symbol.map(|s| s.0) == Some(warning.codepoint)),
             "alert icon"
         );
-        let border = (MarkdownAlert::Warning.color_role())(theme.scheme()).to_linear_f32_rgba();
+        let border = MarkdownAlert::Warning
+            .color_role()
+            .color(theme.scheme())
+            .to_linear_f32_rgba();
         assert!(
             frame
                 .instances

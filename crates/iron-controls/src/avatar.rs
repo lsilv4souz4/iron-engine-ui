@@ -43,6 +43,7 @@ use iron_engine_core::css::values::{CssContext, CssValue};
 use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::locale::{fill, Locale, UiStrings};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use md3_design::shape::CornerSides;
 use md3_design::tokens::shape::ShapeCorner;
 
 use super::badge::{BadgeContent, BADGE_LARGE_DP, BADGE_PADDING_DP, BADGE_SMALL_DP};
@@ -333,8 +334,16 @@ impl Md3Avatar {
         }
     }
 
-    fn radius(&self) -> f32 {
-        self.shape.corner(self.size).radius_dp(self.size.dp())
+    fn radius(&self, theme: &ThemeManager) -> f32 {
+        theme
+            .tokens()
+            .shape
+            .radii(
+                self.shape.corner(self.size),
+                CornerSides::All,
+                self.size.dp(),
+            )
+            .to_array()[0]
     }
 
     fn badge_text(&self) -> Option<String> {
@@ -413,7 +422,7 @@ impl Widget for Md3Avatar {
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         let s = theme.scheme();
-        let r = self.radius();
+        let r = self.radius(theme);
         if self.role != Role::Single {
             let ring = LayoutRect::new(
                 rect.x - 2.0,

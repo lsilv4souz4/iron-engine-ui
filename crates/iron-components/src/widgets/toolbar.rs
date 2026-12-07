@@ -83,48 +83,19 @@ pub enum ToolbarItemKind {
 /// Symbol (`"undo"`, `"format_bold"`, drawn with the symbol font). A string
 /// that is neither, or a symbol name while no symbol font is available, is
 /// `Missing`: the bar draws a visible marker in the item and, in debug
-/// builds, prints one warning per name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ToolbarIcon {
-    /// SVG path data (viewBox 24).
-    Path(&'static str),
-    /// Material Symbol code point, drawn in the Outlined style.
-    Symbol(char),
-    /// Nothing drawable: a marker is painted in its place.
-    Missing,
-}
+/// builds, prints one warning per name. It is the rule every icon string
+/// of the library follows
+/// ([`IconSource`](iron_controls::widget_kit::icon_lookup::IconSource)).
+pub type ToolbarIcon = iron_controls::widget_kit::icon_lookup::IconSource;
 
 /// Resolves an icon string: SVG path first, then the Material Symbols
 /// catalog by name.
 pub fn resolve_toolbar_icon(icon: &'static str) -> ToolbarIcon {
-    if looks_like_svg_path(icon) {
-        return ToolbarIcon::Path(icon);
-    }
-    let Some(codepoint) = iron_controls::widget_kit::icon_lookup::symbol_codepoint_or(
+    iron_controls::widget_kit::icon_lookup::resolve_icon(
         "Md3Toolbar",
         icon,
-        "nor an SVG path, so the item shows a marker",
-    ) else {
-        return ToolbarIcon::Missing;
-    };
-    if md3_icons::MaterialSymbolStyle::Outlined.is_available() {
-        return ToolbarIcon::Symbol(codepoint);
-    }
-    iron_controls::widget_kit::icon_lookup::warn_icon_once(
-        "Md3Toolbar",
-        icon,
-        "is a Material Symbol but no symbol font is available; enable the `symbols-outlined` feature of md3-icons or pass an SVG path (Md3IconPaths::*)",
-    );
-    ToolbarIcon::Missing
-}
-
-/// SVG path data starts with a move-to (`M`/`m`) followed by a coordinate.
-fn looks_like_svg_path(text: &str) -> bool {
-    let mut chars = text.chars();
-    matches!(chars.next(), Some('M' | 'm'))
-        && chars
-            .next()
-            .is_some_and(|c| c.is_ascii_digit() || matches!(c, '-' | '.' | ' '))
+        "the item shows a marker",
+    )
 }
 
 /// Toolbar item.
@@ -717,7 +688,11 @@ impl Md3Toolbar {
 }
 
 impl Widget for Md3Toolbar {
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        _rect: LayoutRect,
+        _theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         iron_engine_core::core::widget::FocusRing::Own
     }
 
@@ -903,23 +878,8 @@ impl Widget for Md3Toolbar {
                     let b = centered(*r, icon, icon);
                     let color = content.to_linear_f32_rgba();
                     match resolve_toolbar_icon(name) {
-                        ToolbarIcon::Path(path) => out.push(TextDrawCommand::icon(
-                            path,
-                            b.x,
-                            b.y,
-                            icon as u32,
-                            color,
-                            inner.to_array(),
-                        )),
-                        ToolbarIcon::Symbol(codepoint) => out.push(TextDrawCommand::symbol(
-                            codepoint,
-                            md3_icons::MaterialSymbolStyle::Outlined,
-                            b.x,
-                            b.y,
-                            icon as u32,
-                            color,
-                            inner.to_array(),
-                        )),
+                        source @ (ToolbarIcon::Path(_) | ToolbarIcon::Symbol(..)) => out
+                            .extend(source.command(b.x, b.y, icon as u32, color, inner.to_array())),
                         ToolbarIcon::Missing => {
                             // Marker: "?" in the error color over the outlined square.
                             let w = styled_text_width("?", &label);

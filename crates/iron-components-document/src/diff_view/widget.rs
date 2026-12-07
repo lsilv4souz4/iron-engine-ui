@@ -108,7 +108,14 @@ impl Widget for Md3DiffView {
         again
     }
 
-    fn render_overlay(
+    /// Orders its own chrome above its content.
+    fn is_stacking_context(&self) -> bool {
+        true
+    }
+    /// The horizontal thumbs of the panes cover the lines but stay in the
+    /// base layer: a sibling painted later (a panel over the view) covers
+    /// them.
+    fn render_raised(
         &self,
         rect: LayoutRect,
         clip: LayoutRect,
@@ -131,13 +138,22 @@ impl Widget for Md3DiffView {
                     out.push(GpuPrimitiveInstance {
                         bounds: thumb.to_array(),
                         clip_bounds: clip.intersect(vp).to_array(),
-                        corner_radii: [2.0; 4],
+                        corner_radii: [2.0; 4], // geometry: diff gutter mark
                         bg_color: theme.scheme().outline.with_alpha(150).to_linear_f32_rgba(),
                         ..Default::default()
                     });
                 }
             }
         }
+    }
+
+    fn render_overlay(
+        &self,
+        _rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<GpuPrimitiveInstance>,
+    ) {
         // The menu, over everything (the overlay gets the window viewport).
         if self.menu.is_open() {
             self.menu_viewport.set(clip);

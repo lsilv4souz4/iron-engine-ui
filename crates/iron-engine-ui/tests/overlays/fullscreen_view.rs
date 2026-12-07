@@ -50,7 +50,7 @@ fn tree(
     let view = configure(
         FullscreenView::new(inner, controller)
             .with_id(WidgetId::from_key("preview"))
-            .with_style(slot),
+            .with_layout_style(slot),
     );
     let view_id = view.id();
     let root: Box<dyn Widget> = Box::new(

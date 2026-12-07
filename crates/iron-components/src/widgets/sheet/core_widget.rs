@@ -114,7 +114,7 @@ impl Widget for SheetCore {
         // The scroll view around the content takes the panel height, so content
         // taller than the panel scrolls instead of being cut.
         self.layout.set_fill(true);
-        self.glass = ctx.glass_chrome();
+        self.glass = ctx.is_glass(md3_design::StyleSlot::Sheet);
         if let Some(reduced) = engine.reduced_motion {
             if self.reduced != Some(reduced) {
                 self.set_reduced_motion(reduced);
@@ -423,7 +423,7 @@ impl Widget for SheetCore {
                     g.panel,
                     clip,
                     [r, r, 0.0, 0.0],
-                    s.surface_container_low,
+                    theme.slot(md3_design::StyleSlot::Sheet, 0.0).fill,
                     none,
                     0.0,
                 ));
@@ -457,11 +457,12 @@ impl Widget for SheetCore {
             }
             Kind::Side => {
                 let r = sizes.side_corner_radius;
-                let fill = if self.modal {
-                    s.surface_container_low
+                let panel = if self.modal {
+                    theme.slot(md3_design::StyleSlot::Sheet, 0.0)
                 } else {
-                    s.surface
+                    theme.slot(md3_design::StyleSlot::SheetDocked, 0.0)
                 };
+                let fill = panel.fill;
                 // The rounded corners and the divider face the content
                 // (on the panel's left in LTR, its right in RTL).
                 let radii = if self.modal {
@@ -476,7 +477,8 @@ impl Widget for SheetCore {
                         g.panel,
                         self.rtl,
                     );
-                    out.push(shape(edge, clip, [0.0; 4], s.outline_variant, none, 0.0));
+                    let divider = panel.border.map_or(none, |(color, _)| color);
+                    out.push(shape(edge, clip, [0.0; 4], divider, none, 0.0));
                 }
                 let flags = InteractionFlags {
                     focused: self.focused && self.shows_close(),

@@ -20,7 +20,7 @@ use iron_engine_core::text::edit::{
     CaretBlink, EditCommand, EditOutcome, InputFilter, LineLayout, ShapedLines, TextEditState,
     TextPos,
 };
-use iron_engine_core::text::layout::{wrap_lines, CaretAffinity, TextCaret, TextLayout};
+use iron_engine_core::text::layout::{CaretAffinity, TextCaret, TextLayout};
 
 use super::*;
 use crate::widget_kit::expressive_support::ExpressiveSpring;
@@ -187,6 +187,8 @@ impl LineLayout for FieldLayout {
 /// `set_cursor_pos`, `set_error_text`...).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Md3TextField {
+    /// Explicit changes over the theme's `TextField` / `TextFieldFilled` slot.
+    style: crate::widget_kit::style::StyleOverride,
     metrics: iron_engine_core::core::metrics::UiMetrics,
     /// The layout direction of the last layout. In RTL the leading
     /// icon, label, notch and prefix sit at the right, the trailing action,
@@ -465,6 +467,7 @@ impl Md3TextField {
             indicator: ExpressiveSpring::new(0.0, SpringPreset::FastEffects, 0.001),
             float: ExpressiveSpring::new(0.0, SpringPreset::FastSpatial, 0.001),
             motion_ready: false,
+            style: crate::widget_kit::style::StyleOverride::NONE,
             marks: Retained::new(),
             search_repaint: SearchRepaint::default(),
         }
@@ -510,18 +513,14 @@ impl Md3TextField {
     /// attempt): read them before the change and give them to
     /// [`Md3TextField::mark_changes`] after it. The setters mark on
     /// their own; this still covers the field's events driven by a wrapper.
-    // Shared with iron-components.
-    #[doc(hidden)]
-    pub fn retained_keys(&self) -> (u64, u64) {
+    pub(crate) fn retained_keys(&self) -> (u64, u64) {
         (self.layout_key(), self.paint_key())
     }
 
     /// Marks what changed since `before` (from
     /// [`Md3TextField::retained_keys`]): the layout and the paint when the
     /// layout key changed, else the paint when the paint key changed.
-    // Shared with iron-components.
-    #[doc(hidden)]
-    pub fn mark_changes(&self, before: (u64, u64)) {
+    pub(crate) fn mark_changes(&self, before: (u64, u64)) {
         let (laid, painted) = before;
         if self.layout_key() != laid {
             self.marks.mark(Dirty::LAYOUT | Dirty::PAINT);
@@ -895,6 +894,7 @@ impl Md3TextField {
     pub fn filled(label: impl Into<String>) -> Self {
         Self::new(label).with_variant(TextFieldVariant::Filled)
     }
+    style_override_builders!(marks);
 
     /// Sets the container variant.
     pub fn with_variant(mut self, variant: TextFieldVariant) -> Self {
@@ -1013,8 +1013,6 @@ impl Md3TextField {
     /// Marks the matches of `query` in the label and in the
     /// supporting text (not in an error), for the settings page search. A
     /// new query marks the field for repaint.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn with_search_highlight(
         mut self,
         query: iron_engine_core::core::graph::Signal<String>,
@@ -1140,8 +1138,6 @@ impl Md3TextField {
     }
 
     /// Makes the field an inline line of a chips field (implies grouped).
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn set_inline(&mut self, inline: bool) {
         self.inline = inline;
         if inline {
@@ -1156,8 +1152,6 @@ impl Md3TextField {
     }
 
     /// Metrics for a field used only to paint (`Md3TextArea`).
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn set_metrics(&mut self, metrics: iron_engine_core::core::metrics::UiMetrics) {
         if self.metrics != metrics {
             self.metrics = metrics;
@@ -1638,19 +1632,45 @@ impl Md3TextField {
         style
     }
 
-    fn label_lines(&self, width: f32) -> Vec<String> {
-        wrap_lines(
-            &self.label,
-            self.label_style().size,
-            (width - 24.0).max(1.0),
+    /// The label as one line in `room` dp of `style`: the whole first
+    /// line, or its start and an ellipsis (empty when not even the
+    /// ellipsis fits). M3 never wraps the label of a field, resting or
+    /// floating.
+    fn label_line(&self, style: &TypeStyle, room: f32) -> String {
+        iron_engine_core::text::layout::ellipsize_weighted(
+            self.label.lines().next().unwrap_or_default(),
+            style.size,
+            style.weight,
+            room,
         )
     }
-    fn label_slot(&self, width: f32) -> f32 {
+    /// The floating label of the outlined variant as shown in a field
+    /// `width` dp wide: one line inside the 16 dp padding of each side.
+    fn floating_label_line(&self, width: f32) -> String {
+        crate::widget_kit::field_notch::floating_label_line(&self.label, &self.label_style(), width)
+    }
+    /// The gap the floating label cuts in the top outline of the
+    /// outlined variant: 4 dp each side of the label, never past the
+    /// 12 dp before each corner (the label stays inside the padding).
+    /// `None` with no label (or a Filled or grouped field).
+    fn outline_notch(&self, rect: LayoutRect) -> Option<(f32, f32)> {
+        if self.label_inside() || self.inline {
+            return None;
+        }
+        crate::widget_kit::field_notch::outline_notch(
+            rect,
+            &self.label,
+            &self.label_style(),
+            self.rtl,
+        )
+    }
+    /// Room above the body for the floating label: 8 dp (scaled with the
+    /// text), the label being a single line.
+    fn label_slot(&self) -> f32 {
         if self.label_inside() {
             return 0.0;
         }
-        self.metrics
-            .text_height(8.0 + 16.0 * self.label_lines(width).len().saturating_sub(1) as f32)
+        self.metrics.text_height(8.0)
     }
     fn body_height(&self) -> f32 {
         if self.inline {
@@ -1676,7 +1696,7 @@ impl Md3TextField {
     pub fn body_rect(&self, rect: LayoutRect) -> LayoutRect {
         LayoutRect::new(
             rect.x,
-            rect.y + self.label_slot(rect.width),
+            rect.y + self.label_slot(),
             rect.width,
             self.body_height(),
         )
@@ -1877,8 +1897,17 @@ impl Md3TextField {
         ))
     }
 
-    /// Resolves the border color for the current state using scheme `s`.
-    pub fn resolve_border_color(&self, s: &DynamicScheme) -> Argb {
+    /// The border color the theme gives the idle field (the slot's), for a
+    /// body `height` dp tall; transparent when the slot has no border.
+    pub fn idle_border(&self, theme: &ThemeManager, height: f32) -> Argb {
+        crate::widget_kit::style::resolve(theme, self.shape_slot(), &self.style, height)
+            .border
+            .map_or(Argb::TRANSPARENT, |b| b.0)
+    }
+
+    /// Resolves the border color for the current state using scheme `s`;
+    /// `idle` is the color at rest (see [`Self::idle_border`]).
+    pub fn resolve_border_color(&self, s: &DynamicScheme, idle: Argb) -> Argb {
         if self.disabled {
             s.on_surface.with_alpha(97)
         } else if self.error_text.is_some() || !self.validity.valid() {
@@ -1886,7 +1915,7 @@ impl Md3TextField {
         } else if self.is_focused {
             s.primary
         } else {
-            s.outline
+            idle
         }
     }
 
@@ -1921,20 +1950,38 @@ impl Md3TextField {
 
     /// Corner radii `[tl, tr, br, bl]` of the field container: all four for
     /// Outlined, only the top ones for Filled. Shared by paint and focus ring.
-    // Shared with iron-components.
-    #[doc(hidden)]
-    pub fn shape_radii(&self) -> [f32; 4] {
+    pub(crate) fn shape_slot(&self) -> md3_design::app_style::StyleSlot {
         match self.variant {
-            TextFieldVariant::Outlined => [4.0; 4],
-            TextFieldVariant::Filled => [4.0, 4.0, 0.0, 0.0],
+            TextFieldVariant::Outlined => md3_design::app_style::StyleSlot::TextField,
+            TextFieldVariant::Filled => md3_design::app_style::StyleSlot::TextFieldFilled,
         }
+    }
+
+    /// Color of the typed value: `on_surface`, or what reads over the fill
+    /// when the theme or the instance moved it.
+    fn field_ink(&self, theme: &ThemeManager, rect: LayoutRect) -> Argb {
+        let body = self.body_rect(rect);
+        let r =
+            crate::widget_kit::style::resolve(theme, self.shape_slot(), &self.style, body.height);
+        if crate::widget_kit::style::moved(theme, self.shape_slot(), &r).fill {
+            r.on_fill
+        } else {
+            theme.scheme().on_surface
+        }
+    }
+
+    /// Focus ring that follows the painted shape of the field.
+    pub fn focus_ring_in(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        crate::widget_kit::style::focus_ring(theme, rect, self.shape_slot(), &self.style)
     }
 
     /// Paints the shape of a field: the outline (with the notch when given)
     /// or the Filled container and its active indicator. An
     /// [`Md3InputGroup`] paints its shared shape with it.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn paint_shape(
         &self,
         body: LayoutRect,
@@ -1946,46 +1993,46 @@ impl Md3TextField {
         let s = theme.scheme();
         let focus = theme.focus_indicator();
         let focused = self.is_focused && !self.disabled;
+        let r =
+            crate::widget_kit::style::resolve(theme, self.shape_slot(), &self.style, body.height);
+        let base_w = r.border.map_or(0.0, |b| b.1);
         match self.variant {
             TextFieldVariant::Outlined => {
-                let mut border_col = self.resolve_border_color(s);
+                let idle = r.border.map_or(Argb::TRANSPARENT, |b| b.0);
+                let mut border_col = self.resolve_border_color(s, idle);
                 if focused {
                     border_col = focus.color(border_col);
                 }
                 let border_w = if focused {
                     focus.width
                 } else if self.is_focused {
-                    2.0
+                    base_w * 2.0
                 } else {
-                    1.0
+                    base_w
                 };
                 let (notch_start, notch_end) = notch.unwrap_or((0.0, 0.0));
-                instances.push(GpuPrimitiveInstance {
-                    bounds: body.to_array(),
-                    clip_bounds: clip.to_array(),
-                    corner_radii: self.shape_radii(),
-                    bg_color: [0.0, 0.0, 0.0, 0.0],
-                    state_color: [0.0, 0.0, 0.0, 0.0],
-                    border_color: border_col.to_linear_f32_rgba(),
-                    ripple_data: [0.0, 0.0, 0.0, 0.0],
-                    shadow_data: [0.0, 0.0, 0.0, 0.0],
-                    shadow_key: [0.0; 4],
-                    notch_data: [notch_start, notch_end, border_w, 0.0],
-                });
+                // The slot's fill, material and elevation paint too (an
+                // Outlined field is transparent unless the theme or the
+                // instance says otherwise); the border follows the state.
+                let mut instance =
+                    crate::widget_kit::style::paint_surface(theme, &r, body, clip, 1.0);
+                instance.border_color = border_col.to_linear_f32_rgba();
+                instance.notch_data = [notch_start, notch_end, border_w, 0.0];
+                instances.push(instance);
             }
             TextFieldVariant::Filled => {
                 let container = if self.disabled {
                     s.on_surface.with_alpha(10)
                 } else {
-                    s.surface_container_highest
+                    r.fill
                 };
-                instances.push(GpuPrimitiveInstance {
-                    bounds: body.to_array(),
-                    clip_bounds: clip.to_array(),
-                    corner_radii: self.shape_radii(),
-                    bg_color: container.to_linear_f32_rgba(),
-                    ..Default::default()
-                });
+                // The slot paints the container: fill, border, material and
+                // elevation of the theme and the instance.
+                let mut surface = r;
+                surface.fill = container;
+                instances.push(crate::widget_kit::style::paint_surface(
+                    theme, &surface, body, clip, 1.0,
+                ));
                 // MD3: 1 dp at rest, 2 dp focused (3 dp under high contrast);
                 // the thickness follows the spring, the colour the state.
                 let full = focus.width.max(2.0);
@@ -2004,8 +2051,9 @@ impl Md3TextField {
         }
     }
 
-    /// The label as drawn: the first line inside the body (moving and
-    /// scaling with the float spring), or every line above it.
+    /// The label as drawn, always one line cut with an ellipsis: inside
+    /// the body (moving and scaling with the float spring), or floating
+    /// over the top outline.
     fn drawn_label(
         &self,
         rect: LayoutRect,
@@ -2016,14 +2064,8 @@ impl Md3TextField {
         if self.label.is_empty() || self.inline {
             return Vec::new();
         }
-        let ranges = iron_engine_core::text::layout::wrap_line_ranges(
-            &self.label,
-            self.label_style().size,
-            (rect.width - 24.0).max(1.0),
-        );
-        let line = |range: &std::ops::Range<usize>| {
-            self.label.get(range.clone()).unwrap_or_default().to_owned()
-        };
+        // One line, cut with an ellipsis: the bytes of the label it shows.
+        let shown = |text: &str| 0..crate::search_highlight::visible_len(&self.label, text);
         let body = self.body_rect(rect);
         if self.label_inside() {
             // Resting: BodyLarge centred in the body; floated: BodySmall
@@ -2043,14 +2085,14 @@ impl Md3TextField {
             let up = block_top + self.metrics.text_height(12.0);
             let color = self.resolve_label_color(s);
             let x = rect.x + self.leading_pad();
-            let range = ranges.first().cloned().unwrap_or(0..0);
-            let text = line(&range);
             let room = LayoutRect::new(
                 x,
                 body.y,
                 (rect.x + rect.width - self.trailing_pad() - x).max(0.0),
                 body.height,
             );
+            let text = self.label_line(&style, room.width);
+            let range = shown(&text);
             // From the start (right) edge in RTL.
             let x = if self.rtl {
                 let width = TextLayout::shape_styled(&text, &style).width;
@@ -2074,26 +2116,23 @@ impl Md3TextField {
                 rect.x + 12.0,
                 rect.y,
                 (rect.width - 24.0).max(0.0),
-                self.label_slot(rect.width) + self.metrics.text_height(12.0),
+                self.label_slot() + self.metrics.text_height(12.0),
             ))
             .to_array();
         let style = self.label_style();
-        ranges
-            .iter()
-            .enumerate()
-            .map(|(index, range)| {
-                let text = line(range);
-                DrawnLine {
-                    x: self.start_x(rect, 16.0, &text, &style),
-                    text,
-                    range: range.clone(),
-                    baseline: rect.y + self.metrics.text_height(12.0 + index as f32 * 16.0),
-                    style,
-                    color,
-                    clip,
-                }
-            })
-            .collect()
+        let text = self.floating_label_line(rect.width);
+        if text.is_empty() {
+            return Vec::new();
+        }
+        vec![DrawnLine {
+            x: self.start_x(rect, 16.0, &text, &style),
+            range: shown(&text),
+            text,
+            baseline: rect.y + self.metrics.text_height(12.0),
+            style,
+            color,
+            clip,
+        }]
     }
 
     /// The x of a line of `text` that starts `inset` from the start
@@ -2192,8 +2231,6 @@ impl Md3TextField {
 
     /// Paints the supporting row (supporting or error text and the counter)
     /// with its top at `top`.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn paint_support(
         &self,
         rect: LayoutRect,
@@ -2319,10 +2356,11 @@ impl Md3TextField {
         }
 
         // Typed value
+        let ink = self.field_ink(theme, rect);
         let value_color = if self.disabled {
             s.on_surface.with_alpha(97)
         } else {
-            s.on_surface
+            ink
         }
         .to_linear_f32_rgba();
         let origin = line.origin();

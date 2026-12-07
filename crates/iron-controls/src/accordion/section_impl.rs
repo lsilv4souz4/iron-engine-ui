@@ -3,8 +3,7 @@
 use super::*;
 
 impl ExpansionSection {
-    // Shared with iron-components.
-    #[doc(hidden)]
+    /// A collapsed section with `title` over `child`, in the given look.
     pub fn new(look: ExpansionLook, title: String, child: Box<dyn Widget>) -> Self {
         let body_id = WidgetId::next();
         let header = ExpansionHeader::new(look, title.clone(), body_id);
@@ -56,8 +55,7 @@ impl ExpansionSection {
             .and_then(|c| c.as_mut().downcast_mut::<ExpansionBody>())
     }
 
-    // Shared with iron-components.
-    #[doc(hidden)]
+    /// Supporting text under the title (`None` for a one-line header).
     pub fn with_supporting(mut self, text: Option<String>) -> Self {
         self.two_line = text.is_some();
         if let Some(header) = self.header_mut() {
@@ -66,8 +64,7 @@ impl ExpansionSection {
         self
     }
 
-    // Shared with iron-components.
-    #[doc(hidden)]
+    /// Leading icon of the header by symbol name (`None` for no icon).
     pub fn with_leading_icon(mut self, name: Option<&str>) -> Self {
         let symbol = name.and_then(md3_icons::find_symbol).map(|s| s.codepoint);
         if let Some(header) = self.header_mut() {
@@ -76,8 +73,7 @@ impl ExpansionSection {
         self
     }
 
-    // Shared with iron-components.
-    #[doc(hidden)]
+    /// A disabled section does not toggle.
     pub fn with_disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         if let Some(header) = self.header_mut() {
@@ -87,8 +83,6 @@ impl ExpansionSection {
     }
 
     /// A section that does not toggle is always open and has no chevron.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn with_toggleable(mut self, toggleable: bool) -> Self {
         self.toggleable = toggleable;
         if let Some(header) = self.header_mut() {
@@ -103,8 +97,7 @@ impl ExpansionSection {
         self
     }
 
-    // Shared with iron-components.
-    #[doc(hidden)]
+    /// Widgets placed at the trailing edge of the header.
     pub fn with_actions(mut self, actions: Vec<Box<dyn Widget>>) -> Self {
         if let Some(header) = self.header_mut() {
             header.actions.extend(actions);
@@ -122,8 +115,7 @@ impl ExpansionSection {
         self
     }
 
-    // Shared with iron-components.
-    #[doc(hidden)]
+    /// Binds the expanded state to `expanded`.
     pub fn with_expanded_prop(mut self, expanded: Prop<bool>) -> Self {
         let (value, bind) = expanded.into_parts();
         self.expanded_bind = bind.map(|b| b.marking(self.retained.handle(), Dirty::LAYOUT));
@@ -131,27 +123,23 @@ impl ExpansionSection {
         self
     }
 
-    // Shared with iron-components.
-    #[doc(hidden)]
+    /// Callback run with the new state whenever the user toggles the section.
     pub fn with_on_toggle(mut self, callback: Rc<dyn Fn(bool)>) -> Self {
         self.on_toggle = Some(callback);
         self
     }
 
-    // Shared with iron-components.
-    #[doc(hidden)]
+    /// Semantic id of the header.
     pub fn header_id(&self) -> WidgetId {
         self.header_id
     }
 
-    // Shared with iron-components.
-    #[doc(hidden)]
+    /// Semantic id of the body.
     pub fn body_id(&self) -> WidgetId {
         self.body_id
     }
 
-    // Shared with iron-components.
-    #[doc(hidden)]
+    /// Whether the section is expanded.
     pub fn is_expanded(&self) -> bool {
         self.expanded
     }
@@ -160,16 +148,13 @@ impl ExpansionSection {
         self.disabled
     }
 
-    // Shared with iron-components.
-    #[doc(hidden)]
+    /// Whether the expand/collapse animation is still running.
     pub fn is_animating(&self) -> bool {
         self.height.is_active() || self.chevron.is_active()
     }
 
     /// Height of the body measured at its natural size (0 before the first
     /// measurement).
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn content_height(&self) -> f32 {
         self.content_height
     }
@@ -239,8 +224,6 @@ impl ExpansionSection {
 
     /// Programmatic change: animates and updates a writable bound signal,
     /// without calling `on_toggle`.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn set_expanded(&mut self, expanded: bool) {
         if self.apply_expanded(expanded) {
             if let Some(bind) = &self.expanded_bind {
@@ -279,7 +262,15 @@ impl ExpansionSection {
         theme: &ThemeManager,
     ) -> Option<GpuPrimitiveInstance> {
         let s = theme.scheme();
-        let radius = [self.look.radius(); 4];
+        let look = self.look.shaped(crate::widget_kit::style::resolve(
+            theme,
+            self.look.slot(),
+            &crate::widget_kit::style::StyleOverride::NONE,
+            rect.height,
+        ));
+        let paint = |bounds: LayoutRect| {
+            crate::widget_kit::style::paint_surface(theme, &look, bounds, clip, 1.0)
+        };
         match self.look {
             ExpansionLook::ListItem if self.divider => Some(shape(
                 LayoutRect::new(rect.x, rect.y + rect.height - 1.0, rect.width, 1.0),
@@ -290,43 +281,22 @@ impl ExpansionSection {
                 0.0,
             )),
             ExpansionLook::ListItem | ExpansionLook::Disclosure => None,
-            ExpansionLook::Panel => Some(shape(
-                rect,
-                clip,
-                radius,
-                s.surface_container,
-                Argb::TRANSPARENT,
-                0.0,
-            )),
+            ExpansionLook::Panel | ExpansionLook::Card => Some(paint(rect)),
             ExpansionLook::Fieldset => {
                 let header = self.look.header_height(&theme.ui_metrics(), self.two_line);
                 let top = (header * 0.5).min(rect.height);
-                let border = if self.disabled {
-                    disabled_content_with(s.on_surface, &theme.state_layers())
-                } else {
-                    s.outline_variant
-                };
-                Some(shape(
-                    LayoutRect::new(rect.x, rect.y + top, rect.width, rect.height - top),
-                    clip,
-                    radius,
-                    Argb::TRANSPARENT,
-                    border,
-                    1.0,
-                ))
-            }
-            ExpansionLook::Card => {
-                let elevation = Elevation::Level1;
-                Some(
-                    GpuPrimitiveInstance {
-                        bounds: rect.to_array(),
-                        clip_bounds: clip.to_array(),
-                        corner_radii: radius,
-                        bg_color: s.surface_container_low.to_linear_f32_rgba(),
-                        ..Default::default()
-                    }
-                    .with_elevation(elevation),
-                )
+                let mut outline = paint(LayoutRect::new(
+                    rect.x,
+                    rect.y + top,
+                    rect.width,
+                    rect.height - top,
+                ));
+                if self.disabled && outline.notch_data[2] > 0.0 {
+                    outline.border_color =
+                        disabled_content_with(s.on_surface, &theme.state_layers())
+                            .to_linear_f32_rgba();
+                }
+                Some(outline)
             }
         }
     }

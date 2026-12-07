@@ -284,9 +284,9 @@ pub enum LifecycleEvent {
     BackgroundAndBack,
     /// The system asks the app to free memory.
     MemoryWarning,
-    /// The GPU fails in a way recovery does not retry on its own
-    /// (a validation fault): the host shows its error screen, whose
-    /// "Try again" starts the GPU again.
+    /// The GPU fails on every generation recovery starts (a validation
+    /// fault that comes back) until the attempt budget is used up: the host
+    /// shows its error screen, whose "Try again" starts the GPU again.
     GpuExhausted,
     /// The user closes the main window (its close button, Alt+F4): the
     /// app's close handler decides, and when nothing keeps the window the

@@ -317,11 +317,21 @@ impl<S: Send + 'static> Conductor<S> {
                     timers: timers.clone(),
                 };
                 let mut state = state;
+                let mut batch = std::collections::VecDeque::new();
                 loop {
                     timers.run_due(&mut state);
                     let deadline = timers.next_deadline();
-                    match worker_mailbox.recv_until(&timers.clock, deadline) {
-                        Received::Message(message) => message(&mut state),
+                    match worker_mailbox.recv_batch_until(&timers.clock, deadline, &mut batch) {
+                        Received::Message(()) => {
+                            // One lock took the whole backlog; each message
+                            // frees its room as it starts, and the timers
+                            // keep their turn between messages.
+                            while let Some(message) = batch.pop_front() {
+                                worker_mailbox.finish_one();
+                                message(&mut state);
+                                timers.run_due(&mut state);
+                            }
+                        }
                         Received::Closed => break,
                         Received::Woken => {}
                     }
@@ -451,6 +461,46 @@ mod tests {
         assert_eq!(handle.tell(|_| {}), Err(MailboxError::Closed));
         let _ = gate_tx.send(());
         assert_eq!(done_rx.recv_timeout(Duration::from_secs(5)), Ok(1));
+        Ok(())
+    }
+
+    #[test]
+    #[cfg_attr(target_arch = "wasm32", ignore = "wasm32 has no threads")]
+    fn backlog_taken_in_one_batch_keeps_order_capacity_and_stop_semantics() -> std::io::Result<()> {
+        let (gate_tx, gate_rx) = std::sync::mpsc::channel::<()>();
+        let (handle, guard) = Conductor::spawn("test-batch", Vec::<u32>::new(), 4, Overflow::Fail)?;
+        // The first message blocks the worker; the rest pile up behind it.
+        assert!(handle
+            .tell(move |log| {
+                let _ = gate_rx.recv();
+                log.push(0);
+            })
+            .is_ok());
+        let mut accepted = 1;
+        for i in 1..=8 {
+            if handle.tell(move |log| log.push(i)).is_ok() {
+                accepted += 1;
+            }
+        }
+        // The running message may or may not have left the queue yet, but the
+        // capacity (4) bounds what is held.
+        assert!((4..=5).contains(&accepted), "accepted {accepted}");
+        let _ = gate_tx.send(());
+        let mut asked = None;
+        for _ in 0..500 {
+            if let Ok(r) = handle.ask(|log| log.clone()) {
+                asked = Some(r);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let log = asked.map(|r| r.recv_timeout(Duration::from_secs(5)));
+        let Some(Ok(log)) = log else {
+            return Err(std::io::Error::other("no answer"));
+        };
+        assert!(log.windows(2).all(|w| w[0] < w[1]), "FIFO broken: {log:?}");
+        assert_eq!(log.len(), accepted);
+        guard.stop();
         Ok(())
     }
 

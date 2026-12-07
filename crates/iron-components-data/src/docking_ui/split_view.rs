@@ -244,11 +244,17 @@ impl Widget for DockSplitView {
     }
 
     /// The ring surrounds the divider's bar, not the whole split.
-    fn focus_ring(&self, rect: LayoutRect) -> FocusRing {
-        FocusRing::Shape {
-            rect: self.splitter_grab_rect(self.current_area(rect)),
-            radii: [4.0; 4],
-        }
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> FocusRing {
+        FocusRing::role(
+            theme,
+            self.splitter_grab_rect(self.current_area(rect)),
+            md3_design::tokens::CornerRole::ExtraSmall,
+            md3_design::shape::CornerSides::All,
+        )
     }
 
     /// A separator whose value is the first pane's share, in percent.
@@ -434,7 +440,7 @@ impl Widget for DockSplitView {
                 splitter_rect.height,
             ],
             clip_bounds: eff_clip.to_array(),
-            corner_radii: [1.0, 1.0, 1.0, 1.0],
+            corner_radii: [1.0, 1.0, 1.0, 1.0], // geometry: splitter handle
             bg_color: color.to_linear_f32_rgba(),
             state_color: [0.0; 4],
             border_color: [0.0; 4],

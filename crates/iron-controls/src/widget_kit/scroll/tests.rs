@@ -443,7 +443,10 @@ fn the_default_scrollbar_is_pixel_identical_to_before() -> Result<(), String> {
     let mut engine = LayoutEngine::new();
     let mut root: Box<dyn Widget> = Box::new(sv(rows(8, 50.0)));
     let frame = draw(&mut root, &mut engine);
-    let thumb = frame.overlay.first().ok_or("thumb")?;
+    // The rows paint nothing: the bar is the view's only paint, raised
+    // in the base layer (nothing in the overlay).
+    assert!(frame.overlay.is_empty());
+    let thumb = frame.instances.first().ok_or("thumb")?;
     // 400 dp of content in 200: length 200 * 200 / 400 = 100.
     assert_eq!(thumb.bounds, [294.0, 0.0, 4.0, 100.0]);
     assert_eq!(thumb.corner_radii, [2.0; 4]);
@@ -452,7 +455,7 @@ fn the_default_scrollbar_is_pixel_identical_to_before() -> Result<(), String> {
         thumb.bg_color,
         theme.scheme().outline.with_alpha(150).to_linear_f32_rgba()
     );
-    assert_eq!(frame.overlay.len(), 1);
+    assert_eq!(frame.instances.len(), 1);
     Ok(())
 }
 
@@ -468,7 +471,7 @@ fn a_styled_scrollbar_drags_and_a_classic_one_reserves_its_gutter() -> Result<()
     let mut root: Box<dyn Widget> = Box::new(sv(rows(8, 50.0)).with_scrollbar(style));
     let id = root.id();
     let frame = draw(&mut root, &mut engine);
-    let thumb = frame.overlay.first().ok_or("thumb")?;
+    let thumb = frame.instances.first().ok_or("thumb")?;
     assert_eq!(thumb.bounds, [290.0, 0.0, 8.0, 100.0]);
     // Drag the thumb down 50 dp: the content goes 100 (travel 100 for 200).
     let rect = LayoutRect::new(0.0, 0.0, 300.0, 200.0);
@@ -488,7 +491,7 @@ fn a_styled_scrollbar_drags_and_a_classic_one_reserves_its_gutter() -> Result<()
         Some(100.0)
     );
     let frame = draw(&mut root, &mut engine);
-    let dragged = frame.overlay.first().ok_or("thumb")?;
+    let dragged = frame.instances.first().ok_or("thumb")?;
     assert_eq!(
         dragged.bg_color,
         md3_design::color::Argb::from_rgb(200, 0, 0).to_linear_f32_rgba(),
@@ -515,7 +518,7 @@ fn a_styled_scrollbar_drags_and_a_classic_one_reserves_its_gutter() -> Result<()
         Some(292.0),
         "8 dp gutter (4 + 2 * 2)"
     );
-    assert_eq!(frame.overlay.len(), 2, "track and thumb");
+    assert_eq!(frame.instances.len(), 2, "track and thumb");
     Ok(())
 }
 
@@ -531,13 +534,13 @@ fn an_auto_hide_scrollbar_fades_after_its_delay() -> Result<(), String> {
     draw(&mut root, &mut engine);
     wheel(&mut root, id, -20.0);
     assert_eq!(
-        draw(&mut root, &mut engine).overlay.len(),
+        draw(&mut root, &mut engine).instances.len(),
         1,
         "shown by the scroll"
     );
     // No host timer in a unit test: the ticks count the delay.
     settle(&mut root);
-    assert!(draw(&mut root, &mut engine).overlay.is_empty(), "hidden");
+    assert!(draw(&mut root, &mut engine).instances.is_empty(), "hidden");
     Ok(())
 }
 
@@ -653,7 +656,7 @@ fn the_sticky_repaint_follows_a_scroll_without_new_layout() {
     let clip = LayoutRect::new(0.0, 0.0, 300.0, 200.0);
     let theme = ThemeManager::default();
     let mut out = Vec::new();
-    item.render_overlay(rect, clip, &theme, &mut out);
+    item.render_raised(rect, clip, &theme, &mut out);
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].bounds[1], 0.0, "at the pinned position");
     assert_eq!(out[0].bounds[0], 10.0);
@@ -666,13 +669,29 @@ fn a_nested_sticky_header_pins_pushes_and_paints_above_the_rows() -> Result<(), 
     let mut root: Box<dyn Widget> = Box::new(sv(col));
     let id = root.id();
     let frame = draw(&mut root, &mut engine);
+    // A stuck header is painted twice: in its place among the rows and
+    // again, raised, after all of them. The second paint is the repaint.
     let header_over = |frame: &Frame| {
-        frame
-            .overlay
+        let fills: Vec<f32> = frame
+            .instances
             .iter()
             .filter(|p| p.bg_color == Painted::FILL)
             .map(|p| p.bounds[1])
-            .collect::<Vec<_>>()
+            .collect();
+        let mut twice: Vec<f32> = fills
+            .iter()
+            .copied()
+            .filter(|y| fills.iter().filter(|other| *other == y).count() > 1)
+            .collect();
+        twice.dedup();
+        twice
+    };
+    let painted = |frame: &Frame, label: &str| {
+        frame
+            .text
+            .iter()
+            .filter(|t| t.text.as_str() == label)
+            .count()
     };
     assert!(
         header_over(&frame).is_empty(),
@@ -683,24 +702,24 @@ fn a_nested_sticky_header_pins_pushes_and_paints_above_the_rows() -> Result<(), 
     wheel(&mut root, id, -100.0);
     let frame = draw(&mut root, &mut engine);
     assert_eq!(top(&frame, first), Some(0.0), "pinned at depth 2");
-    // ...and painted above the rows: its box and its text are in the overlay
-    // layer, at the pinned position.
+    // ...and painted above the rows: its box and its text are raised in
+    // the base layer (not the overlay), at the pinned position.
+    assert!(frame.overlay.is_empty() && frame.overlay_text.is_empty());
     assert_eq!(
         header_over(&frame),
         vec![0.0],
         "header box repainted on top"
     );
     let text = frame
-        .overlay_text
+        .text
         .iter()
+        .rev()
         .find(|t| t.text.as_str() == "Frutas")
         .ok_or("header text not repainted on top")?;
     assert_eq!(text.baseline_y, 20.0);
+    assert_eq!(painted(&frame, "Frutas"), 2, "header text repainted");
     assert!(
-        frame
-            .overlay_text
-            .iter()
-            .all(|t| t.text.as_str() != "Legumes"),
+        painted(&frame, "Legumes") <= 1,
         "the unstuck header is not repainted"
     );
     // The section's end pushes it: part = 230 tall; scrolling 215 leaves
@@ -720,10 +739,7 @@ fn a_nested_sticky_header_pins_pushes_and_paints_above_the_rows() -> Result<(), 
     let frame = draw(&mut root, &mut engine);
     assert_eq!(top(&frame, second), Some(0.0));
     assert_eq!(header_over(&frame), vec![0.0]);
-    assert!(frame
-        .overlay_text
-        .iter()
-        .any(|t| t.text.as_str() == "Legumes"));
+    assert_eq!(painted(&frame, "Legumes"), 2);
     Ok(())
 }
 
@@ -955,5 +971,204 @@ fn a_scrolling_container_takes_the_wheel_over_its_gaps_inside_a_scroll_view() ->
         "the inner container first"
     );
     assert_eq!(view(root.as_ref()).map(|v| v.scroll.offset_y()), Some(0.0));
+    Ok(())
+}
+
+/// One step of a scene's paint order: a primitive (its bounds) or a text.
+#[derive(Debug, PartialEq)]
+enum Mark {
+    Prim([f32; 4]),
+    Text(String),
+}
+
+/// The paint order of an ordered scene, transforms and groups flattened.
+fn marks(commands: &[iron_engine_core::scene::PaintCommand], out: &mut Vec<Mark>) {
+    use iron_engine_core::scene::PaintCommand;
+    for command in commands {
+        match command {
+            PaintCommand::Paint { primitives, text }
+            | PaintCommand::ScopedPaint {
+                primitives, text, ..
+            } => {
+                out.extend(primitives.iter().map(|p| Mark::Prim(p.bounds)));
+                out.extend(text.iter().map(|t| Mark::Text(t.text.as_str().to_string())));
+            }
+            PaintCommand::Transform { commands, .. } | PaintCommand::Effects { commands, .. } => {
+                marks(commands, out)
+            }
+            _ => {}
+        }
+    }
+}
+
+/// [`draw`] through the ordered path (the scenes the GPU executor draws
+/// in order), returning the base scene's paint order. Nothing of these
+/// trees floats in the overlay scene.
+fn draw_ordered(root: &mut Box<dyn Widget>, engine: &mut LayoutEngine) -> (Frame, Vec<Mark>) {
+    let mut f = Frame::default();
+    let mut scene = Vec::new();
+    let mut overlays = Vec::new();
+    let theme = ThemeManager::default();
+    let mut output = RenderOutput::new(
+        &mut f.instances,
+        &mut f.text,
+        &mut f.overlay,
+        &mut f.overlay_text,
+        &mut f.hits,
+        &mut f.boxes,
+    );
+    output.scene = Some(&mut scene);
+    output.overlay_scene = Some(&mut overlays);
+    render_widget_tree(
+        root,
+        engine,
+        &CssContext::new(300.0, 200.0),
+        &theme,
+        300.0,
+        200.0,
+        &mut output,
+    );
+    assert!(overlays.is_empty(), "nothing in the overlay scene");
+    let mut order = Vec::new();
+    marks(&scene, &mut order);
+    (f, order)
+}
+
+/// The default thumb of a 300x200 view over 400 dp of content.
+const BAR: [f32; 4] = [294.0, 0.0, 4.0, 100.0];
+
+/// An opaque panel from `left` dp to the right edge of the 300x200 window,
+/// absolutely positioned (it floats over what comes before it in the tree).
+fn panel(left: f32) -> FlexContainer {
+    use iron_engine_core::css::flexbox::LayoutPosition;
+    let mut panel = FlexContainer::col().with_child(Painted {
+        id: WidgetId::next(),
+        height: 200.0,
+        label: "Panel",
+    });
+    panel.style.position = LayoutPosition::Absolute;
+    panel.style.inset_top = CssValue::Dp(0.0);
+    panel.style.inset_right = CssValue::Dp(0.0);
+    panel.style.inset_left = CssValue::Dp(left);
+    panel
+}
+
+/// IMM-V7: a library list that scrolls, with a panel floating over it as a
+/// later sibling. The list's scrollbar was painted in the overlay layer, so
+/// it showed in the middle of the panel; now it is raised paint of the
+/// view, drawn before the panel, which covers it like the rest of the list.
+#[test]
+fn a_later_sibling_panel_covers_the_scrollbar() -> Result<(), String> {
+    let build = || {
+        let mut stack = FlexContainer::col()
+            .with_child(sv(rows(8, 50.0)))
+            .with_child(panel(100.0));
+        stack.style.width = CssValue::Dp(300.0);
+        stack.style.height = CssValue::Dp(200.0);
+        let root: Box<dyn Widget> = Box::new(stack);
+        root
+    };
+    // Flat path: the bar's primitive comes before the panel's.
+    let mut root = build();
+    let mut engine = LayoutEngine::new();
+    let frame = draw(&mut root, &mut engine);
+    assert!(
+        frame.overlay.is_empty(),
+        "nothing of the list floats above the page"
+    );
+    let bar = frame
+        .instances
+        .iter()
+        .position(|p| p.bounds == BAR)
+        .ok_or("the bar is drawn")?;
+    let cover = frame
+        .instances
+        .iter()
+        .position(|p| p.bg_color == Painted::FILL)
+        .ok_or("the panel is drawn")?;
+    assert_eq!(frame.instances[cover].bounds, [100.0, 0.0, 200.0, 200.0]);
+    assert!(bar < cover, "the panel is painted over the bar");
+
+    // Ordered path: the same order in the scene the GPU executor draws.
+    let mut root = build();
+    let mut engine = LayoutEngine::new();
+    let (_, order) = draw_ordered(&mut root, &mut engine);
+    let bar = order
+        .iter()
+        .position(|m| *m == Mark::Prim(BAR))
+        .ok_or("the bar is in the scene")?;
+    let cover = order
+        .iter()
+        .position(|m| *m == Mark::Prim([100.0, 0.0, 200.0, 200.0]))
+        .ok_or("the panel is in the scene")?;
+    assert!(bar < cover, "the panel is painted over the bar: {order:?}");
+    Ok(())
+}
+
+/// Without anything over it, the bar still covers the view's own content
+/// (what the overlay layer was for): it is drawn after every row, their
+/// text included on the ordered path, and after a header stuck over them.
+#[test]
+fn the_scrollbar_still_covers_the_views_own_content() -> Result<(), String> {
+    let mut col = FlexContainer::col();
+    for label in [
+        "Um", "Dois", "Tres", "Quatro", "Cinco", "Seis", "Sete", "Oito",
+    ] {
+        col = col.with_child(Painted {
+            id: WidgetId::next(),
+            height: 50.0,
+            label,
+        });
+    }
+    let mut root: Box<dyn Widget> = Box::new(sv(col));
+    let mut engine = LayoutEngine::new();
+    let frame = draw(&mut root, &mut engine);
+    let bar = frame
+        .instances
+        .iter()
+        .position(|p| p.bounds == BAR)
+        .ok_or("the bar is drawn")?;
+    assert_eq!(bar + 1, frame.instances.len(), "after every row");
+    let (_, order) = draw_ordered(&mut root, &mut engine);
+    assert_eq!(
+        order.last(),
+        Some(&Mark::Prim(BAR)),
+        "after the rows and their text"
+    );
+
+    // A header stuck over the rows: raised by the same view, before its bar.
+    let (sections, first, _) = nested_sections();
+    let mut root: Box<dyn Widget> = Box::new(sv(sections));
+    let id = root.id();
+    let mut engine = LayoutEngine::new();
+    draw(&mut root, &mut engine);
+    assert!(
+        !root.requires_ordered_paint(),
+        "at rest the flat path draws the view"
+    );
+    wheel(&mut root, id, -100.0);
+    let (frame, order) = draw_ordered(&mut root, &mut engine);
+    assert_eq!(frame.boxes.get(&first).map(|r| r.y), Some(0.0), "stuck");
+    let header = Mark::Prim([0.0, 0.0, 300.0, 30.0]);
+    let last_header = order
+        .iter()
+        .rposition(|m| *m == header)
+        .ok_or("the stuck header is repainted")?;
+    let last_text = order
+        .iter()
+        .rposition(|m| matches!(m, Mark::Text(_)))
+        .ok_or("text")?;
+    let bar = order
+        .iter()
+        .rposition(|m| matches!(m, Mark::Prim(b) if b[0] == 294.0))
+        .ok_or("the bar is drawn")?;
+    assert!(
+        last_header < bar && last_text < bar,
+        "header and its text under the bar: {order:?}"
+    );
+    assert!(
+        root.requires_ordered_paint(),
+        "a stuck header overlaps the rows' text: only the ordered path draws it"
+    );
     Ok(())
 }

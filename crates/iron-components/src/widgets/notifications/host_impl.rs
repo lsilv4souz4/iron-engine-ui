@@ -494,14 +494,35 @@ impl Md3ToastHost {
         self.handle_toast_event(index, event, t)
     }
 
-    pub(super) fn colors(&self, v: &ToastView, s: &DynamicScheme) -> (Argb, Argb, Argb) {
+    /// What the toast paints: the slot of the theme (the severity picks the
+    /// fill and content while the slot stays untouched), the content color
+    /// and the action color, both faded by the enter animation.
+    pub(super) fn look(
+        &self,
+        v: &ToastView,
+        theme: &ThemeManager,
+        height: f32,
+    ) -> (md3_design::app_style::ResolvedSlot, Argb, Argb) {
+        use iron_controls::widget_kit::style::{resolve, with_variant, StyleOverride, VariantMode};
+        use md3_design::app_style::StyleSlot;
         let a = v.enter.value().clamp(0.0, 1.0);
-        let (c, on, act) = toast_colors(v.data.notification.severity, s);
-        (
-            with_opacity(c, a),
-            with_opacity(on, a),
-            with_opacity(act, a),
-        )
+        let (c, on, act) = toast_colors(v.data.notification.severity, theme.scheme());
+        let slot = resolve(theme, StyleSlot::Toast, &StyleOverride::NONE, height);
+        let (look, moved) = with_variant(
+            theme,
+            StyleSlot::Toast,
+            &slot,
+            VariantMode::Resting,
+            c,
+            None,
+            None,
+        );
+        let (on, act) = if moved.fill {
+            (look.on_fill, look.on_fill)
+        } else {
+            (on, act)
+        };
+        (look, with_opacity(on, a), with_opacity(act, a))
     }
 }
 

@@ -12,7 +12,7 @@ fn row_of(item: &u32) -> Box<dyn Widget> {
     Box::new(
         Md3Card::new(CardVariant::Filled)
             .with_child(Md3Text::new(format!("Item {item}")))
-            .with_style(
+            .with_layout_style(
                 FlexDivStyle::col()
                     .with_width(CssValue::Dp(240.0))
                     .with_padding_all(12.0)
@@ -27,14 +27,21 @@ fn hero(shared: &SharedElement, size: f32, left: f32) -> Vec<Box<dyn Widget>> {
             .with_width(CssValue::Dp(left))
             .with_height(CssValue::Dp(1.0)),
     );
-    let view = Md3Animated::new(MotionProps::new(), block(size, size, |s| s.tertiary))
-        .with_style(
-            FlexDivStyle::col()
-                .with_width(CssValue::Dp(size))
-                .with_height(CssValue::Dp(size))
-                .with_flex_shrink(0.0),
-        )
-        .with_shared_element(shared);
+    let view = Md3Animated::new(
+        MotionProps::new(),
+        block(
+            size,
+            size,
+            iron_engine_ui::design::app_style::FillRole::Tertiary,
+        ),
+    )
+    .with_layout_style(
+        FlexDivStyle::col()
+            .with_width(CssValue::Dp(size))
+            .with_height(CssValue::Dp(size))
+            .with_flex_shrink(0.0),
+    )
+    .with_shared_element(shared);
     vec![Box::new(spacer), Box::new(view)]
 }
 

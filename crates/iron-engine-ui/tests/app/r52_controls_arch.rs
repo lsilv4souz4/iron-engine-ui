@@ -424,3 +424,55 @@ fn the_retained_widgets_with_public_fields_paint_as_from_scratch() {
     twin.click(at);
     twin.assert_same("menu button open");
 }
+
+// ---- A pick closes the menu for the app's rebuild too ----
+
+/// The app rebuilds a menu button with the same id inside its
+/// `on_selected` (the pick changes the model). A pick made through the
+/// accessibility tree (screen reader, MCP `click`) closed the menu without
+/// telling the open-state carry, so the rebuilt button opened it again.
+#[test]
+fn a_menu_button_picked_through_accessibility_stays_closed_after_a_rebuild() -> Result<(), String> {
+    let id = iron_engine_ui::core::widget::WidgetId::next();
+    let build = || {
+        Md3MenuButton::new(
+            "Workspace",
+            vec![
+                Md3MenuItem::new("edit", "Edit"),
+                Md3MenuItem::new("mix", "Mix"),
+            ],
+        )
+        .with_id(id)
+    };
+    let picked = Rc::new(std::cell::RefCell::new(String::new()));
+    let sink = picked.clone();
+    let mut button = build().with_on_selected(move |id| *sink.borrow_mut() = id.to_owned());
+    let r = std_layout(&mut button, 200.0)?;
+    focus(&mut button, r);
+    let _ = button.handle_event(&key(13), r);
+    assert!(button.is_open(), "Enter opens the menu");
+    let _ = std_layout(&mut button, 200.0)?;
+    let nodes = button.virtual_accessibility_nodes(r);
+    let target = *nodes
+        .first()
+        .and_then(|menu| menu.controls.get(1))
+        .ok_or("the open menu lists its items")?;
+    let _ = button.handle_event(
+        &iron_engine_ui::js::events::DomEvent::new(
+            iron_engine_ui::js::events::DomEventKind::AccessibilityItem {
+                target,
+                activate: true,
+            },
+        ),
+        r,
+    );
+    assert_eq!(picked.borrow().as_str(), "mix", "the item is picked");
+    assert!(!button.is_open(), "the pick closes the menu");
+    // The app's rebuild: the old button goes, a new one with the same id
+    // is laid out.
+    drop(button);
+    let mut rebuilt = build();
+    let _ = std_layout(&mut rebuilt, 200.0)?;
+    assert!(!rebuilt.is_open(), "the rebuilt button stays closed");
+    Ok(())
+}

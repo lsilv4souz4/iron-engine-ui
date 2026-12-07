@@ -17,8 +17,6 @@ use md3_design::shape::CornerGeometry;
 /// Ordered paint with each primitive at `containers` replaced by glass:
 /// its shadow stays behind the glass, its state layer, ripple and border are
 /// drawn over it, and every other primitive follows in order.
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn paint_glass_chrome(
     containers: &[usize],
     clip: LayoutRect,
@@ -58,28 +56,73 @@ pub fn paint_glass_chrome(
     append_paint(out, &rest, text);
 }
 
-/// Ordered paint of a menu: with glass on, every floating menu surface
-/// (`surface_container` with elevation, from `menu_paint::paint_surface`)
-/// becomes glass. Static menus have no elevation: they are content and stay
-/// opaque.
-// Shared with iron-components.
-#[doc(hidden)]
-pub fn paint_menu_glass(
+/// Where a menu painted its floating surfaces, so the ordered paint can turn
+/// them into glass without guessing from colors: the menu painter notes the
+/// index of each surface it emits, relative to where the widget's own
+/// primitives start. Bookkeeping, not appearance: it compares equal and a
+/// clone starts afresh.
+#[derive(Debug, Default)]
+pub struct SurfaceMarks {
+    base: std::cell::Cell<usize>,
+    at: std::cell::RefCell<Vec<usize>>,
+}
+
+impl Clone for SurfaceMarks {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl PartialEq for SurfaceMarks {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for SurfaceMarks {}
+
+impl SurfaceMarks {
+    /// Starts a paint: the widget's primitives begin at `len` of the shared
+    /// list, and the surfaces of the last paint are forgotten.
+    pub fn begin(&self, len: usize) {
+        self.base.set(len);
+        self.at.borrow_mut().clear();
+    }
+    /// Notes that the next primitive pushed (at `len` of the shared list) is a
+    /// floating surface.
+    pub fn mark(&self, len: usize) {
+        self.at.borrow_mut().push(len);
+    }
+    /// Takes over the surfaces another widget painted into the same list.
+    pub fn absorb(&self, other: &SurfaceMarks) {
+        let theirs = other.at.borrow();
+        self.at.borrow_mut().extend(theirs.iter().copied());
+    }
+    /// Indices of the surfaces among the widget's own primitives.
+    pub fn indices(&self) -> Vec<usize> {
+        let base = self.base.get();
+        self.at
+            .borrow()
+            .iter()
+            .map(|i| i.saturating_sub(base))
+            .collect()
+    }
+}
+
+/// Ordered paint of a menu: with glass on, each primitive at `surfaces` (the
+/// floating surfaces the menu painter marked) becomes glass. Static menus
+/// are content, not marked, and stay opaque.
+pub(crate) fn paint_menu_glass(
     glass: bool,
+    surfaces: &SurfaceMarks,
     clip: LayoutRect,
     theme: &ThemeManager,
     primitives: &[GpuPrimitiveInstance],
     text: &[TextDrawCommand],
     out: &mut Vec<PaintCommand>,
 ) {
-    let surface = theme.scheme().surface_container.to_linear_f32_rgba();
-    let surfaces: Vec<usize> = if glass {
-        primitives
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.bg_color == surface && p.shadow_data[3] > 0.0)
-            .map(|(i, _)| i)
-            .collect()
+    let surfaces = if glass {
+        surfaces.indices()
     } else {
         Vec::new()
     };

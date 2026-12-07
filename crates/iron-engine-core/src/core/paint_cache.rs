@@ -264,6 +264,8 @@ pub struct PaintCache {
     enabled: bool,
     /// The last frame was reused whole (nothing was generated in it).
     last_skipped: bool,
+    /// Buffers of the raised-paint stack, lent to each frame's walk.
+    pub(crate) raised: crate::core::widget::RaisedStack,
     /// Whether a widget's box moved between the last two painted
     /// frames (see [`PaintCache::boxes_moved`]).
     boxes_moved: bool,

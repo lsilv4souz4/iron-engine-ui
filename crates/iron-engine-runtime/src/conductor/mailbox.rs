@@ -394,6 +394,53 @@ impl<M: Send + 'static> Mailbox<M> {
             }
         }
     }
+    /// Like [`recv_until`](Self::recv_until), but a successful receive moves
+    /// every queued message into `into` under the one lock (see
+    /// [`take_front`](Self::take_front)): the caller reports each with
+    /// [`finish_one`](Self::finish_one). Returns `Message(())` when `into`
+    /// got at least one message.
+    pub(crate) fn recv_batch_until(
+        &self,
+        clock: &Clock,
+        deadline: Option<Duration>,
+        into: &mut VecDeque<M>,
+    ) -> Received<()> {
+        let waker = || self.notify_waker();
+        let mut state = lock(&self.shared.state);
+        let mut waited = false;
+        loop {
+            if !state.queue.is_empty() {
+                let take = state.queue.len();
+                if into.is_empty() {
+                    std::mem::swap(&mut state.queue, into);
+                } else {
+                    into.extend(state.queue.drain(..));
+                }
+                self.shared.in_flight.fetch_add(take, Ordering::AcqRel);
+                let writers = state.writers;
+                drop(state);
+                if writers > 0 {
+                    self.shared.writable.notify_all();
+                }
+                return Received::Message(());
+            }
+            if state.closed {
+                return Received::Closed;
+            }
+            if std::mem::take(&mut state.kicked) || waited {
+                return Received::Woken;
+            }
+            state.readers += 1;
+            let (guard, expired) =
+                wait_until(clock, &self.shared.readable, state, deadline, &waker);
+            state = guard;
+            state.readers -= 1;
+            if expired {
+                return Received::Woken;
+            }
+            waited = true;
+        }
+    }
     /// One timed receive: a message, closed, or woken (deadline reached,
     /// [`kick`](Self::kick)ed, or spuriously).
     pub(crate) fn recv_until(&self, clock: &Clock, deadline: Option<Duration>) -> Received<M> {

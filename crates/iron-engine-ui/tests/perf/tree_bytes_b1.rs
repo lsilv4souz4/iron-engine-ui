@@ -85,8 +85,11 @@ fn customer_grid() -> Md3DataGrid {
 
 /// One screen: a card with the settings page, an account form and the grid.
 fn screen() -> Box<dyn Widget> {
-    let card = Md3Card::surface(|s| s.surface_container_high)
-        .with_corner_radius(8.0)
+    let card = Md3Card::surface(iron_engine_ui::design::ColorRole::SurfaceContainerHigh)
+        .with_style(
+            iron_engine_ui::design::app_style::StyleOverride::NONE
+                .radii(iron_engine_ui::design::tokens::CornerRadius4::all(8.0)),
+        )
         .with_child(settings_page())
         .with_child(Md3Text::new("Account"))
         .with_child(Md3TextField::new("Name").with_value("Ana".to_string()))

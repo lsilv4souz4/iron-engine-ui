@@ -39,6 +39,8 @@ pub mod file_drop_target;
 pub mod fullscreen_view;
 pub use file_drop_target::FileDropTarget;
 pub use iron_controls::inputs;
+/// Per-instance style override (`StyleOverride`): the explicit setter that wins over the theme and `ThemeScope`.
+pub use iron_controls::widget_kit::style;
 pub mod material_surface;
 pub use iron_controls::menus;
 pub use menus::{menu, menu_button, menu_cascade, menubar, native_menu, tiered_menu};
@@ -97,7 +99,7 @@ pub use chat::{
     bubble_corner_radii, chat_date_label, format_file_size, AttachmentInfo, AttachmentKind,
     ChatAuthor, ChatContent, ChatMarkerKind, ChatMessage, ChatReaction, ChatReply, ChatTimestamp,
     GroupPosition, Md3Attachment, Md3ChatBubble, Md3ChatMarker, Md3ChatMessage, Md3MessageList,
-    MessageState, BUBBLE_JOINED_RADIUS, BUBBLE_RADIUS, STICK_SLOP,
+    MessageState, STICK_SLOP,
 };
 pub use iron_components_document::chat;
 // Settings page built from a declarative schema.
@@ -173,7 +175,8 @@ pub use autocomplete::{
 };
 pub use extras::{Md3CircularProgress, Md3FileDropZone, Md3LinearProgress};
 pub use inputs::{
-    KeyFilter, Md3InputGroup, Md3Select, Md3TextField, TextFieldVariant, TrailingAction,
+    KeyFilter, Md3InputGroup, Md3Select, Md3TextField, SelectDensity, TextFieldVariant,
+    TrailingAction,
 };
 pub use iron_components_document::text_area;
 pub use menu::{Md3ContextMenu, Md3MenuItem, Md3Tooltip, MenuItemKind};

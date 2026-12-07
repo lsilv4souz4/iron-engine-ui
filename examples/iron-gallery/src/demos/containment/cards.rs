@@ -8,7 +8,6 @@ use iron_engine_ui::prelude::Signal;
 
 use iron_engine_ui::core::widget::Widget;
 use iron_engine_ui::css::values::CssValue;
-use iron_engine_ui::design::color::Argb;
 use iron_engine_ui::widgets::{
     ButtonVariant, CardVariant, CellValue, Column, ListSelection, Md3Button, Md3Card, Md3DataGrid,
     VecRowProvider,
@@ -102,10 +101,12 @@ pub fn build_surfaces_demo() -> Box<dyn Widget> {
 
     let mut surface = iron_engine_ui::widgets::Md3Surface::default();
     surface.flex_style = surface.flex_style.with_height(CssValue::Dp(64.0));
-    surface.bg_color = Argb::from_rgb(234, 221, 255);
-    surface.border_color = Argb::from_rgb(103, 80, 164);
-    surface.border_width = 1.0;
-    surface.elevation = iron_engine_ui::design::tokens::Elevation::Level2;
+    let surface = surface.with_style(
+        iron_engine_ui::design::app_style::StyleOverride::NONE
+            .fill(iron_engine_ui::design::app_style::FillRole::PrimaryContainer)
+            .border(iron_engine_ui::design::app_style::BorderRole::Primary, 1.0)
+            .elevation(iron_engine_ui::design::tokens::Elevation::Level2),
+    );
     col.add_child(section(
         tr("Surface"),
         tr("Surface: tonal elevation, border and configurable corners."),

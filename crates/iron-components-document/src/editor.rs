@@ -1252,11 +1252,17 @@ impl Widget for Md3CodeEditor {
             CursorIcon::Text
         })
     }
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-        iron_engine_core::core::widget::FocusRing::Shape {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::role(
+            theme,
             rect,
-            radii: [0.0; 4],
-        }
+            md3_design::tokens::CornerRole::None,
+            md3_design::shape::CornerSides::All,
+        )
     }
 
     fn ime_caret_area(&self, rect: LayoutRect) -> Option<LayoutRect> {
@@ -1549,7 +1555,7 @@ impl Widget for Md3CodeEditor {
                             self.resolved_line_height() - 4.0,
                         ],
                         clip_bounds: eff.to_array(),
-                        corner_radii: [1.0, 1.0, 1.0, 1.0],
+                        corner_radii: [1.0, 1.0, 1.0, 1.0], // geometry: caret
                         bg_color: s.primary.to_linear_f32_rgba(),
                         state_color: [0.0; 4],
                         border_color: [0.0; 4],

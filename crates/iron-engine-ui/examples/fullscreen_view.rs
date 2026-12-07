@@ -19,8 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     .with_child(Md3Text::new("Preview"))
     .with_child(Md3Surface {
-        bg_color: Argb::from_rgb(0x1E, 0x88, 0x5A),
-        use_theme_colors: false,
+        bg_color: Some(Argb::from_rgb(0x1E, 0x88, 0x5A)),
         flex_style: FlexDivStyle::col()
             .with_width(CssValue::Percent(100.0))
             .with_height(CssValue::Percent(100.0)),
@@ -37,7 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let view = FullscreenView::new(preview, controller)
         .with_label("Full-screen preview")
         .with_window_fullscreen(true)
-        .with_style(
+        .with_layout_style(
             FlexDivStyle::col()
                 .with_width(CssValue::Percent(100.0))
                 .with_height(CssValue::Px(300.0)),

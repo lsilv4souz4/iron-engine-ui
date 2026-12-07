@@ -518,6 +518,10 @@ impl Widget for Md3RangeSlider {
             active: (d0, d1),
             steps: self.steps,
             colors: &colors,
+            inside: theme
+                .tokens()
+                .shape
+                .radius(md3_design::tokens::CornerRole::Minimal, 0.0),
         }
         .paint(out);
     }

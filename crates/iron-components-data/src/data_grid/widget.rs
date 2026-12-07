@@ -12,7 +12,11 @@ const ROW_HOVER_OPACITY: f32 = 0.08;
 const RANGE_CELL_OPACITY: f32 = 0.12;
 
 impl Widget for Md3DataGrid {
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        _rect: LayoutRect,
+        _theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         iron_engine_core::core::widget::FocusRing::Own
     }
 
@@ -311,6 +315,7 @@ impl Widget for Md3DataGrid {
         out.push(GpuPrimitiveInstance {
             bounds: h.to_array(),
             clip_bounds: clip.intersect(h).to_array(),
+            // style-variant: grid part (header, footer, divider or group row), not a surface
             bg_color: s.surface_container_low.to_linear_f32_rgba(),
             ..Default::default()
         });
@@ -319,6 +324,7 @@ impl Widget for Md3DataGrid {
         out.push(GpuPrimitiveInstance {
             bounds: line.to_array(),
             clip_bounds: clip.intersect(line).to_array(),
+            // style-variant: grid part (header, footer, divider or group row), not a surface
             bg_color: s.outline_variant.to_linear_f32_rgba(),
             ..Default::default()
         });
@@ -334,6 +340,7 @@ impl Widget for Md3DataGrid {
             out.push(GpuPrimitiveInstance {
                 bounds: f.to_array(),
                 clip_bounds: clip.intersect(f).to_array(),
+                // style-variant: grid part (header, footer, divider or group row), not a surface
                 bg_color: s.surface_container_low.to_linear_f32_rgba(),
                 ..Default::default()
             });
@@ -341,6 +348,7 @@ impl Widget for Md3DataGrid {
             out.push(GpuPrimitiveInstance {
                 bounds: top.to_array(),
                 clip_bounds: clip.intersect(top).to_array(),
+                // style-variant: grid part (header, footer, divider or group row), not a surface
                 bg_color: s.outline_variant.to_linear_f32_rgba(),
                 ..Default::default()
             });
@@ -363,6 +371,7 @@ impl Widget for Md3DataGrid {
                 out.push(GpuPrimitiveInstance {
                     bounds: row.to_array(),
                     clip_bounds: view.intersect(row).to_array(),
+                    // style-variant: grid part (header, footer, divider or group row), not a surface
                     bg_color: s.surface_container.to_linear_f32_rgba(),
                     ..Default::default()
                 });
@@ -388,6 +397,7 @@ impl Widget for Md3DataGrid {
             out.push(GpuPrimitiveInstance {
                 bounds: line.to_array(),
                 clip_bounds: view.intersect(line).to_array(),
+                // style-variant: grid part (header, footer, divider or group row), not a surface
                 bg_color: s.outline_variant.to_linear_f32_rgba(),
                 ..Default::default()
             });
@@ -540,7 +550,15 @@ impl Widget for Md3DataGrid {
             }
         }
     }
-    fn render_overlay(
+    /// The grid orders its own marks above its cells.
+    fn is_stacking_context(&self) -> bool {
+        true
+    }
+    /// Band edges, the horizontal bar, drag feedback, the range, the edited
+    /// cell and the focus ring cover the cells but stay in the base layer:
+    /// a sibling painted later (a panel over the grid) covers them. Only
+    /// the validation tooltip floats ([`Widget::render_overlay`]).
+    fn render_raised(
         &self,
         rect: LayoutRect,
         clip: LayoutRect,
@@ -548,7 +566,7 @@ impl Widget for Md3DataGrid {
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         if self.built_cards {
-            self.render_cards_overlay(clip, theme, out);
+            self.render_cards_raised(clip, theme, out);
             return;
         }
         let s = theme.scheme();
@@ -559,6 +577,7 @@ impl Widget for Md3DataGrid {
             out.push(GpuPrimitiveInstance {
                 bounds: line.to_array(),
                 clip_bounds: grid.intersect(line).to_array(),
+                // style-variant: grid part (header, footer, divider or group row), not a surface
                 bg_color: s.outline_variant.to_linear_f32_rgba(),
                 ..Default::default()
             });
@@ -568,7 +587,7 @@ impl Widget for Md3DataGrid {
             out.push(GpuPrimitiveInstance {
                 bounds: thumb.to_array(),
                 clip_bounds: grid.intersect(thumb).to_array(),
-                corner_radii: [2.0; 4],
+                corner_radii: [2.0; 4], // geometry: data-grid cell mark
                 bg_color: s.on_surface_variant.to_linear_f32_rgba(),
                 ..Default::default()
             });
@@ -601,7 +620,7 @@ impl Widget for Md3DataGrid {
             out.push(GpuPrimitiveInstance {
                 bounds: line.to_array(),
                 clip_bounds: grid.intersect(line).to_array(),
-                corner_radii: [1.0; 4],
+                corner_radii: [1.0; 4], // geometry: data-grid cell mark
                 bg_color: s.primary.to_linear_f32_rgba(),
                 ..Default::default()
             });
@@ -649,15 +668,6 @@ impl Widget for Md3DataGrid {
                     ..Default::default()
                 });
             }
-            if let Some((tip, _)) = self.error_tip() {
-                out.push(GpuPrimitiveInstance {
-                    bounds: tip.to_array(),
-                    clip_bounds: tip.to_array(),
-                    corner_radii: [4.0; 4],
-                    bg_color: s.inverse_surface.to_linear_f32_rgba(),
-                    ..Default::default()
-                });
-            }
         }
         // Focus-visible.
         if !self.focused
@@ -682,10 +692,33 @@ impl Widget for Md3DataGrid {
             iron_controls::widget_kit::expressive_support::focus_ring_instance(
                 cell,
                 clip.intersect(bounds),
-                4.0,
+                md3_design::tokens::CornerRole::ExtraSmall,
                 theme,
             ),
         );
+    }
+    /// The validation tooltip of the edited cell floats above the page.
+    fn render_overlay(
+        &self,
+        _rect: LayoutRect,
+        _clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        if self.built_cards || self.editing.is_none() {
+            return;
+        }
+        if let Some((tip, _)) = self.error_tip() {
+            let look = iron_controls::widget_kit::style::resolve(
+                theme,
+                md3_design::app_style::StyleSlot::Tooltip,
+                &iron_controls::widget_kit::style::StyleOverride::NONE,
+                tip.height,
+            );
+            out.push(iron_controls::widget_kit::style::paint_surface(
+                theme, &look, tip, tip, 1.0,
+            ));
+        }
     }
     fn render_overlay_text(
         &self,
@@ -701,7 +734,13 @@ impl Widget for Md3DataGrid {
                 tip.x + 8.0,
                 tip,
                 &style,
-                theme.scheme().inverse_on_surface,
+                iron_controls::widget_kit::style::resolve(
+                    theme,
+                    md3_design::app_style::StyleSlot::Tooltip,
+                    &iron_controls::widget_kit::style::StyleOverride::NONE,
+                    tip.height,
+                )
+                .on_fill,
                 tip,
             ));
         }

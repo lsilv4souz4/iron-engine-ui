@@ -12,6 +12,7 @@ use iron_engine_ui::widgets::{
     Md3BottomSheet, Md3ContextMenu, Md3FloatingToolbar, Md3NavigationBar, Md3TopAppBar,
     NavDestination, SheetController, ToolbarAction,
 };
+use md3_design::{GlassKind, MaterialKind, SlotPatch, StyleSlot, SurfaceGroup, SurfacePatch};
 use std::collections::HashMap;
 
 /// Main and overlay ordered scenes of one frame.
@@ -56,7 +57,21 @@ fn materials(commands: &[PaintCommand]) -> Vec<(LayoutRect, MaterialStyle)> {
 
 fn theme(glass: bool) -> ThemeManager {
     let mut theme = ThemeManager::default();
-    theme.set_glass_chrome(glass);
+    if glass {
+        let glass = MaterialKind::Glass(GlassKind::Regular);
+        theme.set_surface_group(
+            SurfaceGroup::Navigation,
+            SurfacePatch::default().with_material(glass),
+        );
+        theme.set_slot_style(
+            StyleSlot::Menu,
+            SlotPatch::default().with_surface(SurfacePatch::default().with_material(glass)),
+        );
+        theme.set_slot_style(
+            StyleSlot::FloatingToolbar,
+            SlotPatch::default().with_surface(SurfacePatch::default().with_material(glass)),
+        );
+    }
     theme
 }
 
@@ -88,7 +103,7 @@ fn chrome() -> Box<dyn Widget> {
 #[test]
 fn off_by_default_nothing_turns_to_glass() {
     let theme = ThemeManager::default();
-    assert!(!theme.glass_chrome());
+    assert!(theme.glass_slots().is_empty());
     let mut root = chrome();
     let (main, overlay) = scenes(&mut root, &theme);
     assert!(materials(&main).is_empty() && materials(&overlay).is_empty());
@@ -122,7 +137,7 @@ fn reduced_transparency_and_high_contrast_keep_opaque_surfaces() {
     let mut contrast = theme(true);
     contrast.set_contrast(md3_design::color::ContrastLevel::High);
     for t in [reduced, contrast] {
-        assert!(!t.glass_chrome());
+        assert!(t.glass_slots().is_empty());
         let mut root = chrome();
         let (main, _) = scenes(&mut root, &t);
         assert!(materials(&main).is_empty());

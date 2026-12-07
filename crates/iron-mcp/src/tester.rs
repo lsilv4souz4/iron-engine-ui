@@ -400,7 +400,7 @@ impl McpServer {
         else {
             return at;
         };
-        match self.find_by_label(&label, false) {
+        match self.find_by_label(&label, false, false) {
             Ok(found) if found.id.0 == node.id => Json::object([("label", Json::String(label))]),
             _ => at,
         }

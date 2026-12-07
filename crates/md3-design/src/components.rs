@@ -120,8 +120,6 @@ pub struct SnackbarMetrics {
     pub action_height: f32,
     /// Maximum container width.
     pub max_width: f32,
-    /// Container corner radius.
-    pub corner_radius: f32,
 }
 
 /// Material 3 navigation bar, rail and drawer (Compose `*Tokens.kt`).
@@ -248,8 +246,6 @@ pub struct FabMenuMetrics {
     pub icon_size: f32,
     /// Side of the FAB that opens the menu.
     pub fab_size: f32,
-    /// Corner radius of the closed FAB.
-    pub fab_corner_radius: f32,
 }
 
 /// Material 3 Expressive floating toolbar.
@@ -383,7 +379,6 @@ impl ComponentMetrics {
             action_padding: 12.0,
             action_height: 36.0,
             max_width: 600.0,
-            corner_radius: 4.0,
         },
         navigation: NavigationMetrics {
             bar_height: 64.0,
@@ -445,7 +440,6 @@ impl ComponentMetrics {
             close_space: 8.0,
             icon_size: 24.0,
             fab_size: 56.0,
-            fab_corner_radius: 16.0,
         },
         toolbar: ToolbarMetrics {
             height: 64.0,
@@ -495,7 +489,7 @@ impl ComponentMetrics {
     }
 
     /// `name → value (dp)` pairs, used by [`DesignTokens::to_css_vars`](crate::DesignTokens::to_css_vars).
-    pub fn entries(&self) -> [(&'static str, f32); 92] {
+    pub fn entries(&self) -> [(&'static str, f32); 90] {
         [
             ("touch-target", self.touch_target),
             ("menu-item-height", self.menu.item_height),
@@ -524,7 +518,6 @@ impl ComponentMetrics {
             ("snackbar-action-padding", self.snackbar.action_padding),
             ("snackbar-action-height", self.snackbar.action_height),
             ("snackbar-max-width", self.snackbar.max_width),
-            ("snackbar-corner-radius", self.snackbar.corner_radius),
             ("nav-bar-height", self.navigation.bar_height),
             ("nav-bar-tall-height", self.navigation.bar_tall_height),
             (
@@ -617,10 +610,6 @@ impl ComponentMetrics {
             ("fab-menu-close-space", self.fab_menu.close_space),
             ("fab-menu-icon-size", self.fab_menu.icon_size),
             ("fab-menu-fab-size", self.fab_menu.fab_size),
-            (
-                "fab-menu-fab-corner-radius",
-                self.fab_menu.fab_corner_radius,
-            ),
             ("toolbar-height", self.toolbar.height),
             ("toolbar-external-padding", self.toolbar.external_padding),
             ("toolbar-item-space", self.toolbar.item_space),

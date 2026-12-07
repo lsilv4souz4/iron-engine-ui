@@ -98,7 +98,7 @@ impl Md3NavigationBar {
     }
 
     /// Sets the visual style of the bar.
-    pub fn with_style(mut self, style: NavigationBarStyle) -> Self {
+    pub fn with_bar_style(mut self, style: NavigationBarStyle) -> Self {
         self.style = style;
         self
     }
@@ -369,8 +369,8 @@ impl Widget for Md3NavigationBar {
             self.rtl = rtl;
             self.retained.mark(Dirty::ALL);
         }
-        if ctx.glass_chrome() != self.glass {
-            self.glass = ctx.glass_chrome();
+        if ctx.is_glass(md3_design::StyleSlot::NavigationBar) != self.glass {
+            self.glass = ctx.is_glass(md3_design::StyleSlot::NavigationBar);
             self.retained.mark(Dirty::ALL);
         }
         if let Some(reduced) = engine.reduced_motion {
@@ -407,7 +407,9 @@ impl Widget for Md3NavigationBar {
             rect,
             clip,
             [0.0; 4],
-            theme.scheme().surface_container,
+            theme
+                .slot(md3_design::StyleSlot::NavigationBar, rect.height)
+                .fill,
             md3_design::color::Argb::TRANSPARENT,
             0.0,
         ));
@@ -455,7 +457,11 @@ impl Widget for Md3NavigationBar {
         self.core.is_focusable()
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        _theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         match self.core.focus_indicator(&self.geometry(rect)) {
             Some((shape, radii)) => {
                 iron_engine_core::core::widget::FocusRing::Shape { rect: shape, radii }

@@ -13,6 +13,8 @@ mod support;
 mod button_group;
 #[path = "buttons/buttons_fab.rs"]
 mod buttons_fab;
+#[path = "buttons/full_width.rs"]
+mod full_width;
 #[path = "buttons/r82_icons.rs"]
 mod r82_icons;
 #[path = "buttons/retained_layout.rs"]

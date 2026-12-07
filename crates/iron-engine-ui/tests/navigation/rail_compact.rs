@@ -92,7 +92,7 @@ fn compact_rail_draws_icons_only_at_56_dp_with_labels_as_names() -> Result<(), S
     assert!(inside(LayoutRect::new(b[0], b[1], b[2], b[3]), rect));
     // Focus ring inside the rail, with room for the 2 dp border.
     w.handle_event(&DomEvent::new(DomEventKind::Focus), rect);
-    match w.focus_ring(rect) {
+    match w.focus_ring(rect, &theme) {
         FocusRing::Shape { rect: ring, .. } => {
             assert!(ring.x >= rect.x + 2.0 && ring.x + ring.width <= rect.x + rect.width - 2.0)
         }

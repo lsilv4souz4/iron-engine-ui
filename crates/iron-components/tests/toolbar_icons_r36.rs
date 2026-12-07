@@ -57,7 +57,7 @@ fn drawable(cmd: &TextDrawCommand) -> bool {
 #[test]
 fn names_resolve_to_symbols_and_paths_stay_paths() {
     match resolve_toolbar_icon("undo") {
-        ToolbarIcon::Symbol(_) => {}
+        ToolbarIcon::Symbol(..) => {}
         ToolbarIcon::Missing => assert!(
             !md3_icons::MaterialSymbolStyle::Outlined.is_available(),
             "a known name is Missing only without a symbol font"
@@ -117,7 +117,7 @@ fn every_icon_item_paints_something_visible() {
     assert!(
         shapes
             .iter()
-            .any(|p| p.notch_data[2] > 0.0 && p.border_color == error),
+            .any(|p| p.border_width() > 0.0 && p.border_color == error),
         "missing-icon marker square not painted"
     );
 }

@@ -353,7 +353,10 @@ fn a_button_changed_through_its_setters_paints_as_from_scratch() {
         ("destructive", |b| b.set_destructive(true)),
         ("selected", |b| b.set_selected(Some(true))),
         ("corners", |b| {
-            b.set_corner_radii(md3_design::tokens::CornerRadius4::all(6.0));
+            b.set_style(
+                md3_design::app_style::StyleOverride::NONE
+                    .radii(md3_design::tokens::CornerRadius4::all(6.0)),
+            );
         }),
         ("disabled", |b| b.set_disabled(true)),
         ("enabled", |b| b.set_disabled(false)),

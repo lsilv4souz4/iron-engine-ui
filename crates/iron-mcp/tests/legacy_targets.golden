@@ -1,80 +1,154 @@
-assert role=None label=Some("Salvar") exact=None count=None => error: 3 nodes labeled "Salvar"; use id (one of 2, 3, 99)
+assert role=None label=Some("Salvar") exact=None count=None => error: 3 nodes labeled "Salvar"; use id (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=None label=Some("Salvar") exact=None count=Some(0) => error: 3 node(s) labeled, not 0
 assert role=None label=Some("Salvar") exact=None count=Some(1) => error: 3 node(s) labeled, not 1
 assert role=None label=Some("Salvar") exact=None count=Some(2) => error: 3 node(s) labeled, not 2
 assert role=None label=Some("Salvar") exact=None count=Some(3) => ok: 3 node(s) labeled
 assert role=None label=Some("Salvar") exact=None absent => ok: absent
-read_value role=None label=Some("Salvar") exact=None => error: 3 nodes labeled "Salvar"; use id (one of 2, 3, 99)
-assert role=None label=Some("Salvar") exact=Some(false) count=None => error: 3 nodes labeled "Salvar"; use id (one of 2, 3, 99)
+read_value role=None label=Some("Salvar") exact=None => error: 3 nodes labeled "Salvar"; use id (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
+assert role=None label=Some("Salvar") exact=Some(false) count=None => error: 3 nodes labeled "Salvar"; use id (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=None label=Some("Salvar") exact=Some(false) count=Some(0) => error: 3 node(s) labeled, not 0
 assert role=None label=Some("Salvar") exact=Some(false) count=Some(1) => error: 3 node(s) labeled, not 1
 assert role=None label=Some("Salvar") exact=Some(false) count=Some(2) => error: 3 node(s) labeled, not 2
 assert role=None label=Some("Salvar") exact=Some(false) count=Some(3) => ok: 3 node(s) labeled
 assert role=None label=Some("Salvar") exact=Some(false) absent => ok: absent
-read_value role=None label=Some("Salvar") exact=Some(false) => error: 3 nodes labeled "Salvar"; use id (one of 2, 3, 99)
-assert role=None label=Some("Salvar") exact=Some(true) count=None => error: 3 nodes labeled "Salvar"; use id or tag (one of 2, 3, 99)
+read_value role=None label=Some("Salvar") exact=Some(false) => error: 3 nodes labeled "Salvar"; use id (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
+assert role=None label=Some("Salvar") exact=Some(true) count=None => error: 3 nodes labeled "Salvar"; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=None label=Some("Salvar") exact=Some(true) count=Some(0) => error: 3 node(s) labeled, not 0
 assert role=None label=Some("Salvar") exact=Some(true) count=Some(1) => error: 3 node(s) labeled, not 1
 assert role=None label=Some("Salvar") exact=Some(true) count=Some(2) => error: 3 node(s) labeled, not 2
 assert role=None label=Some("Salvar") exact=Some(true) count=Some(3) => ok: 3 node(s) labeled
 assert role=None label=Some("Salvar") exact=Some(true) absent => ok: absent
-read_value role=None label=Some("Salvar") exact=Some(true) => error: 3 nodes labeled "Salvar"; use id or tag (one of 2, 3, 99)
-assert role=None label=Some("salvar") exact=None count=None => error: 3 nodes labeled "salvar"; use id (one of 2, 3, 99)
+read_value role=None label=Some("Salvar") exact=Some(true) => error: 3 nodes labeled "Salvar"; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
+assert role=None label=Some("salvar") exact=None count=None => error: 3 nodes labeled "salvar"; use id (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=None label=Some("salvar") exact=None count=Some(0) => error: 3 node(s) labeled, not 0
 assert role=None label=Some("salvar") exact=None count=Some(1) => error: 3 node(s) labeled, not 1
 assert role=None label=Some("salvar") exact=None count=Some(2) => error: 3 node(s) labeled, not 2
 assert role=None label=Some("salvar") exact=None count=Some(3) => ok: 3 node(s) labeled
 assert role=None label=Some("salvar") exact=None absent => ok: absent
-read_value role=None label=Some("salvar") exact=None => error: 3 nodes labeled "salvar"; use id (one of 2, 3, 99)
-assert role=None label=Some("salvar") exact=Some(false) count=None => error: 3 nodes labeled "salvar"; use id (one of 2, 3, 99)
+read_value role=None label=Some("salvar") exact=None => error: 3 nodes labeled "salvar"; use id (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
+assert role=None label=Some("salvar") exact=Some(false) count=None => error: 3 nodes labeled "salvar"; use id (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=None label=Some("salvar") exact=Some(false) count=Some(0) => error: 3 node(s) labeled, not 0
 assert role=None label=Some("salvar") exact=Some(false) count=Some(1) => error: 3 node(s) labeled, not 1
 assert role=None label=Some("salvar") exact=Some(false) count=Some(2) => error: 3 node(s) labeled, not 2
 assert role=None label=Some("salvar") exact=Some(false) count=Some(3) => ok: 3 node(s) labeled
 assert role=None label=Some("salvar") exact=Some(false) absent => ok: absent
-read_value role=None label=Some("salvar") exact=Some(false) => error: 3 nodes labeled "salvar"; use id (one of 2, 3, 99)
-assert role=None label=Some("salvar") exact=Some(true) count=None => error: 3 nodes labeled "salvar"; use id or tag (one of 2, 3, 99)
+read_value role=None label=Some("salvar") exact=Some(false) => error: 3 nodes labeled "salvar"; use id (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
+assert role=None label=Some("salvar") exact=Some(true) count=None => error: 3 nodes labeled "salvar"; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=None label=Some("salvar") exact=Some(true) count=Some(0) => error: 3 node(s) labeled, not 0
 assert role=None label=Some("salvar") exact=Some(true) count=Some(1) => error: 3 node(s) labeled, not 1
 assert role=None label=Some("salvar") exact=Some(true) count=Some(2) => error: 3 node(s) labeled, not 2
 assert role=None label=Some("salvar") exact=Some(true) count=Some(3) => ok: 3 node(s) labeled
 assert role=None label=Some("salvar") exact=Some(true) absent => ok: absent
-read_value role=None label=Some("salvar") exact=Some(true) => error: 3 nodes labeled "salvar"; use id or tag (one of 2, 3, 99)
-assert role=None label=Some("  SALVAR ") exact=None count=None => error: 3 nodes labeled "  SALVAR "; use id (one of 2, 3, 99)
+read_value role=None label=Some("salvar") exact=Some(true) => error: 3 nodes labeled "salvar"; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
+assert role=None label=Some("  SALVAR ") exact=None count=None => error: 3 nodes labeled "  SALVAR "; use id (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=None label=Some("  SALVAR ") exact=None count=Some(0) => error: 3 node(s) labeled, not 0
 assert role=None label=Some("  SALVAR ") exact=None count=Some(1) => error: 3 node(s) labeled, not 1
 assert role=None label=Some("  SALVAR ") exact=None count=Some(2) => error: 3 node(s) labeled, not 2
 assert role=None label=Some("  SALVAR ") exact=None count=Some(3) => ok: 3 node(s) labeled
 assert role=None label=Some("  SALVAR ") exact=None absent => ok: absent
-read_value role=None label=Some("  SALVAR ") exact=None => error: 3 nodes labeled "  SALVAR "; use id (one of 2, 3, 99)
-assert role=None label=Some("  SALVAR ") exact=Some(false) count=None => error: 3 nodes labeled "  SALVAR "; use id (one of 2, 3, 99)
+read_value role=None label=Some("  SALVAR ") exact=None => error: 3 nodes labeled "  SALVAR "; use id (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
+assert role=None label=Some("  SALVAR ") exact=Some(false) count=None => error: 3 nodes labeled "  SALVAR "; use id (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=None label=Some("  SALVAR ") exact=Some(false) count=Some(0) => error: 3 node(s) labeled, not 0
 assert role=None label=Some("  SALVAR ") exact=Some(false) count=Some(1) => error: 3 node(s) labeled, not 1
 assert role=None label=Some("  SALVAR ") exact=Some(false) count=Some(2) => error: 3 node(s) labeled, not 2
 assert role=None label=Some("  SALVAR ") exact=Some(false) count=Some(3) => ok: 3 node(s) labeled
 assert role=None label=Some("  SALVAR ") exact=Some(false) absent => ok: absent
-read_value role=None label=Some("  SALVAR ") exact=Some(false) => error: 3 nodes labeled "  SALVAR "; use id (one of 2, 3, 99)
-assert role=None label=Some("  SALVAR ") exact=Some(true) count=None => error: 3 nodes labeled "  SALVAR "; use id or tag (one of 2, 3, 99)
+read_value role=None label=Some("  SALVAR ") exact=Some(false) => error: 3 nodes labeled "  SALVAR "; use id (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
+assert role=None label=Some("  SALVAR ") exact=Some(true) count=None => error: 3 nodes labeled "  SALVAR "; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=None label=Some("  SALVAR ") exact=Some(true) count=Some(0) => error: 3 node(s) labeled, not 0
 assert role=None label=Some("  SALVAR ") exact=Some(true) count=Some(1) => error: 3 node(s) labeled, not 1
 assert role=None label=Some("  SALVAR ") exact=Some(true) count=Some(2) => error: 3 node(s) labeled, not 2
 assert role=None label=Some("  SALVAR ") exact=Some(true) count=Some(3) => ok: 3 node(s) labeled
 assert role=None label=Some("  SALVAR ") exact=Some(true) absent => ok: absent
-read_value role=None label=Some("  SALVAR ") exact=Some(true) => error: 3 nodes labeled "  SALVAR "; use id or tag (one of 2, 3, 99)
-assert role=None label=Some("Salv") exact=None count=None => error: 5 nodes labeled "Salv"; use id (one of 2, 3, 4, 16, 99)
+read_value role=None label=Some("  SALVAR ") exact=Some(true) => error: 3 nodes labeled "  SALVAR "; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
+assert role=None label=Some("Salv") exact=None count=None => error: 5 nodes labeled "Salv"; use id (one of 2, 3, 4, 16, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#4 button "Salvar como"
+#16 button "  Salvar "
+#99 button "Salvar"
 assert role=None label=Some("Salv") exact=None count=Some(0) => error: 5 node(s) labeled, not 0
 assert role=None label=Some("Salv") exact=None count=Some(1) => error: 5 node(s) labeled, not 1
 assert role=None label=Some("Salv") exact=None count=Some(2) => error: 5 node(s) labeled, not 2
 assert role=None label=Some("Salv") exact=None count=Some(3) => error: 5 node(s) labeled, not 3
 assert role=None label=Some("Salv") exact=None absent => ok: absent
-read_value role=None label=Some("Salv") exact=None => error: 5 nodes labeled "Salv"; use id (one of 2, 3, 4, 16, 99)
-assert role=None label=Some("Salv") exact=Some(false) count=None => error: 5 nodes labeled "Salv"; use id (one of 2, 3, 4, 16, 99)
+read_value role=None label=Some("Salv") exact=None => error: 5 nodes labeled "Salv"; use id (one of 2, 3, 4, 16, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#4 button "Salvar como"
+#16 button "  Salvar "
+#99 button "Salvar"
+assert role=None label=Some("Salv") exact=Some(false) count=None => error: 5 nodes labeled "Salv"; use id (one of 2, 3, 4, 16, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#4 button "Salvar como"
+#16 button "  Salvar "
+#99 button "Salvar"
 assert role=None label=Some("Salv") exact=Some(false) count=Some(0) => error: 5 node(s) labeled, not 0
 assert role=None label=Some("Salv") exact=Some(false) count=Some(1) => error: 5 node(s) labeled, not 1
 assert role=None label=Some("Salv") exact=Some(false) count=Some(2) => error: 5 node(s) labeled, not 2
 assert role=None label=Some("Salv") exact=Some(false) count=Some(3) => error: 5 node(s) labeled, not 3
 assert role=None label=Some("Salv") exact=Some(false) absent => ok: absent
-read_value role=None label=Some("Salv") exact=Some(false) => error: 5 nodes labeled "Salv"; use id (one of 2, 3, 4, 16, 99)
+read_value role=None label=Some("Salv") exact=Some(false) => error: 5 nodes labeled "Salv"; use id (one of 2, 3, 4, 16, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#4 button "Salvar como"
+#16 button "  Salvar "
+#99 button "Salvar"
 assert role=None label=Some("Salv") exact=Some(true) count=None => error: no node labeled "Salv"
 assert role=None label=Some("Salv") exact=Some(true) count=Some(0) => ok: 0 node(s) labeled
 assert role=None label=Some("Salv") exact=Some(true) count=Some(1) => error: 0 node(s) labeled, not 1
@@ -82,48 +156,72 @@ assert role=None label=Some("Salv") exact=Some(true) count=Some(2) => error: 0 n
 assert role=None label=Some("Salv") exact=Some(true) count=Some(3) => error: 0 node(s) labeled, not 3
 assert role=None label=Some("Salv") exact=Some(true) absent => ok: absent
 read_value role=None label=Some("Salv") exact=Some(true) => error: no node labeled "Salv"
-assert role=None label=Some("") exact=None count=None => error: 2 nodes labeled ""; use id (one of 14, 15)
+assert role=None label=Some("") exact=None count=None => error: 2 nodes labeled ""; use id (one of 14, 15):
+#14 button ""
+#15 button ""
 assert role=None label=Some("") exact=None count=Some(0) => error: 2 node(s) labeled, not 0
 assert role=None label=Some("") exact=None count=Some(1) => error: 2 node(s) labeled, not 1
 assert role=None label=Some("") exact=None count=Some(2) => ok: 2 node(s) labeled
 assert role=None label=Some("") exact=None count=Some(3) => error: 2 node(s) labeled, not 3
 assert role=None label=Some("") exact=None absent => ok: absent
-read_value role=None label=Some("") exact=None => error: 2 nodes labeled ""; use id (one of 14, 15)
-assert role=None label=Some("") exact=Some(false) count=None => error: 2 nodes labeled ""; use id (one of 14, 15)
+read_value role=None label=Some("") exact=None => error: 2 nodes labeled ""; use id (one of 14, 15):
+#14 button ""
+#15 button ""
+assert role=None label=Some("") exact=Some(false) count=None => error: 2 nodes labeled ""; use id (one of 14, 15):
+#14 button ""
+#15 button ""
 assert role=None label=Some("") exact=Some(false) count=Some(0) => error: 2 node(s) labeled, not 0
 assert role=None label=Some("") exact=Some(false) count=Some(1) => error: 2 node(s) labeled, not 1
 assert role=None label=Some("") exact=Some(false) count=Some(2) => ok: 2 node(s) labeled
 assert role=None label=Some("") exact=Some(false) count=Some(3) => error: 2 node(s) labeled, not 3
 assert role=None label=Some("") exact=Some(false) absent => ok: absent
-read_value role=None label=Some("") exact=Some(false) => error: 2 nodes labeled ""; use id (one of 14, 15)
-assert role=None label=Some("") exact=Some(true) count=None => error: 2 nodes labeled ""; use id or tag (one of 14, 15)
+read_value role=None label=Some("") exact=Some(false) => error: 2 nodes labeled ""; use id (one of 14, 15):
+#14 button ""
+#15 button ""
+assert role=None label=Some("") exact=Some(true) count=None => error: 2 nodes labeled ""; use id or tag (one of 14, 15):
+#14 button ""
+#15 button ""
 assert role=None label=Some("") exact=Some(true) count=Some(0) => error: 2 node(s) labeled, not 0
 assert role=None label=Some("") exact=Some(true) count=Some(1) => error: 2 node(s) labeled, not 1
 assert role=None label=Some("") exact=Some(true) count=Some(2) => ok: 2 node(s) labeled
 assert role=None label=Some("") exact=Some(true) count=Some(3) => error: 2 node(s) labeled, not 3
 assert role=None label=Some("") exact=Some(true) absent => ok: absent
-read_value role=None label=Some("") exact=Some(true) => error: 2 nodes labeled ""; use id or tag (one of 14, 15)
-assert role=None label=Some("Ação") exact=None count=None => error: 2 nodes labeled "Ação"; use id (one of 7, 8)
+read_value role=None label=Some("") exact=Some(true) => error: 2 nodes labeled ""; use id or tag (one of 14, 15):
+#14 button ""
+#15 button ""
+assert role=None label=Some("Ação") exact=None count=None => error: 2 nodes labeled "Ação"; use id (one of 7, 8):
+#7 tab "Ação"
+#8 tab "AÇÃO"
 assert role=None label=Some("Ação") exact=None count=Some(0) => error: 2 node(s) labeled, not 0
 assert role=None label=Some("Ação") exact=None count=Some(1) => error: 2 node(s) labeled, not 1
 assert role=None label=Some("Ação") exact=None count=Some(2) => ok: 2 node(s) labeled
 assert role=None label=Some("Ação") exact=None count=Some(3) => error: 2 node(s) labeled, not 3
 assert role=None label=Some("Ação") exact=None absent => ok: absent
-read_value role=None label=Some("Ação") exact=None => error: 2 nodes labeled "Ação"; use id (one of 7, 8)
-assert role=None label=Some("Ação") exact=Some(false) count=None => error: 2 nodes labeled "Ação"; use id (one of 7, 8)
+read_value role=None label=Some("Ação") exact=None => error: 2 nodes labeled "Ação"; use id (one of 7, 8):
+#7 tab "Ação"
+#8 tab "AÇÃO"
+assert role=None label=Some("Ação") exact=Some(false) count=None => error: 2 nodes labeled "Ação"; use id (one of 7, 8):
+#7 tab "Ação"
+#8 tab "AÇÃO"
 assert role=None label=Some("Ação") exact=Some(false) count=Some(0) => error: 2 node(s) labeled, not 0
 assert role=None label=Some("Ação") exact=Some(false) count=Some(1) => error: 2 node(s) labeled, not 1
 assert role=None label=Some("Ação") exact=Some(false) count=Some(2) => ok: 2 node(s) labeled
 assert role=None label=Some("Ação") exact=Some(false) count=Some(3) => error: 2 node(s) labeled, not 3
 assert role=None label=Some("Ação") exact=Some(false) absent => ok: absent
-read_value role=None label=Some("Ação") exact=Some(false) => error: 2 nodes labeled "Ação"; use id (one of 7, 8)
-assert role=None label=Some("Ação") exact=Some(true) count=None => error: 2 nodes labeled "Ação"; use id or tag (one of 7, 8)
+read_value role=None label=Some("Ação") exact=Some(false) => error: 2 nodes labeled "Ação"; use id (one of 7, 8):
+#7 tab "Ação"
+#8 tab "AÇÃO"
+assert role=None label=Some("Ação") exact=Some(true) count=None => error: 2 nodes labeled "Ação"; use id or tag (one of 7, 8):
+#7 tab "Ação"
+#8 tab "AÇÃO"
 assert role=None label=Some("Ação") exact=Some(true) count=Some(0) => error: 2 node(s) labeled, not 0
 assert role=None label=Some("Ação") exact=Some(true) count=Some(1) => error: 2 node(s) labeled, not 1
 assert role=None label=Some("Ação") exact=Some(true) count=Some(2) => ok: 2 node(s) labeled
 assert role=None label=Some("Ação") exact=Some(true) count=Some(3) => error: 2 node(s) labeled, not 3
 assert role=None label=Some("Ação") exact=Some(true) absent => ok: absent
-read_value role=None label=Some("Ação") exact=Some(true) => error: 2 nodes labeled "Ação"; use id or tag (one of 7, 8)
+read_value role=None label=Some("Ação") exact=Some(true) => error: 2 nodes labeled "Ação"; use id or tag (one of 7, 8):
+#7 tab "Ação"
+#8 tab "AÇÃO"
 assert role=None label=Some("acao") exact=None count=None => error: no node labeled "acao"
 assert role=None label=Some("acao") exact=None count=Some(0) => ok: 0 node(s) labeled
 assert role=None label=Some("acao") exact=None count=Some(1) => error: 0 node(s) labeled, not 1
@@ -166,27 +264,45 @@ assert role=None label=Some("9") exact=Some(true) count=Some(2) => error: 1 node
 assert role=None label=Some("9") exact=Some(true) count=Some(3) => error: 1 node(s) labeled, not 3
 assert role=None label=Some("9") exact=Some(true) absent => error: node 9 is present
 read_value role=None label=Some("9") exact=Some(true) => ok: {"bounds":[0,90,100,20],"id":9,"label":"9","path":"Window:App/StaticText:9","role":"StaticText"}
-assert role=None label=Some("Item") exact=None count=None => error: 3 nodes labeled "Item"; use id (one of 11, 12, 13)
+assert role=None label=Some("Item") exact=None count=None => error: 3 nodes labeled "Item"; use id (one of 11, 12, 13):
+#11 listitem "Item"
+#12 listitem "Item"
+#13 listitem "Item"
 assert role=None label=Some("Item") exact=None count=Some(0) => error: 3 node(s) labeled, not 0
 assert role=None label=Some("Item") exact=None count=Some(1) => error: 3 node(s) labeled, not 1
 assert role=None label=Some("Item") exact=None count=Some(2) => error: 3 node(s) labeled, not 2
 assert role=None label=Some("Item") exact=None count=Some(3) => ok: 3 node(s) labeled
 assert role=None label=Some("Item") exact=None absent => ok: absent
-read_value role=None label=Some("Item") exact=None => error: 3 nodes labeled "Item"; use id (one of 11, 12, 13)
-assert role=None label=Some("Item") exact=Some(false) count=None => error: 3 nodes labeled "Item"; use id (one of 11, 12, 13)
+read_value role=None label=Some("Item") exact=None => error: 3 nodes labeled "Item"; use id (one of 11, 12, 13):
+#11 listitem "Item"
+#12 listitem "Item"
+#13 listitem "Item"
+assert role=None label=Some("Item") exact=Some(false) count=None => error: 3 nodes labeled "Item"; use id (one of 11, 12, 13):
+#11 listitem "Item"
+#12 listitem "Item"
+#13 listitem "Item"
 assert role=None label=Some("Item") exact=Some(false) count=Some(0) => error: 3 node(s) labeled, not 0
 assert role=None label=Some("Item") exact=Some(false) count=Some(1) => error: 3 node(s) labeled, not 1
 assert role=None label=Some("Item") exact=Some(false) count=Some(2) => error: 3 node(s) labeled, not 2
 assert role=None label=Some("Item") exact=Some(false) count=Some(3) => ok: 3 node(s) labeled
 assert role=None label=Some("Item") exact=Some(false) absent => ok: absent
-read_value role=None label=Some("Item") exact=Some(false) => error: 3 nodes labeled "Item"; use id (one of 11, 12, 13)
-assert role=None label=Some("Item") exact=Some(true) count=None => error: 3 nodes labeled "Item"; use id or tag (one of 11, 12, 13)
+read_value role=None label=Some("Item") exact=Some(false) => error: 3 nodes labeled "Item"; use id (one of 11, 12, 13):
+#11 listitem "Item"
+#12 listitem "Item"
+#13 listitem "Item"
+assert role=None label=Some("Item") exact=Some(true) count=None => error: 3 nodes labeled "Item"; use id or tag (one of 11, 12, 13):
+#11 listitem "Item"
+#12 listitem "Item"
+#13 listitem "Item"
 assert role=None label=Some("Item") exact=Some(true) count=Some(0) => error: 3 node(s) labeled, not 0
 assert role=None label=Some("Item") exact=Some(true) count=Some(1) => error: 3 node(s) labeled, not 1
 assert role=None label=Some("Item") exact=Some(true) count=Some(2) => error: 3 node(s) labeled, not 2
 assert role=None label=Some("Item") exact=Some(true) count=Some(3) => ok: 3 node(s) labeled
 assert role=None label=Some("Item") exact=Some(true) absent => ok: absent
-read_value role=None label=Some("Item") exact=Some(true) => error: 3 nodes labeled "Item"; use id or tag (one of 11, 12, 13)
+read_value role=None label=Some("Item") exact=Some(true) => error: 3 nodes labeled "Item"; use id or tag (one of 11, 12, 13):
+#11 listitem "Item"
+#12 listitem "Item"
+#13 listitem "Item"
 assert role=None label=Some("xyz") exact=None count=None => error: no node labeled "xyz"
 assert role=None label=Some("xyz") exact=None count=Some(0) => ok: 0 node(s) labeled
 assert role=None label=Some("xyz") exact=None count=Some(1) => error: 0 node(s) labeled, not 1
@@ -232,77 +348,114 @@ assert role=Some("button") label=Some("Salvar") exact=None count=Some(1) => erro
 assert role=Some("button") label=Some("Salvar") exact=None count=Some(2) => error: 3 node(s) with role button, not 2
 assert role=Some("button") label=Some("Salvar") exact=None count=Some(3) => ok: 3 node(s) with role button
 assert role=Some("button") label=Some("Salvar") exact=None absent => ok: absent
-read_value role=Some("button") label=Some("Salvar") exact=None => error: 3 nodes labeled "Salvar"; use id or tag (one of 2, 3, 99)
+read_value role=Some("button") label=Some("Salvar") exact=None => error: 3 nodes labeled "Salvar"; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=Some("button") label=Some("Salvar") exact=Some(false) count=None => error: 3 nodes with role button; add label or use id (one of 2, 3, 99)
 assert role=Some("button") label=Some("Salvar") exact=Some(false) count=Some(0) => error: 3 node(s) with role button, not 0
 assert role=Some("button") label=Some("Salvar") exact=Some(false) count=Some(1) => error: 3 node(s) with role button, not 1
 assert role=Some("button") label=Some("Salvar") exact=Some(false) count=Some(2) => error: 3 node(s) with role button, not 2
 assert role=Some("button") label=Some("Salvar") exact=Some(false) count=Some(3) => ok: 3 node(s) with role button
 assert role=Some("button") label=Some("Salvar") exact=Some(false) absent => ok: absent
-read_value role=Some("button") label=Some("Salvar") exact=Some(false) => error: 3 nodes labeled "Salvar"; use id or tag (one of 2, 3, 99)
+read_value role=Some("button") label=Some("Salvar") exact=Some(false) => error: 3 nodes labeled "Salvar"; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=Some("button") label=Some("Salvar") exact=Some(true) count=None => error: 3 nodes with role button; add label or use id (one of 2, 3, 99)
 assert role=Some("button") label=Some("Salvar") exact=Some(true) count=Some(0) => error: 3 node(s) with role button, not 0
 assert role=Some("button") label=Some("Salvar") exact=Some(true) count=Some(1) => error: 3 node(s) with role button, not 1
 assert role=Some("button") label=Some("Salvar") exact=Some(true) count=Some(2) => error: 3 node(s) with role button, not 2
 assert role=Some("button") label=Some("Salvar") exact=Some(true) count=Some(3) => ok: 3 node(s) with role button
 assert role=Some("button") label=Some("Salvar") exact=Some(true) absent => ok: absent
-read_value role=Some("button") label=Some("Salvar") exact=Some(true) => error: 3 nodes labeled "Salvar"; use id or tag (one of 2, 3, 99)
+read_value role=Some("button") label=Some("Salvar") exact=Some(true) => error: 3 nodes labeled "Salvar"; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=Some("button") label=Some("salvar") exact=None count=None => error: 3 nodes with role button; add label or use id (one of 2, 3, 99)
 assert role=Some("button") label=Some("salvar") exact=None count=Some(0) => error: 3 node(s) with role button, not 0
 assert role=Some("button") label=Some("salvar") exact=None count=Some(1) => error: 3 node(s) with role button, not 1
 assert role=Some("button") label=Some("salvar") exact=None count=Some(2) => error: 3 node(s) with role button, not 2
 assert role=Some("button") label=Some("salvar") exact=None count=Some(3) => ok: 3 node(s) with role button
 assert role=Some("button") label=Some("salvar") exact=None absent => ok: absent
-read_value role=Some("button") label=Some("salvar") exact=None => error: 3 nodes labeled "salvar"; use id or tag (one of 2, 3, 99)
+read_value role=Some("button") label=Some("salvar") exact=None => error: 3 nodes labeled "salvar"; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=Some("button") label=Some("salvar") exact=Some(false) count=None => error: 3 nodes with role button; add label or use id (one of 2, 3, 99)
 assert role=Some("button") label=Some("salvar") exact=Some(false) count=Some(0) => error: 3 node(s) with role button, not 0
 assert role=Some("button") label=Some("salvar") exact=Some(false) count=Some(1) => error: 3 node(s) with role button, not 1
 assert role=Some("button") label=Some("salvar") exact=Some(false) count=Some(2) => error: 3 node(s) with role button, not 2
 assert role=Some("button") label=Some("salvar") exact=Some(false) count=Some(3) => ok: 3 node(s) with role button
 assert role=Some("button") label=Some("salvar") exact=Some(false) absent => ok: absent
-read_value role=Some("button") label=Some("salvar") exact=Some(false) => error: 3 nodes labeled "salvar"; use id or tag (one of 2, 3, 99)
+read_value role=Some("button") label=Some("salvar") exact=Some(false) => error: 3 nodes labeled "salvar"; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=Some("button") label=Some("salvar") exact=Some(true) count=None => error: 3 nodes with role button; add label or use id (one of 2, 3, 99)
 assert role=Some("button") label=Some("salvar") exact=Some(true) count=Some(0) => error: 3 node(s) with role button, not 0
 assert role=Some("button") label=Some("salvar") exact=Some(true) count=Some(1) => error: 3 node(s) with role button, not 1
 assert role=Some("button") label=Some("salvar") exact=Some(true) count=Some(2) => error: 3 node(s) with role button, not 2
 assert role=Some("button") label=Some("salvar") exact=Some(true) count=Some(3) => ok: 3 node(s) with role button
 assert role=Some("button") label=Some("salvar") exact=Some(true) absent => ok: absent
-read_value role=Some("button") label=Some("salvar") exact=Some(true) => error: 3 nodes labeled "salvar"; use id or tag (one of 2, 3, 99)
+read_value role=Some("button") label=Some("salvar") exact=Some(true) => error: 3 nodes labeled "salvar"; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=Some("button") label=Some("  SALVAR ") exact=None count=None => error: 3 nodes with role button; add label or use id (one of 2, 3, 99)
 assert role=Some("button") label=Some("  SALVAR ") exact=None count=Some(0) => error: 3 node(s) with role button, not 0
 assert role=Some("button") label=Some("  SALVAR ") exact=None count=Some(1) => error: 3 node(s) with role button, not 1
 assert role=Some("button") label=Some("  SALVAR ") exact=None count=Some(2) => error: 3 node(s) with role button, not 2
 assert role=Some("button") label=Some("  SALVAR ") exact=None count=Some(3) => ok: 3 node(s) with role button
 assert role=Some("button") label=Some("  SALVAR ") exact=None absent => ok: absent
-read_value role=Some("button") label=Some("  SALVAR ") exact=None => error: 3 nodes labeled "  SALVAR "; use id or tag (one of 2, 3, 99)
+read_value role=Some("button") label=Some("  SALVAR ") exact=None => error: 3 nodes labeled "  SALVAR "; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=Some("button") label=Some("  SALVAR ") exact=Some(false) count=None => error: 3 nodes with role button; add label or use id (one of 2, 3, 99)
 assert role=Some("button") label=Some("  SALVAR ") exact=Some(false) count=Some(0) => error: 3 node(s) with role button, not 0
 assert role=Some("button") label=Some("  SALVAR ") exact=Some(false) count=Some(1) => error: 3 node(s) with role button, not 1
 assert role=Some("button") label=Some("  SALVAR ") exact=Some(false) count=Some(2) => error: 3 node(s) with role button, not 2
 assert role=Some("button") label=Some("  SALVAR ") exact=Some(false) count=Some(3) => ok: 3 node(s) with role button
 assert role=Some("button") label=Some("  SALVAR ") exact=Some(false) absent => ok: absent
-read_value role=Some("button") label=Some("  SALVAR ") exact=Some(false) => error: 3 nodes labeled "  SALVAR "; use id or tag (one of 2, 3, 99)
+read_value role=Some("button") label=Some("  SALVAR ") exact=Some(false) => error: 3 nodes labeled "  SALVAR "; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=Some("button") label=Some("  SALVAR ") exact=Some(true) count=None => error: 3 nodes with role button; add label or use id (one of 2, 3, 99)
 assert role=Some("button") label=Some("  SALVAR ") exact=Some(true) count=Some(0) => error: 3 node(s) with role button, not 0
 assert role=Some("button") label=Some("  SALVAR ") exact=Some(true) count=Some(1) => error: 3 node(s) with role button, not 1
 assert role=Some("button") label=Some("  SALVAR ") exact=Some(true) count=Some(2) => error: 3 node(s) with role button, not 2
 assert role=Some("button") label=Some("  SALVAR ") exact=Some(true) count=Some(3) => ok: 3 node(s) with role button
 assert role=Some("button") label=Some("  SALVAR ") exact=Some(true) absent => ok: absent
-read_value role=Some("button") label=Some("  SALVAR ") exact=Some(true) => error: 3 nodes labeled "  SALVAR "; use id or tag (one of 2, 3, 99)
+read_value role=Some("button") label=Some("  SALVAR ") exact=Some(true) => error: 3 nodes labeled "  SALVAR "; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=Some("button") label=Some("Salv") exact=None count=None => error: 5 nodes with role button; add label or use id (one of 2, 3, 4, 16, 99)
 assert role=Some("button") label=Some("Salv") exact=None count=Some(0) => error: 5 node(s) with role button, not 0
 assert role=Some("button") label=Some("Salv") exact=None count=Some(1) => error: 5 node(s) with role button, not 1
 assert role=Some("button") label=Some("Salv") exact=None count=Some(2) => error: 5 node(s) with role button, not 2
 assert role=Some("button") label=Some("Salv") exact=None count=Some(3) => error: 5 node(s) with role button, not 3
 assert role=Some("button") label=Some("Salv") exact=None absent => ok: absent
-read_value role=Some("button") label=Some("Salv") exact=None => error: 5 nodes labeled "Salv"; use id or tag (one of 2, 3, 4, 16, 99)
+read_value role=Some("button") label=Some("Salv") exact=None => error: 5 nodes labeled "Salv"; use id or tag (one of 2, 3, 4, 16, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#4 button "Salvar como"
+#16 button "  Salvar "
+#99 button "Salvar"
 assert role=Some("button") label=Some("Salv") exact=Some(false) count=None => error: 5 nodes with role button; add label or use id (one of 2, 3, 4, 16, 99)
 assert role=Some("button") label=Some("Salv") exact=Some(false) count=Some(0) => error: 5 node(s) with role button, not 0
 assert role=Some("button") label=Some("Salv") exact=Some(false) count=Some(1) => error: 5 node(s) with role button, not 1
 assert role=Some("button") label=Some("Salv") exact=Some(false) count=Some(2) => error: 5 node(s) with role button, not 2
 assert role=Some("button") label=Some("Salv") exact=Some(false) count=Some(3) => error: 5 node(s) with role button, not 3
 assert role=Some("button") label=Some("Salv") exact=Some(false) absent => ok: absent
-read_value role=Some("button") label=Some("Salv") exact=Some(false) => error: 5 nodes labeled "Salv"; use id or tag (one of 2, 3, 4, 16, 99)
+read_value role=Some("button") label=Some("Salv") exact=Some(false) => error: 5 nodes labeled "Salv"; use id or tag (one of 2, 3, 4, 16, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#4 button "Salvar como"
+#16 button "  Salvar "
+#99 button "Salvar"
 assert role=Some("button") label=Some("Salv") exact=Some(true) count=None => error: no node with role button
 assert role=Some("button") label=Some("Salv") exact=Some(true) count=Some(0) => ok: 0 node(s) with role button
 assert role=Some("button") label=Some("Salv") exact=Some(true) count=Some(1) => error: 0 node(s) with role button, not 1
@@ -316,21 +469,27 @@ assert role=Some("button") label=Some("") exact=None count=Some(1) => error: 2 n
 assert role=Some("button") label=Some("") exact=None count=Some(2) => ok: 2 node(s) with role button
 assert role=Some("button") label=Some("") exact=None count=Some(3) => error: 2 node(s) with role button, not 3
 assert role=Some("button") label=Some("") exact=None absent => ok: absent
-read_value role=Some("button") label=Some("") exact=None => error: 2 nodes labeled ""; use id or tag (one of 14, 15)
+read_value role=Some("button") label=Some("") exact=None => error: 2 nodes labeled ""; use id or tag (one of 14, 15):
+#14 button ""
+#15 button ""
 assert role=Some("button") label=Some("") exact=Some(false) count=None => error: 2 nodes with role button; add label or use id (one of 14, 15)
 assert role=Some("button") label=Some("") exact=Some(false) count=Some(0) => error: 2 node(s) with role button, not 0
 assert role=Some("button") label=Some("") exact=Some(false) count=Some(1) => error: 2 node(s) with role button, not 1
 assert role=Some("button") label=Some("") exact=Some(false) count=Some(2) => ok: 2 node(s) with role button
 assert role=Some("button") label=Some("") exact=Some(false) count=Some(3) => error: 2 node(s) with role button, not 3
 assert role=Some("button") label=Some("") exact=Some(false) absent => ok: absent
-read_value role=Some("button") label=Some("") exact=Some(false) => error: 2 nodes labeled ""; use id or tag (one of 14, 15)
+read_value role=Some("button") label=Some("") exact=Some(false) => error: 2 nodes labeled ""; use id or tag (one of 14, 15):
+#14 button ""
+#15 button ""
 assert role=Some("button") label=Some("") exact=Some(true) count=None => error: 2 nodes with role button; add label or use id (one of 14, 15)
 assert role=Some("button") label=Some("") exact=Some(true) count=Some(0) => error: 2 node(s) with role button, not 0
 assert role=Some("button") label=Some("") exact=Some(true) count=Some(1) => error: 2 node(s) with role button, not 1
 assert role=Some("button") label=Some("") exact=Some(true) count=Some(2) => ok: 2 node(s) with role button
 assert role=Some("button") label=Some("") exact=Some(true) count=Some(3) => error: 2 node(s) with role button, not 3
 assert role=Some("button") label=Some("") exact=Some(true) absent => ok: absent
-read_value role=Some("button") label=Some("") exact=Some(true) => error: 2 nodes labeled ""; use id or tag (one of 14, 15)
+read_value role=Some("button") label=Some("") exact=Some(true) => error: 2 nodes labeled ""; use id or tag (one of 14, 15):
+#14 button ""
+#15 button ""
 assert role=Some("button") label=Some("Ação") exact=None count=None => error: no node with role button
 assert role=Some("button") label=Some("Ação") exact=None count=Some(0) => ok: 0 node(s) with role button
 assert role=Some("button") label=Some("Ação") exact=None count=Some(1) => error: 0 node(s) with role button, not 1
@@ -460,77 +619,114 @@ assert role=Some("Button") label=Some("Salvar") exact=None count=Some(1) => erro
 assert role=Some("Button") label=Some("Salvar") exact=None count=Some(2) => error: 3 node(s) with role Button, not 2
 assert role=Some("Button") label=Some("Salvar") exact=None count=Some(3) => ok: 3 node(s) with role Button
 assert role=Some("Button") label=Some("Salvar") exact=None absent => ok: absent
-read_value role=Some("Button") label=Some("Salvar") exact=None => error: 3 nodes labeled "Salvar"; use id or tag (one of 2, 3, 99)
+read_value role=Some("Button") label=Some("Salvar") exact=None => error: 3 nodes labeled "Salvar"; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=Some("Button") label=Some("Salvar") exact=Some(false) count=None => error: 3 nodes with role Button; add label or use id (one of 2, 3, 99)
 assert role=Some("Button") label=Some("Salvar") exact=Some(false) count=Some(0) => error: 3 node(s) with role Button, not 0
 assert role=Some("Button") label=Some("Salvar") exact=Some(false) count=Some(1) => error: 3 node(s) with role Button, not 1
 assert role=Some("Button") label=Some("Salvar") exact=Some(false) count=Some(2) => error: 3 node(s) with role Button, not 2
 assert role=Some("Button") label=Some("Salvar") exact=Some(false) count=Some(3) => ok: 3 node(s) with role Button
 assert role=Some("Button") label=Some("Salvar") exact=Some(false) absent => ok: absent
-read_value role=Some("Button") label=Some("Salvar") exact=Some(false) => error: 3 nodes labeled "Salvar"; use id or tag (one of 2, 3, 99)
+read_value role=Some("Button") label=Some("Salvar") exact=Some(false) => error: 3 nodes labeled "Salvar"; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=Some("Button") label=Some("Salvar") exact=Some(true) count=None => error: 3 nodes with role Button; add label or use id (one of 2, 3, 99)
 assert role=Some("Button") label=Some("Salvar") exact=Some(true) count=Some(0) => error: 3 node(s) with role Button, not 0
 assert role=Some("Button") label=Some("Salvar") exact=Some(true) count=Some(1) => error: 3 node(s) with role Button, not 1
 assert role=Some("Button") label=Some("Salvar") exact=Some(true) count=Some(2) => error: 3 node(s) with role Button, not 2
 assert role=Some("Button") label=Some("Salvar") exact=Some(true) count=Some(3) => ok: 3 node(s) with role Button
 assert role=Some("Button") label=Some("Salvar") exact=Some(true) absent => ok: absent
-read_value role=Some("Button") label=Some("Salvar") exact=Some(true) => error: 3 nodes labeled "Salvar"; use id or tag (one of 2, 3, 99)
+read_value role=Some("Button") label=Some("Salvar") exact=Some(true) => error: 3 nodes labeled "Salvar"; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=Some("Button") label=Some("salvar") exact=None count=None => error: 3 nodes with role Button; add label or use id (one of 2, 3, 99)
 assert role=Some("Button") label=Some("salvar") exact=None count=Some(0) => error: 3 node(s) with role Button, not 0
 assert role=Some("Button") label=Some("salvar") exact=None count=Some(1) => error: 3 node(s) with role Button, not 1
 assert role=Some("Button") label=Some("salvar") exact=None count=Some(2) => error: 3 node(s) with role Button, not 2
 assert role=Some("Button") label=Some("salvar") exact=None count=Some(3) => ok: 3 node(s) with role Button
 assert role=Some("Button") label=Some("salvar") exact=None absent => ok: absent
-read_value role=Some("Button") label=Some("salvar") exact=None => error: 3 nodes labeled "salvar"; use id or tag (one of 2, 3, 99)
+read_value role=Some("Button") label=Some("salvar") exact=None => error: 3 nodes labeled "salvar"; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=Some("Button") label=Some("salvar") exact=Some(false) count=None => error: 3 nodes with role Button; add label or use id (one of 2, 3, 99)
 assert role=Some("Button") label=Some("salvar") exact=Some(false) count=Some(0) => error: 3 node(s) with role Button, not 0
 assert role=Some("Button") label=Some("salvar") exact=Some(false) count=Some(1) => error: 3 node(s) with role Button, not 1
 assert role=Some("Button") label=Some("salvar") exact=Some(false) count=Some(2) => error: 3 node(s) with role Button, not 2
 assert role=Some("Button") label=Some("salvar") exact=Some(false) count=Some(3) => ok: 3 node(s) with role Button
 assert role=Some("Button") label=Some("salvar") exact=Some(false) absent => ok: absent
-read_value role=Some("Button") label=Some("salvar") exact=Some(false) => error: 3 nodes labeled "salvar"; use id or tag (one of 2, 3, 99)
+read_value role=Some("Button") label=Some("salvar") exact=Some(false) => error: 3 nodes labeled "salvar"; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=Some("Button") label=Some("salvar") exact=Some(true) count=None => error: 3 nodes with role Button; add label or use id (one of 2, 3, 99)
 assert role=Some("Button") label=Some("salvar") exact=Some(true) count=Some(0) => error: 3 node(s) with role Button, not 0
 assert role=Some("Button") label=Some("salvar") exact=Some(true) count=Some(1) => error: 3 node(s) with role Button, not 1
 assert role=Some("Button") label=Some("salvar") exact=Some(true) count=Some(2) => error: 3 node(s) with role Button, not 2
 assert role=Some("Button") label=Some("salvar") exact=Some(true) count=Some(3) => ok: 3 node(s) with role Button
 assert role=Some("Button") label=Some("salvar") exact=Some(true) absent => ok: absent
-read_value role=Some("Button") label=Some("salvar") exact=Some(true) => error: 3 nodes labeled "salvar"; use id or tag (one of 2, 3, 99)
+read_value role=Some("Button") label=Some("salvar") exact=Some(true) => error: 3 nodes labeled "salvar"; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=Some("Button") label=Some("  SALVAR ") exact=None count=None => error: 3 nodes with role Button; add label or use id (one of 2, 3, 99)
 assert role=Some("Button") label=Some("  SALVAR ") exact=None count=Some(0) => error: 3 node(s) with role Button, not 0
 assert role=Some("Button") label=Some("  SALVAR ") exact=None count=Some(1) => error: 3 node(s) with role Button, not 1
 assert role=Some("Button") label=Some("  SALVAR ") exact=None count=Some(2) => error: 3 node(s) with role Button, not 2
 assert role=Some("Button") label=Some("  SALVAR ") exact=None count=Some(3) => ok: 3 node(s) with role Button
 assert role=Some("Button") label=Some("  SALVAR ") exact=None absent => ok: absent
-read_value role=Some("Button") label=Some("  SALVAR ") exact=None => error: 3 nodes labeled "  SALVAR "; use id or tag (one of 2, 3, 99)
+read_value role=Some("Button") label=Some("  SALVAR ") exact=None => error: 3 nodes labeled "  SALVAR "; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=Some("Button") label=Some("  SALVAR ") exact=Some(false) count=None => error: 3 nodes with role Button; add label or use id (one of 2, 3, 99)
 assert role=Some("Button") label=Some("  SALVAR ") exact=Some(false) count=Some(0) => error: 3 node(s) with role Button, not 0
 assert role=Some("Button") label=Some("  SALVAR ") exact=Some(false) count=Some(1) => error: 3 node(s) with role Button, not 1
 assert role=Some("Button") label=Some("  SALVAR ") exact=Some(false) count=Some(2) => error: 3 node(s) with role Button, not 2
 assert role=Some("Button") label=Some("  SALVAR ") exact=Some(false) count=Some(3) => ok: 3 node(s) with role Button
 assert role=Some("Button") label=Some("  SALVAR ") exact=Some(false) absent => ok: absent
-read_value role=Some("Button") label=Some("  SALVAR ") exact=Some(false) => error: 3 nodes labeled "  SALVAR "; use id or tag (one of 2, 3, 99)
+read_value role=Some("Button") label=Some("  SALVAR ") exact=Some(false) => error: 3 nodes labeled "  SALVAR "; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=Some("Button") label=Some("  SALVAR ") exact=Some(true) count=None => error: 3 nodes with role Button; add label or use id (one of 2, 3, 99)
 assert role=Some("Button") label=Some("  SALVAR ") exact=Some(true) count=Some(0) => error: 3 node(s) with role Button, not 0
 assert role=Some("Button") label=Some("  SALVAR ") exact=Some(true) count=Some(1) => error: 3 node(s) with role Button, not 1
 assert role=Some("Button") label=Some("  SALVAR ") exact=Some(true) count=Some(2) => error: 3 node(s) with role Button, not 2
 assert role=Some("Button") label=Some("  SALVAR ") exact=Some(true) count=Some(3) => ok: 3 node(s) with role Button
 assert role=Some("Button") label=Some("  SALVAR ") exact=Some(true) absent => ok: absent
-read_value role=Some("Button") label=Some("  SALVAR ") exact=Some(true) => error: 3 nodes labeled "  SALVAR "; use id or tag (one of 2, 3, 99)
+read_value role=Some("Button") label=Some("  SALVAR ") exact=Some(true) => error: 3 nodes labeled "  SALVAR "; use id or tag (one of 2, 3, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#99 button "Salvar"
 assert role=Some("Button") label=Some("Salv") exact=None count=None => error: 5 nodes with role Button; add label or use id (one of 2, 3, 4, 16, 99)
 assert role=Some("Button") label=Some("Salv") exact=None count=Some(0) => error: 5 node(s) with role Button, not 0
 assert role=Some("Button") label=Some("Salv") exact=None count=Some(1) => error: 5 node(s) with role Button, not 1
 assert role=Some("Button") label=Some("Salv") exact=None count=Some(2) => error: 5 node(s) with role Button, not 2
 assert role=Some("Button") label=Some("Salv") exact=None count=Some(3) => error: 5 node(s) with role Button, not 3
 assert role=Some("Button") label=Some("Salv") exact=None absent => ok: absent
-read_value role=Some("Button") label=Some("Salv") exact=None => error: 5 nodes labeled "Salv"; use id or tag (one of 2, 3, 4, 16, 99)
+read_value role=Some("Button") label=Some("Salv") exact=None => error: 5 nodes labeled "Salv"; use id or tag (one of 2, 3, 4, 16, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#4 button "Salvar como"
+#16 button "  Salvar "
+#99 button "Salvar"
 assert role=Some("Button") label=Some("Salv") exact=Some(false) count=None => error: 5 nodes with role Button; add label or use id (one of 2, 3, 4, 16, 99)
 assert role=Some("Button") label=Some("Salv") exact=Some(false) count=Some(0) => error: 5 node(s) with role Button, not 0
 assert role=Some("Button") label=Some("Salv") exact=Some(false) count=Some(1) => error: 5 node(s) with role Button, not 1
 assert role=Some("Button") label=Some("Salv") exact=Some(false) count=Some(2) => error: 5 node(s) with role Button, not 2
 assert role=Some("Button") label=Some("Salv") exact=Some(false) count=Some(3) => error: 5 node(s) with role Button, not 3
 assert role=Some("Button") label=Some("Salv") exact=Some(false) absent => ok: absent
-read_value role=Some("Button") label=Some("Salv") exact=Some(false) => error: 5 nodes labeled "Salv"; use id or tag (one of 2, 3, 4, 16, 99)
+read_value role=Some("Button") label=Some("Salv") exact=Some(false) => error: 5 nodes labeled "Salv"; use id or tag (one of 2, 3, 4, 16, 99):
+#2 button "Salvar"
+#3 button "Salvar"
+#4 button "Salvar como"
+#16 button "  Salvar "
+#99 button "Salvar"
 assert role=Some("Button") label=Some("Salv") exact=Some(true) count=None => error: no node with role Button
 assert role=Some("Button") label=Some("Salv") exact=Some(true) count=Some(0) => ok: 0 node(s) with role Button
 assert role=Some("Button") label=Some("Salv") exact=Some(true) count=Some(1) => error: 0 node(s) with role Button, not 1
@@ -544,21 +740,27 @@ assert role=Some("Button") label=Some("") exact=None count=Some(1) => error: 2 n
 assert role=Some("Button") label=Some("") exact=None count=Some(2) => ok: 2 node(s) with role Button
 assert role=Some("Button") label=Some("") exact=None count=Some(3) => error: 2 node(s) with role Button, not 3
 assert role=Some("Button") label=Some("") exact=None absent => ok: absent
-read_value role=Some("Button") label=Some("") exact=None => error: 2 nodes labeled ""; use id or tag (one of 14, 15)
+read_value role=Some("Button") label=Some("") exact=None => error: 2 nodes labeled ""; use id or tag (one of 14, 15):
+#14 button ""
+#15 button ""
 assert role=Some("Button") label=Some("") exact=Some(false) count=None => error: 2 nodes with role Button; add label or use id (one of 14, 15)
 assert role=Some("Button") label=Some("") exact=Some(false) count=Some(0) => error: 2 node(s) with role Button, not 0
 assert role=Some("Button") label=Some("") exact=Some(false) count=Some(1) => error: 2 node(s) with role Button, not 1
 assert role=Some("Button") label=Some("") exact=Some(false) count=Some(2) => ok: 2 node(s) with role Button
 assert role=Some("Button") label=Some("") exact=Some(false) count=Some(3) => error: 2 node(s) with role Button, not 3
 assert role=Some("Button") label=Some("") exact=Some(false) absent => ok: absent
-read_value role=Some("Button") label=Some("") exact=Some(false) => error: 2 nodes labeled ""; use id or tag (one of 14, 15)
+read_value role=Some("Button") label=Some("") exact=Some(false) => error: 2 nodes labeled ""; use id or tag (one of 14, 15):
+#14 button ""
+#15 button ""
 assert role=Some("Button") label=Some("") exact=Some(true) count=None => error: 2 nodes with role Button; add label or use id (one of 14, 15)
 assert role=Some("Button") label=Some("") exact=Some(true) count=Some(0) => error: 2 node(s) with role Button, not 0
 assert role=Some("Button") label=Some("") exact=Some(true) count=Some(1) => error: 2 node(s) with role Button, not 1
 assert role=Some("Button") label=Some("") exact=Some(true) count=Some(2) => ok: 2 node(s) with role Button
 assert role=Some("Button") label=Some("") exact=Some(true) count=Some(3) => error: 2 node(s) with role Button, not 3
 assert role=Some("Button") label=Some("") exact=Some(true) absent => ok: absent
-read_value role=Some("Button") label=Some("") exact=Some(true) => error: 2 nodes labeled ""; use id or tag (one of 14, 15)
+read_value role=Some("Button") label=Some("") exact=Some(true) => error: 2 nodes labeled ""; use id or tag (one of 14, 15):
+#14 button ""
+#15 button ""
 assert role=Some("Button") label=Some("Ação") exact=None count=None => error: no node with role Button
 assert role=Some("Button") label=Some("Ação") exact=None count=Some(0) => ok: 0 node(s) with role Button
 assert role=Some("Button") label=Some("Ação") exact=None count=Some(1) => error: 0 node(s) with role Button, not 1
@@ -1249,21 +1451,27 @@ assert role=Some("tab") label=Some("Ação") exact=None count=Some(1) => error: 
 assert role=Some("tab") label=Some("Ação") exact=None count=Some(2) => ok: 2 node(s) with role tab
 assert role=Some("tab") label=Some("Ação") exact=None count=Some(3) => error: 2 node(s) with role tab, not 3
 assert role=Some("tab") label=Some("Ação") exact=None absent => ok: absent
-read_value role=Some("tab") label=Some("Ação") exact=None => error: 2 nodes labeled "Ação"; use id or tag (one of 7, 8)
+read_value role=Some("tab") label=Some("Ação") exact=None => error: 2 nodes labeled "Ação"; use id or tag (one of 7, 8):
+#7 tab "Ação"
+#8 tab "AÇÃO"
 assert role=Some("tab") label=Some("Ação") exact=Some(false) count=None => error: 2 nodes with role tab; add label or use id (one of 7, 8)
 assert role=Some("tab") label=Some("Ação") exact=Some(false) count=Some(0) => error: 2 node(s) with role tab, not 0
 assert role=Some("tab") label=Some("Ação") exact=Some(false) count=Some(1) => error: 2 node(s) with role tab, not 1
 assert role=Some("tab") label=Some("Ação") exact=Some(false) count=Some(2) => ok: 2 node(s) with role tab
 assert role=Some("tab") label=Some("Ação") exact=Some(false) count=Some(3) => error: 2 node(s) with role tab, not 3
 assert role=Some("tab") label=Some("Ação") exact=Some(false) absent => ok: absent
-read_value role=Some("tab") label=Some("Ação") exact=Some(false) => error: 2 nodes labeled "Ação"; use id or tag (one of 7, 8)
+read_value role=Some("tab") label=Some("Ação") exact=Some(false) => error: 2 nodes labeled "Ação"; use id or tag (one of 7, 8):
+#7 tab "Ação"
+#8 tab "AÇÃO"
 assert role=Some("tab") label=Some("Ação") exact=Some(true) count=None => error: 2 nodes with role tab; add label or use id (one of 7, 8)
 assert role=Some("tab") label=Some("Ação") exact=Some(true) count=Some(0) => error: 2 node(s) with role tab, not 0
 assert role=Some("tab") label=Some("Ação") exact=Some(true) count=Some(1) => error: 2 node(s) with role tab, not 1
 assert role=Some("tab") label=Some("Ação") exact=Some(true) count=Some(2) => ok: 2 node(s) with role tab
 assert role=Some("tab") label=Some("Ação") exact=Some(true) count=Some(3) => error: 2 node(s) with role tab, not 3
 assert role=Some("tab") label=Some("Ação") exact=Some(true) absent => ok: absent
-read_value role=Some("tab") label=Some("Ação") exact=Some(true) => error: 2 nodes labeled "Ação"; use id or tag (one of 7, 8)
+read_value role=Some("tab") label=Some("Ação") exact=Some(true) => error: 2 nodes labeled "Ação"; use id or tag (one of 7, 8):
+#7 tab "Ação"
+#8 tab "AÇÃO"
 assert role=Some("tab") label=Some("acao") exact=None count=None => error: no node with role tab
 assert role=Some("tab") label=Some("acao") exact=None count=Some(0) => ok: 0 node(s) with role tab
 assert role=Some("tab") label=Some("acao") exact=None count=Some(1) => error: 0 node(s) with role tab, not 1
@@ -1540,21 +1748,30 @@ assert role=Some("listitem") label=Some("Item") exact=None count=Some(1) => erro
 assert role=Some("listitem") label=Some("Item") exact=None count=Some(2) => error: 3 node(s) with role listitem, not 2
 assert role=Some("listitem") label=Some("Item") exact=None count=Some(3) => ok: 3 node(s) with role listitem
 assert role=Some("listitem") label=Some("Item") exact=None absent => ok: absent
-read_value role=Some("listitem") label=Some("Item") exact=None => error: 3 nodes labeled "Item"; use id or tag (one of 11, 12, 13)
+read_value role=Some("listitem") label=Some("Item") exact=None => error: 3 nodes labeled "Item"; use id or tag (one of 11, 12, 13):
+#11 listitem "Item"
+#12 listitem "Item"
+#13 listitem "Item"
 assert role=Some("listitem") label=Some("Item") exact=Some(false) count=None => error: 3 nodes with role listitem; add label or use id (one of 11, 12, 13)
 assert role=Some("listitem") label=Some("Item") exact=Some(false) count=Some(0) => error: 3 node(s) with role listitem, not 0
 assert role=Some("listitem") label=Some("Item") exact=Some(false) count=Some(1) => error: 3 node(s) with role listitem, not 1
 assert role=Some("listitem") label=Some("Item") exact=Some(false) count=Some(2) => error: 3 node(s) with role listitem, not 2
 assert role=Some("listitem") label=Some("Item") exact=Some(false) count=Some(3) => ok: 3 node(s) with role listitem
 assert role=Some("listitem") label=Some("Item") exact=Some(false) absent => ok: absent
-read_value role=Some("listitem") label=Some("Item") exact=Some(false) => error: 3 nodes labeled "Item"; use id or tag (one of 11, 12, 13)
+read_value role=Some("listitem") label=Some("Item") exact=Some(false) => error: 3 nodes labeled "Item"; use id or tag (one of 11, 12, 13):
+#11 listitem "Item"
+#12 listitem "Item"
+#13 listitem "Item"
 assert role=Some("listitem") label=Some("Item") exact=Some(true) count=None => error: 3 nodes with role listitem; add label or use id (one of 11, 12, 13)
 assert role=Some("listitem") label=Some("Item") exact=Some(true) count=Some(0) => error: 3 node(s) with role listitem, not 0
 assert role=Some("listitem") label=Some("Item") exact=Some(true) count=Some(1) => error: 3 node(s) with role listitem, not 1
 assert role=Some("listitem") label=Some("Item") exact=Some(true) count=Some(2) => error: 3 node(s) with role listitem, not 2
 assert role=Some("listitem") label=Some("Item") exact=Some(true) count=Some(3) => ok: 3 node(s) with role listitem
 assert role=Some("listitem") label=Some("Item") exact=Some(true) absent => ok: absent
-read_value role=Some("listitem") label=Some("Item") exact=Some(true) => error: 3 nodes labeled "Item"; use id or tag (one of 11, 12, 13)
+read_value role=Some("listitem") label=Some("Item") exact=Some(true) => error: 3 nodes labeled "Item"; use id or tag (one of 11, 12, 13):
+#11 listitem "Item"
+#12 listitem "Item"
+#13 listitem "Item"
 assert role=Some("listitem") label=Some("xyz") exact=None count=None => error: no node with role listitem
 assert role=Some("listitem") label=Some("xyz") exact=None count=Some(0) => ok: 0 node(s) with role listitem
 assert role=Some("listitem") label=Some("xyz") exact=None count=Some(1) => error: 0 node(s) with role listitem, not 1
@@ -1804,12 +2021,16 @@ assert role=Some("nonexistent") label=Some("xyz") exact=Some(true) count=Some(2)
 assert role=Some("nonexistent") label=Some("xyz") exact=Some(true) count=Some(3) => error: 0 node(s) with role nonexistent, not 3
 assert role=Some("nonexistent") label=Some("xyz") exact=Some(true) absent => ok: absent
 read_value role=Some("nonexistent") label=Some("xyz") exact=Some(true) => error: no node labeled "xyz" with role nonexistent
-select label="Salvar" => error: 3 nodes labeled "Salvar"; use id (one of 2, 3, 99)
-select label="salvar" => error: 3 nodes labeled "salvar"; use id (one of 2, 3, 99)
-select label="  SALVAR " => error: 3 nodes labeled "  SALVAR "; use id (one of 2, 3, 99)
-select label="Salv" => error: 5 nodes labeled "Salv"; use id (one of 2, 3, 4, 16, 99)
-select label="" => error: 2 nodes labeled ""; use id (one of 14, 15)
-select label="Ação" => error: 2 nodes labeled "Ação"; use id (one of 7, 8)
+select label="Salvar" => ok: select ok
+select label="salvar" => ok: select ok
+select label="  SALVAR " => ok: select ok
+select label="Salv" => ok: select ok
+select label="" => error: 2 nodes labeled ""; use id (one of 14, 15):
+#14 button ""
+#15 button ""
+select label="Ação" => error: 2 nodes labeled "Ação"; use id (one of 7, 8):
+#7 tab "Ação"
+#8 tab "AÇÃO"
 select label="acao" => error: no node labeled "acao"
 select label="9" => error: no node labeled "9"
 select label="Item" => error: no node labeled "Item"

@@ -57,10 +57,11 @@ pub struct CssContext {
     /// (`Canvas2D`, chart surfaces) multiply their size by it to stay sharp on
     /// HiDPI. During paint the same value is [`frame_scale_factor`].
     pub scale_factor: f32,
-    /// Glass on the navigation layer, copied
-    /// from [`ThemeManager::glass_chrome`](crate::core::theme::ThemeManager::glass_chrome).
-    /// Bars, menus, sheets and floating buttons read it in `layout`.
-    pub glass_chrome: bool,
+    /// Slots whose material is glass, copied from
+    /// [`ThemeManager::glass_slots`](crate::core::theme::ThemeManager::glass_slots).
+    /// Bars, menus, sheets and floating buttons read it in `layout`
+    /// through [`Self::is_glass`].
+    pub glass_slots: md3_design::SlotSet,
     /// Central state-layer opacities, copied from
     /// [`ThemeManager::state_layers`](crate::core::theme::ThemeManager::state_layers).
     /// Widgets that compute their state layer outside `render` (animation
@@ -213,7 +214,7 @@ impl Default for CssContext {
             direction: Default::default(),
             locale: Default::default(),
             scale_factor: 1.0,
-            glass_chrome: false,
+            glass_slots: md3_design::SlotSet::EMPTY,
             state_layers: md3_design::tokens::StateLayerOpacity::DEFAULT,
             env: CssEnv::default(),
         }
@@ -234,7 +235,7 @@ impl CssContext {
             direction: Default::default(),
             locale: Default::default(),
             scale_factor: 1.0,
-            glass_chrome: false,
+            glass_slots: md3_design::SlotSet::EMPTY,
             state_layers: md3_design::tokens::StateLayerOpacity::DEFAULT,
             env: CssEnv::default(),
         }
@@ -295,9 +296,9 @@ impl CssContext {
     pub fn is_rtl(&self) -> bool {
         self.direction.is_rtl()
     }
-    /// Turns glass on the navigation layer on or off.
-    pub fn with_glass_chrome(mut self, glass: bool) -> Self {
-        self.glass_chrome = glass;
+    /// Sets the slots that paint glass.
+    pub fn with_glass_slots(mut self, slots: md3_design::SlotSet) -> Self {
+        self.glass_slots = slots;
         self
     }
     /// Sets the central state-layer opacities.
@@ -312,9 +313,10 @@ impl CssContext {
     pub fn state_layers(&self) -> md3_design::tokens::StateLayerOpacity {
         self.state_layers
     }
-    /// `true` when the navigation layer paints glass.
-    pub fn glass_chrome(&self) -> bool {
-        self.glass_chrome
+    /// `true` when `slot` paints glass (its material in the theme, after
+    /// reduced transparency and high contrast).
+    pub fn is_glass(&self, slot: md3_design::StyleSlot) -> bool {
+        self.glass_slots.contains(slot)
     }
     /// Sets the direction.
     pub fn with_direction(mut self, direction: crate::core::theme::TextDirection) -> Self {

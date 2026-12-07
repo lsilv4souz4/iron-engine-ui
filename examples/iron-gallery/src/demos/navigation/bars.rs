@@ -54,7 +54,7 @@ pub fn build_navigation_demo() -> Box<dyn Widget> {
         tr("Bar with the icon beside the label"),
         "",
         Md3NavigationBar::new(tr("Horizontal bar"), destinations())
-            .with_style(NavigationBarStyle::IconStart)
+            .with_bar_style(NavigationBarStyle::IconStart)
             .with_selected(2)
             .with_on_selected(move |i| {
                 text.set(if is_pt() {
@@ -169,7 +169,7 @@ pub fn build_navigation_playground() -> Box<dyn Widget> {
             destinations().into_iter().take(count + 2).collect(),
         );
         if icon_start {
-            bar = bar.with_style(NavigationBarStyle::IconStart);
+            bar = bar.with_bar_style(NavigationBarStyle::IconStart);
         }
         Box::new(bar)
     })

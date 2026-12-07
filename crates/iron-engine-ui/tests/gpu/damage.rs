@@ -535,7 +535,7 @@ fn automatic_ordered_scene_preserves_multiple_batches_and_material_foreground(
         },
         Md3Text::new("A").with_color(md3_design::color::Argb::WHITE),
     )
-    .with_style(
+    .with_layout_style(
         FlexDivStyle::col()
             .with_width(CssValue::Px(32.0))
             .with_height(CssValue::Px(32.0)),

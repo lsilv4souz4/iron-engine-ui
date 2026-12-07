@@ -25,7 +25,8 @@
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
-use md3_design::color::{Argb, DynamicScheme, Hct};
+use md3_design::color::{Argb, DynamicScheme};
+use md3_design::ColorRole;
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 use iron_engine_core::core::dirty::RetainedContainer;
@@ -113,44 +114,21 @@ impl Severity {
         match self {
             Self::Info => (scheme.secondary_container, scheme.on_secondary_container),
             Self::Success => (scheme.tertiary_container, scheme.on_tertiary_container),
-            Self::Warning => warning_colors(scheme),
+            Self::Warning => (
+                ColorRole::WarningContainer.color(scheme),
+                ColorRole::OnWarningContainer.color(scheme),
+            ),
             Self::Error => (scheme.error_container, scheme.on_error_container),
         }
     }
 
-    fn on_container_role(self) -> fn(&DynamicScheme) -> Argb {
+    fn on_container_role(self) -> ColorRole {
         match self {
-            Self::Info => |s| s.on_secondary_container,
-            Self::Success => |s| s.on_tertiary_container,
-            Self::Warning => |s| warning_colors(s).1,
-            Self::Error => |s| s.on_error_container,
+            Self::Info => ColorRole::OnSecondaryContainer,
+            Self::Success => ColorRole::OnTertiaryContainer,
+            Self::Warning => ColorRole::OnWarningContainer,
+            Self::Error => ColorRole::OnErrorContainer,
         }
-    }
-}
-
-/// Warning amber hue (HCT, roughly orange-yellow).
-const WARNING_HUE: f64 = 75.0;
-/// Minimum warning chroma, so the amber does not come out gray in low-chroma themes.
-const WARNING_MIN_CHROMA: f64 = 36.0;
-
-/// Warning: fixed amber hue and `tertiary` chroma (at least 36), with a light
-/// container tone (90) and dark text tone (10) in the light theme; inverted tones
-/// (30 and 90) in the dark one. The tones give contrast above 4.5:1 with margin.
-fn warning_colors(scheme: &DynamicScheme) -> (Argb, Argb) {
-    let chroma = Hct::from_argb(scheme.tertiary)
-        .chroma()
-        .max(WARNING_MIN_CHROMA);
-    let (hue, chroma) = (WARNING_HUE, chroma);
-    if scheme.is_dark {
-        (
-            Hct::from_hct(hue, chroma, 30.0).argb(),
-            Hct::from_hct(hue, chroma, 90.0).argb(),
-        )
-    } else {
-        (
-            Hct::from_hct(hue, chroma, 90.0).argb(),
-            Hct::from_hct(hue, chroma, 10.0).argb(),
-        )
     }
 }
 

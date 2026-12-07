@@ -91,6 +91,7 @@ use iron_engine_core::locale::{fill, Locale, UiStrings};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use iron_engine_core::scene::paint::PaintCommand;
 use iron_engine_core::scene::{TextureFilter, TextureHandle};
+use md3_design::shape::CornerSides;
 use md3_design::tokens::shape::ShapeCorner;
 
 /// Where the pixels come from.
@@ -345,7 +346,6 @@ thread_local! {
 
 /// Number of times an [`Md3Image`] on this thread recomputed its density
 /// choice ([`ImageSet::select`]); stays put at rest (diagnostics/tests).
-#[doc(hidden)]
 pub fn image_source_picks() -> usize {
     PICKS.with(Cell::get)
 }
@@ -557,7 +557,6 @@ pub fn image_decodes_in_flight() -> usize {
 static PREMULTIPLY_THREAD: Mutex<Option<std::thread::ThreadId>> = Mutex::new(None);
 
 /// Thread that premultiplied the last raw RGBA source (diagnostics/tests).
-#[doc(hidden)]
 pub fn last_rgba_premultiply_thread() -> Option<std::thread::ThreadId> {
     *PREMULTIPLY_THREAD.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -1269,8 +1268,16 @@ impl Md3Image {
         size.map(|(w, h)| (w as f32 / d, h as f32 / d))
     }
 
-    fn radii(&self, bounds: LayoutRect) -> [f32; 4] {
-        [self.corner.radius_dp(bounds.width.min(bounds.height)); 4]
+    fn radii(&self, theme: &ThemeManager, bounds: LayoutRect) -> [f32; 4] {
+        theme
+            .tokens()
+            .shape
+            .radii(
+                self.corner,
+                CornerSides::All,
+                bounds.width.min(bounds.height),
+            )
+            .to_array()
     }
 
     fn texture_command(
@@ -1623,7 +1630,7 @@ impl Widget for Md3Image {
             out.push(GpuPrimitiveInstance {
                 bounds: rect.to_array(),
                 clip_bounds: clip.to_array(),
-                corner_radii: self.radii(rect),
+                corner_radii: self.radii(theme, rect),
                 bg_color: theme
                     .scheme()
                     .surface_container_highest
@@ -1637,7 +1644,7 @@ impl Widget for Md3Image {
         &self,
         rect: LayoutRect,
         clip: LayoutRect,
-        _theme: &ThemeManager,
+        theme: &ThemeManager,
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
         overlay: bool,
@@ -1647,9 +1654,13 @@ impl Widget for Md3Image {
             iron_engine_core::scene::paint::append_paint(out, primitives, text);
             if let Some((iw, ih)) = self.image_size() {
                 let dest = fit_rect_aligned(self.fit, self.alignment, rect, iw, ih);
-                if let Some(command) =
-                    self.texture_command(dest, rect, self.radii(rect), clip, TextureFilter::Linear)
-                {
+                if let Some(command) = self.texture_command(
+                    dest,
+                    rect,
+                    self.radii(theme, rect),
+                    clip,
+                    TextureFilter::Linear,
+                ) {
                     out.push(command);
                 }
             }

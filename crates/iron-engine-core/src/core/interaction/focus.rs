@@ -611,11 +611,11 @@ impl InteractionManager {
         if r.intersect(hit.clip).is_empty() {
             return;
         }
-        let Some((ring, radii)) = Self::focus_ring_shape(root, id, r) else {
+        // The ring takes the corners and colors of the theme scope around the widget.
+        let Some((ring, radii, scoped)) = Self::focus_ring_shape(root, id, r, hit.clip, theme)
+        else {
             return;
         };
-        // The ring takes the colors of the theme scope around the widget.
-        let scoped = crate::core::widget::scoped_theme_of(root, id, theme);
         let theme = scoped.as_deref().unwrap_or(theme);
         let mut regions = vec![r.intersect(hit.clip)];
         for (_, cover) in hits
@@ -631,7 +631,7 @@ impl InteractionManager {
                 bounds: ring.to_array(),
                 clip_bounds: clip.to_array(),
                 corner_radii: radii,
-                border_color: theme.scheme().primary.to_linear_f32_rgba(),
+                border_color: theme.focus_ring_color().to_linear_f32_rgba(),
                 notch_data: [0.0, 0.0, theme.focus_indicator().width, 0.0],
                 ..Default::default()
             });
@@ -641,15 +641,55 @@ impl InteractionManager {
     /// The painted shape the ring must follow: the widget's own
     /// [`Widget::focus_ring`], or the measured box with 4dp corners when the
     /// widget is not reachable from `root`. `None` when the widget draws its own.
+    /// The third element is the theme scope the ring belongs to (the one around
+    /// the widget, or around the widget that paints `id`), `None` when it is
+    /// the window's theme; the corners were resolved with it and the host
+    /// paints the stroke with it.
+    ///
+    /// A modal overlay (scrim, dialog, full-screen view) whose ring would
+    /// cover its whole hit `clip` gets no central ring: its box is the window
+    /// it dims, not the surface it paints, and a ring there outlines the app
+    /// window (IMM-V5). Such a widget names its painted surface in
+    /// [`Widget::focus_ring`] (the dialog card, with its slot's corners).
     fn focus_ring_shape(
         root: &dyn Widget,
         id: WidgetId,
         rect: LayoutRect,
-    ) -> Option<(LayoutRect, [f32; 4])> {
-        match crate::core::widget::find_widget(root, id).map(|w| w.focus_ring(rect)) {
-            Some(crate::core::widget::FocusRing::Shape { rect, radii }) => Some((rect, radii)),
-            Some(crate::core::widget::FocusRing::Own) => None,
-            None => Some((rect, [4.0; 4])),
+        clip: LayoutRect,
+        theme: &crate::core::theme::ThemeManager,
+    ) -> Option<(
+        LayoutRect,
+        [f32; 4],
+        Option<std::rc::Rc<crate::core::theme::ThemeManager>>,
+    )> {
+        let widget = crate::core::widget::find_widget(root, id);
+        let (ring, scoped) = match widget {
+            Some(w) => {
+                let scoped = crate::core::widget::scoped_theme_of(root, id, theme);
+                let ring = w.focus_ring(rect, scoped.as_deref().unwrap_or(theme));
+                (ring, scoped)
+            }
+            None => crate::core::widget::find_focus_ring_scoped(root, id, rect, theme)
+                .unwrap_or_else(|| {
+                    (
+                        crate::core::widget::FocusRing::themed_default(theme, rect),
+                        None,
+                    )
+                }),
+        };
+        let shape = Self::focus_ring_geometry(ring)?;
+        let window_ring = widget.is_some_and(|w| w.overlay_is_modal())
+            && !clip.is_empty()
+            && clip.subtract(shape.0).is_empty();
+        (!window_ring).then_some((shape.0, shape.1, scoped))
+    }
+
+    /// The rectangle and radii of a [`FocusRing`](crate::core::widget::FocusRing);
+    /// `None` for [`Own`](crate::core::widget::FocusRing::Own).
+    fn focus_ring_geometry(ring: crate::core::widget::FocusRing) -> Option<(LayoutRect, [f32; 4])> {
+        match ring {
+            crate::core::widget::FocusRing::Shape { rect, radii } => Some((rect, radii)),
+            crate::core::widget::FocusRing::Own => None,
         }
     }
 
@@ -684,10 +724,11 @@ impl InteractionManager {
         let Some(geometry) = hit.geometry.as_ref() else {
             return;
         };
-        let Some((ring, radii)) = Self::focus_ring_shape(root, hit.id, hit.rect) else {
+        let Some((ring, radii, scoped)) =
+            Self::focus_ring_shape(root, hit.id, hit.rect, hit.clip, theme)
+        else {
             return;
         };
-        let scoped = crate::core::widget::scoped_theme_of(root, hit.id, theme);
         let theme = scoped.as_deref().unwrap_or(theme);
         for polygon in visible.iter().filter(|p| !p.is_empty()) {
             let clips = crate::scene::transform::polygon_clips(polygon);
@@ -702,7 +743,7 @@ impl InteractionManager {
                     bounds: ring.to_array(),
                     clip_bounds: hit.clip.to_array(),
                     corner_radii: radii,
-                    border_color: theme.scheme().primary.to_linear_f32_rgba(),
+                    border_color: theme.focus_ring_color().to_linear_f32_rgba(),
                     notch_data: [0.0, 0.0, theme.focus_indicator().width, 0.0],
                     ..Default::default()
                 }],

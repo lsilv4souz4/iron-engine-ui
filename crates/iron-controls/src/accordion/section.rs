@@ -5,8 +5,6 @@ use super::*;
 /// The expansion engine: a header and a body whose height animates by
 /// spring between 0 and the measured content height. Collapsed, the body is
 /// neither laid out nor part of the semantic tree.
-// Shared with iron-components.
-#[doc(hidden)]
 pub struct ExpansionSection {
     pub(super) id: WidgetId,
     pub(super) look: ExpansionLook,

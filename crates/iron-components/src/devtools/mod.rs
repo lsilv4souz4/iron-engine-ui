@@ -934,8 +934,12 @@ impl Widget for Md3Inspector {
     fn is_hit_testable(&self) -> bool {
         self.inner.is_hit_testable()
     }
-    fn focus_ring(&self, rect: LayoutRect) -> FocusRing {
-        self.inner.focus_ring(rect)
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> FocusRing {
+        self.inner.focus_ring(rect, theme)
     }
     fn is_focusable(&self) -> bool {
         self.inner.is_focusable()
@@ -954,6 +958,27 @@ impl Widget for Md3Inspector {
     }
     fn modal_stamp(&self) -> u64 {
         self.inner.modal_stamp()
+    }
+    fn is_stacking_context(&self) -> bool {
+        self.inner.is_stacking_context()
+    }
+    fn render_raised(
+        &self,
+        r: LayoutRect,
+        c: LayoutRect,
+        t: &ThemeManager,
+        o: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        self.inner.render_raised(r, c, t, o);
+    }
+    fn render_raised_text(
+        &self,
+        r: LayoutRect,
+        c: LayoutRect,
+        t: &ThemeManager,
+        o: &mut Vec<TextDrawCommand>,
+    ) {
+        self.inner.render_raised_text(r, c, t, o);
     }
     fn render_overlay(
         &self,

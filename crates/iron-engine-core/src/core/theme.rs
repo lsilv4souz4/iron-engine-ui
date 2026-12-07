@@ -5,6 +5,12 @@
 //! working. The full configuration is in [`md3_design::DesignConfig`] and the
 //! resolved values are in [`ThemeManager::tokens`].
 
+pub use md3_design::app_style::{
+    BorderRole, FillPolicy, FillRole, GlassKind, GroupedSurfacePatch, MaterialKind, ResolvedSlot,
+    SlotPatch, StyleSheet, StyleSlot, SurfaceGroup, SurfacePatch, SurfaceStyle,
+};
 pub use md3_design::fonts::{FontFamily, FontSettings, OpticalCurve, OpticalSizing};
+pub use md3_design::shape::{CornerSides, ShapeScale, ShapeScalePatch};
 pub use md3_design::theme::{SystemUiPreferences, TextDirection, ThemeManager};
 pub use md3_design::theme_override::ThemeOverride;
+pub use md3_design::tokens::{CornerRole, ElevationConfig, ElevationLevel};

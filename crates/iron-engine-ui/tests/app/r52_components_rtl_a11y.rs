@@ -458,7 +458,7 @@ fn assert_right_to_left(rects: &[LayoutRect], what: &str) {
 }
 
 fn focus_rect(w: &dyn Widget, rect: LayoutRect) -> (LayoutRect, [f32; 4]) {
-    match w.focus_ring(rect) {
+    match w.focus_ring(rect, &md3_design::theme::ThemeManager::default()) {
         iron_engine_ui::core::widget::FocusRing::Shape { rect, radii } => (rect, radii),
         iron_engine_ui::core::widget::FocusRing::Own => panic!("no focus ring shape"),
     }
@@ -570,9 +570,12 @@ fn button_group_is_mirrored_in_rtl() {
     let mut rtl = button_group(ButtonGroupVariant::Connected);
     let rr = layout_dir(&mut rtl, 480.0, TextDirection::Rtl);
     let h = rtl.button_rects(rr)[1].height;
-    let [tl, tr, br, bl] = ltr.corner_radii(1, h);
-    assert_eq!(rtl.corner_radii(1, h), [tr, tl, bl, br]);
-    let last = rtl.corner_radii(2, h);
+    let [tl, tr, br, bl] = ltr.corner_radii(1, h, &md3_design::ThemeManager::default());
+    assert_eq!(
+        rtl.corner_radii(1, h, &md3_design::ThemeManager::default()),
+        [tr, tl, bl, br]
+    );
+    let last = rtl.corner_radii(2, h, &md3_design::ThemeManager::default());
     assert!(
         last[0] > last[1],
         "the last item is round on its left: {last:?}"
@@ -1254,4 +1257,33 @@ fn floating_toolbar_is_mirrored_in_rtl() {
     let rr = layout_dir(&mut rtl, 480.0, TextDirection::Rtl);
     click(&mut rtl, rr, x, y);
     assert_eq!(hits.get(), Some(0), "the rightmost action is action 0");
+}
+
+/// The outline gap of the text area sits over the label: at the left edge in
+/// LTR and at the right edge in RTL, 12 dp from the corner, one line long.
+#[test]
+fn text_area_outline_notch_follows_the_direction() {
+    let paint = |direction| {
+        let mut area = iron_engine_ui::widgets::Md3TextArea::new("Notes");
+        let rect = layout_dir(&mut area, 400.0, direction);
+        let theme = ThemeManager::default();
+        let mut out = Vec::new();
+        area.render(rect, rect, &theme, &mut out);
+        let notch = out
+            .iter()
+            .map(|p| (p.notch_data[0], p.notch_data[1]))
+            .find(|(a, b)| b > a)
+            .expect("an outline with a notch");
+        (rect, notch)
+    };
+    let (r, (s, e)) = paint(TextDirection::Ltr);
+    assert_eq!(s, r.x + 12.0, "LTR notch starts 12 dp from the left");
+    assert!(e > s && e < r.x + r.width * 0.5);
+    let (r, (s, e)) = paint(TextDirection::Rtl);
+    assert_eq!(
+        e,
+        r.x + r.width - 12.0,
+        "RTL notch ends 12 dp from the right"
+    );
+    assert!(e > s && s > r.x + r.width * 0.5);
 }

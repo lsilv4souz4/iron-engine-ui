@@ -175,6 +175,8 @@ application decides where to write it.
 - `gpu-pod` (off): `GpuPrimitiveInstance` also derives `bytemuck::Pod` and
   `Zeroable`, needed only by the GPU backend (`iron-engine-ui` enables it).
 - `system-fonts` (off): see above.
+- `testing` (off): `iron_engine_core::testing`, the paint helpers (`paint`,
+  `frame`, `container_of`) that the tests of the crates drawing widgets share.
 
 ## Known limits
 

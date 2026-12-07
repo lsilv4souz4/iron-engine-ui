@@ -91,7 +91,7 @@ pub(crate) fn alert_frame(
         bounds,
         clip,
         [4.0; 4],
-        (kind.background_role())(s),
+        kind.background_role().color(s),
         Argb::TRANSPARENT,
         0.0,
     ));
@@ -104,7 +104,7 @@ pub(crate) fn alert_frame(
         LayoutRect::new(x, bounds.y, ALERT_BORDER, bounds.height),
         clip,
         [0.0; 4],
-        (kind.color_role())(s),
+        kind.color_role().color(s),
         Argb::TRANSPARENT,
         0.0,
     ));
@@ -124,7 +124,7 @@ pub(crate) fn alert_header(
     clip: [f32; 4],
     out: &mut Vec<TextDrawCommand>,
 ) {
-    let color = (kind.color_role())(s).to_linear_f32_rgba();
+    let color = kind.color_role().color(s).to_linear_f32_rgba();
     let header = alert_header_height(metrics);
     let top = bounds.y + ALERT_PAD_Y;
     let style = metrics.type_style(TypeRole::TitleSmall);
@@ -226,6 +226,21 @@ pub(crate) struct Painter<'a> {
     /// The fenced code block has, above the background, the header with
     /// the language (the layout reserved the space; editor).
     pub(crate) code_header: bool,
+    /// Corner radius of code and raw block backgrounds (theme `Small`).
+    pub(crate) block_corner: f32,
+    /// Corner radius of inline marks (theme `ExtraSmall`).
+    pub(crate) inline_corner: f32,
+}
+
+impl Painter<'_> {
+    /// The block and inline corner radii the theme gives the rich text marks.
+    pub(crate) fn corners(theme: &iron_engine_core::core::theme::ThemeManager) -> (f32, f32) {
+        let shape = &theme.tokens().shape;
+        (
+            shape.radius(md3_design::tokens::CornerRole::Small, 0.0),
+            shape.radius(md3_design::tokens::CornerRole::ExtraSmall, 0.0),
+        )
+    }
 }
 
 impl Painter<'_> {
@@ -244,7 +259,7 @@ impl Painter<'_> {
             BlockKind::CodeBlock | BlockKind::FencedCode(_) => {
                 let x0 = (geom.indent - CODE_PAD).max(0.0);
                 out.push(GpuPrimitiveInstance {
-                    corner_radii: [8.0; 4],
+                    corner_radii: [self.block_corner; 4],
                     ..rect(
                         [ox + x0, top, self.fill_width - x0, h],
                         clip,
@@ -319,7 +334,7 @@ impl Painter<'_> {
                 let color = mark_color(st, s);
                 if st.code && !block.kind.is_code() {
                     out.push(GpuPrimitiveInstance {
-                        corner_radii: [4.0; 4],
+                        corner_radii: [self.inline_corner; 4],
                         ..rect(
                             [x - 1.0, oy + line.top + 2.0, frag.width + 2.0, lh - 4.0],
                             clip,

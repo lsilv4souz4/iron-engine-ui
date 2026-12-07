@@ -49,7 +49,6 @@ const DEFAULT_REFRESH_MS: f64 = 250.0;
 const DEFAULT_BUDGET_MS: f64 = 16.67;
 const MARGIN: f32 = 12.0;
 const PADDING: f32 = 12.0;
-const RADIUS: f32 = 12.0;
 const SPARK_HEIGHT: f32 = 36.0;
 const SPARK_BAR: f32 = 2.0;
 const SPARK_PITCH: f32 = 3.0;
@@ -621,7 +620,11 @@ impl Widget for ObserveHud {
             GpuPrimitiveInstance {
                 bounds: panel.to_array(),
                 clip_bounds: clip.to_array(),
-                corner_radii: [RADIUS; 4],
+                corner_radii: iron_controls::widget_kit::style::corners(
+                    theme,
+                    md3_design::tokens::CornerRole::Medium,
+                    0.0,
+                ),
                 bg_color: Argb(
                     (theme.scheme().surface_container_high.0 & 0x00FF_FFFF) | PANEL_ALPHA,
                 )

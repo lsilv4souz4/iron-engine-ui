@@ -134,7 +134,7 @@ impl SecondaryNativeWindow {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                surface.configure(device, &self.config);
+                let _ = super::surface_config::configure_surface(device, surface, &self.config);
                 if let Some(damage) = &mut self.flat_damage {
                     damage.invalidate();
                 }
@@ -143,6 +143,20 @@ impl SecondaryNativeWindow {
             }
             _ => return,
         };
+        // The image of a configure that failed is not drawn (as in the
+        // main window): configured again, the frame starts over.
+        if !super::surface_config::surface_matches(&surface_texture.texture, &self.config) {
+            drop(surface_texture);
+            let configured =
+                super::surface_config::configure_surface(device, surface, &self.config).is_ok();
+            if let Some(damage) = &mut self.flat_damage {
+                damage.invalidate();
+            }
+            if configured {
+                request_redraw(&self.window, &self.diagnostics);
+            }
+            return;
+        }
 
         let Some(mut encoder) = self.encode_frame(
             device,
@@ -814,7 +828,10 @@ impl WinitApp {
             view_formats: vec![],
             color_space: wgpu::SurfaceColorSpace::Auto,
         };
-        surface.configure(device, &config);
+        // A surface never configured is not kept: it comes back through
+        // `restore_native_surfaces` on the window's next resize or visibility change.
+        let configured =
+            super::surface_config::configure_surface(device, &surface, &config).is_ok();
         request_redraw(win.as_ref(), &self.diagnostics);
 
         self.secondary_windows.insert(
@@ -833,7 +850,7 @@ impl WinitApp {
                 diagnostics: self.diagnostics.clone(),
                 id: win_id,
                 window: win,
-                surface: Some(surface),
+                surface: configured.then_some(surface),
                 config,
                 width: phys_width,
                 height: phys_height,

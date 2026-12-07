@@ -51,7 +51,6 @@ fn handle_width_for(pressed: bool) -> f32 {
 }
 /// Gap between the track and the handle, in dp.
 pub const SLIDER_TRACK_GAP: f32 = 6.0;
-const INSIDE_CORNER: f32 = 2.0;
 const STOP_INDICATOR: f32 = 4.0;
 const LABEL_HEIGHT: f32 = 44.0;
 const LABEL_MIN_WIDTH: f32 = 48.0;
@@ -218,6 +217,8 @@ pub(crate) struct TrackPaint<'a> {
     pub active: (f32, f32),
     pub steps: u32,
     pub colors: &'a SliderColors,
+    /// Corner where two segments meet (theme `Minimal`).
+    pub inside: f32,
 }
 
 impl TrackPaint<'_> {
@@ -235,8 +236,8 @@ impl TrackPaint<'_> {
         let in_active = |d: f32| d >= self.active.0 && d <= self.active.1;
         let segment = |from: f32, to: f32, out: &mut Vec<GpuPrimitiveInstance>| {
             if to > from {
-                let start = if from <= 0.0 { outer } else { INSIDE_CORNER };
-                let end = if to >= length { outer } else { INSIDE_CORNER };
+                let start = if from <= 0.0 { outer } else { self.inside };
+                let end = if to >= length { outer } else { self.inside };
                 let color = if in_active((from + to) * 0.5) {
                     c.active
                 } else {
@@ -800,6 +801,10 @@ impl Widget for Md3Slider {
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         let c = self.colors(theme.scheme(), &theme.state_layers());
+        let inside = theme
+            .tokens()
+            .shape
+            .radius(md3_design::tokens::CornerRole::Minimal, 0.0);
         let handle_w = handle_width_for(self.dragging || self.flags.pressed);
         if self.orientation == SliderOrientation::Vertical {
             let axis = TrackAxis::new(rect, self.orientation);
@@ -811,6 +816,7 @@ impl Widget for Md3Slider {
                 active: (0.0, d),
                 steps: self.steps,
                 colors: &c,
+                inside,
             }
             .paint(out);
             return;
@@ -833,12 +839,12 @@ impl Widget for Md3Slider {
         };
         if gap_left > left {
             let r = LayoutRect::new(left, track_y, gap_left - left, SLIDER_TRACK_HEIGHT);
-            let radii = [outer, INSIDE_CORNER, INSIDE_CORNER, outer];
+            let radii = [outer, inside, inside, outer];
             out.push(shape(r, clip, radii, left_color, none, 0.0));
         }
         if right > gap_right {
             let r = LayoutRect::new(gap_right, track_y, right - gap_right, SLIDER_TRACK_HEIGHT);
-            let radii = [INSIDE_CORNER, outer, outer, INSIDE_CORNER];
+            let radii = [inside, outer, outer, inside];
             out.push(shape(r, clip, radii, right_color, none, 0.0));
         }
         let dot = |x: f32, color: Argb| {
@@ -1011,7 +1017,11 @@ impl Widget for Md3Slider {
         !self.disabled
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        _theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // The focus ring follows the painted handle (a pill of the handle width).
         let w = handle_width_for(self.dragging || self.flags.pressed);
         let handle = if self.orientation == SliderOrientation::Vertical {

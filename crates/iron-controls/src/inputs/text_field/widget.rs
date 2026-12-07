@@ -2,7 +2,6 @@ use iron_engine_core::layout::NodeId;
 
 use iron_engine_core::core::accessibility::AccessibleTextLayout;
 use iron_engine_core::core::dirty::{Dirty, DirtyFlags};
-use iron_engine_core::core::metrics::TypeRole;
 use iron_engine_core::core::prop::Bind;
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{EventResponse, Widget, WidgetId};
@@ -11,7 +10,7 @@ use iron_engine_core::js::events::{DomEvent, DomEventKind};
 use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use iron_engine_core::text::edit::{key_commands, EditCommand, EditOutcome};
-use iron_engine_core::text::layout::{wrap_lines, TextLayout};
+use iron_engine_core::text::layout::TextLayout;
 
 use super::*;
 
@@ -46,17 +45,18 @@ impl Widget for Md3TextField {
         !self.disabled
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // The outlined field paints its focused outline itself (the theme's
         // ring color and width) with the label's notch; a central ring on
         // the same edge would cross the floating label.
         if self.variant == TextFieldVariant::Outlined && !self.grouped {
             return iron_engine_core::core::widget::FocusRing::Own;
         }
-        iron_engine_core::core::widget::FocusRing::Shape {
-            rect: self.body_rect(rect),
-            radii: self.shape_radii(),
-        }
+        self.focus_ring_in(self.body_rect(rect), theme)
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
@@ -107,21 +107,14 @@ impl Widget for Md3TextField {
         let inline = self.inline;
         let support = self.support_text().map(str::to_owned);
         let counter = self.max_length.map(|max| format!("{max}/{max}"));
-        let label_ref = &self.label;
         let node = engine
             .create_keyed_height_node(&style, ctx, key, || {
-                let label = label_ref.clone();
                 move |width| {
+                    // The label is one line: its slot never grows.
                     let label_slot = if label_inside {
                         0.0
                     } else {
-                        let label_lines = wrap_lines(
-                            &label,
-                            metrics.type_style(TypeRole::BodySmall).size,
-                            (width - 24.0).max(1.0),
-                        )
-                        .len();
-                        metrics.text_height(8.0 + 16.0 * label_lines.saturating_sub(1) as f32)
+                        metrics.text_height(8.0)
                     };
                     // Inside a group the group lays out the support row.
                     let support = if grouped {
@@ -162,21 +155,7 @@ impl Widget for Md3TextField {
         // 3 dp and opaque under high contrast). Inside a group the group
         // paints the shared shape.
         if !self.grouped {
-            let notch = (!self.label_inside()).then(|| {
-                // Notch cutout for the floating label
-                let notch_start = rect.x + 12.0;
-                let label_width = self.label_lines(rect.width).last().map_or(0.0, |line| {
-                    TextLayout::shape(line, self.label_style().size).width
-                });
-                let notch_end = (notch_start + label_width + 8.0).min(rect.x + rect.width - 8.0);
-                // Over the label, at the right in RTL.
-                if self.rtl {
-                    let right = rect.x + rect.width;
-                    (right - (notch_end - rect.x), right - (notch_start - rect.x))
-                } else {
-                    (notch_start, notch_end)
-                }
-            });
+            let notch = self.outline_notch(rect);
             self.paint_shape(body, notch, clip, theme, instances);
         }
         // Boxes behind the search matches of the label and support text.
@@ -214,7 +193,7 @@ impl Widget for Md3TextField {
                 instances.push(GpuPrimitiveInstance {
                     bounds: [cursor_x, cursor_y, 2.0, self.metrics.text_height(20.0)],
                     clip_bounds: content_clip,
-                    corner_radii: [1.0, 1.0, 1.0, 1.0],
+                    corner_radii: [1.0, 1.0, 1.0, 1.0], // geometry: caret
                     bg_color: s.primary.to_linear_f32_rgba(),
                     state_color: [0.0; 4],
                     border_color: [0.0; 4],

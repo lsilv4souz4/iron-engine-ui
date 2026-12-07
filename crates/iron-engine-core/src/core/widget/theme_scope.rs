@@ -197,7 +197,7 @@ impl ThemeScope {
     /// Style of the scope's own box (a column by default, sized by its
     /// child). Give it `flex_grow` when the scope must fill its parent the
     /// way the child would.
-    pub fn with_style(mut self, style: FlexDivStyle) -> Self {
+    pub fn with_layout_style(mut self, style: FlexDivStyle) -> Self {
         self.style = style;
         self
     }
@@ -315,7 +315,7 @@ impl Widget for ThemeScope {
         let inner = match theme.as_deref() {
             Some(theme) => ctx
                 .with_ui_metrics(theme.ui_metrics())
-                .with_glass_chrome(theme.glass_chrome())
+                .with_glass_slots(theme.glass_slots())
                 .with_state_layers(theme.state_layers()),
             None => *ctx,
         };
@@ -368,5 +368,90 @@ impl Widget for ThemeScope {
 
     fn children_mut(&mut self) -> &mut [Box<dyn Widget>] {
         &mut self.child
+    }
+}
+
+#[cfg(test)]
+mod style_scope_tests {
+    use super::*;
+    use crate::core::theme::{
+        CornerRole, ElevationConfig, ElevationLevel, FillRole, MaterialKind, StyleSlot,
+        SurfaceGroup, SurfacePatch,
+    };
+    use crate::core::widget::FlexContainer;
+
+    fn card_in(scope: &ThemeScope, app: &ThemeManager) -> crate::core::theme::ResolvedSlot {
+        match scope.scoped_theme(app) {
+            Some(t) => t.slot(StyleSlot::Card, 80.0),
+            None => app.slot(StyleSlot::Card, 80.0),
+        }
+    }
+
+    #[test]
+    fn scope_with_patches_in_two_groups_applies_both() {
+        let app = ThemeManager::default();
+        let changes = ThemeOverride::default()
+            .with_surface_in(
+                SurfaceGroup::Container,
+                SurfacePatch::default().with_fill(FillRole::Scrim),
+            )
+            .with_surface_in(
+                SurfaceGroup::Field,
+                SurfacePatch::default().with_border_width(3.0),
+            );
+        let scope = ThemeScope::new(changes, FlexContainer::col());
+        let inside = scope.scoped_theme(&app).unwrap_or_else(|| Rc::new(app.clone()));
+        assert_eq!(
+            inside.slot(StyleSlot::Card, 80.0).fill,
+            inside.scheme().scrim
+        );
+        assert_eq!(
+            inside.slot(StyleSlot::TextField, 56.0).border.map(|b| b.1),
+            Some(3.0)
+        );
+        assert_ne!(app.slot(StyleSlot::Card, 80.0).fill, inside.scheme().scrim);
+    }
+
+    #[test]
+    fn scope_overrides_corner_border_fill_material_and_elevation_only_inside() {
+        let app = ThemeManager::default();
+        let outside = app.slot(StyleSlot::Card, 80.0);
+        let changes = ThemeOverride::default()
+            .with_corner(CornerRole::Medium, 30.0)
+            .with_surface_in(
+                SurfaceGroup::Container,
+                SurfacePatch::default()
+                    .with_fill(FillRole::Scrim)
+                    .with_border(crate::core::theme::BorderRole::Primary, 3.0)
+                    .with_material(MaterialKind::Outline)
+                    .with_elevation(ElevationLevel::Level4),
+            );
+        let scope = ThemeScope::new(changes, FlexContainer::col());
+        let inside = card_in(&scope, &app);
+        assert_eq!(inside.radii.top_left, 30.0);
+        assert_eq!(inside.border.map(|b| b.1), Some(3.0));
+        assert_eq!(inside.material, MaterialKind::Outline);
+        assert_eq!(inside.elevation, ElevationLevel::Level4);
+        // The app and a scope that changes nothing keep today's look.
+        assert_eq!(app.slot(StyleSlot::Card, 80.0), outside);
+        assert_eq!(outside.radii.top_left, 12.0);
+        let plain = ThemeScope::new(ThemeOverride::default(), FlexContainer::col());
+        assert_eq!(card_in(&plain, &app), outside);
+        // The fill role only changed inside.
+        let fill = ThemeScope::new(
+            ThemeOverride::default()
+                .with_surface(SurfacePatch::default().with_fill(FillRole::Scrim)),
+            FlexContainer::col(),
+        );
+        assert_ne!(card_in(&fill, &app).fill, outside.fill);
+        let flat = ThemeScope::new(
+            ThemeOverride::default()
+                .with_elevation(ElevationConfig::default().with_shadow_strength(0.0)),
+            FlexContainer::col(),
+        );
+        assert!(flat
+            .scoped_theme(&app)
+            .is_some_and(|t| t.tokens().elevation.shadow_strength == 0.0));
+        assert_eq!(app.tokens().elevation.shadow_strength, 1.0);
     }
 }

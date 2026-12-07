@@ -480,7 +480,11 @@ impl Widget for Md3Rating {
             out.push(GpuPrimitiveInstance {
                 bounds: rect.to_array(),
                 clip_bounds: clip.intersect(rect).to_array(),
-                corner_radii: [4.0; 4],
+                corner_radii: iron_controls::widget_kit::style::corners(
+                    theme,
+                    md3_design::tokens::CornerRole::ExtraSmall,
+                    0.0,
+                ),
                 border_color: focus.color(theme.scheme().primary).to_linear_f32_rgba(),
                 notch_data: [0.0, 0.0, focus.width, 0.0],
                 ..Default::default()
@@ -593,7 +597,11 @@ impl Widget for Md3Rating {
         !self.disabled
     }
 
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        _rect: LayoutRect,
+        _theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // `render` already paints the focus ring around the whole rating.
         iron_engine_core::core::widget::FocusRing::Own
     }

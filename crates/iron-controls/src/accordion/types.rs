@@ -12,8 +12,6 @@ pub(super) const SPRING_REST: f32 = 0.001;
 /// Visual family of an expandable section. Each component picks one; the
 /// motion, layout and semantics are shared.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-// Shared with iron-components.
-#[doc(hidden)]
 pub enum ExpansionLook {
     /// Accordion item: list-item header, divider between items.
     ListItem,
@@ -67,13 +65,30 @@ impl ExpansionLook {
         }
     }
 
-    /// Corner radius of the surface and of the header state layer.
-    pub(super) fn radius(self) -> f32 {
+    /// Style slot of the surface and of the header state layer.
+    pub(super) fn slot(self) -> md3_design::app_style::StyleSlot {
+        use md3_design::app_style::StyleSlot;
         match self {
-            Self::ListItem => 0.0,
-            Self::Disclosure => 8.0,
-            Self::Panel | Self::Fieldset | Self::Card => 12.0,
+            Self::ListItem => StyleSlot::AccordionListItem,
+            Self::Disclosure => StyleSlot::AccordionDisclosure,
+            Self::Panel => StyleSlot::AccordionPanel,
+            Self::Fieldset => StyleSlot::CardOutlined,
+            Self::Card => StyleSlot::Card,
         }
+    }
+
+    /// `resolved`, the resolution of [`Self::slot`], with what the look
+    /// adds by its structure: a fieldset is an outlined card with no fill.
+    /// It is applied after the resolution, so it is not a local patch that the
+    /// accessibility filter could drop.
+    pub(super) fn shaped(
+        self,
+        mut resolved: md3_design::app_style::ResolvedSlot,
+    ) -> md3_design::app_style::ResolvedSlot {
+        if self == Self::Fieldset {
+            resolved.fill = md3_design::color::Argb::TRANSPARENT;
+        }
+        resolved
     }
 }
 

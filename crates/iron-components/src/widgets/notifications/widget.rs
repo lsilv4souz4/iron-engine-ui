@@ -10,6 +10,21 @@ use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
 const TOAST_FOCUS_OPACITY: f32 = 0.10;
 
 impl Widget for Md3ToastHost {
+    fn focus_ring_of(
+        &self,
+        id: WidgetId,
+        rect: LayoutRect,
+        theme: &ThemeManager,
+    ) -> Option<iron_engine_core::core::widget::FocusRing> {
+        self.views.iter().any(|v| v.toast_id == id).then(|| {
+            iron_engine_core::core::widget::FocusRing::slot(
+                theme,
+                rect,
+                md3_design::app_style::StyleSlot::Toast,
+            )
+        })
+    }
+
     fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
@@ -142,19 +157,27 @@ impl Widget for Md3ToastHost {
         theme: &ThemeManager,
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        let s = theme.scheme();
-        let radius = self.metrics.components().snackbar.corner_radius.max(12.0);
         for v in &self.views {
-            let (container, content, action) = self.colors(v, s);
             let t = self.toast_rect(rect, v);
-            out.push(
-                shape(t, clip, [radius; 4], container, Argb::TRANSPARENT, 0.0)
-                    .with_elevation(Elevation::Level3),
-            );
+            let (look, content, action) = self.look(v, theme, t.height);
+            out.push(iron_controls::widget_kit::style::paint_surface(
+                theme,
+                &look,
+                t,
+                clip,
+                v.enter.value().clamp(0.0, 1.0),
+            ));
             let n = &v.data.notification;
             let focused = self.focused == Some(v.data.id);
             if focused && !v.leaving {
-                let mut p = shape(t, clip, [radius; 4], Argb::TRANSPARENT, content, 2.0);
+                let mut p = shape(
+                    t,
+                    clip,
+                    look.radii.to_array(),
+                    Argb::TRANSPARENT,
+                    Argb::TRANSPARENT,
+                    0.0,
+                );
                 p.state_color = state_layer(content, TOAST_FOCUS_OPACITY);
                 out.push(p);
             }
@@ -197,8 +220,8 @@ impl Widget for Md3ToastHost {
         let title_style = self.metrics.type_style(TypeRole::TitleSmall);
         let label = self.metrics.type_style(TypeRole::LabelLarge);
         for v in &self.views {
-            let (_, content, action) = self.colors(v, theme.scheme());
             let t = self.toast_rect(rect, v);
+            let (_, content, action) = self.look(v, theme, t.height);
             let text_clip = clip.intersect(t).to_array();
             let n = &v.data.notification;
             let color = content.to_linear_f32_rgba();

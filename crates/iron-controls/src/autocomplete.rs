@@ -288,6 +288,8 @@ pub struct SuggestionPanel {
     metrics: UiMetrics,
     /// Row chosen by a click, read by the owner.
     chosen: Option<usize>,
+    /// Surface of the last paint (it becomes glass).
+    surfaces: crate::widget_kit::glass_chrome::SurfaceMarks,
 }
 
 impl SuggestionPanel {
@@ -302,6 +304,7 @@ impl SuggestionPanel {
             rect: LayoutRect::default(),
             metrics: UiMetrics::default(),
             chosen: None,
+            surfaces: Default::default(),
         }
     }
 
@@ -396,20 +399,17 @@ impl PopupContent for SuggestionPanel {
     ) {
         let s = theme.scheme();
         let clip = clip.intersect(self.rect);
-        let mut surface = GpuPrimitiveInstance {
-            bounds: self.rect.to_array(),
-            clip_bounds: clip.to_array(),
-            corner_radii: [4.0; 4],
-            bg_color: s.surface_container.to_linear_f32_rgba(),
-            state_color: [0.0; 4],
-            border_color: [0.0; 4],
-            ripple_data: [0.0; 4],
-            notch_data: [0.0, 0.0, 1.0, 0.0],
-            ..Default::default()
-        }
-        .with_elevation(md3_design::tokens::Elevation::Level2);
-        crate::widget_kit::popup_surface::apply(theme, &mut surface);
-        out.push(surface);
+        let r = crate::widget_kit::style::resolve(
+            theme,
+            md3_design::app_style::StyleSlot::Autocomplete,
+            &crate::widget_kit::style::StyleOverride::NONE,
+            self.rect.height,
+        );
+        self.surfaces.begin(out.len());
+        self.surfaces.mark(out.len());
+        out.push(crate::widget_kit::style::paint_surface(
+            theme, &r, self.rect, clip, 1.0,
+        ));
         for (index, alpha) in [(self.hovered, 20u8), (self.highlighted, 31u8)] {
             if let Some(i) = index.filter(|i| *i < self.items.len()) {
                 let row = self.row_rect(i);
@@ -479,6 +479,9 @@ impl PopupContent for SuggestionPanel {
                 x += iron_engine_core::text::layout::TextLayout::shape_styled(text, st).width;
             }
         }
+    }
+    fn popup_surfaces(&self, into: &crate::widget_kit::glass_chrome::SurfaceMarks) {
+        into.absorb(&self.surfaces);
     }
     fn handle_popup_event(&mut self, event: &DomEvent) -> EventResponse {
         let (x, y) = (event.client_x, event.client_y);

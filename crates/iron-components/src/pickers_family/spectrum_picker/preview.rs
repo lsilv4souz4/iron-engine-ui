@@ -3,6 +3,8 @@
 //! `crate::widgets::spectrum_picker` path.
 
 use super::*;
+use md3_design::shape::CornerSides;
+use md3_design::tokens::CornerRole;
 
 debug_part!(Preview);
 
@@ -53,11 +55,17 @@ impl Widget for Preview {
         if core.show_alpha {
             checker(out, r, clip, theme);
         }
-        let mut old = shape(left, clip, 8.0, core.original, Argb::TRANSPARENT, 0.0);
-        old.corner_radii = [8.0, 0.0, 0.0, 8.0];
+        let shapes = &theme.tokens().shape;
+        let small = shapes.radius(CornerRole::Small, r.height);
+        let mut old = shape(left, clip, small, core.original, Argb::TRANSPARENT, 0.0);
+        old.corner_radii = shapes
+            .radii(CornerRole::Small, CornerSides::Start, r.height)
+            .to_array();
         out.push(old);
-        let mut new = shape(right, clip, 8.0, core.argb(), Argb::TRANSPARENT, 0.0);
-        new.corner_radii = [0.0, 8.0, 8.0, 0.0];
+        let mut new = shape(right, clip, small, core.argb(), Argb::TRANSPARENT, 0.0);
+        new.corner_radii = shapes
+            .radii(CornerRole::Small, CornerSides::End, r.height)
+            .to_array();
         out.push(new);
         out.push(shape(
             r,

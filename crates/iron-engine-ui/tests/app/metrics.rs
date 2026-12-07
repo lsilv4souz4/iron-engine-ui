@@ -170,7 +170,8 @@ fn two_hundred_percent_fields_reserve_label_error_and_caret_geometry() -> Result
     let support: Vec<_> = f
         .text
         .iter()
-        .filter(|c| c.size_pt == 24 && !label.contains(c.text.trim()))
+        // The label is one line, cut with an ellipsis (IMM-V9).
+        .filter(|c| c.size_pt == 24 && !label.starts_with(c.text.trim().trim_end_matches('…')))
         .collect();
     assert!(!support.is_empty());
     assert!(support

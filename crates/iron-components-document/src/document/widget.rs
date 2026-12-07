@@ -77,11 +77,17 @@ impl Widget for Md3DocumentEditor {
         }
         changed || decoded
     }
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-        iron_engine_core::core::widget::FocusRing::Shape {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::slot_with(
+            theme,
             rect,
-            radii: [12.0; 4],
-        }
+            md3_design::app_style::StyleSlot::Document,
+            &md3_design::app_style::StyleOverride::NONE,
+        )
     }
 
     fn layout(
@@ -123,19 +129,18 @@ impl Widget for Md3DocumentEditor {
         self.view.set(r);
         let s = theme.scheme();
         let eff = clip.intersect(r);
-        out.push(GpuPrimitiveInstance {
-            corner_radii: [12.0; 4],
-            border_color: if self.focused {
-                s.primary.to_linear_f32_rgba()
-            } else {
-                s.outline_variant.to_linear_f32_rgba()
-            },
-            ..rect(
-                r.to_array(),
-                eff,
-                s.surface_container_lowest.to_linear_f32_rgba(),
-            )
-        });
+        let mut page = iron_controls::widget_kit::style::resolve(
+            theme,
+            md3_design::app_style::StyleSlot::Document,
+            &iron_controls::widget_kit::style::StyleOverride::NONE,
+            r.height,
+        );
+        if let (true, Some((_, width))) = (self.focused, page.border) {
+            page.border = Some((s.primary, width));
+        }
+        out.push(iron_controls::widget_kit::style::paint_surface(
+            theme, &page, r, eff, 1.0,
+        ));
         if self.find.open {
             let bar = LayoutRect::new(r.x, r.y, r.width, self.find.height());
             self.find.render(bar, eff, theme, out);
@@ -160,7 +165,17 @@ impl Widget for Md3DocumentEditor {
                 continue;
             };
             let shift = self.rtl_shift(layout, view);
-            self.paint_block(i, layout, ox + shift, layout_y, view.width, vclip, s, out);
+            self.paint_block(
+                i,
+                layout,
+                ox + shift,
+                layout_y,
+                view.width,
+                vclip,
+                s,
+                theme,
+                out,
+            );
             self.paint_image(i, ox + shift, layout_y, vclip, theme, out);
             for (mi, (ms, me)) in self.matches.iter().enumerate().take(hi).skip(lo) {
                 if ms.block != i {
@@ -248,7 +263,11 @@ impl Widget for Md3DocumentEditor {
             let max_scroll = (total - track).max(1.0);
             let y = view.y + (track - thumb) * (self.scroll_y as f32 / max_scroll).clamp(0.0, 1.0);
             out.push(GpuPrimitiveInstance {
-                corner_radii: [4.0; 4],
+                corner_radii: iron_controls::widget_kit::style::corners(
+                    theme,
+                    md3_design::tokens::CornerRole::ExtraSmall,
+                    0.0,
+                ),
                 ..rect(
                     [r.x + r.width - SCROLLBAR - 2.0, y, SCROLLBAR - 2.0, thumb],
                     eff,
@@ -307,7 +326,7 @@ impl Widget for Md3DocumentEditor {
         let ox = view.x - self.scroll_x;
         for (i, y, layout) in self.visible_layouts(view) {
             let shift = self.rtl_shift(&layout, view);
-            self.paint_block_text(i, &layout, ox + shift, y, vclip, s, out);
+            self.paint_block_text(i, &layout, ox + shift, y, vclip, s, theme, out);
         }
         // IME preedit at the caret.
         if let (Some(p), Some((x, y, h))) = (self.preedit.as_ref(), self.caret_geom(self.caret)) {

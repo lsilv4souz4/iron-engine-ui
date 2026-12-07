@@ -148,7 +148,7 @@ impl FullscreenView {
     }
     with_id_builder!();
     /// Style of the inline box (it keeps its size while the child is away).
-    pub fn with_style(mut self, style: FlexDivStyle) -> Self {
+    pub fn with_layout_style(mut self, style: FlexDivStyle) -> Self {
         self.style = style;
         self
     }
@@ -340,6 +340,16 @@ impl Widget for FullscreenView {
     }
     fn is_focusable(&self) -> bool {
         self.controller.is_active()
+    }
+    /// The view fills the window: a ring around it would outline the app
+    /// window (IMM-V5), so the view itself shows no central ring; its
+    /// controls show theirs once Tab reaches them.
+    fn focus_ring(
+        &self,
+        _rect: LayoutRect,
+        _theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::Own
     }
     fn dismiss_active_modal(&mut self) -> bool {
         if !self.controller.is_active() {

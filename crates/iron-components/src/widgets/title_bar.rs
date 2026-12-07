@@ -56,6 +56,7 @@ use std::collections::HashMap;
 
 use iron_engine_core::layout::NodeId;
 use md3_design::color::{Argb, DynamicScheme};
+use md3_design::ColorRole;
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained, RetainedContainer};
@@ -131,13 +132,13 @@ enum CaptionKind {
     Close,
 }
 
-/// Title color: dimmed while the window is inactive. A plain function (the
-/// text widget takes one) that reads the thread's window state.
-fn title_color(scheme: &DynamicScheme) -> Argb {
+/// Title color role: dimmed while the window is inactive. Reads the thread's
+/// window state; the bar re-applies it to the title when the state changes.
+fn title_role() -> ColorRole {
     if window_chrome().active.get_untracked() {
-        scheme.on_surface
+        ColorRole::OnSurface
     } else {
-        scheme.on_surface_variant
+        ColorRole::OnSurfaceVariant
     }
 }
 
@@ -575,6 +576,8 @@ pub struct Md3TitleBar {
     strings: &'static UiStrings,
     last_press: Option<(Instant, f32, f32)>,
     assembled: bool,
+    /// Index of the title text among `children`.
+    title_index: usize,
     children: Vec<Box<dyn Widget>>,
     child_node_ids: Vec<NodeId>,
     retained: RetainedContainer,
@@ -600,6 +603,7 @@ impl Md3TitleBar {
         let mut watch = ChromeWatch::default();
         watch.bool(chrome.custom_title_bar, retained.handle(), Dirty::LAYOUT);
         watch.f32(chrome.leading_inset, retained.handle(), Dirty::LAYOUT);
+        watch.bool(chrome.active, retained.handle(), Dirty::LAYOUT);
         Self {
             id: WidgetId::next(),
             title: title.into(),
@@ -612,6 +616,7 @@ impl Md3TitleBar {
             strings: UiStrings::of(Locale::default()),
             last_press: None,
             assembled: false,
+            title_index: 0,
             children: Vec::new(),
             child_node_ids: Vec::new(),
             retained,
@@ -671,6 +676,20 @@ impl Md3TitleBar {
         Chrome::of(self.family)
     }
 
+    /// Points the title at the role of the window's current state.
+    fn sync_title_color(&mut self) {
+        let role = title_role();
+        if let Some(title) = self
+            .children
+            .get_mut(self.title_index)
+            .and_then(|c| c.as_any_mut().downcast_mut::<Md3Text>())
+        {
+            if title.color_role() != Some(role) {
+                title.set_color_role(Some(role));
+            }
+        }
+    }
+
     /// Mounts the regions once, in the first layout pass.
     fn assemble(&mut self) {
         if self.assembled {
@@ -681,10 +700,11 @@ impl Md3TitleBar {
         if let Some(leading) = self.leading.take() {
             children.push(leading);
         }
+        self.title_index = children.len();
         let mut title = Md3Text::new(self.title.clone())
             .with_role(TypeRole::TitleSmall)
             .with_overflow(TextOverflow::Ellipsis)
-            .with_color_role(title_color);
+            .with_color_role(title_role());
         title.style.flex_shrink = 1.0;
         title.style.min_width = CssValue::Dp(0.0);
         title.style.margin_left = CssValue::Dp(TITLE_MARGIN);
@@ -781,6 +801,7 @@ impl Widget for Md3TitleBar {
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.assemble();
+        self.sync_title_color();
         self.strings = ctx.strings();
         self.rtl = ctx.is_rtl();
         let style = self.flex_style();
@@ -1352,9 +1373,9 @@ mod tests {
     fn inactive_window_dims_the_title() {
         let chrome = window_chrome();
         let scheme = *ThemeManager::default().scheme();
-        assert_eq!(title_color(&scheme), scheme.on_surface);
+        assert_eq!(title_role().color(&scheme), scheme.on_surface);
         chrome.active.set(false);
-        assert_eq!(title_color(&scheme), scheme.on_surface_variant);
+        assert_eq!(title_role().color(&scheme), scheme.on_surface_variant);
     }
 
     #[test]

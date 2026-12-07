@@ -193,7 +193,7 @@ impl TreeDragState {
                 out.push(GpuPrimitiveInstance {
                     bounds: mark.to_array(),
                     clip_bounds: clip.intersect(mark).to_array(),
-                    corner_radii: [1.0; 4],
+                    corner_radii: [1.0; 4], // geometry: drop line
                     bg_color: bg,
                     state_color: state,
                     ..Default::default()

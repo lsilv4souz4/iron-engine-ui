@@ -127,7 +127,7 @@ impl Md3Material {
         self.glass
     }
     /// Sets the layout style of the surface.
-    pub fn with_style(mut self, style: FlexDivStyle) -> Self {
+    pub fn with_layout_style(mut self, style: FlexDivStyle) -> Self {
         self.container.style = style;
         self
     }

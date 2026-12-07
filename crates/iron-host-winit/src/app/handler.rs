@@ -512,7 +512,13 @@ impl ApplicationHandler for WinitApp {
                         sec.scale_factor = super::window_input::system_scale(scale_factor);
                         if sec.lifecycle.is_active() {
                             if let Some(surface) = &sec.surface {
-                                surface.configure(device, &sec.config);
+                                // A failure is caught by the frame, which
+                                // refuses an image the config does not describe.
+                                let _ = super::surface_config::configure_surface(
+                                    device,
+                                    surface,
+                                    &sec.config,
+                                );
                             }
                         }
                         request_redraw(&sec.window, &self.diagnostics);
@@ -981,7 +987,8 @@ impl ApplicationHandler for WinitApp {
                         | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
                         status @ (wgpu::CurrentSurfaceTexture::Outdated
                         | wgpu::CurrentSurfaceTexture::Lost) => {
-                            surface.configure(device, config);
+                            let _ =
+                                super::surface_config::configure_surface(device, surface, config);
                             if let Some(damage) = &mut self.flat_damage {
                                 damage.invalidate();
                             }
@@ -1001,6 +1008,27 @@ impl ApplicationHandler for WinitApp {
                         }
                         _ => return,
                     };
+                    // The image of a configure that failed (or of the size
+                    // before it) is not drawn: configured again, the frame
+                    // starts over.
+                    if !super::surface_config::surface_matches(&surface_texture.texture, config) {
+                        drop(surface_texture);
+                        let configured =
+                            super::surface_config::configure_surface(device, surface, config)
+                                .is_ok();
+                        if let Some(damage) = &mut self.flat_damage {
+                            damage.invalidate();
+                        }
+                        if let Some(t) = &self.telemetry {
+                            t.surface_reconfigured("mismatch");
+                        }
+                        if configured {
+                            if let Some(win) = &self.window {
+                                request_redraw(win.as_ref(), &self.diagnostics);
+                            }
+                        }
+                        return;
+                    }
 
                     let view = surface_texture
                         .texture

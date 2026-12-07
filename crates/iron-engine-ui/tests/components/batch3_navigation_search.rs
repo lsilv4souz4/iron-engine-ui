@@ -232,7 +232,7 @@ fn navigation_bar_styles_tall_disabled_and_idle() -> Result<(), String> {
     let mut tall = Md3NavigationBar::new("Tall", destinations()).with_tall(true);
     assert_eq!(std_layout(&mut tall, 400.0)?.height, 80.0);
     let mut side = Md3NavigationBar::new("Side", destinations())
-        .with_style(NavigationBarStyle::IconStart)
+        .with_bar_style(NavigationBarStyle::IconStart)
         .with_selected(1);
     let rect = std_layout(&mut side, 600.0)?;
     let ind = side.indicator_rect(rect, 1).ok_or("indicator")?;

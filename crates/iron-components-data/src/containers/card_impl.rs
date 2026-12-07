@@ -15,8 +15,11 @@ impl Md3Card {
 
     /// Container color by theme role, read at paint time so the card follows
     /// light/dark and contrast changes (for example
-    /// `|s| s.surface_container`). An explicit `bg_color_override` wins.
-    pub fn with_color_role(mut self, role: fn(&md3_design::color::DynamicScheme) -> Argb) -> Self {
+    /// `ColorRole::SurfaceContainer`). Precedence of the card fill:
+    /// `with_bg_color`, then this role, then a fill given to `with_style`,
+    /// then the slot (the same order as `Md3Surface::bg_color`). The role and the color pass the accessibility filter like any
+    /// local fill: under high contrast or forced colors they are ignored.
+    pub fn with_color_role(mut self, role: md3_design::ColorRole) -> Self {
         self.color_role = Some(role);
         self
     }
@@ -33,52 +36,61 @@ impl Md3Card {
 
     /// Replaces the layout of the card's box (padding, direction, size,
     /// alignment); without it the card uses [`Md3Card::flex_style`].
-    pub fn with_style(mut self, style: FlexDivStyle) -> Self {
-        self.style = Some(style);
+    pub fn with_layout_style(mut self, style: FlexDivStyle) -> Self {
+        self.layout = Some(style);
         self
     }
 
     /// A static themed container (background by theme role, rounded
     /// corners, children, no hover lift): the "div with background" of the
-    /// library. Example: `Md3Card::surface(|s| s.surface_container_high)`.
-    pub fn surface(role: fn(&md3_design::color::DynamicScheme) -> Argb) -> Self {
+    /// library. Example: `Md3Card::surface(ColorRole::SurfaceContainerHigh)`.
+    pub fn surface(role: md3_design::ColorRole) -> Self {
         Self::new(CardVariant::Filled)
             .with_color_role(role)
             .with_hover_lift(false)
     }
 
     /// Padding on every side, in dp, over the layout in use (the
-    /// default anatomy or the one given to [`Md3Card::with_style`]).
+    /// default anatomy or the one given to [`Md3Card::with_layout_style`]).
     pub fn with_padding(mut self, padding: f32) -> Self {
         let style = self.layout_style().with_padding_all(padding.max(0.0));
-        self.style = Some(style);
+        self.layout = Some(style);
         self
     }
 
     /// Gap between children, in dp, over the layout in use.
     pub fn with_gap(mut self, gap: f32) -> Self {
         let style = self.layout_style().with_gap(gap.max(0.0));
-        self.style = Some(style);
+        self.layout = Some(style);
         self
     }
 
-    /// Container color the card paints with `theme`: the override, the
-    /// color role, or the variant's default role.
-    pub fn container_color(&self, theme: &ThemeManager) -> Argb {
-        let s = theme.scheme();
-        self.bg_color_override
-            .unwrap_or(match (self.color_role, self.variant) {
-                (Some(role), _) => role(s),
-                (None, CardVariant::Elevated) => s.surface_container_low,
-                (None, CardVariant::Filled) => s.surface_container_highest,
-                (None, CardVariant::Outlined) => s.surface,
-            })
+    iron_controls::style_override_builders!();
+
+    /// Explicit container color; wins over the color role, a fill given to
+    /// `with_style` and the slot fill. Ignored under high contrast and
+    /// forced colors.
+    pub fn with_bg_color(mut self, color: Argb) -> Self {
+        self.bg_color_override = Some(color);
+        self
     }
 
-    /// The same radius on every corner.
-    pub fn with_corner_radius(mut self, radius: f32) -> Self {
-        self.corner_radii = CornerRadius4::all(radius.max(0.0));
-        self
+    /// Visual variant of the card.
+    pub fn variant(&self) -> CardVariant {
+        self.variant
+    }
+
+    /// Whether the pointer is over the card.
+    pub fn is_hovered(&self) -> bool {
+        self.is_hovered
+    }
+
+    /// Sets the hover state (the card also tracks the pointer itself).
+    pub fn set_hovered(&mut self, hovered: bool) {
+        if self.is_hovered != hovered {
+            self.is_hovered = hovered;
+            self.retained.mark(Dirty::PAINT);
+        }
     }
 
     /// Whether hovering raises the elevation (default `true`). A card used
@@ -88,10 +100,10 @@ impl Md3Card {
         self
     }
 
-    /// Layout in use: the one given to [`Md3Card::with_style`], or the
+    /// Layout in use: the one given to [`Md3Card::with_layout_style`], or the
     /// default anatomy.
     pub fn layout_style(&self) -> FlexDivStyle {
-        self.style.clone().unwrap_or_else(|| self.flex_style())
+        self.layout.clone().unwrap_or_else(|| self.flex_style())
     }
 
     /// Adds a child to the card (builder).
@@ -122,36 +134,51 @@ impl Md3Card {
             .with_gap(12.0)
     }
 
-    /// Resolves the elevation according to the variant and state.
-    pub fn resolve_elevation(&self) -> Elevation {
-        if !self.hover_lift {
-            return match self.variant {
-                CardVariant::Elevated => Elevation::Level1,
-                CardVariant::Filled | CardVariant::Outlined => Elevation::Level0,
-            };
-        }
+    /// The style slot of the variant.
+    pub(crate) fn style_slot(&self) -> md3_design::app_style::StyleSlot {
+        use md3_design::app_style::StyleSlot;
         match self.variant {
-            CardVariant::Elevated => {
-                if self.is_hovered {
-                    Elevation::Level2
-                } else {
-                    Elevation::Level1
-                }
-            }
-            CardVariant::Filled => {
-                if self.is_hovered {
-                    Elevation::Level1
-                } else {
-                    Elevation::Level0
-                }
-            }
-            CardVariant::Outlined => {
-                if self.is_hovered {
-                    Elevation::Level1
-                } else {
-                    Elevation::Level0
-                }
-            }
+            CardVariant::Elevated => StyleSlot::Card,
+            CardVariant::Filled => StyleSlot::CardFilled,
+            CardVariant::Outlined => StyleSlot::CardOutlined,
         }
+    }
+
+    /// The slot of the variant resolved against `theme` for a card `height`
+    /// dp tall, with the style of the instance, the hover step and the
+    /// explicit container color (`with_bg_color`, then the color role)
+    /// applied.
+    pub(crate) fn resolved(
+        &self,
+        theme: &ThemeManager,
+        height: f32,
+    ) -> md3_design::app_style::ResolvedSlot {
+        use iron_controls::widget_kit::style::resolve;
+        let mut local = self.style;
+        // The escape colors enter as a local fill (accessibility filter,
+        // `on_fill` of the painted color) and beat a `with_style` fill.
+        let escape = self
+            .bg_color_override
+            .or_else(|| self.color_role.map(|role| role.color(theme.scheme())));
+        if let Some(color) = escape {
+            local = local.fill_color(color);
+        }
+        if self.hover_lift && self.is_hovered {
+            let base = resolve(theme, self.style_slot(), &local, height).elevation;
+            local.elevation = Some(base.raise(1));
+        }
+        resolve(theme, self.style_slot(), &local, height)
+    }
+
+    /// Container color the card paints with `theme`: the explicit color, the
+    /// color role, or the fill of the slot of the variant.
+    pub fn container_color(&self, theme: &ThemeManager) -> Argb {
+        self.resolved(theme, 0.0).fill
+    }
+
+    /// Elevation of the variant and state: the theme's base level, raised
+    /// one step while hovered.
+    pub fn resolve_elevation(&self, theme: &ThemeManager) -> Elevation {
+        self.resolved(theme, 0.0).elevation
     }
 }

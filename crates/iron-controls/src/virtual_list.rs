@@ -345,8 +345,6 @@ impl VirtualList {
     }
 
     /// Updates the accessibility label; no work if equal.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn set_label(&mut self, label: &str) {
         if self.label != label {
             self.label = label.to_owned();
@@ -356,8 +354,6 @@ impl VirtualList {
 
     /// A new fixed item height (the text scale changed); measures
     /// again and remounts the window only when it really changed.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn set_fixed_extent(&mut self, height: f32) {
         if self.extent != ItemExtent::Fixed(height) {
             self.extent = ItemExtent::Fixed(height);
@@ -1222,7 +1218,11 @@ fn finite(v: f32) -> f32 {
 }
 
 impl Widget for VirtualList {
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        _rect: LayoutRect,
+        _theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         iron_engine_core::core::widget::FocusRing::Own
     }
 
@@ -1392,7 +1392,14 @@ impl Widget for VirtualList {
         self.scheme.set(theme.motion_scheme());
     }
 
-    fn render_overlay(
+    /// The list orders its focus ring and scrollbar above its rows.
+    fn is_stacking_context(&self) -> bool {
+        true
+    }
+
+    /// Focus ring and scrollbar cover the rows but stay in the base layer:
+    /// a sibling painted later (a panel over the list) covers them.
+    fn render_raised(
         &self,
         rect: LayoutRect,
         clip: LayoutRect,
@@ -1407,7 +1414,10 @@ impl Widget for VirtualList {
         {
             let ring = self.row_rect(self.focus);
             out.push(crate::widget_kit::expressive_support::focus_ring_instance(
-                ring, clip, 4.0, theme,
+                ring,
+                clip,
+                md3_design::tokens::CornerRole::ExtraSmall,
+                theme,
             ));
         }
         paint_scrollbars(

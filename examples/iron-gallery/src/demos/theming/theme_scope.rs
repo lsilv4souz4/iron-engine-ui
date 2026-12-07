@@ -80,17 +80,20 @@ fn sample(title: &str) -> Md3Card {
         .with_width(CssValue::Dp(300.0));
     style.max_width = CssValue::Percent(100.0);
     let mut card = Md3Card::new(CardVariant::Filled)
-        .with_color_role(|s| s.surface_container)
-        .with_corner_radius(16.0)
+        .with_color_role(iron_engine_ui::design::ColorRole::SurfaceContainer)
+        .with_style(
+            iron_engine_ui::design::app_style::StyleOverride::NONE
+                .radii(iron_engine_ui::design::tokens::CornerRadius4::all(16.0)),
+        )
         .with_hover_lift(false)
-        .with_style(style);
+        .with_layout_style(style);
     card.add_child(Label::new(title).with_role(TypeRole::TitleMedium));
     card.add_child(
         Label::new(tr(
             "The color roles come from the theme in effect in this scope.",
         ))
         .with_role(TypeRole::BodyMedium)
-        .with_color_role(|s| s.on_surface_variant),
+        .with_color_role(iron_engine_ui::design::ColorRole::OnSurfaceVariant),
     );
     let mut buttons = wrap_row(8.0);
     // The same fragment shows under several themes: each name says which.

@@ -190,7 +190,7 @@ fn fieldset_is_a_group_named_by_its_legend() -> Result<(), String> {
     assert!(frame
         .instances
         .iter()
-        .any(|i| i.notch_data[2] >= 1.0 && i.bg_color[3] == 0.0));
+        .any(|i| i.border_width() >= 1.0 && i.bg_color[3] == 0.0));
 
     // Optional toggle: the legend becomes a button that hides the content.
     let mut root: Box<dyn Widget> =

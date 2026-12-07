@@ -129,7 +129,7 @@ where
         let mut style = FlexDivStyle::col();
         style.flex_shrink = 0.0;
         let mut wrapper = Md3Animated::boxed(MotionProps::new(), child)
-            .with_style(style)
+            .with_layout_style(style)
             .with_layout_transition(transition);
         if let Some(wake) = &self.wake {
             wrapper.set_wakeup_notifier(wake.clone());
@@ -138,14 +138,14 @@ where
     }
 
     /// Container style (column by default).
-    pub fn with_style(mut self, style: FlexDivStyle) -> Self {
+    pub fn with_layout_style(mut self, style: FlexDivStyle) -> Self {
         self.inner.style = style;
         self
     }
 
     /// Lays the items out in a row.
     pub fn row(self) -> Self {
-        self.with_style(FlexDivStyle::row())
+        self.with_layout_style(FlexDivStyle::row())
     }
 
     /// Number of mounted items.

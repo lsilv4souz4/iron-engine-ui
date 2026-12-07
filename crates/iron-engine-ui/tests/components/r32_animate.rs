@@ -91,7 +91,7 @@ fn find<T: 'static>(widget: &dyn Widget) -> Option<&T> {
 }
 
 fn sized(props: &MotionProps, w: f32, h: f32) -> Md3Animated {
-    Md3Animated::new(props.clone(), FlexContainer::col()).with_style(
+    Md3Animated::new(props.clone(), FlexContainer::col()).with_layout_style(
         FlexDivStyle::col()
             .with_width(CssValue::Dp(w))
             .with_height(CssValue::Dp(h)),

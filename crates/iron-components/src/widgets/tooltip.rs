@@ -20,9 +20,10 @@
 //! visible, publishes a virtual node with the `Tooltip` role.
 
 use iron_controls::widget_kit::expressive_support::baseline_offset;
+use iron_controls::widget_kit::style::{paint_surface, resolve, StyleOverride};
+use md3_design::app_style::StyleSlot;
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
-use md3_design::tokens::Elevation;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -40,7 +41,7 @@ use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::expressive_support::{
-    key_code, shape, styled_text_width, with_opacity, ExpressiveSpring, KEY_ESCAPE,
+    key_code, styled_text_width, with_opacity, ExpressiveSpring, KEY_ESCAPE,
 };
 
 /// Hover or focus time before the tooltip appears (seconds).
@@ -355,26 +356,14 @@ impl Md3TooltipBox {
         placed
     }
 
-    fn colors(&self, s: &DynamicScheme) -> (Argb, Argb, Argb) {
+    fn colors(&self, s: &DynamicScheme) -> (Argb, Argb) {
         let v = self.fade.value().clamp(0.0, 1.0);
-        let (container, title, text) = if self.is_rich() {
-            (
-                s.surface_container,
-                s.on_surface_variant,
-                s.on_surface_variant,
-            )
+        let (title, text) = if self.is_rich() {
+            (s.on_surface_variant, s.on_surface_variant)
         } else {
-            (
-                s.inverse_surface,
-                s.inverse_on_surface,
-                s.inverse_on_surface,
-            )
+            (s.inverse_on_surface, s.inverse_on_surface)
         };
-        (
-            with_opacity(container, v),
-            with_opacity(title, v),
-            with_opacity(text, v),
-        )
+        (with_opacity(title, v), with_opacity(text, v))
     }
 
     fn painting(&self) -> bool {
@@ -509,16 +498,16 @@ impl Widget for Md3TooltipBox {
             if !self.painting() {
                 return;
             }
-            let (container, _, _) = self.colors(theme.scheme());
             let t = self.tooltip_rect(rect, clip);
             self.placed.set(t);
-            let radius = if self.is_rich() { 12.0 } else { 4.0 };
-            let mut p = shape(t, clip, [radius; 4], container, Argb::TRANSPARENT, 0.0);
-            if self.is_rich() {
-                p = p.with_elevation(Elevation::Level2);
-            }
-            iron_controls::widget_kit::popup_surface::apply(theme, &mut p);
-            out.push(p);
+            let slot = if self.is_rich() {
+                StyleSlot::Popover
+            } else {
+                StyleSlot::Tooltip
+            };
+            let r = resolve(theme, slot, &StyleOverride::NONE, t.height);
+            let fade = self.fade.value().clamp(0.0, 1.0);
+            out.push(paint_surface(theme, &r, t, clip, fade));
         }
 
         fn render_overlay_text(
@@ -532,15 +521,14 @@ impl Widget for Md3TooltipBox {
             if !self.painting() {
                 return;
             }
-            let (_, title_color, text_color) = self.colors(theme.scheme());
-            // On the app's popup surface a plain tooltip is no longer on
-            // the inverse colour; its text follows.
+            let (title_color, text_color) = self.colors(theme.scheme());
+            // A plain tooltip reads its text color from the resolved fill of
+            // its slot, so a themed fill keeps the text readable.
             let (title_color, text_color) = if self.is_rich() {
                 (title_color, text_color)
             } else {
-                use iron_controls::widget_kit::popup_surface::text_on_inverse;
-                let faded =
-                    |default: Argb| text_on_inverse(theme, default).with_alpha(default.a());
+                let on = resolve(theme, StyleSlot::Tooltip, &StyleOverride::NONE, 0.0).on_fill;
+                let faded = |default: Argb| on.with_alpha(default.a());
                 (faded(title_color), faded(text_color))
             };
             let layout = self.measure();

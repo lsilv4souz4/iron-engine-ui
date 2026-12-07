@@ -33,7 +33,9 @@ fn a_scope_that_changes_no_colour_input_solves_no_colours() {
     for changes in [
         ThemeOverride::new().with_density(UiDensity::Compact),
         ThemeOverride::new().with_text_scale(1.25),
-        ThemeOverride::new().with_glass_chrome(true),
+        ThemeOverride::new().with_material(md3_design::MaterialKind::Glass(
+            md3_design::GlassKind::Regular,
+        )),
     ] {
         let mut derived = None;
         let solved = solves_during(|| derived = Some(parent.derive(&changes)));

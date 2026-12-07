@@ -163,7 +163,7 @@ pub(crate) fn push_mark_boxes(
         out.push(GpuPrimitiveInstance {
             bounds,
             clip_bounds: clip,
-            corner_radii: [2.0; 4],
+            corner_radii: [2.0; 4], // geometry: search highlight
             bg_color: color,
             ..Default::default()
         });

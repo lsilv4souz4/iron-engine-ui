@@ -18,14 +18,18 @@ winit = ["dep:iron-host-winit"]
 workspace = true
 
 [dependencies]
-iron-engine-runtime = { version = "0.1.1", path = "../iron-engine-runtime" }
-iron-engine-core = { version = "0.1.1", path = "../iron-engine-core", features = ["image-png", "inspector"] }
-md3-design = { version = "0.1.1", path = "../md3-design" }
-iron-components = { version = "0.1.1", path = "../iron-components", default-features = false, features = ["security"] }
+iron-engine-runtime = { version = "0.2.0", path = "../iron-engine-runtime" }
+iron-engine-core = { version = "0.2.0", path = "../iron-engine-core", features = ["image-png", "inspector"] }
+md3-design = { version = "0.2.0", path = "../md3-design" }
+iron-components = { version = "0.2.0", path = "../iron-components", default-features = false, features = ["security"] }
 # Only for `install` on a `WinitApp` (feature `winit`).
-iron-host-winit = { version = "0.1.1", path = "../iron-host-winit", default-features = false, features = ["inspector"], optional = true }
-iron-platform-detect = { version = "0.1.1", path = "../iron-platform-detect" }
-iron-platform = { version = "0.1.1", path = "../iron-platform" }
+iron-host-winit = { version = "0.2.0", path = "../iron-host-winit", default-features = false, features = ["inspector"], optional = true }
+iron-platform-detect = { version = "0.2.0", path = "../iron-platform-detect" }
+iron-platform = { version = "0.2.0", path = "../iron-platform" }
+
+[dev-dependencies]
+# The symbol catalog, and the Rounded font a test registers as an app's own.
+md3-icons = { path = "../md3-icons", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "=0.2.129"
@@ -44,6 +48,10 @@ required-features = ["winit"]
 
 [[test]]
 name = "subscriptions"
+required-features = ["winit"]
+
+[[test]]
+name = "menu_overlay_click"
 required-features = ["winit"]
 
 [[example]]

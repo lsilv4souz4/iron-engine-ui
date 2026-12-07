@@ -8,23 +8,15 @@ use iron_engine_core::layout::engine::LayoutRect;
 use md3_design::color::{Argb, DynamicScheme};
 
 /// Height of the small indicator (docking tabs and compact tabs), in dp.
-// Shared with iron-components.
-#[doc(hidden)]
 pub const SMALL_INDICATOR: f32 = 2.5;
 /// Radius of the top corners of the small indicator, in dp.
-// Shared with iron-components.
-#[doc(hidden)]
-pub const SMALL_INDICATOR_RADIUS: f32 = 1.5;
+pub const SMALL_INDICATOR_RADIUS: f32 = 1.5; // geometry: tab indicator
 /// Size of the X icon, in dp.
 pub(crate) const CLOSE_ICON: u32 = 14;
 /// Diameter of the unsaved-changes dot, in dp.
-// Shared with iron-components.
-#[doc(hidden)]
 pub const DIRTY_DOT: f32 = 8.0;
 
 /// Background of the X under the pointer.
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn close_hover_fill(s: &DynamicScheme) -> Argb {
     s.error_container.with_alpha(120)
 }
@@ -39,15 +31,11 @@ pub(crate) fn close_icon_color(s: &DynamicScheme, hovered: bool) -> Argb {
 }
 
 /// Color that marks a tab with unsaved changes.
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn dirty_color(s: &DynamicScheme) -> Argb {
     s.tertiary
 }
 
 /// X icon centered in `close`.
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn close_icon(
     close: LayoutRect,
     hovered: bool,

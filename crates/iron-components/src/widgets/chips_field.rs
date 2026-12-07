@@ -148,8 +148,12 @@ impl Widget for InlineInput {
         self.field.is_focusable()
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-        self.field.focus_ring(rect)
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        self.field.focus_ring(rect, theme)
     }
 
     fn ime_caret_area(&self, rect: LayoutRect) -> Option<LayoutRect> {
@@ -239,8 +243,12 @@ impl Widget for ChipItem {
         self.chip.is_focusable()
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-        self.chip.focus_ring(rect)
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        self.chip.focus_ring(rect, theme)
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {

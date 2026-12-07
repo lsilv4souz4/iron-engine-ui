@@ -714,13 +714,19 @@ impl Widget for Md3NavigationRail {
         self.core.is_focusable() || (self.menu_button && !self.core.disabled)
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         if self.menu_focus {
             if let Some(m) = self.menu_rect(rect) {
-                return iron_engine_core::core::widget::FocusRing::Shape {
-                    rect: m,
-                    radii: [m.height * 0.5; 4],
-                };
+                return iron_engine_core::core::widget::FocusRing::role(
+                    theme,
+                    m,
+                    md3_design::tokens::CornerRole::Full,
+                    md3_design::shape::CornerSides::All,
+                );
             }
         }
         match self.core.focus_indicator(&self.geometry(rect)) {

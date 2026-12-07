@@ -312,7 +312,7 @@ impl Md3Questionnaire {
             let sh = shared.clone();
             Md3Text::new(Prop::derived(move || step_text(&sh)))
                 .with_role(TypeRole::LabelLarge)
-                .with_color_role(|s| s.on_surface_variant)
+                .with_color_role(md3_design::ColorRole::OnSurfaceVariant)
         };
         let children: Vec<Box<dyn Widget>> = vec![Box::new(steps), Box::new(step_text)];
         Self {
@@ -568,7 +568,7 @@ fn question_page(
         page.add_child(
             Md3Text::new(description.clone())
                 .with_role(TypeRole::BodyMedium)
-                .with_color_role(|s| s.on_surface_variant),
+                .with_color_role(md3_design::ColorRole::OnSurfaceVariant),
         );
     }
     page.add_child_box(input(sh, owner, index, subscriptions));
@@ -592,7 +592,7 @@ fn question_page(
     page.add_child(
         Md3Text::new(error)
             .with_role(TypeRole::BodySmall)
-            .with_color_role(|s| s.error),
+            .with_color_role(md3_design::ColorRole::Error),
     );
     let next_label = {
         let sh = sh.clone();

@@ -52,7 +52,7 @@ impl SystemUiPreferences {
 }
 
 /// Theme of a widget tree: configuration + system preferences + tokens.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ThemeManager {
     config: DesignConfig,
     system: SystemUiPreferences,
@@ -66,6 +66,23 @@ pub struct ThemeManager {
     direction: TextDirection,
     /// BCP 47 tag of the interface locale (en-US by default).
     locale_tag: LocaleTag,
+}
+
+/// Two themes are equal when they hold the same state. The tokens are a pure
+/// function of the configuration, the system preferences and the direction,
+/// so they are not walked (the slot table alone has hundreds of entries): a
+/// theme that is a clone of the other, unchanged since, answers by its
+/// revision alone.
+impl PartialEq for ThemeManager {
+    fn eq(&self, other: &Self) -> bool {
+        self.revision.0 == other.revision.0
+            || (self.config == other.config
+                && self.system == other.system
+                && self.resolved == other.resolved
+                && self.tokens.metrics == other.tokens.metrics
+                && self.direction == other.direction
+                && self.locale_tag == other.locale_tag)
+    }
 }
 
 /// Text and layout direction. `Ltr` is the default; `Rtl` mirrors arrows
@@ -361,36 +378,97 @@ impl ThemeManager {
     pub fn reduced_transparency(&self) -> bool {
         self.tokens.reduced_transparency
     }
-    /// Turns glass on the navigation layer on or off (off by default).
-    pub fn set_glass_chrome(&mut self, glass: bool) {
-        if self.config.glass_chrome != glass {
-            self.config.glass_chrome = glass;
+    /// The slots that paint glass now: the material of their rule is glass, and
+    /// neither reduced transparency nor high contrast is on.
+    pub fn glass_slots(&self) -> crate::app_style::SlotSet {
+        self.tokens.style.glass_slots(self.style_filter())
+    }
+    /// What a component paints for `slot`, `height` dp tall: radii, fill,
+    /// border, material, elevation, from the theme (built-in, group patch,
+    /// slot patch). High contrast and forced colors ignore fill, border and
+    /// material patches; reduced transparency and high contrast turn glass
+    /// solid. Corners and elevation keep the app's values.
+    pub fn slot(
+        &self,
+        slot: crate::app_style::StyleSlot,
+        height: f32,
+    ) -> crate::app_style::ResolvedSlot {
+        self.slot_with(slot, height, &crate::app_style::StyleOverride::NONE)
+    }
+    /// [`Self::slot`] with the explicit changes of one component instance. The
+    /// patch is resolved here, over the slot's sides and the text direction,
+    /// and the accessibility filter runs last: in high contrast and forced
+    /// colors a local fill, border or material is ignored, and reduced
+    /// transparency or high contrast turn a local glass solid.
+    pub fn slot_with(
+        &self,
+        slot: crate::app_style::StyleSlot,
+        height: f32,
+        local: &crate::app_style::StyleOverride,
+    ) -> crate::app_style::ResolvedSlot {
+        self.tokens.style.slot(
+            slot,
+            height,
+            local,
+            &crate::app_style::SlotEnv {
+                shape: &self.tokens.shape,
+                scheme: &self.tokens.color,
+                rtl: self.direction.is_rtl(),
+                filter: self.style_filter(),
+            },
+        )
+    }
+    /// The accessibility filter that [`Self::slot_with`] applies last.
+    pub fn style_filter(&self) -> crate::app_style::StyleFilter {
+        let high = self.contrast() == ContrastLevel::High;
+        crate::app_style::StyleFilter {
+            plain: self.forced_colors() || high,
+            solid: self.reduced_transparency() || high,
+        }
+    }
+    /// Replaces the corner scale; the revision changes only if the value does.
+    pub fn set_shape_scale(&mut self, scale: crate::shape::ShapeScale) {
+        if self.config.shape_scale != scale {
+            self.config.shape_scale = scale;
             self.rebuild(self.tokens.metrics);
         }
     }
-    /// Sets or clears the look of the floating surfaces. Bumps the
-    /// revision (retained paint is redrawn) only when the value changed.
-    pub fn set_popup_surface(&mut self, surface: Option<crate::config::PopupSurface>) {
-        if self.config.popup_surface != surface {
-            self.config.popup_surface = surface;
+    /// Sets one radius of the corner scale, in dp.
+    pub fn set_corner(&mut self, role: crate::tokens::CornerRole, dp: f32) {
+        let scale = self.config.shape_scale.with_corner(role, dp);
+        self.set_shape_scale(scale);
+    }
+    /// Replaces the elevation config.
+    pub fn set_elevation_config(&mut self, elevation: crate::tokens::ElevationConfig) {
+        let elevation = elevation.sanitized();
+        if self.config.elevation != elevation {
+            self.config.elevation = elevation;
             self.rebuild(self.tokens.metrics);
         }
     }
-    /// The look of the floating surfaces in force: the one the
-    /// application set, unless high contrast or forced colours are on (then
-    /// every component keeps the colours of the scheme).
-    pub fn popup_surface(&self) -> Option<crate::config::PopupSurface> {
-        self.config
-            .popup_surface
-            .filter(|_| !self.forced_colors() && self.contrast() != ContrastLevel::High)
+    /// Patches the surface rule of a group of slots.
+    pub fn set_surface_group(
+        &mut self,
+        group: crate::app_style::SurfaceGroup,
+        patch: crate::app_style::SurfacePatch,
+    ) {
+        let style = self.config.style.clone().with_group(group, patch);
+        if self.config.style != style {
+            self.config.style = style;
+            self.rebuild(self.tokens.metrics);
+        }
     }
-    /// Effective glass on the navigation layer: requested, and neither reduced
-    /// transparency nor high contrast is on (then the components keep their
-    /// opaque surfaces).
-    pub fn glass_chrome(&self) -> bool {
-        self.config.glass_chrome
-            && !self.reduced_transparency()
-            && self.contrast() != ContrastLevel::High
+    /// Patches one slot.
+    pub fn set_slot_style(
+        &mut self,
+        slot: crate::app_style::StyleSlot,
+        patch: crate::app_style::SlotPatch,
+    ) {
+        let style = self.config.style.clone().with_slot(slot, patch);
+        if self.config.style != style {
+            self.config.style = style;
+            self.rebuild(self.tokens.metrics);
+        }
     }
     /// Text family, base weight and optical sizing.
     pub fn font_settings(&self) -> &crate::fonts::FontSettings {
@@ -454,6 +532,12 @@ impl ThemeManager {
     /// Focus ring tokens for the effective contrast level.
     pub fn focus_indicator(&self) -> crate::design_tokens::FocusIndicator {
         self.tokens.focus
+    }
+
+    /// Color of the keyboard focus ring: the one the engine paints, so a
+    /// widget that draws its own ring uses it too.
+    pub fn focus_ring_color(&self) -> Argb {
+        self.tokens.color.primary
     }
 
     /// Effective contrast level (the system can force high contrast).
@@ -553,5 +637,40 @@ impl ThemeManager {
         self.tokens = DesignTokens::resolve_valid(&effective, metrics, color);
         self.resolved = effective;
         self.revision = Revision::fresh();
+    }
+}
+
+#[cfg(test)]
+mod compare_tests {
+    use super::*;
+
+    #[test]
+    fn comparing_themes_does_not_walk_the_slot_table() {
+        let a = ThemeManager::default();
+        let mut b = a.clone();
+        assert!(
+            std::sync::Arc::ptr_eq(&a.tokens.style.tables, &b.tokens.style.tables),
+            "a clone shares the precomputed table"
+        );
+        // A table that differs is invisible to the comparison of two states
+        // that hold the same revision: the table is not read.
+        let mut other = ThemeManager::default();
+        other.set_slot_style(
+            crate::app_style::StyleSlot::Card,
+            crate::app_style::SlotPatch::default().with_corner(crate::CornerRole::None),
+        );
+        b.tokens.style = other.tokens.style.clone();
+        assert_ne!(a.tokens.style, b.tokens.style);
+        assert_eq!(a, b);
+        // A real change still shows.
+        let mut c = a.clone();
+        c.set_density(UiDensity::Compact);
+        assert_ne!(a, c);
+        // Separately built, equal state compares equal.
+        assert_eq!(ThemeManager::default(), ThemeManager::default());
+        assert_ne!(
+            ThemeManager::default(),
+            ThemeManager::new(Argb(0xFF123456), true, ContrastLevel::Standard)
+        );
     }
 }

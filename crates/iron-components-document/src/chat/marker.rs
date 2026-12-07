@@ -191,10 +191,10 @@ impl Md3ChatMarker {
         }
     }
 
-    fn text_color(&self) -> fn(&md3_design::color::DynamicScheme) -> Argb {
+    fn text_color(&self) -> md3_design::ColorRole {
         match self.kind {
-            ChatMarkerKind::Unread => |s| s.primary,
-            _ => |s| s.on_surface_variant,
+            ChatMarkerKind::Unread => md3_design::ColorRole::Primary,
+            _ => md3_design::ColorRole::OnSurfaceVariant,
         }
     }
 

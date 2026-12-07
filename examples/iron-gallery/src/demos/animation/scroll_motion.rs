@@ -25,7 +25,15 @@ pub fn build_scroll_demo() -> Box<dyn Widget> {
     scope.drive(&progress);
 
     let card = MotionProps::new();
-    let target = Md3Animated::new(card.clone(), block(280.0, 120.0, |s| s.tertiary)).with_style(
+    let target = Md3Animated::new(
+        card.clone(),
+        block(
+            280.0,
+            120.0,
+            iron_engine_ui::design::app_style::FillRole::Tertiary,
+        ),
+    )
+    .with_layout_style(
         FlexDivStyle::col()
             .with_width(CssValue::Dp(280.0))
             .with_height(CssValue::Dp(120.0))
@@ -40,9 +48,17 @@ pub fn build_scroll_demo() -> Box<dyn Widget> {
     let mut content = column(16.0);
     content.style = content.style.with_padding_all(16.0);
     content.add_child(Md3Text::new(tr("Scroll this area to move the bar.")));
-    content.add_child(block(280.0, 420.0, |s| s.surface_container_highest));
+    content.add_child(block(
+        280.0,
+        420.0,
+        iron_engine_ui::design::app_style::FillRole::ContainerHighest,
+    ));
     content.add_child(target);
-    content.add_child(block(280.0, 320.0, |s| s.surface_container_highest));
+    content.add_child(block(
+        280.0,
+        320.0,
+        iron_engine_ui::design::app_style::FillRole::ContainerHighest,
+    ));
     let mut scroller = Md3ScrollView::new(content).with_state(state);
     scroller.style = FlexDivStyle::col()
         .with_width(CssValue::Percent(100.0))
@@ -50,7 +66,15 @@ pub fn build_scroll_demo() -> Box<dyn Widget> {
         .with_flex_shrink(0.0);
 
     let mut stage = column(8.0);
-    stage.add_child(animated_block(&bar, BAR, 8.0, |s| s.primary).with_pivot([0.0, 0.5]));
+    stage.add_child(
+        animated_block(
+            &bar,
+            BAR,
+            8.0,
+            iron_engine_ui::design::app_style::FillRole::Primary,
+        )
+        .with_pivot([0.0, 0.5]),
+    );
     stage.add_child(scroller);
     let mut page = column(16.0);
     page.add_child(section(

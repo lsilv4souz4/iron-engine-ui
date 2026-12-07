@@ -13,7 +13,7 @@ use std::time::Instant;
 fn a_press_on_glass_fades_back_to_rest_in_the_host() {
     let glass = Md3Material::glass(GlassVariant::Regular, Md3Text::new("Glass"))
         .with_interactive(true)
-        .with_style(
+        .with_layout_style(
             FlexDivStyle::col()
                 .with_width(CssValue::Dp(200.0))
                 .with_height(CssValue::Dp(80.0)),

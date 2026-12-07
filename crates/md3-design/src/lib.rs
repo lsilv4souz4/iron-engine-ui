@@ -24,6 +24,8 @@ pub mod motion;
 /// window size classes).
 pub mod tokens;
 
+pub mod app_style;
+pub mod color_role;
 pub mod components;
 pub mod config;
 pub mod design_tokens;
@@ -34,18 +36,27 @@ pub mod shape;
 pub mod theme;
 pub mod theme_override;
 
+pub use app_style::{
+    BorderRole, FillPolicy, FillRole, GlassKind, GroupedSurfacePatch, MaterialKind, ResolvedSlot,
+    ResolvedStyle, SlotEnv, SlotPatch, SlotSet, SlotStyle, StyleFilter, StyleOverride, StyleSheet,
+    StyleSlot, SurfaceGroup, SurfacePatch, SurfaceStyle,
+};
+pub use color_role::ColorRole;
 pub use components::{
     ComponentMetrics, ControlMetrics, DatePickerMetrics, DockMetrics, FabMenuMetrics,
     MenuItemMetrics, MenuMetrics, NavigationMetrics, SearchMetrics, SheetMetrics, SnackbarMetrics,
     TabsMetrics, ToolbarMetrics, TooltipMetrics, WindowMetrics,
 };
-pub use config::{DesignConfig, MotionPolicy, PopupSurface, MATERIAL3_SEED};
+pub use config::{DesignConfig, MotionPolicy, MATERIAL3_SEED};
 pub use design_tokens::{
-    scheme_color_roles, DesignTokens, ElevationTokens, FocusIndicator, MotionTokens, SpacingTokens,
+    scheme_color_roles, DesignTokens, FocusIndicator, MotionTokens, SpacingTokens,
 };
 pub use fonts::{FontFamily, FontSettings, OpticalCurve, OpticalSizing};
 pub use metrics::{TypeRole, TypeStyle, UiDensity, UiMetrics};
 pub use presets::ThemePreset;
-pub use shape::{CornerGeometry, ShapeFamily, ShapeTokens};
+pub use shape::{
+    CornerGeometry, CornerSides, ShapeFamily, ShapeScale, ShapeScalePatch, ShapeTokens,
+};
 pub use theme::{SystemUiPreferences, TextDirection, ThemeManager};
 pub use theme_override::ThemeOverride;
+pub use tokens::{sane_dp, CornerRole, ElevationConfig, ElevationLevel};

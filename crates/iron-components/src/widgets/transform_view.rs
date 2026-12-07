@@ -45,7 +45,7 @@ impl Md3Transform {
         }
     }
     /// Sets the style of the inner container (builder).
-    pub fn with_style(mut self, style: FlexDivStyle) -> Self {
+    pub fn with_layout_style(mut self, style: FlexDivStyle) -> Self {
         self.container.style = style;
         self.retained.mark(Dirty::ALL);
         self

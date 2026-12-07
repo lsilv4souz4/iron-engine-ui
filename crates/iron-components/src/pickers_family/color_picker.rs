@@ -224,7 +224,7 @@ impl Md3ColorPicker {
     }
 
     /// A new layout style (lays the picker out again).
-    pub fn set_style(&mut self, style: FlexDivStyle) {
+    pub fn set_layout_style(&mut self, style: FlexDivStyle) {
         if self.style != style {
             self.style = style;
             self.retained.mark(Dirty::ALL);
@@ -232,8 +232,8 @@ impl Md3ColorPicker {
     }
 
     /// Sets the layout style of the picker (builder).
-    pub fn with_style(mut self, style: FlexDivStyle) -> Self {
-        self.set_style(style);
+    pub fn with_layout_style(mut self, style: FlexDivStyle) -> Self {
+        self.set_layout_style(style);
         self
     }
 
@@ -441,15 +441,18 @@ impl Md3ColorPicker {
         EventResponse::Consumed
     }
 }
-/// Corner radius of the picker container; shared by `render` and `focus_ring`.
-const PICKER_CORNER_RADIUS: f32 = 12.0;
-
 impl Widget for Md3ColorPicker {
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-        iron_engine_core::core::widget::FocusRing::Shape {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::slot_with(
+            theme,
             rect,
-            radii: [PICKER_CORNER_RADIUS; 4],
-        }
+            md3_design::app_style::StyleSlot::ColorPickerPanel,
+            &md3_design::app_style::StyleOverride::NONE,
+        )
     }
 
     fn id(&self) -> WidgetId {
@@ -520,22 +523,29 @@ impl Widget for Md3ColorPicker {
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         let s = t.scheme();
-        let clip = clip.intersect(r).to_array();
+        let clip_rect = clip.intersect(r);
+        let clip = clip_rect.to_array();
         let geometry = self.geometry(r);
-        out.push(GpuPrimitiveInstance {
-            bounds: r.to_array(),
-            clip_bounds: clip,
-            corner_radii: [PICKER_CORNER_RADIUS; 4],
-            bg_color: s.surface_container_low.to_linear_f32_rgba(),
-            ..Default::default()
-        });
+        let panel = iron_controls::widget_kit::style::resolve(
+            t,
+            md3_design::app_style::StyleSlot::ColorPickerPanel,
+            &iron_controls::widget_kit::style::StyleOverride::NONE,
+            r.height,
+        );
+        out.push(iron_controls::widget_kit::style::paint_surface(
+            t, &panel, r, clip_rect, 1.0,
+        ));
         for (i, (_, color, _)) in self.palette().iter().enumerate() {
             let cell = geometry.cell(r, i);
             let selected = i == self.selected_tone_index;
             out.push(GpuPrimitiveInstance {
                 bounds: [cell.x, cell.y, cell.width, geometry.swatch_height],
                 clip_bounds: clip,
-                corner_radii: [4.0; 4],
+                corner_radii: iron_controls::widget_kit::style::corners(
+                    t,
+                    md3_design::tokens::CornerRole::ExtraSmall,
+                    0.0,
+                ),
                 bg_color: color.to_linear_f32_rgba(),
                 border_color: if selected {
                     s.primary.to_linear_f32_rgba()
@@ -559,6 +569,7 @@ impl Widget for Md3ColorPicker {
                 ..Default::default()
             });
         }
+        let swatch = t.slot(md3_design::app_style::StyleSlot::ColorSwatch, 0.0);
         if self.hue_chroma {
             let values = [
                 self.current_hct.hue() / 360.0,
@@ -569,15 +580,23 @@ impl Widget for Md3ColorPicker {
                 out.push(GpuPrimitiveInstance {
                     bounds: track.to_array(),
                     clip_bounds: clip,
-                    corner_radii: [4.0; 4],
-                    bg_color: s.surface_container_highest.to_linear_f32_rgba(),
+                    corner_radii: iron_controls::widget_kit::style::corners(
+                        t,
+                        md3_design::tokens::CornerRole::ExtraSmall,
+                        0.0,
+                    ),
+                    bg_color: swatch.fill.to_linear_f32_rgba(),
                     ..Default::default()
                 });
                 let x = track.x + track.width * value.clamp(0.0, 1.0) as f32;
                 out.push(GpuPrimitiveInstance {
                     bounds: [x - 8.0, track.y - 4.0, 16.0, 16.0],
                     clip_bounds: clip,
-                    corner_radii: [8.0; 4],
+                    corner_radii: iron_controls::widget_kit::style::corners(
+                        t,
+                        md3_design::tokens::CornerRole::Small,
+                        0.0,
+                    ),
                     bg_color: s.primary.to_linear_f32_rgba(),
                     ..Default::default()
                 });
@@ -588,9 +607,16 @@ impl Widget for Md3ColorPicker {
             out.push(GpuPrimitiveInstance {
                 bounds: [field.x, field.y + 18.0, field.width.min(160.0), 20.0],
                 clip_bounds: clip,
-                corner_radii: [4.0; 4],
-                bg_color: s.surface_container_highest.to_linear_f32_rgba(),
-                border_color: s.outline.to_linear_f32_rgba(),
+                corner_radii: iron_controls::widget_kit::style::corners(
+                    t,
+                    md3_design::tokens::CornerRole::ExtraSmall,
+                    0.0,
+                ),
+                bg_color: swatch.fill.to_linear_f32_rgba(),
+                border_color: swatch
+                    .border
+                    .map_or(md3_design::color::Argb::TRANSPARENT, |(color, _)| color)
+                    .to_linear_f32_rgba(),
                 notch_data: [0.0, 0.0, 1.0, 0.0],
                 ..Default::default()
             });

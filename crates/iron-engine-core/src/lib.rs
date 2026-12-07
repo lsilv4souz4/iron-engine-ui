@@ -53,6 +53,9 @@ pub mod pacing;
 pub mod recovery;
 pub mod scene;
 pub mod svg;
+/// Paint helpers for tests of the crates that draw widgets (feature `testing`).
+#[cfg(feature = "testing")]
+pub mod testing;
 pub mod text;
 pub mod time;
 

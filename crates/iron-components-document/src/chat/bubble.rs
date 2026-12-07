@@ -69,11 +69,6 @@ use iron_controls::text::Md3Text;
 use iron_controls::widget_kit::expressive_support::shape;
 use iron_controls::widget_kit::primitives::Md3Icon;
 
-/// Corner radius of a bubble (dp).
-pub const BUBBLE_RADIUS: f32 = 20.0;
-/// Corner radius where a bubble joins its neighbor in a run (dp).
-pub const BUBBLE_JOINED_RADIUS: f32 = 4.0;
-
 // Virtual-key code of the Menu (context menu) key.
 use iron_controls::widget_kit::expressive_support::KEY_CONTEXT_MENU as VK_APPS;
 /// Virtual-key code of F10 (Shift+F10 opens the context menu).
@@ -96,8 +91,19 @@ pub(crate) struct BubbleCallbacks {
 }
 
 /// Corner radii `[top-left, top-right, bottom-right, bottom-left]` of a
-/// bubble at `position` in its run, for its author's side.
-pub fn bubble_corner_radii(is_me: bool, position: GroupPosition, rtl: bool) -> [f32; 4] {
+/// bubble at `position` in its run, for its author's side. A bubble is the
+/// `LargeIncreased` role; where it joins its neighbor in a run it is
+/// `ExtraSmall`.
+pub fn bubble_corner_radii(
+    shape: &md3_design::shape::ShapeTokens,
+    is_me: bool,
+    position: GroupPosition,
+    rtl: bool,
+) -> [f32; 4] {
+    let (full, joined_radius) = (
+        shape.radius(md3_design::tokens::CornerRole::LargeIncreased, 0.0),
+        shape.radius(md3_design::tokens::CornerRole::ExtraSmall, 0.0),
+    );
     let (top, bottom) = match position {
         GroupPosition::Single => (false, false),
         GroupPosition::First => (false, true),
@@ -106,17 +112,17 @@ pub fn bubble_corner_radii(is_me: bool, position: GroupPosition, rtl: bool) -> [
     };
     let r = |joined: bool| {
         if joined {
-            BUBBLE_JOINED_RADIUS
+            joined_radius
         } else {
-            BUBBLE_RADIUS
+            full
         }
     };
     // The author's side is the physical right for mine in LTR and for the
     // others in RTL.
     if is_me != rtl {
-        [BUBBLE_RADIUS, r(top), r(bottom), BUBBLE_RADIUS]
+        [full, r(top), r(bottom), full]
     } else {
-        [r(top), BUBBLE_RADIUS, BUBBLE_RADIUS, r(bottom)]
+        [r(top), full, full, r(bottom)]
     }
 }
 
@@ -211,12 +217,12 @@ impl Widget for BubbleBody {
         let fill = if self.is_me {
             scheme.primary_container
         } else {
-            scheme.surface_container_high
+            scheme.surface_container_high // style-variant: bubble fill by author (variant)
         };
         out.push(shape(
             rect,
             clip,
-            bubble_corner_radii(self.is_me, self.position, self.rtl),
+            bubble_corner_radii(&theme.tokens().shape, self.is_me, self.position, self.rtl),
             fill,
             Argb::TRANSPARENT,
             0.0,
@@ -445,9 +451,9 @@ impl Md3ChatBubble {
     }
 
     /// Corner radii `[tl, tr, br, bl]` for the direction of the last layout.
-    pub fn corner_radii(&self) -> [f32; 4] {
+    pub fn corner_radii(&self, shape: &md3_design::shape::ShapeTokens) -> [f32; 4] {
         let body = self.host.anchor();
-        bubble_corner_radii(body.is_me, body.position, body.rtl)
+        bubble_corner_radii(shape, body.is_me, body.position, body.rtl)
     }
 
     /// The context menu is open.
@@ -496,11 +502,11 @@ impl Md3ChatBubble {
         items
     }
 
-    fn content_color(&self) -> fn(&md3_design::color::DynamicScheme) -> Argb {
+    fn content_color(&self) -> md3_design::ColorRole {
         if self.host.anchor().is_me {
-            |s| s.on_primary_container
+            md3_design::ColorRole::OnPrimaryContainer
         } else {
-            |s| s.on_surface
+            md3_design::ColorRole::OnSurface
         }
     }
 
@@ -672,14 +678,13 @@ impl Md3ChatBubble {
     }
 
     /// Symbol and color role of the state icon.
-    fn state_icon(&self) -> (Option<char>, fn(&md3_design::color::DynamicScheme) -> Argb) {
+    fn state_icon(&self) -> (Option<char>, md3_design::ColorRole) {
         let symbol = md3_icons::find_symbol(self.state.icon()).map(|s| s.codepoint);
-        let color: fn(&md3_design::color::DynamicScheme) -> Argb =
-            if self.state == MessageState::Failed {
-                |s| s.error
-            } else {
-                |s| s.on_primary_container
-            };
+        let color = if self.state == MessageState::Failed {
+            md3_design::ColorRole::Error
+        } else {
+            md3_design::ColorRole::OnPrimaryContainer
+        };
         (symbol, color)
     }
 
@@ -739,6 +744,7 @@ impl Md3ChatBubble {
                 .map_or(md3_icons::MaterialSymbolStyle::Outlined, |(_, s)| s);
             icon.material_symbol = symbol.map(|codepoint| (codepoint, style));
             icon.color_role = Some(color);
+            icon.color = None;
             icon.mark_dirty(Dirty::PAINT | Dirty::TEXT);
         }
         row.mark_dirty(Dirty::LAYOUT | Dirty::PAINT);
@@ -815,7 +821,8 @@ impl Widget for Md3ChatBubble {
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.host.service_carry();
         self.host.popup_mut().set_ui_metrics(ctx.ui_metrics);
-        self.host.set_glass(ctx.glass_chrome());
+        self.host
+            .set_glass(ctx.is_glass(md3_design::StyleSlot::Menu));
         if let Some(reduced) = engine.reduced_motion {
             self.host.set_reveal_reduced_motion(reduced);
         }
@@ -1071,46 +1078,47 @@ mod tests {
 
     #[test]
     fn chat_bubble_grouping_adjusts_the_corners() {
-        let (r, j) = (BUBBLE_RADIUS, BUBBLE_JOINED_RADIUS);
+        let shape = md3_design::shape::ShapeTokens::default();
+        let (r, j) = (20.0, 4.0);
         // Mine, LTR: the right side joins.
         assert_eq!(
-            bubble_corner_radii(true, GroupPosition::Single, false),
+            bubble_corner_radii(&shape, true, GroupPosition::Single, false),
             [r, r, r, r]
         );
         assert_eq!(
-            bubble_corner_radii(true, GroupPosition::First, false),
+            bubble_corner_radii(&shape, true, GroupPosition::First, false),
             [r, r, j, r]
         );
         assert_eq!(
-            bubble_corner_radii(true, GroupPosition::Middle, false),
+            bubble_corner_radii(&shape, true, GroupPosition::Middle, false),
             [r, j, j, r]
         );
         assert_eq!(
-            bubble_corner_radii(true, GroupPosition::Last, false),
+            bubble_corner_radii(&shape, true, GroupPosition::Last, false),
             [r, j, r, r]
         );
         // Others, LTR: the left side joins.
         assert_eq!(
-            bubble_corner_radii(false, GroupPosition::First, false),
+            bubble_corner_radii(&shape, false, GroupPosition::First, false),
             [r, r, r, j]
         );
         assert_eq!(
-            bubble_corner_radii(false, GroupPosition::Middle, false),
+            bubble_corner_radii(&shape, false, GroupPosition::Middle, false),
             [j, r, r, j]
         );
         assert_eq!(
-            bubble_corner_radii(false, GroupPosition::Last, false),
+            bubble_corner_radii(&shape, false, GroupPosition::Last, false),
             [j, r, r, r]
         );
         // RTL mirrors.
         assert_eq!(
-            bubble_corner_radii(true, GroupPosition::Middle, true),
+            bubble_corner_radii(&shape, true, GroupPosition::Middle, true),
             [j, r, r, j]
         );
         let mut bubble =
             Md3ChatBubble::new(&message(true)).with_group_position(GroupPosition::Middle);
         let _ = lay_out(&mut bubble, Locale::EnUs, false);
-        assert_eq!(bubble.corner_radii(), [r, j, j, r]);
+        assert_eq!(bubble.corner_radii(&shape), [r, j, j, r]);
     }
 
     #[test]

@@ -3,9 +3,10 @@
 //! Md3Surface, Md3Ripple, Md3FocusRing, Md3Icon, Md3Divider and Md3Badge.
 //! All internal nodes use Flexbox containers (Display::Flex).
 
+use super::style::{paint_surface, resolve, StyleOverride};
 use iron_engine_core::layout::NodeId;
+use md3_design::app_style::StyleSlot;
 use md3_design::color::Argb;
-use md3_design::tokens::{CornerRadius4, Elevation};
 
 use iron_engine_core::core::dirty::Retained;
 use iron_engine_core::core::metrics::TypeRole;
@@ -17,43 +18,25 @@ use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 /// Base surface with tonal elevation and rounded corners.
-// The derived `PartialEq` compares `bg_role`/`border_role` by pointer (indicative only).
-#[allow(unpredictable_function_pointer_comparisons)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Md3Surface {
     /// Widget identifier.
     pub id: WidgetId,
-    /// Tonal elevation (shadow) of the surface.
-    pub elevation: Elevation,
-    /// Radii of the four corners, in dp.
-    pub corner_radii: CornerRadius4,
+    /// Explicit changes over the theme's `Surface` slot (corner, fill, border,
+    /// material, elevation); empty keeps what the theme gives.
+    pub style: StyleOverride,
     /// Corner geometry (rounded or inherited).
     pub corner_geometry: md3_design::shape::CornerGeometry,
-    /// Background color; the legacy value is replaced by the theme surface color.
-    pub bg_color: Argb,
-    /// Border color.
-    pub border_color: Argb,
-    /// Border thickness, in dp.
-    pub border_width: f32,
+    /// Explicit background color, the one escape outside the theme's roles;
+    /// `None` takes the slot's fill from the theme (a role in `style.fill`
+    /// follows a theme switch without rebuilding the tree).
+    pub bg_color: Option<Argb>,
     /// State layer color.
     pub state_layer_color: Argb,
     /// State layer opacity (0 to 1).
     pub state_opacity: f32,
     /// Flexbox layout style of the surface.
     pub flex_style: FlexDivStyle,
-    /// While `bg_color` keeps the legacy `Default` value
-    /// (white), painting uses `surface` from the current theme. An explicitly
-    /// assigned color always wins.
-    pub use_theme_colors: bool,
-    /// Background color role, resolved at paint time; takes precedence over
-    /// `bg_color`. The function-pointer comparison in `PartialEq` is only
-    /// indicative.
-    #[allow(unpredictable_function_pointer_comparisons)]
-    pub bg_role: Option<fn(&md3_design::color::DynamicScheme) -> Argb>,
-    /// Border color role, resolved at paint time; takes precedence over
-    /// `border_color`.
-    #[allow(unpredictable_function_pointer_comparisons)]
-    pub border_role: Option<fn(&md3_design::color::DynamicScheme) -> Argb>,
     /// Backgrounds (gradients included), border style, box shadows
     /// and subtree effects over the surface's own paint; `None` paints the
     /// surface as before. See [`Md3Surface::with_box_style`].
@@ -65,38 +48,16 @@ pub struct Md3Surface {
     pub retained: Retained,
 }
 
-/// Legacy colors of the default constructors, kept only as a sentinel.
-const LEGACY_SURFACE: Argb = Argb::WHITE;
-const LEGACY_ICON: Argb = Argb::from_rgb(0x49, 0x45, 0x4F);
-const LEGACY_DIVIDER: Argb = Argb::from_rgb(0xCA, 0xC4, 0xD0);
-const LEGACY_BADGE: Argb = Argb::from_rgb(0xB3, 0x26, 0x1E);
-const LEGACY_BADGE_TEXT: Argb = Argb::WHITE;
-
-/// Resolves the theme color when the field still has the legacy value.
-fn themed(enabled: bool, current: Argb, legacy: Argb, role: Argb) -> Argb {
-    if enabled && current == legacy {
-        role
-    } else {
-        current
-    }
-}
-
 impl Default for Md3Surface {
     fn default() -> Self {
         Self {
             id: WidgetId::next(),
-            elevation: Elevation::Level0,
-            corner_radii: CornerRadius4::all(12.0),
+            style: StyleOverride::NONE,
             corner_geometry: md3_design::shape::CornerGeometry::Inherit,
-            bg_color: LEGACY_SURFACE,
-            border_color: Argb::TRANSPARENT,
-            border_width: 0.0,
+            bg_color: None,
             state_layer_color: Argb::TRANSPARENT,
             state_opacity: 0.0,
             flex_style: FlexDivStyle::col().with_padding_all(16.0),
-            use_theme_colors: true,
-            bg_role: None,
-            border_role: None,
             box_style: None,
             retained: Retained::new(),
         }
@@ -105,18 +66,6 @@ impl Default for Md3Surface {
 
 impl Md3Surface {
     with_id_builder!();
-    /// Background color by theme role, read at paint time: it follows the
-    /// light/dark switch without rebuilding the tree. Takes precedence over `bg_color`.
-    pub fn with_bg_role(mut self, role: fn(&md3_design::color::DynamicScheme) -> Argb) -> Self {
-        self.bg_role = Some(role);
-        self
-    }
-    /// Border color by theme role, read at paint time. The thickness remains
-    /// in `border_width`.
-    pub fn with_border_role(mut self, role: fn(&md3_design::color::DynamicScheme) -> Argb) -> Self {
-        self.border_role = Some(role);
-        self
-    }
     /// Styles the surface's box: what the style sets (backgrounds,
     /// border, radii, shadows) replaces the surface's own values; the rest
     /// (theme color, MD3 elevation, state layer) stays. Its subtree effects
@@ -125,33 +74,43 @@ impl Md3Surface {
         self.box_style = Some(Box::new(style));
         self
     }
+    /// Explicit background color (outside the theme's roles); for a color
+    /// that follows the theme use `with_style(StyleOverride::NONE.fill(..))`.
+    pub fn with_bg_color(mut self, color: Argb) -> Self {
+        self.bg_color = Some(color);
+        self
+    }
+    style_override_builders!();
     /// Sets the corner geometry.
     pub fn with_corner_geometry(mut self, geometry: md3_design::shape::CornerGeometry) -> Self {
         self.corner_geometry = geometry;
         self
     }
     /// Builds the GPU primitive of the surface for `bounds`, clipped by `clip`.
-    pub fn to_gpu_instance(&self, bounds: [f32; 4], clip: [f32; 4]) -> GpuPrimitiveInstance {
+    pub fn to_gpu_instance(
+        &self,
+        theme: &ThemeManager,
+        bounds: [f32; 4],
+        clip: [f32; 4],
+    ) -> GpuPrimitiveInstance {
         let mut state_col = self.state_layer_color.to_linear_f32_rgba();
         state_col[3] *= self.state_opacity;
-
-        GpuPrimitiveInstance {
-            bounds,
-            clip_bounds: clip,
-            corner_radii: self.corner_radii.to_array(),
-            bg_color: self.bg_color.to_linear_f32_rgba(),
-            state_color: state_col,
-            border_color: self.border_color.to_linear_f32_rgba(),
-            ripple_data: [0.0, 0.0, 0.0, 0.0],
-            notch_data: [
-                0.0,
-                0.0,
-                self.border_width,
-                self.corner_geometry.shader_flag(),
-            ],
-            ..Default::default()
-        }
-        .with_elevation(self.elevation)
+        // The escape color goes through the accessibility filter like any
+        // local fill: high contrast and forced colors ignore it.
+        let local = self
+            .bg_color
+            .map_or(self.style, |c| self.style.fill_color(c));
+        let look = resolve(theme, StyleSlot::Surface, &local, bounds[3]);
+        let mut instance = paint_surface(
+            theme,
+            &look,
+            LayoutRect::new(bounds[0], bounds[1], bounds[2], bounds[3]),
+            LayoutRect::new(clip[0], clip[1], clip[2], clip[3]),
+            1.0,
+        );
+        instance.state_color = state_col;
+        instance.notch_data[3] = self.corner_geometry.shader_flag();
+        instance
     }
 }
 
@@ -160,14 +119,11 @@ impl Md3Surface {
     /// compared whole, see `layout_clean`): a write to one of them, through
     /// `downcast_mut` or a held `&mut`, is found by the next layout.
     fn fields_key(&self) -> u64 {
-        let r = self.corner_radii;
         let mut key = iron_engine_core::layout::layout_key(&(
-            self.elevation as u8,
-            [r.top_left, r.top_right, r.bottom_right, r.bottom_left].map(f32::to_bits),
+            debug_key(&self.style),
             self.corner_geometry as u8,
-            (self.bg_color, self.border_color, self.state_layer_color),
-            (self.border_width.to_bits(), self.state_opacity.to_bits()),
-            (self.use_theme_colors, self.bg_role, self.border_role),
+            (self.bg_color, self.state_layer_color),
+            self.state_opacity.to_bits(),
         ));
         if let Some(style) = &self.box_style {
             key ^= debug_key(style);
@@ -235,21 +191,7 @@ impl Widget for Md3Surface {
         theme: &ThemeManager,
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        let mut instance = self.to_gpu_instance(rect.to_array(), clip.to_array());
-        let scheme = theme.scheme();
-        let bg = match self.bg_role {
-            Some(role) => role(scheme),
-            None => themed(
-                self.use_theme_colors,
-                self.bg_color,
-                LEGACY_SURFACE,
-                scheme.surface,
-            ),
-        };
-        instance.bg_color = bg.to_linear_f32_rgba();
-        if let Some(role) = self.border_role {
-            instance.border_color = role(scheme).to_linear_f32_rgba();
-        }
+        let instance = self.to_gpu_instance(theme, rect.to_array(), clip.to_array());
         match &self.box_style {
             Some(style) => style.paint(instance, instances),
             None => instances.push(instance),
@@ -262,8 +204,6 @@ impl Widget for Md3Surface {
 }
 
 /// MD3 24x24 SVG vector icon primitive.
-// The derived `PartialEq` compares `color_role` by pointer (indicative only).
-#[allow(unpredictable_function_pointer_comparisons)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Md3Icon {
     /// Widget identifier.
@@ -272,33 +212,35 @@ pub struct Md3Icon {
     pub path_data: &'static str,
     /// Material symbol (codepoint and style), when used.
     pub material_symbol: Option<(char, md3_icons::MaterialSymbolStyle)>,
-    /// Icon color.
-    pub color: Argb,
+    /// Icon color; `None` follows the theme (`on_surface_variant`).
+    pub color: Option<Argb>,
     /// Icon size, in dp.
     pub size: f32,
-    /// Whether the icon uses the theme's on_surface color.
-    pub use_theme_color: bool,
-    /// `from_path`/`from_symbol` paint with the theme's on_surface_variant
-    /// while `color` keeps the legacy value.
-    pub use_theme_defaults: bool,
-    /// Color role resolved at paint time; takes precedence over `color`.
-    /// The function-pointer comparison in `PartialEq` is only indicative.
-    #[allow(unpredictable_function_pointer_comparisons)]
-    pub color_role: Option<fn(&md3_design::color::DynamicScheme) -> Argb>,
+    /// Color role resolved at paint time. Only one of `color` and `color_role`
+    /// is set by the builders (the last call wins); a role written directly
+    /// next to a color takes precedence.
+    pub color_role: Option<md3_design::ColorRole>,
     /// Retained layout and tick scheduling state.
     retained: Retained,
 }
 
 impl Md3Icon {
     /// Color by theme role, read at paint time.
-    pub fn with_color_role(mut self, role: fn(&md3_design::color::DynamicScheme) -> Argb) -> Self {
+    pub fn with_color_role(mut self, role: md3_design::ColorRole) -> Self {
         self.color_role = Some(role);
+        self.color = None;
+        self
+    }
+    /// Explicit icon color (outside the theme's roles); replaces a color role
+    /// set before, as the last call wins.
+    pub fn with_color(mut self, color: Argb) -> Self {
+        self.color = Some(color);
+        self.color_role = None;
         self
     }
     /// Resolve on_surface at paint time, including theme changes.
-    pub fn with_theme_color(mut self) -> Self {
-        self.use_theme_color = true;
-        self
+    pub fn with_theme_color(self) -> Self {
+        self.with_color_role(md3_design::ColorRole::OnSurface)
     }
     /// Official Material Symbol. Font bytes and codepoint metadata are embedded.
     pub fn from_symbol(symbol: &md3_icons::MaterialSymbol) -> Self {
@@ -330,10 +272,8 @@ impl Md3Icon {
             id: WidgetId::next(),
             path_data,
             material_symbol: None,
-            color,
+            color: Some(color),
             size,
-            use_theme_color: false,
-            use_theme_defaults: false,
             color_role: None,
             retained: Retained::new(),
         }
@@ -344,8 +284,8 @@ impl Md3Icon {
     /// Creates an icon from an SVG path, with theme colors by default.
     pub fn from_path(path_data: &'static str) -> Self {
         Self {
-            use_theme_defaults: true,
-            ..Self::new(path_data, LEGACY_ICON, 24.0)
+            color: None,
+            ..Self::new(path_data, Argb::TRANSPARENT, 24.0)
         }
     }
 
@@ -365,11 +305,7 @@ impl Md3Icon {
             self.material_symbol.map(|(c, s)| (c, s as u8)),
             self.color,
             self.size.to_bits(),
-            (
-                self.use_theme_color,
-                self.use_theme_defaults,
-                self.color_role,
-            ),
+            self.color_role,
         ))
     }
 }
@@ -415,16 +351,9 @@ impl Widget for Md3Icon {
         text_commands: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         let color = if let Some(role) = self.color_role {
-            role(theme.scheme())
-        } else if self.use_theme_color {
-            theme.scheme().on_surface
+            role.color(theme.scheme())
         } else {
-            themed(
-                self.use_theme_defaults,
-                self.color,
-                LEGACY_ICON,
-                theme.scheme().on_surface_variant,
-            )
+            self.color.unwrap_or(theme.scheme().on_surface_variant)
         };
         if let Some((codepoint, style)) = self.material_symbol {
             text_commands.push(iron_engine_core::core::widget::TextDrawCommand::symbol(
@@ -456,14 +385,12 @@ pub struct Md3Divider {
     pub id: WidgetId,
     /// Whether the divider is vertical.
     pub is_vertical: bool,
-    /// Divider color.
-    pub color: Argb,
+    /// Divider color; `None` follows the theme (`outline_variant`).
+    pub color: Option<Argb>,
     /// Divider thickness, in dp.
     pub thickness: f32,
     /// Inset at the ends, in dp.
     pub inset: f32,
-    /// `horizontal_default` uses the theme's outline_variant.
-    pub use_theme_colors: bool,
     /// Retained layout and tick scheduling state. The public fields
     /// of a mounted divider are only reachable through `downcast_mut`, which
     /// marks everything.
@@ -476,10 +403,9 @@ impl Md3Divider {
         Self {
             id: WidgetId::next(),
             is_vertical: false,
-            color,
+            color: Some(color),
             thickness: 1.0,
             inset: 0.0,
-            use_theme_colors: false,
             retained: Retained::new(),
         }
     }
@@ -487,8 +413,8 @@ impl Md3Divider {
     /// Horizontal divider with the theme's outline_variant color.
     pub fn horizontal_default() -> Self {
         Self {
-            use_theme_colors: true,
-            ..Self::horizontal(LEGACY_DIVIDER)
+            color: None,
+            ..Self::horizontal(Argb::TRANSPARENT)
         }
     }
 
@@ -497,10 +423,9 @@ impl Md3Divider {
         Self {
             id: WidgetId::next(),
             is_vertical: true,
-            color,
+            color: Some(color),
             thickness: 1.0,
             inset: 0.0,
-            use_theme_colors: false,
             retained: Retained::new(),
         }
     }
@@ -528,7 +453,6 @@ impl Md3Divider {
             self.color,
             self.thickness.to_bits(),
             self.inset.to_bits(),
-            self.use_theme_colors,
         ))
     }
 }
@@ -561,12 +485,7 @@ impl Widget for Md3Divider {
         theme: &ThemeManager,
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        let color = themed(
-            self.use_theme_colors,
-            self.color,
-            LEGACY_DIVIDER,
-            theme.scheme().outline_variant,
-        );
+        let color = self.color.unwrap_or(theme.scheme().outline_variant); // style-variant: divider color (content)
         instances.push(GpuPrimitiveInstance {
             bounds: rect.to_array(),
             clip_bounds: clip.to_array(),
@@ -590,12 +509,12 @@ pub struct Md3Badge {
     pub id: WidgetId,
     /// Displayed count; `None` for the dot badge.
     pub count: Option<u32>,
-    /// Background color of the badge.
-    pub bg_color: Argb,
-    /// Text color of the badge.
-    pub text_color: Argb,
-    /// `*_default` use the theme's error/on_error.
-    pub use_theme_colors: bool,
+    /// Explicit background color; `None` takes the `Badge` slot's fill.
+    pub bg_color: Option<Argb>,
+    /// Explicit text color; `None` takes the color that reads over the fill.
+    pub text_color: Option<Argb>,
+    /// Explicit changes over the theme's `Badge` slot.
+    style: StyleOverride,
     /// Retained layout and tick scheduling state.
     retained: Retained,
 }
@@ -607,9 +526,9 @@ impl Md3Badge {
             metrics: Default::default(),
             id: WidgetId::next(),
             count: None,
-            bg_color,
-            text_color: Argb::WHITE,
-            use_theme_colors: false,
+            bg_color: Some(bg_color),
+            text_color: Some(Argb::WHITE),
+            style: StyleOverride::NONE,
             retained: Retained::new(),
         }
     }
@@ -617,8 +536,9 @@ impl Md3Badge {
     /// Dot badge with the theme's error color.
     pub fn dot_default() -> Self {
         Self {
-            use_theme_colors: true,
-            ..Self::dot(LEGACY_BADGE)
+            bg_color: None,
+            text_color: None,
+            ..Self::dot(Argb::TRANSPARENT)
         }
     }
 
@@ -628,9 +548,9 @@ impl Md3Badge {
             metrics: Default::default(),
             id: WidgetId::next(),
             count: Some(c),
-            bg_color,
-            text_color,
-            use_theme_colors: false,
+            bg_color: Some(bg_color),
+            text_color: Some(text_color),
+            style: StyleOverride::NONE,
             retained: Retained::new(),
         }
     }
@@ -638,9 +558,19 @@ impl Md3Badge {
     /// Badge with count `c` and the theme's error colors.
     pub fn count_default(c: u32) -> Self {
         Self {
-            use_theme_colors: true,
-            ..Self::count(c, LEGACY_BADGE, LEGACY_BADGE_TEXT)
+            bg_color: None,
+            text_color: None,
+            ..Self::count(c, Argb::TRANSPARENT, Argb::TRANSPARENT)
         }
+    }
+
+    style_override_builders!();
+
+    /// The instance's style with the explicit background color folded in as
+    /// a local fill (so the accessibility filter treats it like one).
+    fn local(&self) -> StyleOverride {
+        self.bg_color
+            .map_or(self.style, |c| self.style.fill_color(c))
     }
 
     /// Layout style of the badge (dot or count).
@@ -674,7 +604,7 @@ impl Md3Badge {
             self.count,
             self.bg_color,
             self.text_color,
-            self.use_theme_colors,
+            debug_key(&self.style),
         ))
     }
 }
@@ -712,12 +642,14 @@ impl Widget for Md3Badge {
         theme: &ThemeManager,
         out: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
-        let text_color = themed(
-            self.use_theme_colors,
-            self.text_color,
-            LEGACY_BADGE_TEXT,
-            theme.scheme().on_error,
-        );
+        let slot = resolve(theme, StyleSlot::Badge, &self.local(), rect.height);
+        // The explicit text color pairs with the explicit fill: when the
+        // filter drops the fill, the text reads over the fill painted.
+        let text_color = if theme.style_filter().plain {
+            slot.on_fill
+        } else {
+            self.text_color.unwrap_or(slot.on_fill)
+        };
         if let Some(count) = self.count {
             let style = self.metrics.type_style(TypeRole::LabelSmall);
             out.push(iron_engine_core::core::widget::TextDrawCommand::styled(
@@ -754,24 +686,7 @@ impl Widget for Md3Badge {
         theme: &ThemeManager,
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        let r = rect.height * 0.5;
-        let bg = themed(
-            self.use_theme_colors,
-            self.bg_color,
-            LEGACY_BADGE,
-            theme.scheme().error,
-        );
-        instances.push(GpuPrimitiveInstance {
-            bounds: rect.to_array(),
-            clip_bounds: clip.to_array(),
-            corner_radii: [r, r, r, r],
-            bg_color: bg.to_linear_f32_rgba(),
-            state_color: [0.0, 0.0, 0.0, 0.0],
-            border_color: [0.0, 0.0, 0.0, 0.0],
-            ripple_data: [0.0, 0.0, 0.0, 0.0],
-            shadow_data: [0.0, 0.0, 0.0, 0.0],
-            shadow_key: [0.0; 4],
-            notch_data: [0.0, 0.0, 0.0, 0.0],
-        });
+        let slot = resolve(theme, StyleSlot::Badge, &self.local(), rect.height);
+        instances.push(paint_surface(theme, &slot, rect, clip, 1.0));
     }
 }

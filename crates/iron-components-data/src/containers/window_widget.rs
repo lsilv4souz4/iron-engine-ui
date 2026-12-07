@@ -326,37 +326,25 @@ impl Widget for Md3InternalWindow {
 
         self.bounds.set(rect);
 
-        // 1. Main surface of the floating window
-        instances.push(
-            GpuPrimitiveInstance {
-                bounds: rect.to_array(),
-                clip_bounds: eff.to_array(),
-                corner_radii: [12.0, 12.0, 12.0, 12.0],
-                bg_color: s.surface_container_high.to_linear_f32_rgba(),
-                state_color: [0.0, 0.0, 0.0, 0.0],
-                border_color: s.outline_variant.to_linear_f32_rgba(),
-                ripple_data: [0.0, 0.0, 0.0, 0.0],
-                notch_data: [0.0, 0.0, 1.0, 0.0],
-                ..Default::default()
-            }
-            .with_elevation(Elevation::Level3),
+        // 1. Main surface of the floating window: the theme's `Window` slot.
+        let window = iron_controls::widget_kit::style::resolve(
+            theme,
+            md3_design::app_style::StyleSlot::Window,
+            &Default::default(),
+            rect.height,
         );
+        let surface =
+            iron_controls::widget_kit::style::paint_surface(theme, &window, rect, eff, 1.0);
+        instances.push(surface);
 
         // 2. Title bar
         let tb = self.titlebar_rect(rect);
         let eff_tb = clip.intersect(tb);
-        instances.push(GpuPrimitiveInstance {
-            bounds: tb.to_array(),
-            clip_bounds: eff_tb.to_array(),
-            corner_radii: [12.0, 12.0, 0.0, 0.0],
-            bg_color: s.surface_container_highest.to_linear_f32_rgba(),
-            state_color: [0.0, 0.0, 0.0, 0.0],
-            border_color: s.outline_variant.with_alpha(50).to_linear_f32_rgba(),
-            ripple_data: [0.0, 0.0, 0.0, 0.0],
-            shadow_data: [0.0, 0.0, 0.0, 0.0],
-            shadow_key: [0.0; 4],
-            notch_data: [0.0, 0.0, 0.0, 0.0],
-        });
+        let bar = theme.slot(md3_design::app_style::StyleSlot::WindowTitleBar, tb.height);
+        let mut title =
+            iron_controls::widget_kit::style::paint_surface(theme, &bar, tb, eff_tb, 1.0);
+        title.corner_radii = [window.radii.top_left, window.radii.top_right, 0.0, 0.0];
+        instances.push(title);
 
         // 3. Control buttons: MD3 state layer (hover 8 %, pressed 10 %).
         // Opacities from the theme's central value.
@@ -374,7 +362,10 @@ impl Widget for Md3InternalWindow {
             instances.push(GpuPrimitiveInstance {
                 bounds: self.control_rect(control, tb).to_array(),
                 clip_bounds: eff_tb.to_array(),
-                corner_radii: [13.0; 4],
+                corner_radii: [md3_design::shape::ShapeTokens::concentric(
+                    window.radii.top_left,
+                    -1.0,
+                ); 4],
                 bg_color: color,
                 ..Default::default()
             });

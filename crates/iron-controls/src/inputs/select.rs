@@ -13,6 +13,30 @@ use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::locale::{Locale, UiStrings};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
+/// Height of the closed select (its header). Composes with everything
+/// else of the select and may gain other values without breaking users
+/// (`#[non_exhaustive]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum SelectDensity {
+    /// Material 3 field height (56 dp).
+    #[default]
+    Standard,
+    /// 40 dp, the height of the buttons and icon buttons beside it in a
+    /// toolbar. The open list keeps its rows.
+    Compact,
+}
+
+impl SelectDensity {
+    /// Base height of the header and its vertical padding, in dp.
+    fn header_base(self) -> (f32, f32) {
+        match self {
+            Self::Standard => (56.0, 18.0),
+            Self::Compact => (40.0, 8.0),
+        }
+    }
+}
+
 /// Select menu integrated with the Top Layer.
 ///
 /// ComboBox role with virtual ListBoxOption options when
@@ -39,6 +63,9 @@ pub struct Md3Select {
     pub on_change: Option<std::rc::Rc<dyn Fn(usize)>>,
     /// Accessible description of the combobox.
     accessible_description: Option<String>,
+    /// Accessible name read instead of the visible label (IMM-V6: a mixer
+    /// column shows "Insert 1" and is named "Insert 1 of the Music track").
+    accessible_label: Option<String>,
     highlighted_index: Option<usize>,
     is_focused: bool,
     /// Shared snapshot of the options for layout measurement: only
@@ -52,6 +79,10 @@ pub struct Md3Select {
     search: Option<iron_engine_core::core::graph::Signal<String>>,
     /// The label's source when it is a signal or a computed value.
     label_bind: Option<Bind<String>>,
+    /// Header height ([`with_density`](Self::with_density)).
+    density: SelectDensity,
+    /// Explicit changes over the theme's `Select` and `SelectList` slots.
+    style: crate::widget_kit::style::StyleOverride,
     retained: Retained,
 }
 
@@ -79,6 +110,9 @@ impl PartialEq for Md3Select {
             && self.is_open == other.is_open
             && self.highlighted_index == other.highlighted_index
             && self.is_focused == other.is_focused
+            && self.density == other.density
+            && self.accessible_label == other.accessible_label
+            && self.style == other.style
     }
 }
 
@@ -88,6 +122,7 @@ fn select_row_height(
     text: &str,
     width: f32,
     header: bool,
+    density: SelectDensity,
 ) -> f32 {
     let pad = if header { 56.0 } else { 32.0 };
     let role = if header {
@@ -104,13 +139,19 @@ fn select_row_height(
     )
     .len()
     .max(1);
-    let base = if header { 56.0 } else { 40.0 };
+    let (base, padding) = if header {
+        density.header_base()
+    } else {
+        (40.0, 10.0)
+    };
+    // `row_height` scales the line height it gets by the text scale: give
+    // it the role's standard line height, not the resolved one (already
+    // scaled), or the row grows twice (IMM-V9: 112 dp for a compact row
+    // of one line at 200 %, instead of 64).
+    let standard_line = role.token(metrics.typography()).line_height;
     metrics
-        .row_height(base, style.line_height, if header { 18.0 } else { 10.0 })
-        .max(
-            lines as f32 * style.line_height
-                + 2.0 * metrics.padding(if header { 18.0 } else { 10.0 }),
-        )
+        .row_height(base, standard_line, padding)
+        .max(lines as f32 * style.line_height + 2.0 * metrics.padding(padding))
 }
 
 impl Md3Select {
@@ -130,6 +171,7 @@ impl Md3Select {
             is_open: false,
             on_change: None,
             accessible_description: None,
+            accessible_label: None,
             highlighted_index: None,
             is_focused: false,
             measured_options: std::rc::Rc::from(Vec::new()),
@@ -138,16 +180,44 @@ impl Md3Select {
             carry: crate::widget_kit::popup_carry::OpenCarry::new("select"),
             search: None,
             label_bind: None,
+            density: SelectDensity::Standard,
+            style: crate::widget_kit::style::StyleOverride::NONE,
             retained: Retained::new(),
         }
+    }
+
+    /// Height of the closed select: [`SelectDensity::Compact`] is 40 dp,
+    /// to sit in a toolbar with buttons of that height.
+    /// ```
+    /// use iron_controls::inputs::{Md3Select, SelectDensity};
+    ///
+    /// let ratio = Md3Select::new("Ratio", ["16:9", "9:16"]).with_density(SelectDensity::Compact);
+    /// assert_eq!(ratio.density(), SelectDensity::Compact);
+    /// ```
+    pub fn with_density(mut self, density: SelectDensity) -> Self {
+        self.set_density(density);
+        self
+    }
+
+    /// Changes the density and marks the select for layout, but only if
+    /// it changed.
+    pub fn set_density(&mut self, density: SelectDensity) {
+        if self.density != density {
+            self.density = density;
+            self.retained
+                .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
+        }
+    }
+
+    /// Height of the closed select.
+    pub fn density(&self) -> SelectDensity {
+        self.density
     }
 
     with_id_builder!();
 
     /// Marks the matches of `query` in the label (the settings page
     /// search). The select paints every frame, so a new query needs no mark.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn with_search_highlight(
         mut self,
         query: iron_engine_core::core::graph::Signal<String>,
@@ -292,7 +362,7 @@ impl Md3Select {
         )
     }
     fn row_height(&self, text: &str, width: f32, header: bool) -> f32 {
-        select_row_height(&self.metrics, text, width, header)
+        select_row_height(&self.metrics, text, width, header, self.density)
     }
     fn header_height(&self, width: f32) -> f32 {
         self.row_height(&self.header_text(), width, true)
@@ -347,6 +417,43 @@ impl Md3Select {
         self
     }
 
+    style_override_builders!();
+
+    /// The slot that paints the body now: the open list is a floating
+    /// surface like a menu, so the ring and the text follow it too.
+    fn style_slot(&self) -> md3_design::app_style::StyleSlot {
+        if self.is_open {
+            md3_design::app_style::StyleSlot::SelectList
+        } else {
+            md3_design::app_style::StyleSlot::Select
+        }
+    }
+
+    /// Accessible name read instead of the visible label, for the screen
+    /// reader, the MCP and the inspector (for example when the visible label
+    /// is a short column name). The visible label does not change; an empty
+    /// name reads the visible label.
+    pub fn with_accessible_label(mut self, label: impl Into<String>) -> Self {
+        self.set_accessible_label(Some(label.into()));
+        self
+    }
+
+    /// Replaces the accessible name (`None` reads the visible label again).
+    pub fn set_accessible_label(&mut self, label: Option<String>) {
+        let label = label.filter(|l| !l.is_empty());
+        if self.accessible_label != label {
+            self.accessible_label = label;
+            // Not drawn: only the accessibility tree reads it.
+            self.retained.mark(Dirty::PAINT);
+        }
+    }
+
+    /// The accessible name: the accessible label when set, else the
+    /// visible label.
+    pub fn accessible_label(&self) -> &str {
+        self.accessible_label.as_deref().unwrap_or(&self.label)
+    }
+
     /// Enables or disables the field.
     pub fn set_disabled(&mut self, disabled: bool) {
         self.disabled = disabled;
@@ -393,7 +500,12 @@ impl Md3Select {
             .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
         self.is_open = true;
         self.highlighted_index = self.selected_index.filter(|i| *i < self.options.len());
-        self.carry.note(self.id, true, || self.label.clone());
+        self.carry.note(self.id, true, || {
+            self.accessible_label
+                .as_deref()
+                .unwrap_or(&self.label)
+                .to_owned()
+        });
     }
     fn close(&mut self) {
         if self.is_open || self.highlighted_index.is_some() {
@@ -450,11 +562,12 @@ impl Widget for Md3Select {
         false
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-        iron_engine_core::core::widget::FocusRing::Shape {
-            rect,
-            radii: [4.0; 4],
-        }
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        crate::widget_kit::style::focus_ring(theme, rect, self.style_slot(), &self.style)
     }
 
     fn has_open_popup(&self) -> bool {
@@ -468,10 +581,12 @@ impl Widget for Md3Select {
     }
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         // A rebuild of an open select with the same id opens again.
-        if self
-            .carry
-            .layout(self.id, self.is_open, || self.label.clone())
-            && !self.disabled
+        if self.carry.layout(self.id, self.is_open, || {
+            self.accessible_label
+                .as_deref()
+                .unwrap_or(&self.label)
+                .to_owned()
+        }) && !self.disabled
             && !self.options.is_empty()
         {
             self.open();
@@ -503,9 +618,14 @@ impl Widget for Md3Select {
         let metrics = self.metrics;
         let header = self.header_text();
         let open = self.is_open;
+        let density = self.density;
         // Key = everything the closure captures (metrics stay with the engine).
-        let key =
-            iron_engine_core::layout::layout_key(&(&header, open, &self.measured_options[..]));
+        let key = iron_engine_core::layout::layout_key(&(
+            &header,
+            open,
+            &self.measured_options[..],
+            density,
+        ));
         // Header text (label, selection, placeholder), open state and options are
         // the whole input beside `style` and `ctx`, and they are all in `key`.
         if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
@@ -517,11 +637,11 @@ impl Widget for Md3Select {
             .create_keyed_height_node(&style, ctx, key, || {
                 let options = options.clone();
                 move |width| {
-                    select_row_height(&metrics, &header, width, true)
+                    select_row_height(&metrics, &header, width, true, density)
                         + if open {
                             options
                                 .iter()
-                                .map(|s| select_row_height(&metrics, s, width, false))
+                                .map(|s| select_row_height(&metrics, s, width, false, density))
                                 .sum::<f32>()
                         } else {
                             0.0
@@ -540,32 +660,15 @@ impl Widget for Md3Select {
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         let s = theme.scheme();
-        let mut body = GpuPrimitiveInstance {
-            bounds: rect.to_array(),
-            clip_bounds: clip.intersect(rect).to_array(),
-            corner_radii: [4.0; 4],
-            bg_color: s.surface_container_highest.to_linear_f32_rgba(),
-            border_color: if self.is_focused {
-                theme.focus_indicator().color(s.primary)
-            } else {
-                s.outline
-            }
-            .to_linear_f32_rgba(),
-            notch_data: [
-                0.0,
-                0.0,
-                if self.is_focused {
-                    theme.focus_indicator().width
-                } else {
-                    1.0
-                },
-                0.0,
-            ],
-            ..Default::default()
-        };
         // Open, the body is the list: a floating surface like a menu.
-        if self.is_open {
-            crate::widget_kit::popup_surface::apply(theme, &mut body);
+        let r =
+            crate::widget_kit::style::resolve(theme, self.style_slot(), &self.style, rect.height);
+        let mut body =
+            crate::widget_kit::style::paint_surface(theme, &r, rect, clip.intersect(rect), 1.0);
+        if self.is_focused {
+            let indicator = theme.focus_indicator();
+            body.border_color = indicator.color(s.primary).to_linear_f32_rgba();
+            body.notch_data[2] = indicator.width;
         }
         out.push(body);
         if self.is_open {
@@ -628,7 +731,11 @@ impl Widget for Md3Select {
         theme: &ThemeManager,
         out: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
-        let foreground = theme.scheme().on_surface;
+        // The text reads over the fill that is painted (the theme or the
+        // instance may have changed it).
+        let foreground =
+            crate::widget_kit::style::resolve(theme, self.style_slot(), &self.style, rect.height)
+                .on_fill;
         let color = if self.disabled {
             foreground.with_alpha(97)
         } else {
@@ -752,7 +859,7 @@ impl Widget for Md3Select {
             iron_engine_core::core::accessibility::AccessibilityRole::ComboBox,
             header,
         )
-        .with_label(&self.label)
+        .with_label(self.accessible_label())
         .with_value(self.selected_text().unwrap_or(self.strings.no_selection))
         .with_expanded(self.is_open)
         .with_description(self.accessible_description.clone())
@@ -846,7 +953,12 @@ impl Md3Select {
                 }
                 .filter(|i| *i <= last);
                 self.is_open = true;
-                self.carry.note(self.id, true, || self.label.clone());
+                self.carry.note(self.id, true, || {
+                    self.accessible_label
+                        .as_deref()
+                        .unwrap_or(&self.label)
+                        .to_owned()
+                });
                 self.highlighted_index = Some(match from {
                     Some(i) if down => (i + 1).min(last),
                     Some(i) => i.saturating_sub(1),

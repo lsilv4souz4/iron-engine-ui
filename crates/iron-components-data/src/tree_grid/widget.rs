@@ -89,7 +89,11 @@ impl std::fmt::Debug for Md3TreeGrid {
 }
 
 impl Widget for Md3TreeGrid {
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        _rect: LayoutRect,
+        _theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         iron_engine_core::core::widget::FocusRing::Own
     }
 
@@ -419,6 +423,7 @@ impl Widget for Md3TreeGrid {
         }
     }
 
+    /// The dragged row follows the pointer above the page.
     fn render_overlay(
         &self,
         _rect: LayoutRect,
@@ -426,8 +431,24 @@ impl Widget for Md3TreeGrid {
         theme: &ThemeManager,
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        self.paint_h_thumb(clip, theme, out);
         self.paint_drag(clip, theme, out);
+    }
+
+    /// The grid orders its horizontal bar and focus ring above its cells.
+    fn is_stacking_context(&self) -> bool {
+        true
+    }
+
+    /// Horizontal bar and focus ring cover the cells but stay in the base
+    /// layer: a sibling painted later (a panel over the grid) covers them.
+    fn render_raised(
+        &self,
+        _rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        self.paint_h_thumb(clip, theme, out);
         let (focused, focus) = {
             let s = self.shared.borrow();
             (s.focused, s.focus)
@@ -460,7 +481,7 @@ impl Widget for Md3TreeGrid {
             iron_controls::widget_kit::expressive_support::focus_ring_instance(
                 ring.inset(1.0, 1.0),
                 clip.intersect(bounds),
-                4.0,
+                md3_design::tokens::CornerRole::ExtraSmall,
                 theme,
             ),
         );

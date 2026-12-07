@@ -42,11 +42,14 @@ fn button_set_label_marks_dirty_only_on_change() -> Result<(), String> {
 fn button_set_corner_radii_marks_dirty_only_on_change() -> Result<(), String> {
     let mut button = Md3Button::new("Save", ButtonVariant::Filled);
     settled(&mut button)?;
-    let current = button.corner_radii();
-    button.set_corner_radii(current);
+    let current = CornerRadius4::all(20.0);
+    button.set_style(iron_engine_ui::design::app_style::StyleOverride::NONE.radii(current));
+    settled(&mut button)?;
+    button.set_style(iron_engine_ui::design::app_style::StyleOverride::NONE.radii(current));
     assert!(is_clean(&button, Dirty::ALL)?, "same radii must not mark");
-    button.set_corner_radii(CornerRadius4::all(4.0));
-    assert_eq!(button.corner_radii(), CornerRadius4::all(4.0));
+    button.set_style(
+        iron_engine_ui::design::app_style::StyleOverride::NONE.radii(CornerRadius4::all(4.0)),
+    );
     let flags = button.dirty_flags().ok_or("widget without marks")?;
     assert!(flags.is_dirty(Dirty::LAYOUT), "new radii must mark layout");
     assert!(flags.is_dirty(Dirty::PAINT), "new radii must mark paint");

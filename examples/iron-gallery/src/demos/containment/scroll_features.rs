@@ -50,9 +50,9 @@ fn framed(view: Md3ScrollView) -> Md3Card {
     let mut style = FlexDivStyle::col();
     style.max_width = CssValue::Percent(100.0);
     Md3Card::new(CardVariant::Outlined)
-        .with_corner_radius(12.0)
+        .with_style(iron_engine_ui::design::app_style::StyleOverride::NONE.radii(iron_engine_ui::design::tokens::CornerRadius4::all(12.0)))
         .with_hover_lift(false)
-        .with_style(style)
+        .with_layout_style(style)
         .with_child(view)
 }
 
@@ -103,9 +103,9 @@ fn snap_section() -> FlexContainer {
     content.style = content.style.with_padding_all(12.0);
     for n in 1..=8 {
         let card = Md3Card::new(CardVariant::Filled)
-            .with_color_role(|s| s.secondary_container)
+            .with_color_role(iron_engine_ui::design::ColorRole::SecondaryContainer)
             .with_hover_lift(false)
-            .with_style(
+            .with_layout_style(
                 FlexDivStyle::col()
                     .with_height(CssValue::Dp(VIEW_HEIGHT - 24.0))
                     .with_padding_all(16.0)
@@ -187,10 +187,10 @@ fn sticky_section() -> FlexContainer {
     let mut content = column(0.0);
     for (group, items) in [(tr("Fruits"), 6), (tr("Vegetables"), 6), (tr("Grains"), 6)] {
         let header = Md3Card::new(CardVariant::Filled)
-            .with_color_role(|s| s.primary_container)
-            .with_corner_radius(0.0)
+            .with_color_role(iron_engine_ui::design::ColorRole::PrimaryContainer)
+            .with_style(iron_engine_ui::design::app_style::StyleOverride::NONE.radii(iron_engine_ui::design::tokens::CornerRadius4::all(0.0)))
             .with_hover_lift(false)
-            .with_style(FlexDivStyle::col().with_padding(8.0, 12.0, 8.0, 12.0))
+            .with_layout_style(FlexDivStyle::col().with_padding(8.0, 12.0, 8.0, 12.0))
             .with_child(Label::new(group).with_role(TypeRole::TitleSmall));
         let mut part = column(0.0);
         part.add_child(ScrollItem::new(header).with_sticky(StickyEdge::Top));

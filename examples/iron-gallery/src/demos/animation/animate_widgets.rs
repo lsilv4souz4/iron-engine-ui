@@ -30,7 +30,7 @@ pub fn build_animate_demo() -> Box<dyn Widget> {
             .with_child(Md3Text::new(tr("A real card")))
             .with_child(Md3Button::new(tr("Still clickable"), ButtonVariant::Filled)),
     )
-    .with_style(FlexDivStyle::col().with_flex_shrink(0.0));
+    .with_layout_style(FlexDivStyle::col().with_flex_shrink(0.0));
     let color = MotionValue::new(Argb::from_rgb(103, 80, 164));
     let painted = Md3Button::new(tr("Only the background changes"), ButtonVariant::Filled)
         .with_container_color(&color);

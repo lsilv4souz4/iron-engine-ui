@@ -5,12 +5,7 @@
 use iron_engine_ui::design::tokens::CornerRadius4;
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::{
-    core::{
-        interaction::{InteractionManager, WidgetHitBox},
-        widget::{FocusRing, RenderOutput},
-    },
-    js::events::{DomEvent, DomEventKind},
-    layout::LayoutEngine,
+    core::{interaction::InteractionManager, widget::FocusRing},
     prelude::*,
     widgets::{
         ButtonGroupItem, ButtonGroupSelection, ButtonGroupVariant, CheckState, ListItem,
@@ -20,62 +15,11 @@ use iron_engine_ui::{
         SegmentedButtonSegment, TabItem, TabsVariant, ToggleButtonVariant,
     },
 };
-use std::collections::HashMap;
 
 const TAB: u32 = 9;
 const RIGHT: u32 = 39;
 
-#[derive(Default)]
-struct Frame {
-    engine: LayoutEngine,
-    p: Vec<GpuPrimitiveInstance>,
-    text: Vec<TextDrawCommand>,
-    op: Vec<GpuPrimitiveInstance>,
-    ot: Vec<TextDrawCommand>,
-    hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
-}
-
-impl Frame {
-    fn draw(&mut self, root: &mut Box<dyn Widget>) {
-        self.p.clear();
-        self.text.clear();
-        self.op.clear();
-        self.ot.clear();
-        self.hits.clear();
-        self.boxes.clear();
-        render_widget_tree(
-            root,
-            &mut self.engine,
-            &CssContext::new(800.0, 600.0),
-            &ThemeManager::default(),
-            800.0,
-            600.0,
-            &mut RenderOutput::new(
-                &mut self.p,
-                &mut self.text,
-                &mut self.op,
-                &mut self.ot,
-                &mut self.hits,
-                &mut self.boxes,
-            ),
-        );
-    }
-
-    fn key(&self, root: &mut Box<dyn Widget>, m: &mut InteractionManager, key_code: u32) {
-        m.dispatch_keyboard_event(
-            &DomEvent::new(DomEventKind::KeyDown {
-                key_code,
-                ctrl: false,
-                shift: false,
-                alt: false,
-            }),
-            root,
-            &self.hits,
-            &self.boxes,
-        );
-    }
-}
+use super::focus_ring_frame::Frame;
 
 /// Mounts `widget`, focuses it with Tab, presses `keys`, repaints and checks
 /// that every ring primitive matches one primitive the widget painted itself
@@ -143,12 +87,14 @@ fn button_ring_matches_the_pill_container() {
 #[test]
 fn button_ring_follows_a_morphed_shape() {
     let mut b = Md3Button::new("Morph", ButtonVariant::Outlined);
-    b.set_corner_radii(CornerRadius4 {
-        top_left: 6.0,
-        top_right: 18.0,
-        bottom_right: 6.0,
-        bottom_left: 18.0,
-    });
+    b.set_style(
+        iron_engine_ui::design::app_style::StyleOverride::NONE.radii(CornerRadius4 {
+            top_left: 6.0,
+            top_right: 18.0,
+            bottom_right: 6.0,
+            bottom_left: 18.0,
+        }),
+    );
     assert_ring_follows_shape("Md3Button morph", Box::new(b), &[]);
 }
 
@@ -227,7 +173,10 @@ fn text_field_ring_follows_the_field_container() {
     // Outlined paints its own focused outline with the label notch (see
     // `outlined_text_field_focus_keeps_the_label_notch`).
     assert!(matches!(
-        Md3TextField::outlined("Name").focus_ring(LayoutRect::new(0.0, 0.0, 200.0, 56.0)),
+        Md3TextField::outlined("Name").focus_ring(
+            LayoutRect::new(0.0, 0.0, 200.0, 56.0),
+            &ThemeManager::default(),
+        ),
         FocusRing::Own
     ));
     // Filled: only the top corners are rounded, the bottom ones are square.
@@ -249,7 +198,7 @@ fn tabs_ring_follows_the_focused_tab() {
     // Focus starts on the selected tab, whose square state layer is painted.
     let first = tabs.tab_rects(rect)[0];
     assert_eq!(
-        tabs.focus_ring(rect),
+        tabs.focus_ring(rect, &ThemeManager::default()),
         FocusRing::Shape {
             rect: first,
             radii: [0.0; 4],
@@ -274,7 +223,7 @@ fn navigation_bar_ring_follows_the_focused_indicator() {
     );
     let indicator = bar.indicator_rect(rect, 0).unwrap_or_default();
     assert_eq!(
-        bar.focus_ring(rect),
+        bar.focus_ring(rect, &ThemeManager::default()),
         FocusRing::Shape {
             rect: indicator,
             radii: [indicator.height * 0.5; 4],
@@ -302,7 +251,7 @@ fn list_ring_follows_the_focused_item() {
     let item = list.item_rects(rect).first().copied().unwrap_or_default();
     // The unselected focused item paints a square state layer.
     assert_eq!(
-        list.focus_ring(rect),
+        list.focus_ring(rect, &ThemeManager::default()),
         FocusRing::Shape {
             rect: item,
             radii: [0.0; 4],
@@ -315,7 +264,7 @@ fn list_ring_follows_the_focused_item() {
 fn date_range_picker_ring_follows_the_focused_day() {
     let rect = LayoutRect::new(0.0, 0.0, 360.0, 420.0);
     let picker = Md3DateRangePicker::new(2026, 10);
-    let ring_shape = picker.focus_ring(rect);
+    let ring_shape = picker.focus_ring(rect, &ThemeManager::default());
     assert_ne!(
         ring_shape,
         FocusRing::Own,
@@ -358,13 +307,13 @@ fn outlined_text_field_focus_keeps_the_label_notch() {
     );
     let notched: Vec<&GpuPrimitiveInstance> =
         f.p.iter()
-            .filter(|p| p.notch_data[2] > 0.0 && p.notch_data[1] > p.notch_data[0])
+            .filter(|p| p.border_width() > 0.0 && p.notch_data[1] > p.notch_data[0])
             .collect();
     assert_eq!(notched.len(), 1, "the field paints one notched outline");
     let outline = notched[0];
     for stroke in f.p.iter().chain(&ring) {
         let on_outline = stroke.bounds == outline.bounds;
-        let draws_border = stroke.notch_data[2] > 0.0 && stroke.border_color[3] > 0.0;
+        let draws_border = stroke.border_width() > 0.0 && stroke.border_color[3] > 0.0;
         if on_outline && draws_border {
             assert!(
                 stroke.notch_data[0] <= outline.notch_data[0]
@@ -394,7 +343,7 @@ fn the_central_focus_ring_follows_the_focus_tokens() {
         f.draw(&mut root);
         let mut ring = Vec::new();
         m.paint_focus_indicator(root.as_ref(), &f.hits, &f.boxes, theme, &mut ring);
-        ring.first().map_or(0.0, |r| r.notch_data[2])
+        ring.first().map_or(0.0, |r| r.border_width())
     };
     let standard = ThemeManager::default();
     assert_eq!(ring_width(&standard), standard.focus_indicator().width);

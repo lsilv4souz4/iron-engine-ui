@@ -40,14 +40,12 @@ fn observer_page(count: Signal<u32>) -> (FlexContainer, WidgetId) {
 }
 
 fn surface_page() -> (FlexContainer, WidgetId) {
-    let surface = Md3Surface::default()
-        .with_bg_role(|s| s.secondary_container)
-        .with_border_role(|s| s.secondary);
-    let surface = Md3Surface {
-        border_width: 2.0,
-        elevation: md3_design::tokens::Elevation::Level2,
-        ..surface
-    };
+    let surface = Md3Surface::default().with_style(
+        md3_design::app_style::StyleOverride::NONE
+            .fill(md3_design::app_style::FillRole::SecondaryContainer)
+            .border(md3_design::app_style::BorderRole::Secondary, 2.0)
+            .elevation(md3_design::tokens::Elevation::Level2),
+    );
     let id = surface.id;
     let mut col = column();
     col.add_child(surface);
@@ -167,8 +165,8 @@ fn the_surface_shows_a_theme_switch_and_a_changed_field_on_the_next_frame() {
     twin.assert_same("dark theme");
     twin.assert_rests("surface after the theme switch");
     twin.change_first::<Md3Surface>(|s| {
-        s.elevation = md3_design::tokens::Elevation::Level4;
-        s.border_width = 4.0;
+        s.style.elevation = Some(md3_design::tokens::Elevation::Level4);
+        s.style.border = Some((md3_design::app_style::BorderRole::Outline, 4.0));
     });
     twin.assert_same("paint fields changed");
     twin.change_first::<Md3Surface>(|s| {
@@ -206,8 +204,7 @@ fn the_divider_shows_a_theme_switch_and_a_changed_field_on_the_next_frame() {
         "the new thickness is laid out: {rect:?}"
     );
     twin.change_first::<Md3Divider>(|d| {
-        d.use_theme_colors = false;
-        d.color = md3_design::color::Argb::from_rgb(0xC0, 0x10, 0x10);
+        d.color = Some(md3_design::color::Argb::from_rgb(0xC0, 0x10, 0x10));
     });
     twin.assert_same("color changed");
     twin.assert_rests("divider after the changes");

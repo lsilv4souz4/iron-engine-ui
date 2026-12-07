@@ -86,7 +86,7 @@ impl FileDropTarget {
     }
     with_id_builder!();
     /// Layout style of the region (default: fills the parent).
-    pub fn with_style(mut self, style: FlexDivStyle) -> Self {
+    pub fn with_layout_style(mut self, style: FlexDivStyle) -> Self {
         self.style = style;
         self
     }
@@ -279,7 +279,11 @@ impl Widget for FileDropTarget {
         out.push(GpuPrimitiveInstance {
             bounds: rect.inset(8.0, 8.0).to_array(),
             clip_bounds: clip.to_array(),
-            corner_radii: [16.0; 4],
+            corner_radii: iron_controls::widget_kit::style::corners(
+                theme,
+                md3_design::tokens::CornerRole::Large,
+                0.0,
+            ),
             bg_color: [r, g, b, 0.85 * alpha],
             border_color: [br, bg, bb, alpha],
             notch_data: [0.0, 0.0, 2.0, 0.0],

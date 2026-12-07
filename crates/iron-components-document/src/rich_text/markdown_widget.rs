@@ -714,7 +714,7 @@ impl Md3Markdown {
             BlockKind::FencedCode(lang) if !lang.is_empty() => header.add_child(
                 Md3Text::new(lang.as_str())
                     .with_role(super::paint::CODE_LABEL_ROLE)
-                    .with_color_role(|s| s.on_surface_variant),
+                    .with_color_role(md3_design::ColorRole::OnSurfaceVariant),
             ),
             _ => header.add_child(FlexContainer::row()),
         }

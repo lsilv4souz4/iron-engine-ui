@@ -190,7 +190,7 @@ impl Md3DataGrid {
         out.push(GpuPrimitiveInstance {
             bounds: b.to_array(),
             clip_bounds: clip.intersect(b).to_array(),
-            corner_radii: [2.0; 4],
+            corner_radii: [2.0; 4], // geometry: data-grid cell mark
             bg_color: if on {
                 s.primary.to_linear_f32_rgba()
             } else {

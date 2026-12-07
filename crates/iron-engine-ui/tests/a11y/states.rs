@@ -298,7 +298,7 @@ fn buttons_disable_per_variant_ripple_on_press_and_expose_selection() -> Result<
     let mut button = Md3Button::new("Ok", ButtonVariant::Filled);
     button.handle_event(&DomEvent::pointer_down(30.0, 25.0, 0), r);
     assert!(button.tick(1.0 / 60.0), "ripple expands");
-    let instance = button.to_gpu_instance(r.to_array(), r.to_array(), s.scheme());
+    let instance = button.to_gpu_instance(r.to_array(), r.to_array(), &s);
     assert!(instance.ripple_data[2] > 0.0 && instance.ripple_data[3] > 0.0);
     assert_eq!(instance.ripple_data[0], 30.0, "absolute pixel origin");
     button.handle_event(&DomEvent::pointer_up(30.0, 25.0, 0), r);
@@ -358,7 +358,7 @@ fn primitives_resolve_theme_roles_unless_color_is_explicit() {
         explicit.to_linear_f32_rgba()
     );
     let surface = Md3Surface {
-        bg_color: explicit,
+        bg_color: Some(explicit),
         ..Default::default()
     };
     assert_eq!(paint(&surface), explicit.to_linear_f32_rgba());

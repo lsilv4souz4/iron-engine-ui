@@ -437,23 +437,23 @@ impl MarkdownAlert {
     /// Theme role of the border, icon and title: `primary` (note),
     /// `tertiary` (tip), `secondary` (important) and `error` (warning and
     /// caution; caution also has the `error_container` background).
-    pub fn color_role(self) -> fn(&md3_design::color::DynamicScheme) -> md3_design::color::Argb {
+    pub fn color_role(self) -> md3_design::ColorRole {
+        use md3_design::ColorRole;
         match self {
-            Self::Note => |s| s.primary,
-            Self::Tip => |s| s.tertiary,
-            Self::Important => |s| s.secondary,
-            Self::Warning | Self::Caution => |s| s.error,
+            Self::Note => ColorRole::Primary,
+            Self::Tip => ColorRole::Tertiary,
+            Self::Important => ColorRole::Secondary,
+            Self::Warning | Self::Caution => ColorRole::Error,
         }
     }
 
     /// Theme role of the box background: `error_container` for caution,
     /// `surface_container_low` for the others.
-    pub fn background_role(
-        self,
-    ) -> fn(&md3_design::color::DynamicScheme) -> md3_design::color::Argb {
+    pub fn background_role(self) -> md3_design::ColorRole {
+        use md3_design::ColorRole;
         match self {
-            Self::Caution => |s| s.error_container,
-            _ => |s| s.surface_container_low,
+            Self::Caution => ColorRole::ErrorContainer,
+            _ => ColorRole::SurfaceContainerLow,
         }
     }
 }

@@ -1560,10 +1560,21 @@ impl Md3TextArea {
                 .to_array(),
             ));
         } else {
-            let color = self.look.resolve_border_color(s);
+            // The label color, never the border's: a theme can hide the border.
+            let style = self.label_style();
+            let line = iron_controls::widget_kit::field_notch::floating_label_line(
+                self.look.label(),
+                &style,
+                rect.width,
+            );
+            let x = if self.rtl {
+                rect.x + rect.width - 16.0 - TextLayout::shape_styled(&line, &style).width
+            } else {
+                rect.x + 16.0
+            };
             text_commands.push(TextDrawCommand::styled(
-                self.look.label().to_owned(),
-                rect.x + 16.0,
+                line,
+                x,
                 rect.y + self.metrics.text_height(12.0),
                 &self.label_style(),
                 color.to_linear_f32_rgba(),
@@ -1613,11 +1624,12 @@ impl Widget for Md3TextArea {
         }
         self.look.cursor.resolve(self.look.is_disabled())
     }
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-        iron_engine_core::core::widget::FocusRing::Shape {
-            rect: self.body_rect(rect),
-            radii: self.look.shape_radii(),
-        }
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        self.look.focus_ring_in(self.body_rect(rect), theme)
     }
 
     fn id(&self) -> WidgetId {
@@ -1742,11 +1754,16 @@ impl Widget for Md3TextArea {
         self.sync_scroll(rect);
         let s = theme.scheme();
         let body = self.body_rect(rect);
-        let notch = (!self.is_filled() && !self.look.label().is_empty()).then(|| {
-            let start = rect.x + 12.0;
-            let width = TextLayout::shape(self.look.label(), self.label_style().size).width;
-            (start, (start + width + 8.0).min(rect.x + rect.width - 8.0))
-        });
+        let notch = if self.is_filled() {
+            None
+        } else {
+            iron_controls::widget_kit::field_notch::outline_notch(
+                rect,
+                self.look.label(),
+                &self.label_style(),
+                self.rtl,
+            )
+        };
         self.look.paint_shape(body, notch, clip, theme, instances);
 
         let viewport = self.viewport_rect(rect);
@@ -1804,7 +1821,7 @@ impl Widget for Md3TextArea {
                     instances.push(GpuPrimitiveInstance {
                         bounds: [caret_x, caret_y, 2.0, caret_h],
                         clip_bounds: view_clip.to_array(),
-                        corner_radii: [1.0; 4],
+                        corner_radii: [1.0; 4], // geometry: caret
                         bg_color: s.primary.to_linear_f32_rgba(),
                         ..Default::default()
                     });
@@ -1828,7 +1845,7 @@ impl Widget for Md3TextArea {
             instances.push(GpuPrimitiveInstance {
                 bounds: thumb.to_array(),
                 clip_bounds: clip.intersect(body).to_array(),
-                corner_radii: [2.0; 4],
+                corner_radii: [2.0; 4], // geometry: text selection
                 bg_color: s.on_surface_variant.with_alpha(110).to_linear_f32_rgba(),
                 ..Default::default()
             });

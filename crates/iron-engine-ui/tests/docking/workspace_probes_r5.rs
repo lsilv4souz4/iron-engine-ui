@@ -30,7 +30,7 @@ fn redock_returns_to_owning_workspace() -> Result<(), Box<dyn std::error::Error>
             .is_ok()
     );
     assert!(
-        !root.children[1].children().is_empty(),
+        !root.children()[1].children().is_empty(),
         "panel must return to its owner, not the first unrelated workspace"
     );
     Ok(())

@@ -43,18 +43,18 @@ pub(super) struct WindowTree<'a> {
 pub(super) fn traverse_window(tree: WindowTree<'_>, buffers: WindowBuffers<'_>) -> NodeId {
     // An ordered frame with no change is reused from the scenes.
     restore_traversal_scene(buffers.scene, buffers.overlays, buffers.split);
-    let mut output = iron_engine_core::core::widget::RenderOutput {
-        ordered_effects_only: !buffers.ordered_all_scenes,
-        scene: Some(buffers.scene),
-        overlay_scene: Some(buffers.overlays),
-        instances: buffers.instances,
-        text_commands: buffers.text,
-        overlay_instances: buffers.overlay_instances,
-        overlay_text: buffers.overlay_text,
-        hit_boxes: buffers.hit_boxes,
-        box_map: buffers.box_map,
-        paint_cache: Some(buffers.paint_cache),
-    };
+    let mut output = iron_engine_core::core::widget::RenderOutput::new(
+        buffers.instances,
+        buffers.text,
+        buffers.overlay_instances,
+        buffers.overlay_text,
+        buffers.hit_boxes,
+        buffers.box_map,
+    );
+    output.ordered_effects_only = !buffers.ordered_all_scenes;
+    output.scene = Some(buffers.scene);
+    output.overlay_scene = Some(buffers.overlays);
+    output.paint_cache = Some(buffers.paint_cache);
     render_widget_tree(
         tree.root,
         tree.engine,

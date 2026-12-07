@@ -1252,13 +1252,19 @@ impl Widget for Md3Tabs {
         !self.disabled && !self.tabs.is_empty()
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // The focused tab's square state layer is the painted focus shape.
         match self.tab_rects(rect).get(self.focus_index) {
-            Some(&r) => iron_engine_core::core::widget::FocusRing::Shape {
-                rect: r,
-                radii: [0.0; 4],
-            },
+            Some(&r) => iron_engine_core::core::widget::FocusRing::role(
+                theme,
+                r,
+                md3_design::tokens::CornerRole::None,
+                md3_design::shape::CornerSides::All,
+            ),
             None => iron_engine_core::core::widget::FocusRing::Own,
         }
     }

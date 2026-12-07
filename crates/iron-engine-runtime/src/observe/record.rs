@@ -44,13 +44,13 @@ impl Observer {
                             Severity::Warn,
                             Area::Cpu,
                             now_ms,
-                            format!("process uses {machine:.0}% of all cores"),
+                            || format!("process uses {machine:.0}% of all cores"),
                         );
                     }
                     o.trace(
                         s,
                         TraceEvent::Counter {
-                            name: "cpu_percent".to_string(),
+                            name: CounterName::Fixed("cpu_percent"),
                             at_ms: now_ms,
                             value: machine,
                         },
@@ -86,7 +86,7 @@ impl Observer {
                     o.trace(
                         s,
                         TraceEvent::Counter {
-                            name: "gpu_percent".to_string(),
+                            name: CounterName::Fixed("gpu_percent"),
                             at_ms: now_ms,
                             value: busy,
                         },
@@ -114,9 +114,11 @@ impl Observer {
                             Severity::Warn,
                             Area::Memory,
                             now_ms,
-                            format!(
-                                "GPU memory grew from {first} to {mem} bytes over {need} samples"
-                            ),
+                            || {
+                                format!(
+                                    "GPU memory grew from {first} to {mem} bytes over {need} samples"
+                                )
+                            },
                         );
                     }
                 }
@@ -128,7 +130,7 @@ impl Observer {
                             Severity::Error,
                             Area::Gpu,
                             now_ms,
-                            format!("GPU memory {mem} exceeds 90% of budget {budget}"),
+                            || format!("GPU memory {mem} exceeds 90% of budget {budget}"),
                         );
                     }
                 }
@@ -154,17 +156,12 @@ impl Observer {
             let budget = o.0.cfg.frame_budget_ms;
             if dur > o.0.cfg.thresholds.jank_factor * budget {
                 s.jank += 1;
-                s.raise(
-                    out,
-                    "jank",
-                    Severity::Warn,
-                    Area::Frame,
-                    f.end_ms,
+                s.raise(out, "jank", Severity::Warn, Area::Frame, f.end_ms, || {
                     format!(
                         "frame took {dur:.1} ms (budget {budget:.1} ms, cause {})",
                         f.cause
-                    ),
-                );
+                    )
+                });
             }
             // Pacing is the rhythm of a continuous run (an animation, a
             // video): a frame that starts within a few budgets of the last
@@ -179,18 +176,15 @@ impl Observer {
                 push_cap(&mut s.pace_ms, o.hist(), dur);
             }
             if continuous && s.pace_ms.len() >= 30 {
-                let p = percentiles(s.pace_ms.iter());
-                if let (Some(p50), Some(p99)) = (p.p50, p.p99) {
-                    if p50 > 0.0 && p99 / p50 > 3.0 {
-                        s.raise(
-                            out,
-                            "frame_pacing",
-                            Severity::Warn,
-                            Area::Frame,
-                            f.end_ms,
-                            format!("uneven pacing: p99 {p99:.1} ms vs p50 {p50:.1} ms"),
-                        );
-                    }
+                if let Some((p50, p99)) = s.uneven_pace() {
+                    s.raise(
+                        out,
+                        "frame_pacing",
+                        Severity::Warn,
+                        Area::Frame,
+                        f.end_ms,
+                        || format!("uneven pacing: p99 {p99:.1} ms vs p50 {p50:.1} ms"),
+                    );
                 }
             }
             o.trace(
@@ -229,7 +223,7 @@ impl Observer {
                             Severity::Warn,
                             Area::Input,
                             end,
-                            format!("{} took {lat:.1} ms to reach the screen", a.kind),
+                            || format!("{} took {lat:.1} ms to reach the screen", a.kind),
                         );
                     }
                 }
@@ -257,7 +251,7 @@ impl Observer {
             let Some(i) = s.queue_index(q.name) else {
                 return;
             };
-            let mut pending: Vec<(&'static str, Severity, Area, String)> = Vec::new();
+            let (stall, saturated, drops, panicked);
             {
                 let Some(st) = s.queues.get_mut(i) else {
                     return;
@@ -269,49 +263,12 @@ impl Observer {
                 st.last_completed = Some(q.completed_total);
                 st.last_now = q.now_ms;
                 st.stalled = q.depth > 0 && q.now_ms - st.last_progress > stall_ms;
-                if st.stalled {
-                    pending.push((
-                        "queue_stall",
-                        Severity::Error,
-                        Area::Queue,
-                        format!(
-                            "queue {} has {} pending and no completion for {:.0} ms",
-                            q.name,
-                            q.depth,
-                            q.now_ms - st.last_progress
-                        ),
-                    ));
-                }
-                if let Some(cap) = q.capacity {
-                    if cap > 0 && q.depth * 10 >= cap * 9 {
-                        pending.push((
-                            "queue_saturated",
-                            Severity::Warn,
-                            Area::Queue,
-                            format!("queue {} is at {}/{}", q.name, q.depth, cap),
-                        ));
-                    }
-                }
-                if q.dropped_total > st.dropped {
-                    pending.push((
-                        "queue_drops",
-                        Severity::Warn,
-                        Area::Queue,
-                        format!(
-                            "queue {} dropped {} items",
-                            q.name,
-                            q.dropped_total - st.dropped
-                        ),
-                    ));
-                }
-                if q.panicked_total > st.panicked {
-                    pending.push((
-                        "worker_panic",
-                        Severity::Error,
-                        Area::Failure,
-                        format!("a job on queue {} panicked", q.name),
-                    ));
-                }
+                stall = st.stalled.then_some(q.now_ms - st.last_progress);
+                saturated = q
+                    .capacity
+                    .is_some_and(|cap| cap > 0 && q.depth * 10 >= cap * 9);
+                drops = (q.dropped_total > st.dropped).then(|| q.dropped_total - st.dropped);
+                panicked = q.panicked_total > st.panicked;
                 st.depth = q.depth;
                 st.max_depth = st.max_depth.max(q.depth);
                 st.capacity = q.capacity;
@@ -322,13 +279,62 @@ impl Observer {
                 st.max_workers = q.max_workers;
                 st.wait_p95 = q.wait_p95_ms;
             }
-            for (code, sev, area, msg) in pending {
-                s.raise(out, code, sev, area, q.now_ms, msg);
+            if let Some(idle_ms) = stall {
+                s.raise(
+                    out,
+                    "queue_stall",
+                    Severity::Error,
+                    Area::Queue,
+                    q.now_ms,
+                    || {
+                        format!(
+                            "queue {} has {} pending and no completion for {idle_ms:.0} ms",
+                            q.name, q.depth
+                        )
+                    },
+                );
+            }
+            if saturated {
+                s.raise(
+                    out,
+                    "queue_saturated",
+                    Severity::Warn,
+                    Area::Queue,
+                    q.now_ms,
+                    || {
+                        format!(
+                            "queue {} is at {}/{}",
+                            q.name,
+                            q.depth,
+                            q.capacity.unwrap_or(0)
+                        )
+                    },
+                );
+            }
+            if let Some(n) = drops {
+                s.raise(
+                    out,
+                    "queue_drops",
+                    Severity::Warn,
+                    Area::Queue,
+                    q.now_ms,
+                    || format!("queue {} dropped {n} items", q.name),
+                );
+            }
+            if panicked {
+                s.raise(
+                    out,
+                    "worker_panic",
+                    Severity::Error,
+                    Area::Failure,
+                    q.now_ms,
+                    || format!("a job on queue {} panicked", q.name),
+                );
             }
             o.trace(
                 s,
                 TraceEvent::Counter {
-                    name: format!("queue:{}", q.name),
+                    name: CounterName::Queue(q.name),
                     at_ms: q.now_ms,
                     value: q.depth as f64,
                 },
@@ -384,7 +390,7 @@ impl Observer {
                 Severity::Warn,
                 Area::Conductor,
                 at_ms,
-                format!("{what} blocked the main queue for {dur:.1} ms (limit {limit:.0} ms)"),
+                || format!("{what} blocked the main queue for {dur:.1} ms (limit {limit:.0} ms)"),
             );
         }
     }
@@ -421,14 +427,9 @@ impl Observer {
             push_cap(&mut s.timers, o.hist(), late_ms);
             if late_ms > o.0.cfg.thresholds.timer_late_ms {
                 let at = s.last_cpu.map_or(0.0, |c| c.0);
-                s.raise(
-                    out,
-                    "timer_late",
-                    Severity::Warn,
-                    Area::Timer,
-                    at,
-                    format!("{kind} timer fired {late_ms:.1} ms late"),
-                );
+                s.raise(out, "timer_late", Severity::Warn, Area::Timer, at, || {
+                    format!("{kind} timer fired {late_ms:.1} ms late")
+                });
             }
         });
     }
@@ -487,7 +488,7 @@ impl Observer {
     /// Like [`Observer::issue`], but at most once per code per second of fed
     /// time: for sources that can fire in bursts (mailbox overflow).
     pub fn issue_limited(&self, i: Issue) {
-        self.record(|_, s, out| s.raise(out, i.code, i.severity, i.area, i.at_ms, i.message));
+        self.record(|_, s, out| s.raise(out, i.code, i.severity, i.area, i.at_ms, || i.message));
     }
 
     /// Appends to the log ring (512 entries); `Error` and above also become issues.
@@ -522,15 +523,20 @@ impl Observer {
     /// the thread that recorded the issue.
     pub fn on_issue(&self, f: impl Fn(&Issue) + Send + Sync + 'static) -> SubscriptionId {
         let id = self.0.next_sub.fetch_add(1, Ordering::Relaxed);
-        lock(&self.0.subs).push((id, Arc::new(f)));
+        let mut subs = lock(&self.0.subs);
+        let mut next: Vec<(u64, Callback)> = subs.iter().cloned().collect();
+        next.push((id, Arc::new(f)));
+        *subs = Arc::new(next);
         SubscriptionId(id)
     }
 
     /// Removes a subscription; returns whether it existed.
     pub fn unsubscribe(&self, id: SubscriptionId) -> bool {
         let mut subs = lock(&self.0.subs);
-        let before = subs.len();
-        subs.retain(|(i, _)| *i != id.0);
-        subs.len() != before
+        if !subs.iter().any(|(i, _)| *i == id.0) {
+            return false;
+        }
+        *subs = Arc::new(subs.iter().filter(|(i, _)| *i != id.0).cloned().collect());
+        true
     }
 }

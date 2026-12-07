@@ -1157,7 +1157,9 @@ fn accept_copies(
         return false;
     }
     config.usage |= wgpu::TextureUsages::COPY_DST;
-    surface.configure(device, config);
+    // Kept in the config even when the configure fails: the frame then
+    // refuses the image without copies and configures again.
+    let _ = super::surface_config::configure_surface(device, surface, config);
     true
 }
 

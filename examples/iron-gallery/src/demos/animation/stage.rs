@@ -3,7 +3,6 @@
 use iron_engine_core::scene::paint::{append_paint, PaintCommand};
 use iron_engine_ui::core::dirty::Retained;
 use iron_engine_ui::css::values::{frame_scale_factor, CssContext};
-use iron_engine_ui::design::color::Argb;
 use iron_engine_ui::layout::{LayoutEngine, LayoutRect, NodeId};
 use iron_engine_ui::prelude::motion::*;
 use iron_engine_ui::prelude::*;
@@ -13,11 +12,12 @@ use iron_engine_ui::render::{
 use std::cell::RefCell;
 
 /// Name of the color role of a block.
-pub type Role = fn(&iron_engine_ui::design::color::DynamicScheme) -> Argb;
+pub type Role = iron_engine_ui::design::app_style::FillRole;
 
 /// A solid rounded block of `width` x `height` dp.
 pub fn block(width: f32, height: f32, role: Role) -> Md3Surface {
-    let mut surface = Md3Surface::default().with_bg_role(role);
+    let mut surface = Md3Surface::default()
+        .with_style(iron_engine_ui::design::app_style::StyleOverride::NONE.fill(role));
     surface.flex_style = FlexDivStyle::col()
         .with_width(CssValue::Dp(width))
         .with_height(CssValue::Dp(height))
@@ -27,7 +27,7 @@ pub fn block(width: f32, height: f32, role: Role) -> Md3Surface {
 
 /// The block wrapped so `props` moves it.
 pub fn animated_block(props: &MotionProps, width: f32, height: f32, role: Role) -> Md3Animated {
-    Md3Animated::new(props.clone(), block(width, height, role)).with_style(
+    Md3Animated::new(props.clone(), block(width, height, role)).with_layout_style(
         FlexDivStyle::col()
             .with_width(CssValue::Dp(width))
             .with_height(CssValue::Dp(height))

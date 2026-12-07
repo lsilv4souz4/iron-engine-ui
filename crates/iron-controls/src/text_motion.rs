@@ -569,7 +569,6 @@ impl TextSplitter {
     }
 
     /// Where piece `index` is painted, in the coordinates of the page.
-    #[doc(hidden)]
     pub fn painted_origin(&self, index: usize) -> Option<[f32; 2]> {
         let inner = &self.0;
         let rect = inner.props.borrow().get(index)?.measured();
@@ -806,7 +805,7 @@ impl Md3SplitText {
                 props.clone(),
                 SplitPiece::new(self.splitter.clone(), index, margin, inner_style),
             )
-            .with_style(outer);
+            .with_layout_style(outer);
             if let Some(wake) = &self.wake {
                 child.set_wakeup_notifier(wake.clone());
             }

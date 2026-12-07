@@ -626,7 +626,7 @@ impl GalleryApp {
         if glass {
             self.nav.prefs.glass.set(1);
             Self::post(&self.metrics_sender, |ctx| {
-                ctx.set_glass_chrome(true);
+                set_glass_material(ctx, true);
             });
         }
         self
@@ -1153,10 +1153,13 @@ impl GalleryApp {
         style.min_height = CssValue::Dp(64.0);
         style.flex_shrink = 0.0;
         let mut bar = Md3Card::new(CardVariant::Filled)
-            .with_color_role(|s| s.surface_container)
-            .with_corner_radius(0.0)
+            .with_color_role(iron_engine_ui::design::ColorRole::SurfaceContainer)
+            .with_style(
+                iron_engine_ui::design::app_style::StyleOverride::NONE
+                    .radii(iron_engine_ui::design::tokens::CornerRadius4::all(0.0)),
+            )
             .with_hover_lift(false)
-            .with_style(style);
+            .with_layout_style(style);
         let drawer_visible = match s.location() {
             RailTab::Home => false,
             RailTab::Section(_) => s.drawer.unwrap_or(!narrow),
@@ -1484,7 +1487,7 @@ impl GalleryApp {
             move |index| {
                 prefs.glass.set(index);
                 Self::post(&glass_sender, move |ctx| {
-                    ctx.set_glass_chrome(index == 1);
+                    set_glass_material(ctx, index == 1);
                 });
             },
         );
@@ -1556,10 +1559,13 @@ impl GalleryApp {
             style.flex_grow = 1.0;
         }
         let mut drawer = Md3Card::new(CardVariant::Filled)
-            .with_color_role(|s| s.surface_container_low)
-            .with_corner_radius(0.0)
+            .with_color_role(iron_engine_ui::design::ColorRole::SurfaceContainerLow)
+            .with_style(
+                iron_engine_ui::design::app_style::StyleOverride::NONE
+                    .radii(iron_engine_ui::design::tokens::CornerRadius4::all(0.0)),
+            )
             .with_hover_lift(false)
-            .with_style(style);
+            .with_layout_style(style);
         // Filter field.
         let mut field_box = FlexContainer::col();
         field_box.style = field_box.style.with_padding(12.0, 12.0, 4.0, 12.0);
@@ -1699,10 +1705,13 @@ impl GalleryApp {
             .with_gap(12.0);
         hero_style.flex_shrink = 0.0;
         let mut hero = Md3Card::new(CardVariant::Filled)
-            .with_color_role(|s| s.primary_container)
-            .with_corner_radius(28.0)
+            .with_color_role(iron_engine_ui::design::ColorRole::PrimaryContainer)
+            .with_style(
+                iron_engine_ui::design::app_style::StyleOverride::NONE
+                    .radii(iron_engine_ui::design::tokens::CornerRadius4::all(28.0)),
+            )
             .with_hover_lift(false)
-            .with_style(hero_style);
+            .with_layout_style(hero_style);
         hero.add_child(
             text(
                 "Iron Engine UI",
@@ -1712,7 +1721,7 @@ impl GalleryApp {
                     TypeRole::DisplaySmall
                 },
             )
-            .with_color_role(|s| s.on_primary_container),
+            .with_color_role(iron_engine_ui::design::ColorRole::OnPrimaryContainer),
         );
         hero.add_child(
             text(
@@ -1720,7 +1729,7 @@ impl GalleryApp {
                     Expressive components: the same code runs on the desktop and in the browser."),
                 TypeRole::BodyLarge,
             )
-            .with_color_role(|s| s.on_primary_container),
+            .with_color_role(iron_engine_ui::design::ColorRole::OnPrimaryContainer),
         );
         hero.add_child(
             text(
@@ -1737,7 +1746,7 @@ impl GalleryApp {
                 },
                 TypeRole::LabelLarge,
             )
-            .with_color_role(|s| s.on_primary_container),
+            .with_color_role(iron_engine_ui::design::ColorRole::OnPrimaryContainer),
         );
         let mut actions = FlexContainer::row();
         actions.style = actions.style.with_gap(8.0);
@@ -1782,7 +1791,7 @@ impl GalleryApp {
                         iron_engine_ui::design::color::Argb::from_rgb(0, 0, 0),
                         28.0,
                     )
-                    .with_color_role(|s| s.primary),
+                    .with_color_role(iron_engine_ui::design::ColorRole::Primary),
                 )
                 .with_child(
                     text(tr(item.title), TypeRole::TitleSmall)
@@ -1860,10 +1869,13 @@ impl GalleryApp {
             .with_padding_all(8.0);
         news_style.flex_shrink = 0.0;
         let mut card = Md3Card::new(CardVariant::Filled)
-            .with_color_role(|s| s.surface_container_low)
-            .with_corner_radius(16.0)
+            .with_color_role(iron_engine_ui::design::ColorRole::SurfaceContainerLow)
+            .with_style(
+                iron_engine_ui::design::app_style::StyleOverride::NONE
+                    .radii(iron_engine_ui::design::tokens::CornerRadius4::all(16.0)),
+            )
             .with_hover_lift(false)
-            .with_style(news_style);
+            .with_layout_style(news_style);
         card.add_child(list);
         page.add_child(card);
         page
@@ -2117,7 +2129,7 @@ impl GalleryApp {
             style.flex_grow = 1.0;
         }
         Md3Transform::new(Affine2::IDENTITY, drawer)
-            .with_style(style)
+            .with_layout_style(style)
             .with_motion(
                 entry,
                 TransformPose {
@@ -2156,7 +2168,7 @@ fn entering(content: impl Widget + 'static, entry: MotionController) -> Md3Trans
     let mut style = FlexDivStyle::col().with_width(CssValue::Percent(100.0));
     style.flex_shrink = 0.0;
     Md3Transform::new(Affine2::IDENTITY, content)
-        .with_style(style)
+        .with_layout_style(style)
         .with_pivot([0.5, 0.0])
         .with_motion(
             entry,
@@ -2603,3 +2615,22 @@ pub fn build_demo(id: &str) -> Box<dyn Widget> {
 #[cfg(test)]
 #[path = "app_tests.rs"]
 mod tests;
+
+/// Glass (or solid) material on the navigation layer and on menus, as one
+/// surface rule in the app theme.
+fn set_glass_material(
+    ctx: &mut (dyn iron_engine_ui::core::conductor::MainContext + 'static),
+    on: bool,
+) {
+    use iron_engine_ui::design::{
+        GlassKind, MaterialKind, SlotPatch, StyleSlot, SurfaceGroup, SurfacePatch,
+    };
+    let material = if on {
+        MaterialKind::Glass(GlassKind::Regular)
+    } else {
+        MaterialKind::Solid
+    };
+    let patch = SurfacePatch::default().with_material(material);
+    ctx.set_surface_group(SurfaceGroup::Navigation, patch);
+    ctx.set_slot_style(StyleSlot::Menu, SlotPatch::default().with_surface(patch));
+}

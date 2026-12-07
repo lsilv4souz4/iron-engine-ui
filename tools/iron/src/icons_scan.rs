@@ -317,7 +317,12 @@ fn scan_line(line: &str, calls: &[String], out: &mut Vec<(String, UsageKind)>) {
                 if let Some(name) = first_literal(&chars, i) {
                     out.push((name, UsageKind::Call));
                 }
-            } else if ident.to_ascii_lowercase().contains("symbol") {
+            } else if ident.to_ascii_lowercase().contains("symbol") || ident.ends_with("icon") {
+                // `with_symbol("add")`, and the icon setters that take a
+                // symbol name or an SVG path (`with_icon("dashboard")`,
+                // `with_trailing_icon(..)`, `ToolbarItem::icon(..)`): a path
+                // is not a literal name and is dropped here or by the
+                // catalog (IMM-V3).
                 if let Some(name) = call_name(&chars, i) {
                     out.push((name, UsageKind::Call));
                 }
@@ -685,7 +690,9 @@ engine = false
                    find_symbol(\"home\")\n\
                    // find_symbol(\"nope\")\n\
                    let u = \"http://x\"; b.symbol(\"search\")\n\
-                   with_selected_symbol(\"Bad-Name\")\n";
+                   with_selected_symbol(\"Bad-Name\")\n\
+                   b.with_icon(\"dashboard\").with_trailing_icon(\"arrow_drop_down\")\n\
+                   b.with_icon(Md3IconPaths::ADD).with_icon_size(24)\n";
         let found = scan_text(src);
         assert_eq!(
             found,
@@ -694,6 +701,8 @@ engine = false
                 ("close".to_string(), 2, UsageKind::Call),
                 ("home".to_string(), 3, UsageKind::Call),
                 ("search".to_string(), 5, UsageKind::Call),
+                ("dashboard".to_string(), 7, UsageKind::Call),
+                ("arrow_drop_down".to_string(), 7, UsageKind::Call),
             ]
         );
     }

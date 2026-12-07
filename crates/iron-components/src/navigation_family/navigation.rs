@@ -215,7 +215,7 @@ impl Widget for Md3TopAppBar {
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
-        self.glass = ctx.glass_chrome();
+        self.glass = ctx.is_glass(md3_design::StyleSlot::AppBar);
         self.strings = ctx.strings();
         if self.rtl != ctx.is_rtl() {
             self.rtl = ctx.is_rtl();
@@ -274,19 +274,10 @@ impl Widget for Md3TopAppBar {
         theme: &ThemeManager,
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        let s = theme.scheme();
-        instances.push(GpuPrimitiveInstance {
-            bounds: rect.to_array(),
-            clip_bounds: clip.to_array(),
-            corner_radii: [0.0, 0.0, 0.0, 0.0],
-            bg_color: s.surface_container.to_linear_f32_rgba(),
-            state_color: [0.0, 0.0, 0.0, 0.0],
-            border_color: s.outline_variant.with_alpha(80).to_linear_f32_rgba(),
-            ripple_data: [0.0, 0.0, 0.0, 0.0],
-            shadow_data: [1.0, 2.0, 0.0, 0.08],
-            shadow_key: [0.0; 4],
-            notch_data: [0.0, 0.0, 0.0, 0.0],
-        });
+        let bar = theme.slot(md3_design::StyleSlot::AppBar, rect.height);
+        instances.push(iron_controls::widget_kit::style::paint_surface(
+            theme, &bar, rect, clip, 1.0,
+        ));
     }
 
     fn render_text(
@@ -576,7 +567,7 @@ impl Md3AdaptiveScaffold {
     }
 
     /// Replaces the container style and marks the layout for redo.
-    pub fn set_style(&mut self, style: FlexDivStyle) {
+    pub fn set_layout_style(&mut self, style: FlexDivStyle) {
         self.style = style;
         self.layout_dirty = true;
         self.retained
@@ -607,8 +598,8 @@ impl Md3AdaptiveScaffold {
     }
 
     /// Replaces the container style (builder).
-    pub fn with_style(mut self, style: FlexDivStyle) -> Self {
-        self.set_style(style);
+    pub fn with_layout_style(mut self, style: FlexDivStyle) -> Self {
+        self.set_layout_style(style);
         self
     }
 
@@ -1019,21 +1010,29 @@ impl Widget for Md3AdaptiveScaffold {
         theme: &ThemeManager,
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        let s = theme.scheme();
         out.push(GpuPrimitiveInstance {
             bounds: rect.to_array(),
             clip_bounds: clip.to_array(),
-            bg_color: s.surface.to_linear_f32_rgba(),
+            bg_color: theme
+                .slot(md3_design::StyleSlot::Surface, rect.height)
+                .fill
+                .to_linear_f32_rgba(),
             ..Default::default()
         });
         if let Some(r) = self.indicator_rect(rect) {
-            out.push(GpuPrimitiveInstance {
-                bounds: r.to_array(),
-                clip_bounds: clip.intersect(r).to_array(),
-                corner_radii: [16.0; 4],
-                bg_color: s.secondary_container.to_linear_f32_rgba(),
-                ..Default::default()
-            });
+            let look = iron_controls::widget_kit::style::resolve(
+                theme,
+                md3_design::app_style::StyleSlot::NavigationIndicator,
+                &iron_controls::widget_kit::style::StyleOverride::NONE,
+                r.height,
+            );
+            out.push(iron_controls::widget_kit::style::paint_surface(
+                theme,
+                &look,
+                r,
+                clip.intersect(r),
+                1.0,
+            ));
         }
     }
     fn is_focusable(&self) -> bool {
@@ -1041,16 +1040,24 @@ impl Widget for Md3AdaptiveScaffold {
     }
     /// The ring follows the selected destination's 16dp pill (selection
     /// follows focus), not the whole scaffold box.
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         match self.indicator_rect(rect) {
-            Some(item) => iron_engine_core::core::widget::FocusRing::Shape {
-                rect: item,
-                radii: [16.0; 4],
-            },
-            None => iron_engine_core::core::widget::FocusRing::Shape {
+            Some(item) => iron_engine_core::core::widget::FocusRing::slot_with(
+                theme,
+                item,
+                md3_design::app_style::StyleSlot::NavigationIndicator,
+                &md3_design::app_style::StyleOverride::NONE,
+            ),
+            None => iron_engine_core::core::widget::FocusRing::role(
+                theme,
                 rect,
-                radii: [4.0; 4],
-            },
+                md3_design::tokens::CornerRole::ExtraSmall,
+                md3_design::shape::CornerSides::All,
+            ),
         }
     }
     fn render_text(

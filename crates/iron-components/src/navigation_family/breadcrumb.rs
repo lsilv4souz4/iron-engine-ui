@@ -551,7 +551,11 @@ impl Widget for Crumbs {
     ) -> Option<iron_engine_core::core::cursor::CursorIcon> {
         self.cursor_over(rect, point.x, point.y)
     }
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        _rect: LayoutRect,
+        _theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         iron_engine_core::core::widget::FocusRing::Own
     }
 
@@ -976,8 +980,12 @@ impl Widget for Md3Breadcrumb {
         self.host.anchor().is_focusable()
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-        self.host.anchor().focus_ring(rect)
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        self.host.anchor().focus_ring(rect, theme)
     }
 
     fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> NodeId {
@@ -988,7 +996,7 @@ impl Widget for Md3Breadcrumb {
                 .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
         }
         self.host.popup_mut().set_ui_metrics(c.ui_metrics);
-        self.host.set_glass(c.glass_chrome());
+        self.host.set_glass(c.is_glass(md3_design::StyleSlot::Menu));
         if let Some(reduced) = e.reduced_motion {
             self.set_reduced_motion(reduced);
         }

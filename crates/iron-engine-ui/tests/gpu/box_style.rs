@@ -843,13 +843,17 @@ mod widgets {
         // Surface and card: what the style leaves unset keeps the widget's
         // own look; MD3 elevation stays in the same instance.
         let mut surface: Box<dyn Widget> = Box::new(
-            Md3Surface {
-                elevation: iron_engine_ui::design::tokens::Elevation::Level2,
-                ..Default::default()
-            }
-            .with_box_style(BoxStyle::new().border(
-                Border::new(2.0, md3_design::color::Argb::BLACK).with_style(BorderStyle::Dashed),
-            )),
+            Md3Surface::default()
+                .with_style(
+                    iron_engine_ui::design::app_style::StyleOverride::NONE
+                        .elevation(iron_engine_ui::design::tokens::Elevation::Level2),
+                )
+                .with_box_style(
+                    BoxStyle::new().border(
+                        Border::new(2.0, md3_design::color::Argb::BLACK)
+                            .with_style(BorderStyle::Dashed),
+                    ),
+                ),
         );
         let painted = paint(&mut surface, false);
         assert_eq!(painted.flat.len(), 1);
@@ -861,7 +865,7 @@ mod widgets {
 
         // Subtree effects: the container and its card are one grayscale group.
         let card = Md3Card::new(CardVariant::Filled)
-            .with_style(sized(32.0, 32.0))
+            .with_layout_style(sized(32.0, 32.0))
             .with_box_style(BoxStyle::new().background(RED).no_shadow());
         let mut root: Box<dyn Widget> = Box::new(
             FlexContainer::new(sized(64.0, 64.0))

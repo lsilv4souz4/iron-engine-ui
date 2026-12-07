@@ -338,6 +338,24 @@ impl FailureScreen {
     }
 }
 
+/// The line logged, sent to telemetry and to the failure observer: the
+/// recovery state and, when the GPU API gave one, its message (the wgpu
+/// validation error names the command and the resources).
+pub(super) fn failure_detail(
+    snapshot: &crate::GpuRecoverySnapshot,
+    message: Option<String>,
+) -> String {
+    let mut detail = format!(
+        "generation {}, attempts {}, last fault {:?}",
+        snapshot.generation, snapshot.attempts, snapshot.last_fault
+    );
+    if let Some(message) = message {
+        detail.push_str(": ");
+        detail.push_str(&message);
+    }
+    detail
+}
+
 /// Told once, with the detail text, when the GPU cannot be recovered.
 /// The web host shows a notice on the page with it, where the native error
 /// screen cannot be drawn.
@@ -372,10 +390,7 @@ impl WinitApp {
             return;
         }
         let snapshot = self.gpu_recovery.snapshot();
-        let detail = format!(
-            "generation {}, attempts {}, last fault {:?}",
-            snapshot.generation, snapshot.attempts, snapshot.last_fault
-        );
+        let detail = failure_detail(&snapshot, self.gpu_recovery.last_fault_detail());
         self.telemetry_issue(
             iron_engine_core::core::telemetry::Severity::Critical,
             "gpu_failure_screen",

@@ -32,9 +32,8 @@ use super::notifications::{
 };
 
 use iron_engine_core::layout::NodeId;
-use md3_design::color::{Argb, DynamicScheme};
+use md3_design::color::Argb;
 use md3_design::motion::SpringPreset;
-use md3_design::tokens::Elevation;
 use md3_icons::Md3IconPaths;
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleLive, AccessibleNode};
@@ -604,20 +603,21 @@ impl Md3Snackbar {
         if self.shown.is_none() || rect.height <= 0.0 {
             return;
         }
-        let s = theme.scheme();
-        let (container, content, action) = self.colors(s);
+        let (content, action) = self.colors(theme);
         let c = self.container_rect(rect);
-        out.push(
-            shape(
-                c,
-                clip,
-                [self.sizes().corner_radius; 4],
-                container,
-                Argb::TRANSPARENT,
-                0.0,
-            )
-            .with_elevation(Elevation::Level3),
+        let look = iron_controls::widget_kit::style::resolve(
+            theme,
+            md3_design::app_style::StyleSlot::Snackbar,
+            &iron_controls::widget_kit::style::StyleOverride::NONE,
+            c.height,
         );
+        out.push(iron_controls::widget_kit::style::paint_surface(
+            theme,
+            &look,
+            c,
+            clip,
+            self.visibility(),
+        ));
         for (part, bounds, color) in [
             (Part::Action, self.action_rect(c), action),
             (Part::Close, self.close_rect(c), content),
@@ -630,11 +630,19 @@ impl Md3Snackbar {
             }
             .opacity_with(false, &theme.state_layers());
             if opacity > 0.0 {
-                let radius = bounds.height * 0.5;
+                let radii = theme
+                    .tokens()
+                    .shape
+                    .radii(
+                        md3_design::tokens::CornerRole::Full,
+                        md3_design::shape::CornerSides::All,
+                        bounds.height,
+                    )
+                    .to_array();
                 let mut p = shape(
                     bounds,
                     clip.intersect(c),
-                    [radius; 4],
+                    radii,
                     Argb::TRANSPARENT,
                     Argb::TRANSPARENT,
                     0.0,
@@ -656,7 +664,7 @@ impl Md3Snackbar {
         if rect.height <= 0.0 {
             return;
         }
-        let (_, content, action) = self.colors(theme.scheme());
+        let (content, action) = self.colors(theme);
         let c = self.container_rect(rect);
         let body = self.metrics.type_style(TypeRole::BodyMedium);
         let action_style = self.metrics.type_style(TypeRole::LabelLarge);
@@ -697,28 +705,54 @@ impl Md3Snackbar {
         }
     }
 
-    fn colors(&self, s: &DynamicScheme) -> (Argb, Argb, Argb) {
+    fn colors(&self, theme: &ThemeManager) -> (Argb, Argb) {
         let v = self.visibility();
+        let look = iron_controls::widget_kit::style::resolve(
+            theme,
+            md3_design::app_style::StyleSlot::Snackbar,
+            &iron_controls::widget_kit::style::StyleOverride::NONE,
+            0.0,
+        );
         (
-            with_opacity(s.inverse_surface, v),
-            with_opacity(s.inverse_on_surface, v),
-            with_opacity(s.inverse_primary, v),
+            with_opacity(look.on_fill, v),
+            with_opacity(action_color(theme, look.fill, look.on_fill), v),
         )
     }
 }
 
+/// Color of the action over the painted `fill`: the scheme's `inverse_primary`
+/// (made for the inverse surface) while it reads at 4.5:1, else `primary`,
+/// else the content color `on_fill`.
+fn action_color(theme: &ThemeManager, fill: Argb, on_fill: Argb) -> Argb {
+    let s = theme.scheme();
+    let reads = |c: Argb| md3_design::color::contrast_ratio(c, fill).is_some_and(|r| r >= 4.5);
+    [s.inverse_primary, s.primary]
+        .into_iter()
+        .find(|c| reads(*c))
+        .unwrap_or(on_fill)
+}
+
 impl Widget for Md3Snackbar {
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // Keyboard focus lands on the action (or the close button); without
         // either, the ring keeps the container shape.
         let c = self.container_rect(rect);
-        let (target, radius) = match self.action_rect(c).or_else(|| self.close_rect(c)) {
-            Some(r) => (r, r.height * 0.5),
-            None => (c, self.sizes().corner_radius),
-        };
-        iron_engine_core::core::widget::FocusRing::Shape {
-            rect: target,
-            radii: [radius; 4],
+        match self.action_rect(c).or_else(|| self.close_rect(c)) {
+            Some(r) => iron_engine_core::core::widget::FocusRing::role(
+                theme,
+                r,
+                md3_design::tokens::CornerRole::Full,
+                md3_design::shape::CornerSides::All,
+            ),
+            None => iron_engine_core::core::widget::FocusRing::slot(
+                theme,
+                c,
+                md3_design::app_style::StyleSlot::Snackbar,
+            ),
         }
     }
 

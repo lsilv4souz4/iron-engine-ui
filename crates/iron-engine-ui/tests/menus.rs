@@ -25,6 +25,8 @@ mod md3_geometry;
 mod menu_core;
 #[path = "menus/menu_progress.rs"]
 mod menu_progress;
+#[path = "menus/menu_style.rs"]
+mod menu_style;
 #[path = "menus/menubar.rs"]
 mod menubar;
 #[path = "menus/native_menu.rs"]

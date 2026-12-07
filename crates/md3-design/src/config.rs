@@ -8,10 +8,14 @@ use crate::color::{Argb, ContrastLevel, Variant};
 use crate::motion::{MotionScheme, ReducedMotion};
 use crate::tokens::{StateLayerOpacity, TypographyScale};
 
+use crate::app_style::{
+    GroupedSurfacePatch, SlotPatch, StyleSheet, StyleSlot, SurfaceGroup, SurfacePatch,
+};
 use crate::components::ComponentMetrics;
 use crate::fonts::{FontFamily, FontSettings, OpticalSizing};
 use crate::metrics::UiDensity;
-use crate::shape::CornerGeometry;
+use crate::shape::{CornerGeometry, ShapeScale};
+use crate::tokens::{CornerRole, ElevationConfig};
 
 /// Material 3 baseline seed color (purple `#6750A4`).
 pub const MATERIAL3_SEED: Argb = Argb::from_rgb(0x67, 0x50, 0xA4);
@@ -65,6 +69,13 @@ pub struct DesignConfig {
     pub text_scale: f32,
     /// Corner family of every surface that does not override it.
     pub shape_family: CornerGeometry,
+    /// Radii of the corner scale, in dp.
+    pub shape_scale: ShapeScale,
+    /// Height and shadow strength of the elevation levels.
+    pub elevation: ElevationConfig,
+    /// Slot table with group and slot patches: fill, border, material,
+    /// elevation and corner of every component part.
+    pub style: StyleSheet,
     /// Type scale.
     pub typography: TypographyScale,
     /// Motion scheme: Standard or Expressive springs.
@@ -82,10 +93,6 @@ pub struct DesignConfig {
     pub reduced_motion_policy: ReducedMotion,
     /// Application request to avoid translucent materials.
     pub reduced_transparency: bool,
-    /// Glass on the navigation layer: bars, menus, sheets and floating
-    /// buttons paint the regular glass material.
-    /// Off by default.
-    pub glass_chrome: bool,
     /// Component sizes at standard density.
     pub components: ComponentMetrics,
     /// Text family, base weight and optical sizing.
@@ -94,9 +101,6 @@ pub struct DesignConfig {
     /// disabled). Every widget reads them from the theme unless it declares a
     /// local override, like a CSS custom property set on `:root`.
     pub state_layers: StateLayerOpacity,
-    /// The look of the floating surfaces; `None` (the default) keeps
-    /// the Material colour of each component.
-    pub popup_surface: Option<PopupSurface>,
 }
 
 impl Default for DesignConfig {
@@ -109,17 +113,18 @@ impl Default for DesignConfig {
             density: UiDensity::Standard,
             text_scale: 1.0,
             shape_family: CornerGeometry::Circular,
+            shape_scale: ShapeScale::MATERIAL3,
+            elevation: ElevationConfig::MATERIAL3,
+            style: StyleSheet::material3(),
             typography: TypographyScale::default(),
             motion: MotionScheme::Standard,
             reduced_motion: false,
             motion_policy: MotionPolicy::FollowSystem,
             reduced_motion_policy: ReducedMotion::ShortFade,
             reduced_transparency: false,
-            glass_chrome: false,
             components: ComponentMetrics::MATERIAL3,
             font: FontSettings::default(),
             state_layers: StateLayerOpacity::default(),
-            popup_surface: None,
         }
     }
 }
@@ -172,6 +177,36 @@ impl DesignConfig {
         };
         self
     }
+    /// Replaces the corner scale.
+    pub fn with_shape_scale(mut self, scale: ShapeScale) -> Self {
+        self.shape_scale = scale;
+        self
+    }
+    /// Sets one radius of the scale, in dp (`Full` has no value; invalid is ignored).
+    pub fn with_corner(mut self, role: CornerRole, dp: f32) -> Self {
+        self.shape_scale = self.shape_scale.with_corner(role, dp);
+        self
+    }
+    /// Replaces the elevation config.
+    pub fn with_elevation_config(mut self, elevation: ElevationConfig) -> Self {
+        self.elevation = elevation.sanitized();
+        self
+    }
+    /// Patches the surface rule of a group of slots.
+    pub fn with_surface_group(mut self, group: SurfaceGroup, patch: SurfacePatch) -> Self {
+        self.style = self.style.with_group(group, patch);
+        self
+    }
+    /// Patches one slot.
+    pub fn with_slot_style(mut self, slot: StyleSlot, patch: SlotPatch) -> Self {
+        self.style = self.style.with_slot(slot, patch);
+        self
+    }
+    /// Applies a patch aimed at a group, or at every group.
+    pub fn with_grouped_surface(mut self, grouped: GroupedSurfacePatch) -> Self {
+        self.style = self.style.with_grouped(grouped);
+        self
+    }
     /// Sets the type scale.
     pub fn with_typography(mut self, typography: TypographyScale) -> Self {
         self.typography = typography;
@@ -210,11 +245,6 @@ impl DesignConfig {
         self.reduced_motion_policy = policy;
         self
     }
-    /// Turns glass on the navigation layer on or off ([`Self::glass_chrome`]).
-    pub fn with_glass_chrome(mut self, glass: bool) -> Self {
-        self.glass_chrome = glass;
-        self
-    }
     /// Requests reduced transparency.
     pub fn with_reduced_transparency(mut self, reduced: bool) -> Self {
         self.reduced_transparency = reduced;
@@ -246,63 +276,9 @@ impl DesignConfig {
         self.state_layers = state_layers.sanitized();
         self
     }
-    /// One look for every floating surface (see [`PopupSurface`]).
-    pub fn with_popup_surface(mut self, surface: PopupSurface) -> Self {
-        self.popup_surface = Some(surface);
-        self
-    }
     /// Replaces every font setting at once.
     pub fn with_font_settings(mut self, font: FontSettings) -> Self {
         self.font = font.sanitized();
-        self
-    }
-}
-
-/// The look of every floating surface (menus, popovers, dialogs, the
-/// open list of a select, tooltips), set once by the application instead of
-/// the Material colour of each component.
-///
-/// The text on those surfaces keeps the colours of the scheme, so choose a
-/// background that suits it (a dark one in a dark theme). High contrast and
-/// forced colours ignore the option.
-///
-/// ```
-/// use md3_design::color::Argb;
-/// use md3_design::{DesignConfig, PopupSurface};
-/// let graphite = PopupSurface::new(Argb::from_rgb(30, 31, 34))
-///     .with_border(Argb::from_rgb(90, 92, 98), 1.0);
-/// let config = DesignConfig::material3().with_dark(true).with_popup_surface(graphite);
-/// assert_eq!(config.popup_surface, Some(graphite));
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PopupSurface {
-    /// Fill of the surface.
-    pub background: Argb,
-    /// Colour of the border; `None` keeps the border each surface has.
-    pub border: Option<Argb>,
-    /// Width of the border in dp.
-    pub border_width: f32,
-}
-
-impl PopupSurface {
-    /// A surface with this fill and the border each component has.
-    pub fn new(background: Argb) -> Self {
-        Self {
-            background,
-            border: None,
-            border_width: 1.0,
-        }
-    }
-
-    /// A border of this colour and width (in dp; a width that is not a
-    /// positive number counts as 1).
-    pub fn with_border(mut self, color: Argb, width: f32) -> Self {
-        self.border = Some(color);
-        self.border_width = if width.is_finite() && width > 0.0 {
-            width
-        } else {
-            1.0
-        };
         self
     }
 }

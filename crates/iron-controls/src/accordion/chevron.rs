@@ -4,8 +4,6 @@ use super::*;
 
 /// Filled chevron ("expand more", viewBox 24) rotated by `angle` radians
 /// about the center. 0 points down.
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn chevron_path(angle: f32) -> String {
     const POINTS: [(f32, f32); 6] = [
         (16.59, 8.59),

@@ -201,7 +201,7 @@ impl Md3EmptyState {
         }
         self.assembled = true;
         let variant = self.variant;
-        let muted = |s: &md3_design::color::DynamicScheme| s.on_surface_variant;
+        let muted = md3_design::ColorRole::OnSurfaceVariant;
 
         let icon = match md3_icons::find_symbol(self.icon) {
             Some(symbol) => Md3Icon::from_symbol(symbol),

@@ -183,7 +183,11 @@ impl Widget for PaletteRowWidget {
         out.push(GpuPrimitiveInstance {
             bounds: rect.inset(4.0, 2.0).to_array(),
             clip_bounds: clip.to_array(),
-            corner_radii: [12.0; 4],
+            corner_radii: iron_controls::widget_kit::style::corners(
+                theme,
+                md3_design::tokens::CornerRole::Medium,
+                0.0,
+            ),
             bg_color: s.secondary_container.to_linear_f32_rgba(),
             ..Default::default()
         });

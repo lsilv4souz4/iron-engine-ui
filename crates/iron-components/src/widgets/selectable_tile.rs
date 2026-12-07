@@ -105,7 +105,7 @@ impl Md3SelectableTile {
         &self.style
     }
     /// A new layout style (lays the tile out again).
-    pub fn set_style(&mut self, style: FlexDivStyle) {
+    pub fn set_layout_style(&mut self, style: FlexDivStyle) {
         if self.style != style {
             self.style = style;
             self.retained.mark(Dirty::ALL);
@@ -117,8 +117,8 @@ impl Md3SelectableTile {
         &mut self.style
     }
     /// Sets the layout style of the tile (builder).
-    pub fn with_style(mut self, style: FlexDivStyle) -> Self {
-        self.set_style(style);
+    pub fn with_layout_style(mut self, style: FlexDivStyle) -> Self {
+        self.set_layout_style(style);
         self
     }
     /// Sets the child content of the tile (builder).
@@ -187,11 +187,17 @@ impl Widget for Md3SelectableTile {
     fn is_focusable(&self) -> bool {
         !self.disabled
     }
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-        iron_engine_core::core::widget::FocusRing::Shape {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::role(
+            theme,
             rect,
-            radii: [12.0; 4],
-        }
+            md3_design::tokens::CornerRole::Medium,
+            md3_design::shape::CornerSides::All,
+        )
     }
     fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
         self.inner.style = self.style.clone();
@@ -217,7 +223,11 @@ impl Widget for Md3SelectableTile {
         o.push(GpuPrimitiveInstance {
             bounds: r.to_array(),
             clip_bounds: clip.intersect(r).to_array(),
-            corner_radii: [12.0; 4],
+            corner_radii: iron_controls::widget_kit::style::corners(
+                t,
+                md3_design::tokens::CornerRole::Medium,
+                0.0,
+            ),
             bg_color: if selected {
                 s.secondary_container
             } else {

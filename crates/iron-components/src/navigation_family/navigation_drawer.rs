@@ -951,7 +951,11 @@ impl Widget for Md3NavigationDrawer {
         }
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        _theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // Items are laid out in the panel `draw` paints (slid for the modal).
         let panel = match self.variant {
             DrawerVariant::Standard => rect,

@@ -215,7 +215,10 @@ impl Observer {
                 }
                 TraceEvent::Counter { name, at_ms, value } => {
                     body.push_str("{\"name\":");
-                    escape_into(&mut body, name);
+                    match name {
+                        CounterName::Fixed(n) => escape_into(&mut body, n),
+                        CounterName::Queue(n) => escape_into(&mut body, &format!("queue:{n}")),
+                    }
                     body.push_str(",\"ph\":\"C\",\"ts\":");
                     num(&mut body, at_ms * 1000.0);
                     body.push_str(",\"pid\":1,\"tid\":0,\"args\":{\"value\":");

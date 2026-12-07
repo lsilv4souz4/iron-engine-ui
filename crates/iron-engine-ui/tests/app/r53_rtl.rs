@@ -246,11 +246,11 @@ fn ltr_scenes() -> Vec<(&'static str, Box<dyn Widget>, f32, f32)> {
 const LTR_GOLDEN: &[(&str, u64)] = &[
     ("input_group", 0x8db0_ce36_8680_1ad2),
     ("toast", 0x2541_9c85_71ed_56aa),
-    ("top_app_bar", 0xfa01_b8b2_95c1_2b4e),
+    ("top_app_bar", 0xc7f3_6942_3c25_dc21),
     // The weekday headers announce the whole name;
     // with the initials as label the print is the 0x6059_2da5_07ef_00e8 of
     // before the mirroring.
-    ("date_picker", 0x3557_5374_945e_b0d8),
+    ("date_picker", 0x02f0_31d1_c4dc_ba31),
     ("range_picker", 0x0dff_3407_b8d1_4edf),
     ("split_button", 0x7b6d_a279_86e6_1e82),
 ];
@@ -568,8 +568,14 @@ fn r53_rtl_split_button_segments_swap() {
     assert_mirror_of(t, lt, r, "trailing segment");
     assert!(l.x > t.x, "RTL: the leading segment is on the right");
     // The outer corners are rounded: the leading segment on its right.
-    let radii = b.corner_radii(SplitButtonPart::Leading);
-    let lradii = ltr.corner_radii(SplitButtonPart::Leading);
+    let radii = b.corner_radii(
+        SplitButtonPart::Leading,
+        &md3_design::ThemeManager::default(),
+    );
+    let lradii = ltr.corner_radii(
+        SplitButtonPart::Leading,
+        &md3_design::ThemeManager::default(),
+    );
     assert_eq!(
         radii,
         [lradii[1], lradii[0], lradii[3], lradii[2]],
@@ -611,7 +617,7 @@ fn r53_rtl_split_button_segments_swap() {
     // The focus ring is drawn around the focused segment.
     b.handle_event(&DomEvent::new(DomEventKind::Focus), r);
     b.handle_event(&key(HOME), r);
-    match b.focus_ring(r) {
+    match b.focus_ring(r, &md3_design::theme::ThemeManager::default()) {
         iron_engine_ui::core::widget::FocusRing::Shape { rect, radii: ring } => {
             assert_eq!(rect_key(&rect), rect_key(&l));
             assert_eq!(ring, radii);

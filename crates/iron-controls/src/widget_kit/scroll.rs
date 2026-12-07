@@ -101,7 +101,7 @@ pub struct ScrollItem {
     inset: f32,
     shift: Rc<Cell<(f32, f32)>>,
     /// Boxes of the child subtree relative to this item's unshifted
-    /// box, so a stuck item can be repainted in the overlay layer wherever
+    /// box, so a stuck item can be repainted above the rows wherever
     /// the current scroll offset and shift put it (scrolling is a paint
     /// shift: no new layout, no new boxes).
     boxes: Vec<(WidgetId, LayoutRect)>,
@@ -123,13 +123,12 @@ impl ScrollItem {
         }
     }
 
-    /// A stuck item (shift not zero) is drawn again in the overlay
-    /// layer so it covers the content it slid over. The flat paint pass
-    /// draws every primitive of the page, then every text; a header shifted
-    /// over the rows would otherwise keep their text showing through it,
-    /// and the header's own text could land under a later sibling. Returns
-    /// the origin of the recorded boxes for an item painted at `rect`.
-    fn overlay_origin(&self, rect: LayoutRect) -> Option<(f32, f32)> {
+    /// A stuck item (shift not zero) is drawn again as raised paint of
+    /// its scroll view ([`Widget::render_raised`]), after every row, so it
+    /// covers the content it slid over, under the view's scrollbar, and
+    /// below whatever is painted after the view. Returns the origin of the
+    /// recorded boxes for an item painted at `rect`.
+    fn raised_origin(&self, rect: LayoutRect) -> Option<(f32, f32)> {
         self.sticky?;
         let now = self.shift.get();
         if now == (0.0, 0.0) {
@@ -139,7 +138,7 @@ impl ScrollItem {
     }
 
     /// Visits the child subtree depth-first with the rect of each widget,
-    /// for the overlay repaint; a nested scroll view is left alone and a
+    /// for the raised repaint; a nested scroll view is left alone and a
     /// subtree outside `clip` (a header pushed out of view) is skipped.
     fn visit_subtree(
         &self,
@@ -299,31 +298,39 @@ impl Widget for ScrollItem {
             }
         }
     }
+    /// While stuck, the header overlaps the rows of its own scroll view.
+    /// The flat paint path draws every primitive of the page, then every
+    /// text, so the rows' text would show through it: the ordered path
+    /// draws it right.
+    fn requires_ordered_paint(&self) -> bool {
+        self.sticky.is_some() && self.shift.get() != (0.0, 0.0)
+            || self.child.iter().any(|c| c.requires_ordered_paint())
+    }
     /// While stuck, the subtree is painted again above the content
-    /// (see `overlay_origin`). Transforms and effects of the subtree
+    /// (see `raised_origin`). Transforms and effects of the subtree
     /// are not replayed here: a sticky header is plain content.
-    fn render_overlay(
+    fn render_raised(
         &self,
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        let Some(origin) = self.overlay_origin(rect) else {
+        let Some(origin) = self.raised_origin(rect) else {
             return;
         };
         self.visit_subtree(origin, clip, &mut |widget, rect| {
             widget.render(rect, clip, theme, out);
         });
     }
-    fn render_overlay_text(
+    fn render_raised_text(
         &self,
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
         out: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
-        let Some(origin) = self.overlay_origin(rect) else {
+        let Some(origin) = self.raised_origin(rect) else {
             return;
         };
         self.visit_subtree(origin, clip, &mut |widget, rect| {
@@ -1182,7 +1189,16 @@ impl Widget for Md3ScrollView {
     ) {
         self.scheme.set(theme.motion_scheme());
     }
-    fn render_overlay(
+    /// The view orders what its content raises (stuck headers) and its own
+    /// scrollbar above the content, inside its own subtree: a sibling
+    /// painted after the view (a panel floating over a list) covers both
+    /// (IMM-V7). On the flat paint path, which draws every primitive and
+    /// then every text, the content's text still draws over the bar.
+    fn is_stacking_context(&self) -> bool {
+        true
+    }
+    /// The scrollbar, after the content and the stuck headers.
+    fn render_raised(
         &self,
         r: LayoutRect,
         clip: LayoutRect,

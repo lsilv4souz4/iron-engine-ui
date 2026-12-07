@@ -283,8 +283,6 @@ impl Md3List {
     /// Marks the matches of `query` in the rows' headline and
     /// supporting text (the settings page search). The list paints every
     /// frame, so a new query needs no mark.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn with_search_highlight(
         mut self,
         query: iron_engine_core::core::graph::Signal<String>,
@@ -716,7 +714,16 @@ impl Widget for Md3List {
                 focused: self.focused && self.focus_index == i,
             }
             .opacity_with(item.disabled, &theme.state_layers());
-            let radius = if self.is_selected(i) { 12.0 } else { 0.0 };
+            // The selected row has the corner the focus ring uses (`Medium`).
+            let radius = if self.is_selected(i) {
+                crate::widget_kit::style::corners(
+                    theme,
+                    md3_design::tokens::CornerRole::Medium,
+                    r.height,
+                )[0]
+            } else {
+                0.0
+            };
             if container.a() > 0 || opacity > 0.0 {
                 let mut p = shape(r, clip, [radius; 4], container, Argb::TRANSPARENT, 0.0);
                 p.state_color = state_layer(content, opacity);
@@ -941,25 +948,30 @@ impl Widget for Md3List {
         self.items.iter().any(|i| !i.disabled)
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // The focused item's state layer uses the same 12 dp radius as `render`
         // when the item is selected, and is square otherwise.
         match self.item_rects(rect).get(self.focus_index) {
             Some(&r) => {
-                let radius = if self
+                let selected = self
                     .selected
                     .get(self.focus_index)
                     .copied()
-                    .unwrap_or(false)
-                {
-                    12.0
-                } else {
-                    0.0
-                };
-                iron_engine_core::core::widget::FocusRing::Shape {
-                    rect: r,
-                    radii: [radius; 4],
-                }
+                    .unwrap_or(false);
+                iron_engine_core::core::widget::FocusRing::role(
+                    theme,
+                    r,
+                    if selected {
+                        md3_design::tokens::CornerRole::Medium
+                    } else {
+                        md3_design::tokens::CornerRole::None
+                    },
+                    md3_design::shape::CornerSides::All,
+                )
             }
             None => iron_engine_core::core::widget::FocusRing::Own,
         }

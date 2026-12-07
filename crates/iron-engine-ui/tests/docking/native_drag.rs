@@ -533,3 +533,22 @@ fn scroll_clipping_and_unrelated_top_hit_reject_invisible_destinations() -> Resu
     .is_none());
     Ok(())
 }
+
+#[test]
+fn native_drop_preview_fades_the_tint_and_keeps_the_outline_opaque() {
+    let theme = ThemeManager::default();
+    let mut out = Vec::new();
+    let rect = LayoutRect::new(10.0, 10.0, 80.0, 60.0);
+    iron_engine_ui::docking::native_drag::paint_native_drop_preview(
+        rect,
+        LayoutRect::new(0.0, 0.0, 200.0, 200.0),
+        &theme,
+        &mut out,
+    );
+    let p = out[0];
+    let primary = theme.scheme().primary.to_linear_f32_rgba();
+    assert!(p.bg_color[3] < 0.3, "tint is faded: {}", p.bg_color[3]);
+    assert_eq!(p.border_color, primary, "outline is opaque primary");
+    assert_eq!(p.border_color[3], 1.0);
+    assert_eq!(p.border_width(), 2.0);
+}

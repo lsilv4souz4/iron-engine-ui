@@ -100,11 +100,17 @@ impl GlyphAtlas {
             }
             if self.missing_symbols.insert((style, codepoint)) {
                 #[cfg(debug_assertions)]
-                eprintln!(
-                    "iron: symbol U+{:04X} ({}) missing from the registered symbol font; run `iron icons` to update the subset",
-                    u32::from(codepoint),
-                    style.as_str()
-                );
+                {
+                    let message = format!(
+                        "symbol U+{:04X} ({}) missing from the registered symbol font; run `iron icons` to update the subset",
+                        u32::from(codepoint),
+                        style.as_str()
+                    );
+                    eprintln!("iron: {message}");
+                    // A GUI app has no stderr to read: the fault reaches
+                    // `read_faults` and the observer (IMM-V3).
+                    iron_engine_runtime::observe::record_fault("symbol_missing", message);
+                }
             }
         }
         let mut scaler = self.scale_context.builder(font).size(px).hint(true).build();

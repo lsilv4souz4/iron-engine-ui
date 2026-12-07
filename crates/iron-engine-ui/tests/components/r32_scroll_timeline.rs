@@ -108,7 +108,7 @@ fn direct_scrub_follows_the_scroll_position() {
         .with_animation(recording_tween(&values));
     let scope = MotionScope::new();
     scope.drive(&timeline);
-    let mut host = Host::new(scope.view(page(&state)).with_style(full()));
+    let mut host = Host::new(scope.view(page(&state)).with_layout_style(full()));
     assert_eq!(timeline.progress(), 0.0);
 
     for (offset, expected) in [(200.0, 0.0), (600.0, 0.5), (1000.0, 1.0), (400.0, 0.25)] {
@@ -145,7 +145,7 @@ fn smooth_scrub_catches_up_and_then_stops() {
         .with_animation(recording_tween(&values));
     let scope = MotionScope::new();
     scope.drive(&timeline);
-    let mut host = Host::new(scope.view(page(&state)).with_style(full()));
+    let mut host = Host::new(scope.view(page(&state)).with_layout_style(full()));
     host.scroll_to(&state, 1000.0);
     assert_eq!(timeline.progress(), 1.0, "the raw progress is immediate");
     assert!(timeline.scrubbed() < 0.1, "the shown one lags");
@@ -198,7 +198,7 @@ fn actions_on_enter_and_leave_play_the_animation() {
         .with_animation(recording_tween(&values));
     let scope = MotionScope::new();
     scope.drive(&timeline);
-    let mut host = Host::new(scope.view(page(&state)).with_style(full()));
+    let mut host = Host::new(scope.view(page(&state)).with_layout_style(full()));
     let idle_len = values.borrow().len();
     host.scroll_to(&state, 150.0);
     assert!(host.step(100), "play needs frames");
@@ -218,7 +218,7 @@ fn snapping_settles_on_the_nearest_value_after_the_scroll_stops() {
         .with_snap(ScrollSnap::Values(vec![0.0, 0.5, 1.0]));
     let scope = MotionScope::new();
     scope.drive(&timeline);
-    let mut host = Host::new(scope.view(page(&state)).with_style(full()));
+    let mut host = Host::new(scope.view(page(&state)).with_layout_style(full()));
     host.scroll_to(&state, 420.0);
     host.settle();
     assert!(close(state.offset(), 500.0), "{}", state.offset());
@@ -236,7 +236,7 @@ fn snapping_to_labels_uses_their_place_on_the_timeline() {
         .with_snap_to_labels(&sequence);
     let scope = MotionScope::new();
     scope.drive(&timeline);
-    let mut host = Host::new(scope.view(page(&state)).with_style(full()));
+    let mut host = Host::new(scope.view(page(&state)).with_layout_style(full()));
     host.scroll_to(&state, 300.0);
     host.settle();
     assert!(close(state.offset(), 250.0), "{}", state.offset());
@@ -270,7 +270,7 @@ fn view_timeline_measures_the_widget_and_refreshes_with_the_layout() {
         &state,
         FlexContainer::col()
             .with_child(
-                Md3Animated::new(spacer.clone(), block(800.0)).with_style(
+                Md3Animated::new(spacer.clone(), block(800.0)).with_layout_style(
                     FlexDivStyle::col()
                         .with_width(CssValue::Percent(100.0))
                         .with_flex_shrink(0.0),
@@ -383,7 +383,7 @@ fn a_resting_page_does_no_work() {
     };
     let scope = MotionScope::new();
     scope.drive(&timeline);
-    let mut host = Host::new(scope.view(page(&state)).with_style(full()));
+    let mut host = Host::new(scope.view(page(&state)).with_layout_style(full()));
     host.scroll_to(&state, 500.0);
     host.settle();
     let seen = updates.get();
@@ -457,7 +457,7 @@ fn batch_groups_what_enters_together() {
     }
     let scope = MotionScope::new();
     scope.drive(&batch);
-    let mut host = Host::new(scope.view(root).with_style(full()));
+    let mut host = Host::new(scope.view(root).with_layout_style(full()));
     host.settle();
     // In a 400 dp viewport the first five (top <= 400) have entered, two per group.
     assert_eq!(*groups.borrow(), vec![vec![0, 1], vec![2, 3], vec![4]]);

@@ -103,8 +103,6 @@ const GAP_S: f32 = 4.0;
 const STATUS_W: f32 = 110.0;
 /// Internal space to the left of the text of the fields, in dp.
 const FIELD_PAD: f32 = 12.0;
-/// Corner radius of the fields and chips, in dp.
-const RADIUS: f32 = 8.0;
 /// Width of the cursor (caret), in dp.
 const CARET_W: f32 = 2.0;
 
@@ -181,9 +179,14 @@ fn rounded(
 }
 
 /// 1 dp outline (no fill) with rounded corners.
-fn outlined(bounds: LayoutRect, clip: LayoutRect, border: [f32; 4]) -> GpuPrimitiveInstance {
+fn outlined(
+    bounds: LayoutRect,
+    clip: LayoutRect,
+    border: [f32; 4],
+    radius: f32,
+) -> GpuPrimitiveInstance {
     GpuPrimitiveInstance {
-        corner_radii: [RADIUS; 4],
+        corner_radii: [radius; 4],
         border_color: border,
         notch_data: [0.0, 0.0, 1.0, 0.0],
         ..rect(bounds, clip, [0.0; 4])
@@ -391,6 +394,11 @@ impl FindBar {
         let eff = clip.intersect(bar);
         let g = geometry(bar);
         let s = theme.scheme();
+        // Fields and chips are `Small` corners of the theme.
+        let radius = theme
+            .tokens()
+            .shape
+            .radius(md3_design::tokens::CornerRole::Small, 0.0);
         let body = default_body_style();
 
         out.push(rect(bar, eff, s.surface_container.to_linear_f32_rgba()));
@@ -412,7 +420,7 @@ impl FindBar {
                 field,
                 field_clip,
                 s.surface_container_highest.to_linear_f32_rgba(),
-                RADIUS,
+                radius,
             ));
             if focused {
                 out.push(rect(
@@ -453,10 +461,15 @@ impl FindBar {
                     chip,
                     eff,
                     s.secondary_container.to_linear_f32_rgba(),
-                    RADIUS,
+                    radius,
                 ));
             } else {
-                out.push(outlined(chip, eff, s.outline_variant.to_linear_f32_rgba()));
+                out.push(outlined(
+                    chip,
+                    eff,
+                    s.outline_variant.to_linear_f32_rgba(),
+                    radius,
+                ));
             }
         }
 
@@ -465,11 +478,13 @@ impl FindBar {
                 g.replace_one,
                 eff,
                 s.outline_variant.to_linear_f32_rgba(),
+                radius,
             ));
             out.push(outlined(
                 g.replace_all,
                 eff,
                 s.outline_variant.to_linear_f32_rgba(),
+                radius,
             ));
         }
     }

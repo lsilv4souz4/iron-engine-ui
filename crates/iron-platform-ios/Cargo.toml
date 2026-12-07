@@ -17,7 +17,7 @@ workspace = true
 accessibility = ["dep:accesskit", "dep:accesskit_ios", "dep:raw-window-handle"]
 
 [dependencies]
-iron-platform = { version = "0.1.1", path = "../iron-platform" }
+iron-platform = { version = "0.2.0", path = "../iron-platform" }
 
 # UIKit through the Objective-C runtime, with the same objc2 versions that
 # iron-platform-macos already uses (no new crate). The UIKit classes are
@@ -27,7 +27,7 @@ accesskit = { version = "0.25.1", optional = true }
 accesskit_ios = { version = "0.2.1", optional = true }
 raw-window-handle = { version = "0.6.2", optional = true }
 # Process CPU time (`getrusage`) shared with macOS.
-iron-platform-unix = { version = "0.1.1", path = "../iron-platform-unix" }
+iron-platform-unix = { version = "0.2.0", path = "../iron-platform-unix" }
 objc2 = "0.6.3"
 block2 = "0.6.2"
 objc2-foundation = { version = "0.3.2", default-features = false, features = [

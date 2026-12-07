@@ -162,6 +162,10 @@ pub struct Md3MenuBar {
     /// Glass on the navigation layer (open menus), read from the layout
     /// context.
     glass: bool,
+    /// Floating surfaces of the last overlay paint (they become glass).
+    surfaces: crate::widget_kit::glass_chrome::SurfaceMarks,
+    /// Explicit changes over the theme's `MenuBar` slot (the strip).
+    style: crate::widget_kit::style::StyleOverride,
 }
 
 impl std::fmt::Debug for Md3MenuBar {
@@ -263,8 +267,12 @@ impl Md3MenuBar {
             ids: MenuIds::default(),
             native: false,
             glass: false,
+            surfaces: Default::default(),
+            style: Default::default(),
         }
     }
+
+    crate::style_override_builders!();
 
     /// Called with the id of the activated item (click, keyboard or accelerator).
     pub fn with_on_action(mut self, callback: impl Fn(&str) + 'static) -> Self {
@@ -386,7 +394,7 @@ impl Md3MenuBar {
 
     /// Rectangles of the titles within the bar `rect`.
     pub fn title_rects(&self, rect: LayoutRect) -> Vec<LayoutRect> {
-        let style = self.style();
+        let style = self.label_style();
         let mut x = rect.x + BAR_INSET;
         self.menus
             .iter()
@@ -404,7 +412,7 @@ impl Md3MenuBar {
             .collect()
     }
 
-    fn style(&self) -> TypeStyle {
+    fn label_style(&self) -> TypeStyle {
         self.metrics.type_style(TypeRole::LabelLarge)
     }
 
@@ -802,7 +810,11 @@ impl Widget for Md3MenuBar {
         !self.is_native_menu() && (0..self.menus.len()).any(|i| self.enabled(i))
     }
 
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        _rect: LayoutRect,
+        _theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // `render` paints the 2 dp focus ring on the focused title.
         iron_engine_core::core::widget::FocusRing::Own
     }
@@ -811,7 +823,7 @@ impl Widget for Md3MenuBar {
         self.metrics = ctx.ui_metrics;
         self.strings = ctx.strings();
         self.rtl = ctx.is_rtl();
-        self.glass = ctx.glass_chrome();
+        self.glass = ctx.is_glass(md3_design::StyleSlot::Menu);
         self.cascade.rtl = self.rtl;
         // With the menus in the system bar the in-window bar takes no space.
         let native = self.is_native_menu();
@@ -850,8 +862,16 @@ impl Widget for Md3MenuBar {
         let s = theme.scheme();
         let none = Argb::TRANSPARENT;
         let inner = clip.intersect(rect);
-        out.push(shape(rect, inner, [0.0; 4], s.surface_container, none, 0.0));
-        let style = self.style();
+        let strip = crate::widget_kit::style::resolve(
+            theme,
+            md3_design::StyleSlot::MenuBar,
+            &self.style,
+            rect.height,
+        );
+        out.push(crate::widget_kit::style::paint_surface(
+            theme, &strip, rect, inner, 1.0,
+        ));
+        let style = self.label_style();
         for (i, r) in self.title_rects(rect).into_iter().enumerate() {
             let radius = [r.height * 0.5; 4];
             let lit = self.open == Some(i);
@@ -870,7 +890,9 @@ impl Widget for Md3MenuBar {
                 out.push(p);
             }
             if self.focused && self.focus == i && self.open.is_none() {
-                out.push(shape(r, inner, radius, none, s.primary, 2.0));
+                out.push(crate::widget_kit::expressive_support::focus_ring_shape(
+                    r, inner, radius, theme,
+                ));
             }
             if self.show_mnemonics {
                 let Some(menu) = self.menus.get(i) else {
@@ -904,17 +926,24 @@ impl Widget for Md3MenuBar {
         if self.is_native_menu() {
             return;
         }
-        let s = theme.scheme();
-        let style = self.style();
+        // The titles read on the strip that was actually painted.
+        let on_strip = crate::widget_kit::style::resolve(
+            theme,
+            md3_design::StyleSlot::MenuBar,
+            &self.style,
+            rect.height,
+        )
+        .on_fill;
+        let style = self.label_style();
         let inner = clip.intersect(rect);
         for (i, r) in self.title_rects(rect).into_iter().enumerate() {
             let Some(menu) = self.menus.get(i) else {
                 continue;
             };
             let color = if self.enabled(i) {
-                s.on_surface
+                on_strip
             } else {
-                s.on_surface.with_alpha(97)
+                on_strip.with_alpha(97)
             };
             out.push(styled_label_command(
                 &parse_mnemonic(&menu.label).text,
@@ -942,7 +971,13 @@ impl Widget for Md3MenuBar {
         out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         crate::widget_kit::glass_chrome::paint_menu_glass(
-            self.glass, clip, theme, primitives, text, out,
+            self.glass,
+            &self.surfaces,
+            clip,
+            theme,
+            primitives,
+            text,
+            out,
         );
     }
 
@@ -963,6 +998,7 @@ impl Widget for Md3MenuBar {
     ) {
         self.bar_rect.set(rect);
         self.viewport.set(clip);
+        self.surfaces.begin(out.len());
         let Some(menu) = self.open.and_then(|o| self.menus.get(o)) else {
             return;
         };
@@ -975,9 +1011,11 @@ impl Widget for Md3MenuBar {
             0,
             self.show_mnemonics,
             |_| true,
+            &crate::widget_kit::style::StyleOverride::NONE,
             &mm,
             theme,
             clip,
+            &self.surfaces,
             out,
         );
     }

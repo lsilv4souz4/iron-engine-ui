@@ -70,6 +70,7 @@ mod secondary;
 mod semantics_reuse;
 mod settle_check;
 mod shared_gpu;
+mod surface_config;
 mod system_preferences;
 mod telemetry;
 mod touch_pan;

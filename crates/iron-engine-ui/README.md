@@ -194,7 +194,7 @@ The three fonts are not on by default. To get all of them:
 
 ```toml
 [dependencies]
-iron-engine-ui = { version = "0.1", features = ["symbols-outlined", "symbols-rounded", "symbols-sharp"] }
+iron-engine-ui = { version = "0.2", features = ["symbols-outlined", "symbols-rounded", "symbols-sharp"] }
 ```
 
 If the app also depends on `md3-icons` directly, its features follow the same rule.

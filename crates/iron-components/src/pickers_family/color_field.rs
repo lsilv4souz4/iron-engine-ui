@@ -472,7 +472,11 @@ impl Widget for Md3ColorField {
         out.push(GpuPrimitiveInstance {
             bounds: swatch.to_array(),
             clip_bounds: clip.intersect(body).to_array(),
-            corner_radii: [4.0; 4],
+            corner_radii: iron_controls::widget_kit::style::corners(
+                theme,
+                md3_design::tokens::CornerRole::ExtraSmall,
+                0.0,
+            ),
             bg_color: self.color.to_linear_f32_rgba(),
             border_color: scheme.outline.to_linear_f32_rgba(),
             notch_data: [0.0, 0.0, 1.0, 0.0],

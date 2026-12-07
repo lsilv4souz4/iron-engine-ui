@@ -217,16 +217,10 @@ impl Widget for Md3WebView {
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         self.view.note_paint(rect.to_array(), clip.to_array());
-        let scheme = theme.scheme();
-        out.push(GpuPrimitiveInstance {
-            bounds: rect.to_array(),
-            clip_bounds: clip.to_array(),
-            corner_radii: [12.0; 4],
-            bg_color: scheme.surface_container_high.to_linear_f32_rgba(),
-            border_color: scheme.outline_variant.to_linear_f32_rgba(),
-            notch_data: [0.0, 0.0, 1.0, 0.0],
-            ..Default::default()
-        });
+        let look = theme.slot(md3_design::app_style::StyleSlot::WebViewFrame, rect.height);
+        out.push(iron_engine_core::scene::surface::paint_surface(
+            theme, &look, rect, clip, 1.0,
+        ));
     }
 
     fn children(&self) -> &[Box<dyn Widget>] {

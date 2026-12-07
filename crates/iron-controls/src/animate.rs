@@ -836,7 +836,7 @@ impl Md3Animated {
 
     /// Sets the style of the wrapper (builder).
     #[must_use]
-    pub fn with_style(mut self, style: FlexDivStyle) -> Self {
+    pub fn with_layout_style(mut self, style: FlexDivStyle) -> Self {
         self.base_style = style.clone();
         self.container.style = style;
         self.retained.mark(Dirty::ALL);
@@ -1718,7 +1718,7 @@ impl Md3MotionScope {
     /// Sets the style of the wrapper, for content that sizes itself against
     /// its parent, such as a scroll view (builder).
     #[must_use]
-    pub fn with_style(mut self, style: FlexDivStyle) -> Self {
+    pub fn with_layout_style(mut self, style: FlexDivStyle) -> Self {
         self.container.style = style;
         self.container.mark_dirty(Dirty::LAYOUT);
         self

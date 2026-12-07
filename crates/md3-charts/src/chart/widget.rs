@@ -3,6 +3,18 @@
 use super::*;
 
 impl Widget for Md3Chart {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::slot(
+            theme,
+            rect,
+            md3_design::app_style::StyleSlot::Chart,
+        )
+    }
+
     fn id(&self) -> WidgetId {
         self.id
     }
@@ -101,6 +113,9 @@ impl Widget for Md3Chart {
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         self.last_rect.set(rect);
+        if let Some(p) = self.background(theme, rect, clip) {
+            out.push(p);
+        }
         let s = theme.scheme();
         let geo = self.geo(rect);
         let clip_plot = geo.plot.intersect(clip);
@@ -126,17 +141,6 @@ impl Widget for Md3Chart {
                 radius,
             );
         }
-        // Focus: ring around the chart.
-        if self.focused {
-            out.push(GpuPrimitiveInstance {
-                bounds: rect.to_array(),
-                clip_bounds: clip.to_array(),
-                corner_radii: [12.0; 4],
-                border_color: s.secondary.to_linear_f32_rgba(),
-                notch_data: [0.0, 0.0, 2.0, 0.0],
-                ..Default::default()
-            });
-        }
         let mut tip = 0;
         if let Some((sidx, i)) = self.active {
             if let Some((px, py)) = self.point_position(&geo, sidx, i) {
@@ -146,6 +150,7 @@ impl Widget for Md3Chart {
                         out,
                         LayoutRect::new(px - 0.5, geo.plot.y, 1.0, geo.plot.height),
                         clip_plot,
+                        // style-variant: chart marks and tooltip box (content)
                         s.outline.to_linear_f32_rgba(),
                         0.0,
                     );
@@ -161,6 +166,7 @@ impl Widget for Md3Chart {
                     out,
                     LayoutRect::new(px - 6.0, py - 6.0, 12.0, 12.0),
                     clip_plot,
+                    // style-variant: chart marks and tooltip box (content)
                     s.surface.to_linear_f32_rgba(),
                     6.0,
                 );
@@ -173,7 +179,10 @@ impl Widget for Md3Chart {
                 );
             }
             if let Some((r, _)) = self.tooltip_rect(&geo, rect) {
-                Self::push_rect(out, r, clip, s.inverse_surface.to_linear_f32_rgba(), 4.0);
+                let look = theme.slot(md3_design::app_style::StyleSlot::Tooltip, r.height);
+                out.push(iron_engine_core::scene::surface::paint_surface(
+                    theme, &look, r, clip, 1.0,
+                ));
                 tip = 1;
             }
         }
@@ -294,7 +303,10 @@ impl Widget for Md3Chart {
                 r.x + 8.0,
                 r.y + r.height * 0.5 + style.size as f32 * 0.35,
                 &style,
-                s.inverse_on_surface.to_linear_f32_rgba(),
+                theme
+                    .slot(md3_design::app_style::StyleSlot::Tooltip, r.height)
+                    .on_fill
+                    .to_linear_f32_rgba(),
                 clip_arr,
             ));
             tip = 1;
@@ -320,8 +332,9 @@ impl Widget for Md3Chart {
         // Background and legend, then the plot, then marker, tooltip and texts.
         let geo = self.geo(rect);
         let visible = !geo.plot.intersect(clip).is_empty();
-        let legend = geo.legend.len() + usize::from(self.focused);
-        let split = legend.min(primitives.len());
+        // The background (when the slot paints one) comes before the swatches.
+        let background = usize::from(self.background(theme, rect, clip).is_some());
+        let split = (background + geo.legend.len()).min(primitives.len());
         iron_engine_core::scene::paint::append_paint(
             out,
             primitives.get(..split).unwrap_or(&[]),
@@ -464,6 +477,23 @@ impl Widget for Md3Chart {
 }
 
 impl Md3Chart {
+    /// The slot's background, pushed first by `render` and counted by
+    /// `ordered_paint` (absent when the slot has no fill, border or shadow).
+    fn background(
+        &self,
+        theme: &ThemeManager,
+        rect: LayoutRect,
+        clip: LayoutRect,
+    ) -> Option<GpuPrimitiveInstance> {
+        iron_engine_core::scene::surface::themed_surface(
+            theme,
+            md3_design::app_style::StyleSlot::Chart,
+            &md3_design::app_style::StyleOverride::NONE,
+            rect,
+            clip,
+        )
+    }
+
     /// The summary, and the zoom window when there is one (a
     /// reader heard nothing about the zoom).
     fn described(&self) -> String {

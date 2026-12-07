@@ -35,7 +35,7 @@ mod message;
 mod model;
 
 pub use attachment::Md3Attachment;
-pub use bubble::{bubble_corner_radii, Md3ChatBubble, BUBBLE_JOINED_RADIUS, BUBBLE_RADIUS};
+pub use bubble::{bubble_corner_radii, Md3ChatBubble};
 pub use list::{Md3MessageList, STICK_SLOP};
 pub use marker::{ChatMarkerKind, Md3ChatMarker};
 pub use message::Md3ChatMessage;

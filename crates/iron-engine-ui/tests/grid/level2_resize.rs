@@ -508,9 +508,17 @@ fn reorder_by_drag_and_keyboard_stays_in_the_band() -> Result<(), String> {
     assert!(grid_of(root.as_ref())?.sort_keys().is_empty());
     let x1 = city.x + city.width * 0.75;
     root.dispatch_event_to_target(id, &DomEvent::pointer_move(x1, y), rect);
-    // The drop line is drawn while dragging.
+    // The drop line is drawn while dragging: raised paint of the grid, in
+    // the base layer (a panel painted after the grid covers it, IMM-V7).
     let frame = draw(&mut root);
-    assert!(!frame.overlay_instances.is_empty());
+    assert!(frame.overlay_instances.is_empty());
+    assert!(
+        frame
+            .instances
+            .iter()
+            .any(|i| i.bounds[2] == 2.0 && i.bounds[3] >= code.height),
+        "the 2 dp drop line"
+    );
     root.dispatch_event_to_target(id, &DomEvent::pointer_up(x1, y, 0), rect);
     root.dispatch_event_to_target(id, &DomEvent::click(x1, y), rect);
     assert_eq!(order(root.as_ref())?, ["nome", "cidade", "id", "valor"]);

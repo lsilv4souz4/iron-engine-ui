@@ -489,7 +489,14 @@ impl Widget for FlexContainer {
             .find_map(|child| child.active_capture_widget())
     }
 
-    fn render_overlay(
+    /// A scrolling container orders its scrollbar above its content.
+    fn is_stacking_context(&self) -> bool {
+        self.scroller.is_some()
+    }
+
+    /// The scrollbar covers the content but stays in the base layer: a
+    /// sibling painted later (a panel over the container) covers it.
+    fn render_raised(
         &self,
         rect: LayoutRect,
         clip: LayoutRect,
@@ -594,7 +601,7 @@ impl Widget for FlexContainer {
         )
     }
 
-    /// The scrollbar is painted by `render_overlay`, and every change to it
+    /// The scrollbar is painted by `render_raised`, and every change to it
     /// (offset, fade, pointer) marks `PAINT` explicitly, so a scrolling
     /// container without a box style stays a pure arrangement node: otherwise
     /// the scheduler would mark it on every tick a descendant animates

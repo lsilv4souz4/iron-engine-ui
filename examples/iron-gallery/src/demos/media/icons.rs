@@ -30,9 +30,9 @@ pub fn build_icon_playground() -> Box<dyn Widget> {
             Some(found) => {
                 let icon = Md3Icon::from_symbol(found).with_size(size);
                 let icon = match role {
-                    1 => icon.with_color_role(|s| s.secondary),
-                    2 => icon.with_color_role(|s| s.tertiary),
-                    _ => icon.with_color_role(|s| s.primary),
+                    1 => icon.with_color_role(iron_engine_ui::design::ColorRole::Secondary),
+                    2 => icon.with_color_role(iron_engine_ui::design::ColorRole::Tertiary),
+                    _ => icon.with_color_role(iron_engine_ui::design::ColorRole::Primary),
                 };
                 Box::new(icon)
             }
@@ -54,12 +54,12 @@ pub fn build_icon_playground() -> Box<dyn Widget> {
         let (symbol, size, role) = key();
         let name = ICON_NAMES.get(symbol).copied().unwrap_or(ICON_NAMES[0]);
         let field = match role {
-            1 => "secondary",
-            2 => "tertiary",
-            _ => "primary",
+            1 => "Secondary",
+            2 => "Tertiary",
+            _ => "Primary",
         };
         format!(
-            "let icon = Md3Icon::from_symbol(find_symbol(\"{name}\")?)\n    .with_color_role(|s| s.{field})\n    .with_size({size:.0}.0);"
+            "let icon = Md3Icon::from_symbol(find_symbol(\"{name}\")?)\n    .with_color_role(ColorRole::{field})\n    .with_size({size:.0}.0);"
         )
     })
     .build()

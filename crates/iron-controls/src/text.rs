@@ -70,7 +70,7 @@ pub struct Md3Text {
     wake_binding: iron_engine_core::core::reactive::WidgetWakeBinding,
     color: Option<md3_design::color::Argb>,
     /// Color role resolved at paint time (alert on-container).
-    color_role: Option<fn(&md3_design::color::DynamicScheme) -> md3_design::color::Argb>,
+    color_role: Option<md3_design::ColorRole>,
     id: WidgetId,
     content: Signal<String>,
     dirty: Rc<Cell<bool>>,
@@ -366,7 +366,7 @@ impl Md3Text {
         let style = self.type_style();
         let plain = self
             .color
-            .or_else(|| self.color_role.map(|role| role(t.scheme())))
+            .or_else(|| self.color_role.map(|role| role.color(t.scheme())))
             .unwrap_or(t.scheme().on_surface)
             .to_linear_f32_rgba();
         let (_, marked) = search_highlight::mark_colors(t);
@@ -500,8 +500,6 @@ impl Md3Text {
     /// Leaves the text out of the accessibility tree, for a text a parent
     /// node already reads in its own label (the term of a description list
     /// pair). Only for texts that cannot take the focus (not selectable).
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn with_accessibility_hidden(mut self, hidden: bool) -> Self {
         self.a11y_hidden = hidden;
         self
@@ -512,8 +510,6 @@ impl Md3Text {
     /// (same weight and wrapping, no new layout). Used by the settings page
     /// search. With [`TextOverflow::Ellipsis`] the visible part is marked:
     /// a match cut by the ellipsis is marked up to it.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn with_search_highlight(mut self, query: Signal<String>) -> Self {
         self.highlight = SearchHighlight::new(query, &self.flags);
         self
@@ -537,16 +533,28 @@ impl Md3Text {
     }
     /// Explicit foreground; omit to follow the theme's on_surface role.
     /// Color by theme role, read at paint time (follows theme changes).
-    pub fn with_color_role(
-        mut self,
-        role: fn(&md3_design::color::DynamicScheme) -> md3_design::color::Argb,
-    ) -> Self {
+    pub fn with_color_role(mut self, role: md3_design::ColorRole) -> Self {
         self.color_role = Some(role);
+        self.color = None;
         self
+    }
+    /// The color role, when one is set.
+    pub fn color_role(&self) -> Option<md3_design::ColorRole> {
+        self.color_role
+    }
+    /// Replaces the color role (and drops an explicit color), marking a repaint
+    /// when it changes. For hosts whose role depends on state outside the theme.
+    pub fn set_color_role(&mut self, role: Option<md3_design::ColorRole>) {
+        if self.color_role != role || self.color.is_some() {
+            self.color_role = role;
+            self.color = None;
+            self.flags.mark(Dirty::PAINT | Dirty::TEXT);
+        }
     }
     /// Sets the text color (builder).
     pub fn with_color(mut self, color: md3_design::color::Argb) -> Self {
         self.color = Some(color);
+        self.color_role = None;
         self
     }
     /// Sets the horizontal alignment (builder).
@@ -961,7 +969,7 @@ impl Md3Text {
                     + baseline_offset(self.resolved_font_size()),
                 &style,
                 self.color
-                    .or_else(|| self.color_role.map(|role| role(t.scheme())))
+                    .or_else(|| self.color_role.map(|role| role.color(t.scheme())))
                     .unwrap_or(t.scheme().on_surface)
                     .to_linear_f32_rgba(),
                 clip.intersect(r).to_array(),

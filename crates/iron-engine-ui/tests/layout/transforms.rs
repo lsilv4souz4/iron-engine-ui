@@ -69,13 +69,13 @@ fn nested_affine_hit_testing_dispatch_and_singular_scopes() -> Result<(), &'stat
                     events: events.clone(),
                 },
             )
-            .with_style(
+            .with_layout_style(
                 FlexDivStyle::col()
                     .with_width(CssValue::Px(60.0))
                     .with_height(CssValue::Px(60.0)),
             ),
         )
-        .with_style(
+        .with_layout_style(
             FlexDivStyle::col()
                 .with_width(CssValue::Px(100.0))
                 .with_height(CssValue::Px(100.0)),
@@ -215,7 +215,7 @@ fn animated_real_button_and_field_keep_tab_focus_text_state_and_semantic_bounds(
         }));
     let mut root: Box<dyn Widget> = Box::new(
         Md3Transform::new(Affine2::IDENTITY, content)
-            .with_style(
+            .with_layout_style(
                 FlexDivStyle::col()
                     .with_width(CssValue::Px(320.0))
                     .with_height(CssValue::Px(200.0)),

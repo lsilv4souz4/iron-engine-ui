@@ -17,11 +17,13 @@ workspace = true
 image-png = ["iron-engine-core/image-png"]
 
 [dependencies]
-iron-engine-core = { version = "0.1.1", path = "../iron-engine-core" }
-md3-design = { version = "0.1.1", path = "../md3-design" }
+iron-engine-core = { version = "0.2.0", path = "../iron-engine-core" }
+md3-design = { version = "0.2.0", path = "../md3-design" }
 # Already in the workspace (layout engine of iron-engine-core); only `NodeId` is used.
 
 [dev-dependencies]
+# Paint helpers shared by the style tests (`iron_engine_core::testing`).
+iron-engine-core = { path = "../iron-engine-core", features = ["testing"] }
 # The included `iron-bench` statistics (`src/chart/window_tests.rs`) use it.
 iron-engine-runtime = { path = "../iron-engine-runtime" }
 

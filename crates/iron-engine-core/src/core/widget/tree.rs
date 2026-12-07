@@ -25,6 +25,8 @@ pub struct RenderOutput<'a> {
     pub box_map: &'a mut HashMap<WidgetId, LayoutRect>,
     /// Retained paint of the previous frame; `None` paints every widget.
     pub paint_cache: Option<&'a mut crate::core::paint_cache::PaintCache>,
+    /// Raised paint of the open stacking contexts of this walk.
+    raised: RaisedStack,
 }
 
 impl<'a> RenderOutput<'a> {
@@ -48,6 +50,7 @@ impl<'a> RenderOutput<'a> {
             hit_boxes,
             box_map,
             paint_cache: None,
+            raised: RaisedStack::default(),
         }
     }
 }
@@ -61,6 +64,100 @@ impl<'a> std::fmt::Debug for RenderOutput<'a> {
             .field("overlay_text_len", &self.overlay_text.len())
             .field("hit_boxes_len", &self.hit_boxes.len())
             .finish()
+    }
+}
+
+impl RenderOutput<'_> {
+    /// Exchanges the raised-paint buffers of this walk with `stack`. A walk
+    /// without a paint cache calls it before the walk (to borrow the buffers
+    /// of the last one) and again after it (to give them back), so painting
+    /// every frame does not allocate them again.
+    pub fn swap_raised(&mut self, stack: &mut RaisedStack) {
+        std::mem::swap(&mut self.raised, stack);
+    }
+
+    /// Exchanges the raised-paint buffers with the paint cache's, so a
+    /// window that repaints reuses them frame to frame. A no-op without a cache.
+    fn swap_raised_with_cache(&mut self) {
+        if let Some(cache) = self.paint_cache.as_deref_mut() {
+            std::mem::swap(&mut self.raised, &mut cache.raised);
+        }
+    }
+
+    /// Opens a stacking context: raised paint emitted until the matching
+    /// [`RenderOutput::raised_leave`] waits for it.
+    fn raised_enter(&mut self) {
+        let stack = &mut self.raised;
+        let depth = stack.depth;
+        if stack.levels.len() <= depth {
+            stack.levels.push(RaisedPaint::default());
+        }
+        if let Some(level) = stack.levels.get_mut(depth) {
+            level.instances.clear();
+            level.text.clear();
+            level.scene.clear();
+        }
+        stack.depth = depth + 1;
+    }
+
+    /// Closes the innermost stacking context and draws what was raised in it
+    /// at the current end of the base layer, in the order it was emitted.
+    fn raised_leave(&mut self) {
+        let Some(depth) = self.raised.depth.checked_sub(1) else {
+            return;
+        };
+        self.raised.depth = depth;
+        let Some(level) = self.raised.levels.get_mut(depth) else {
+            return;
+        };
+        self.instances.append(&mut level.instances);
+        self.text_commands.append(&mut level.text);
+        match &mut self.scene {
+            Some(scene) => scene.append(&mut level.scene),
+            None => level.scene.clear(),
+        }
+    }
+}
+
+/// An open stacking context of a walk, closed when the guard drops: the paint
+/// raised inside it is drawn at the end of the base layer. It stands in for
+/// the [`RenderOutput`] it borrows. A stacking context that is not one (`open`
+/// false) costs nothing.
+pub(crate) struct RaisedScope<'o, 'a> {
+    output: &'o mut RenderOutput<'a>,
+    open: bool,
+}
+
+impl<'o, 'a> RaisedScope<'o, 'a> {
+    /// Opens a context when `open`. Every walk opens one at its root, so a
+    /// nested walk (an embedded subtree) never hands its raised paint to the
+    /// walk around it.
+    pub(crate) fn new(output: &'o mut RenderOutput<'a>, open: bool) -> Self {
+        if open {
+            output.raised_enter();
+        }
+        Self { output, open }
+    }
+}
+
+impl<'a> std::ops::Deref for RaisedScope<'_, 'a> {
+    type Target = RenderOutput<'a>;
+    fn deref(&self) -> &Self::Target {
+        self.output
+    }
+}
+
+impl std::ops::DerefMut for RaisedScope<'_, '_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.output
+    }
+}
+
+impl Drop for RaisedScope<'_, '_> {
+    fn drop(&mut self) {
+        if self.open {
+            self.output.raised_leave();
+        }
     }
 }
 
@@ -285,7 +382,7 @@ pub fn render_widget_tree(
     let ctx = ctx
         .with_ui_metrics(theme.ui_metrics())
         .with_direction(theme.text_direction())
-        .with_glass_chrome(theme.glass_chrome())
+        .with_glass_slots(theme.glass_slots())
         .with_state_layers(theme.state_layers())
         .with_locale(crate::locale::Locale::of_theme(theme))
         // Safe areas and keyboard for `env()` and the viewport units.
@@ -439,16 +536,24 @@ pub fn render_widget_tree(
     FLOATING_OVERLAY.with(|f| f.set(false));
     MODAL_OVERLAYS.with(|m| m.borrow_mut().clear());
     crate::core::visibility::begin_paint_pass(engine.id());
-    render_widget_recursive(
-        root.as_ref(),
-        root_node,
-        engine,
-        Point { x: 0.0, y: 0.0 },
-        (screen_rect, screen_rect),
-        theme,
-        output,
-        (None, false),
-    );
+    // The window is the outermost stacking context: what is raised
+    // outside any other lands at the end of the base layer.
+    // The buffers of the stack live in the paint cache between frames.
+    output.swap_raised_with_cache();
+    {
+        let mut window = RaisedScope::new(&mut *output, true);
+        render_widget_recursive(
+            root.as_ref(),
+            root_node,
+            engine,
+            Point { x: 0.0, y: 0.0 },
+            (screen_rect, screen_rect),
+            theme,
+            &mut window,
+            (None, false),
+        );
+    }
+    output.swap_raised_with_cache();
     crate::core::visibility::end_paint_pass();
     raise_modal_overlays(output);
     if !ordered {
@@ -909,12 +1014,6 @@ pub(crate) fn render_widget_recursive(
         if let Some(cache) = output.paint_cache.as_deref_mut() {
             cache.note_rendered();
         }
-        if output.paint_cache.is_some() {
-            let flag = theme.corner_geometry().shader_flag();
-            for instance in output.instances.get_mut(p_start..).unwrap_or_default() {
-                instance.inherit_corner_geometry(flag);
-            }
-        }
     }
     if let Some(flags) = paint_flags {
         flags.clear(Dirty::PAINT | Dirty::TEXT);
@@ -932,18 +1031,26 @@ pub(crate) fn render_widget_recursive(
             debug_assert!(!culled || p_start == output.instances.len());
         }
     }
-    if let Some(scene) = &mut output.scene {
-        widget.ordered_paint(
-            rect,
-            clip,
-            theme,
-            output.instances.get(p_start..).unwrap_or_default(),
-            output.text_commands.get(t_start..).unwrap_or_default(),
-            false,
-            scene,
-        );
-    }
+    // Reused paint already carries the flag it was stamped with. The flag is
+    // the one of the theme the widget paints with (its scope's), with or
+    // without a cache: the stamp at the end of the walk only fills what is
+    // still unset.
+    let corner = (!reused).then(|| theme.corner_geometry().shader_flag());
+    finish_paint(
+        corner,
+        output.instances.get_mut(p_start..).unwrap_or_default(),
+        output.text_commands.get(t_start..).unwrap_or_default(),
+        output.scene.as_deref_mut(),
+        |scene, instances, text| {
+            widget.ordered_paint(rect, clip, theme, instances, text, false, scene);
+        },
+    );
 
+    // A stacking context collects the raised paint of its subtree and
+    // draws it after the subtree (CSS: transforms, opacity and effect
+    // groups make one too, so raised paint is composited with them).
+    let stacking = widget.is_stacking_context() || transformed || effects.is_some();
+    let mut scope = RaisedScope::new(&mut *output, stacking);
     // Index the layout children instead of cloning their Vec per node.
     let (shift_x, shift_y) = widget.child_paint_offset();
     let mut children_cacheable = true;
@@ -970,10 +1077,18 @@ pub(crate) fn render_widget_recursive(
             child_origin,
             (widget_clip, viewport),
             theme,
-            output,
+            &mut scope,
             (paint_flags.or(parent_flags), under_transform),
         );
     }
+
+    let raised_end = (scope.instances.len(), scope.text_commands.len());
+    drop(scope);
+    let own_raised = emit_raised(widget, rect, clip, theme, output, stacking);
+    // Raised paint left for an ancestor, or drawn now from state that is
+    // not part of the retained paint, is not copied with the subtree.
+    let no_raised =
+        !own_raised && raised_end == (output.instances.len(), output.text_commands.len());
 
     // Top post-render layer (drawn over all children and text of the base layer)
     let overlay_clip = if widget.overlay_uses_window_viewport() {
@@ -995,17 +1110,20 @@ pub(crate) fn render_widget_recursive(
         output.overlay_instances.get(p_start..).unwrap_or_default(),
         output.overlay_text.get(t_start..).unwrap_or_default(),
     );
-    if let Some(scene) = &mut output.overlay_scene {
-        widget.ordered_paint(
-            rect,
-            overlay_clip,
-            theme,
-            output.overlay_instances.get(p_start..).unwrap_or_default(),
-            output.overlay_text.get(t_start..).unwrap_or_default(),
-            true,
-            scene,
-        );
-    }
+    // The overlay takes the corner geometry of the scope it is painted in;
+    // the stamp at the end of the walk only fills what is still unset.
+    finish_paint(
+        Some(theme.corner_geometry().shader_flag()),
+        output
+            .overlay_instances
+            .get_mut(p_start..)
+            .unwrap_or_default(),
+        output.overlay_text.get(t_start..).unwrap_or_default(),
+        output.overlay_scene.as_deref_mut(),
+        |scene, instances, text| {
+            widget.ordered_paint(rect, overlay_clip, theme, instances, text, true, scene);
+        },
+    );
     let overlay_marks = (output.hit_boxes.len(), output.box_map.len());
     widget.collect_overlay_hit_boxes(rect, overlay_clip, output.hit_boxes, output.box_map);
     let above_modals = widget.overlay_above_modals();
@@ -1032,6 +1150,7 @@ pub(crate) fn render_widget_recursive(
         && retainable
         && children_cacheable
         && no_overlay
+        && no_raised
         && (widget.children().is_empty() || widget.paint_subtree_cacheable());
     if subtree_whole {
         if let Some(cache) = output.paint_cache.as_deref_mut() {
@@ -1084,6 +1203,114 @@ pub(crate) fn render_widget_recursive(
         }
     }
     subtree_whole
+}
+
+/// Raised paint ([`Widget::render_raised`]) of one stacking context,
+/// waiting for the end of its subtree.
+#[derive(Debug, Default)]
+struct RaisedPaint {
+    instances: Vec<GpuPrimitiveInstance>,
+    text: Vec<TextDrawCommand>,
+    scene: Vec<crate::scene::PaintCommand>,
+}
+
+/// The open stacking contexts of a walk, innermost last. The levels keep
+/// their buffers (`depth` says how many are open), and a window keeps the
+/// stack in its paint cache between frames, so raising paint does not
+/// allocate at rest. A walk without a paint cache (an embedded subtree, a
+/// panel painted by the host) lends its own with
+/// [`RenderOutput::swap_raised`].
+#[derive(Debug, Default)]
+pub struct RaisedStack {
+    depth: usize,
+    levels: Vec<RaisedPaint>,
+}
+
+/// Appends the paint of one widget to an ordered scene.
+type OrderPaint =
+    fn(&mut Vec<crate::scene::PaintCommand>, &[GpuPrimitiveInstance], &[TextDrawCommand]);
+
+/// What every paint path does after a widget drew `instances` and `text`
+/// (the part it added): stamps the corner geometry the cache needs (`corner`
+/// is the flag, `None` when it is stamped elsewhere) and, when the frame
+/// keeps an ordered scene, appends the paint to it through `order`.
+fn finish_paint(
+    corner: Option<f32>,
+    instances: &mut [GpuPrimitiveInstance],
+    text: &[TextDrawCommand],
+    scene: Option<&mut Vec<crate::scene::PaintCommand>>,
+    order: impl FnOnce(
+        &mut Vec<crate::scene::PaintCommand>,
+        &[GpuPrimitiveInstance],
+        &[TextDrawCommand],
+    ),
+) {
+    if let Some(flag) = corner {
+        for instance in instances.iter_mut() {
+            instance.inherit_corner_geometry(flag);
+        }
+    }
+    if let Some(scene) = scene {
+        order(scene, instances, text);
+    }
+}
+
+/// Draws the raised paint of `widget`: at the current end of the base layer
+/// when it is a stacking context itself (or none is open), else into the
+/// innermost open one. Returns whether it raised anything.
+fn emit_raised(
+    widget: &dyn Widget,
+    rect: LayoutRect,
+    clip: LayoutRect,
+    theme: &ThemeManager,
+    output: &mut RenderOutput<'_>,
+    stacking: bool,
+) -> bool {
+    let corner = Some(theme.corner_geometry().shader_flag());
+    let open = if stacking {
+        None
+    } else {
+        output
+            .raised
+            .depth
+            .checked_sub(1)
+            .filter(|d| *d < output.raised.levels.len())
+    };
+    let append: OrderPaint = crate::scene::paint::append_paint;
+    let Some(depth) = open else {
+        let (p, t) = (output.instances.len(), output.text_commands.len());
+        widget.render_raised(rect, clip, theme, output.instances);
+        widget.render_raised_text(rect, clip, theme, output.text_commands);
+        let raised = (p, t) != (output.instances.len(), output.text_commands.len());
+        if raised {
+            finish_paint(
+                corner,
+                output.instances.get_mut(p..).unwrap_or_default(),
+                output.text_commands.get(t..).unwrap_or_default(),
+                output.scene.as_deref_mut(),
+                append,
+            );
+        }
+        return raised;
+    };
+    let ordered = output.scene.is_some();
+    let Some(level) = output.raised.levels.get_mut(depth) else {
+        return false;
+    };
+    let (p, t) = (level.instances.len(), level.text.len());
+    widget.render_raised(rect, clip, theme, &mut level.instances);
+    widget.render_raised_text(rect, clip, theme, &mut level.text);
+    let raised = (p, t) != (level.instances.len(), level.text.len());
+    if raised {
+        finish_paint(
+            corner,
+            level.instances.get_mut(p..).unwrap_or_default(),
+            level.text.get(t..).unwrap_or_default(),
+            ordered.then_some(&mut level.scene),
+            append,
+        );
+    }
+    raised
 }
 
 pub(crate) fn transform_geometry(
@@ -1586,4 +1813,53 @@ mod culled_count_tests {
         assert_eq!(culled, outside);
         assert_eq!(paint(false).0, 0, "nothing is culled with culling off");
     }
+}
+
+/// The ring a widget names for a focusable `id` that it paints but that is
+/// not a widget of its own (a toast inside the toast host): the first widget
+/// of the tree that answers [`Widget::focus_ring_of`] for `id`, asked with
+/// the theme of the scope it sits in.
+pub fn find_focus_ring_of(
+    root: &dyn Widget,
+    id: WidgetId,
+    rect: LayoutRect,
+    theme: &ThemeManager,
+) -> Option<FocusRing> {
+    find_focus_ring_scoped(root, id, rect, theme).map(|(ring, _)| ring)
+}
+
+/// [`find_focus_ring_of`] with the theme scope the answering widget sits in
+/// (`None` when it is the window's theme), so the host can paint the stroke
+/// with the same colors. Every widget on the way down applies its
+/// [`Widget::scoped_theme`], as painting does.
+pub fn find_focus_ring_scoped(
+    root: &dyn Widget,
+    id: WidgetId,
+    rect: LayoutRect,
+    theme: &ThemeManager,
+) -> Option<(FocusRing, Option<std::rc::Rc<ThemeManager>>)> {
+    fn walk(
+        widget: &dyn Widget,
+        id: WidgetId,
+        rect: LayoutRect,
+        inherited: &ThemeManager,
+        scoped: Option<std::rc::Rc<ThemeManager>>,
+    ) -> Option<(FocusRing, Option<std::rc::Rc<ThemeManager>>)> {
+        let scoped = widget.scoped_theme(inherited).or(scoped);
+        let current = scoped.as_deref().unwrap_or(inherited);
+        if let Some(ring) = widget.focus_ring_of(id, rect, current) {
+            return Some((ring, scoped));
+        }
+        let mut found = None;
+        widget.visit_semantic_children(&mut |child| {
+            found = walk(child, id, rect, current, scoped.clone());
+            if found.is_some() {
+                std::ops::ControlFlow::Break(())
+            } else {
+                std::ops::ControlFlow::Continue(())
+            }
+        });
+        found
+    }
+    walk(root, id, rect, theme, None)
 }

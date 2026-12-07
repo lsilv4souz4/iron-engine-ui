@@ -78,6 +78,10 @@ pub trait PopupContent: std::fmt::Debug + Clone {
     fn handle_popup_event(&mut self, event: &DomEvent) -> EventResponse;
     /// Receives the current UI metrics (default: no effect).
     fn set_ui_metrics(&mut self, _metrics: UiMetrics) {}
+    /// Adds to `into` the floating surfaces the last
+    /// [`render_popup`](Self::render_popup) emitted (they become glass).
+    /// Default: none.
+    fn popup_surfaces(&self, _into: &crate::widget_kit::glass_chrome::SurfaceMarks) {}
 }
 
 impl PopupContent for Md3ContextMenu {
@@ -112,6 +116,11 @@ impl PopupContent for Md3ContextMenu {
         // Closed (leaving through the fade): copy only to force `is_open`.
         let menu = self.opened_copy();
         menu.render(menu.bounds(), clip, theme, out);
+        self.surfaces().begin(0);
+        self.surfaces().absorb(menu.surfaces());
+    }
+    fn popup_surfaces(&self, into: &crate::widget_kit::glass_chrome::SurfaceMarks) {
+        into.absorb(self.surfaces());
     }
     fn render_popup_text(
         &self,
@@ -152,6 +161,8 @@ pub struct PopupHost<A, P> {
     /// Glass on the navigation layer (menu popups), read from the layout
     /// context.
     glass: bool,
+    /// Floating surfaces of the last popup paint (they become glass).
+    surfaces: crate::widget_kit::glass_chrome::SurfaceMarks,
     /// Open across the app's rebuild (`popup_carry`).
     carry: crate::widget_kit::popup_carry::OpenCarry,
     /// The popup may leave the window when it does not fit.
@@ -339,6 +350,7 @@ impl<A: Widget, P: PopupContent + 'static> PopupHost<A, P> {
             restore: FocusRestore::new(),
             restored: None,
             glass: false,
+            surfaces: Default::default(),
             carry: crate::widget_kit::popup_carry::OpenCarry::new(
                 std::any::type_name::<P>()
                     .rsplit("::")
@@ -626,9 +638,15 @@ impl<A: Widget, P: PopupContent + 'static> PopupHost<A, P> {
             self.anchor
                 .mark_dirty(iron_engine_core::core::dirty::Dirty::PAINT);
         }
+        self.note_open();
     }
 
     /// Closes the popup and records the focus to return (see `take_focus_restore`).
+    ///
+    /// Like [`Self::open`], it tells the open-state carry at once: an owner
+    /// that closes outside `route_event` (a pick through the accessibility
+    /// tree) and whose callback makes the app rebuild it must not leave the
+    /// last layout's "open" for the rebuilt instance.
     pub fn close(&mut self) {
         if self.popup.is_open() {
             // The fade starts; the scheduler must visit the host.
@@ -638,6 +656,7 @@ impl<A: Widget, P: PopupContent + 'static> PopupHost<A, P> {
         self.popup.set_open(false);
         self.forget_placement();
         self.finish_close();
+        self.note_open();
     }
 
     fn finish_close(&mut self) {
@@ -776,6 +795,8 @@ impl<A: Widget, P: PopupContent + 'static> PopupHost<A, P> {
     }
 
     /// Paints the popup on the overlay layer, the viewport (`clip`) as its clip.
+    /// The popup is the first thing the calling widget pushes to `out`; when
+    /// something comes before it, use [`Self::paint_popup_from`].
     pub fn paint_popup(
         &self,
         anchor: LayoutRect,
@@ -783,13 +804,30 @@ impl<A: Widget, P: PopupContent + 'static> PopupHost<A, P> {
         theme: &ThemeManager,
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
+        self.paint_popup_from(out.len(), anchor, clip, theme, out);
+    }
+
+    /// [`Self::paint_popup`] for a widget whose own primitives start at
+    /// `origin` of `out` (its length when the widget began painting).
+    pub fn paint_popup_from(
+        &self,
+        origin: usize,
+        anchor: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        self.surfaces.begin(origin);
         self.viewport.set(clip);
         self.anchor_rect.set(anchor);
         if self.service_os_window(anchor, clip) {
             return;
         }
         if self.visible() {
-            self.with_placed(anchor, clip, |p| p.render_popup(clip, theme, out));
+            self.with_placed(anchor, clip, |p| {
+                p.render_popup(clip, theme, out);
+                p.popup_surfaces(&self.surfaces);
+            });
         }
     }
 
@@ -890,16 +928,12 @@ impl<A: Widget, P: PopupContent + 'static> PopupHost<A, P> {
 
     /// Glass on the navigation layer, for owners that lay out the anchor
     /// themselves.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn set_glass(&mut self, glass: bool) {
         self.glass = glass;
     }
 
     /// [`Self::ordered_popup_paint`] with the theme: menu popups become glass
     /// when the navigation layer has it.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn ordered_popup_paint_themed(
         &self,
         clip: LayoutRect,
@@ -928,6 +962,7 @@ impl<A: Widget, P: PopupContent + 'static> PopupHost<A, P> {
             match theme {
                 Some(theme) => crate::widget_kit::glass_chrome::paint_menu_glass(
                     self.glass,
+                    &self.surfaces,
                     clip,
                     theme,
                     primitives,
@@ -974,7 +1009,7 @@ impl<A: Widget + 'static, P: PopupContent + 'static> Widget for PopupHost<A, P> 
             // The metrics may have changed the popup's size.
             let (anchor, viewport) = (self.anchor_rect.get(), self.viewport.get());
             self.place_open(anchor, viewport);
-            self.glass = ctx.glass_chrome();
+            self.glass = ctx.is_glass(md3_design::StyleSlot::Menu);
             if let Some(reduced) = engine.reduced_motion {
                 self.set_reveal_reduced_motion(reduced);
             }
@@ -1022,8 +1057,9 @@ impl<A: Widget + 'static, P: PopupContent + 'static> Widget for PopupHost<A, P> 
             theme: &ThemeManager,
             out: &mut Vec<GpuPrimitiveInstance>,
         ) {
+            let origin = out.len();
             self.anchor.render_overlay(rect, clip, theme, out);
-            self.paint_popup(rect, clip, theme, out);
+            self.paint_popup_from(origin, rect, clip, theme, out);
         }
 
         fn render_overlay_text(

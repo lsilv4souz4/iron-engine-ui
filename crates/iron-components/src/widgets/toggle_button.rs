@@ -42,11 +42,6 @@ pub enum ToggleButtonVariant {
     Elevated,
 }
 
-/// Square-shape corner of the small (40 dp) button, M3 Expressive tokens.
-pub const TOGGLE_BUTTON_SQUARE_RADIUS: f32 = 12.0;
-/// Pressed-shape corner of the small (40 dp) button.
-pub const TOGGLE_BUTTON_PRESSED_RADIUS: f32 = 8.0;
-
 /// Labeled toggle button. `on_toggle` receives the new state once per activation.
 #[derive(Clone)]
 pub struct Md3ToggleButton {
@@ -307,11 +302,16 @@ impl Md3ToggleButton {
     }
 
     /// Current (possibly animating) corner radii for a container of `height`.
-    pub fn corner_radii_for(&self, height: f32) -> CornerRadius4 {
+    pub fn corner_radii_for(
+        &self,
+        shape: &md3_design::shape::ShapeTokens,
+        height: f32,
+    ) -> CornerRadius4 {
+        use md3_design::tokens::CornerRole;
         morph_corners(
-            height * 0.5,
-            TOGGLE_BUTTON_SQUARE_RADIUS,
-            TOGGLE_BUTTON_PRESSED_RADIUS,
+            shape.radius(CornerRole::Full, height),
+            shape.radius(CornerRole::Medium, height),
+            shape.radius(CornerRole::Small, height),
             self.shape_motion.value(),
         )
     }
@@ -488,12 +488,24 @@ impl Widget for Md3ToggleButton {
         self.retained.record(engine, start, node, ctx, &style, key)
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         let bounds = self.container_rect(rect);
-        iron_engine_core::core::widget::FocusRing::Shape {
-            rect: bounds,
-            radii: self.corner_radii_for(bounds.height).to_array(),
-        }
+        // Round at rest, square once the selection morph has passed half.
+        let role = if self.shape_motion.value() > 0.5 {
+            md3_design::tokens::CornerRole::Medium
+        } else {
+            md3_design::tokens::CornerRole::Full
+        };
+        iron_engine_core::core::widget::FocusRing::role(
+            theme,
+            bounds,
+            role,
+            md3_design::shape::CornerSides::All,
+        )
     }
 
     fn render(
@@ -508,7 +520,8 @@ impl Widget for Md3ToggleButton {
         let mut primitive = shape(
             bounds,
             clip,
-            self.corner_radii_for(bounds.height).to_array(),
+            self.corner_radii_for(&theme.tokens().shape, bounds.height)
+                .to_array(),
             container,
             outline,
             1.0,

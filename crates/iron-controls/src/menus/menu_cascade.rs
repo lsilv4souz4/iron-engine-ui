@@ -29,10 +29,8 @@ use iron_engine_core::js::events::DomEvent;
 use iron_engine_core::layout::engine::LayoutRect;
 
 use super::menu::{Md3MenuItem, MenuItemKind};
-pub(crate) use super::menu_a11y::*;
-// Shared with iron-components.
-#[doc(hidden)]
 pub use super::menu_a11y::MenuIds;
+pub(crate) use super::menu_a11y::*;
 pub(crate) use super::menu_nav::focusable;
 use super::menu_nav::{edge, menu_key, step, LetterHit, MenuKey, MenuTypeAhead};
 pub(crate) use super::menu_overlay::*;
@@ -101,8 +99,6 @@ pub(crate) struct MenuMetrics {
     pub icon_gap: f32,
     /// Minimum space between the label and the trailing element (M3: 12dp).
     pub trailing_gap: f32,
-    /// Corner radius of the container (M3: extra-small, 4dp).
-    pub corner: f32,
     /// Vertical padding of a multi-line item.
     pub line_pad: f32,
     pub label: TypeStyle,
@@ -124,7 +120,6 @@ impl MenuMetrics {
             icon: i.icon_size,
             icon_gap: i.icon_gap,
             trailing_gap: i.trailing_gap,
-            corner: i.container_corner,
             line_pad: m.padding(8.0),
             label: m.type_style(TypeRole::LabelLarge),
             supporting: m.type_style(TypeRole::BodySmall),

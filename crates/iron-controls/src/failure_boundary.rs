@@ -360,13 +360,19 @@ impl Widget for Guarded {
     fn is_hit_testable(&self) -> bool {
         self.run_ref(false, |w| w.is_hit_testable())
     }
-    fn focus_ring(&self, rect: LayoutRect) -> FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> FocusRing {
         self.run_ref(
-            FocusRing::Shape {
+            FocusRing::role(
+                theme,
                 rect,
-                radii: [4.0; 4],
-            },
-            |w| w.focus_ring(rect),
+                md3_design::tokens::CornerRole::ExtraSmall,
+                md3_design::shape::CornerSides::All,
+            ),
+            |w| w.focus_ring(rect, theme),
         )
     }
     fn is_focusable(&self) -> bool {
@@ -408,6 +414,29 @@ impl Widget for Guarded {
     ) {
         self.run_ref((), |w| {
             w.render_overlay_text(rect, clip, theme, text_commands)
+        });
+    }
+    fn is_stacking_context(&self) -> bool {
+        self.run_ref(false, |w| w.is_stacking_context())
+    }
+    fn render_raised(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        instances: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        self.run_ref((), |w| w.render_raised(rect, clip, theme, instances));
+    }
+    fn render_raised_text(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        text_commands: &mut Vec<TextDrawCommand>,
+    ) {
+        self.run_ref((), |w| {
+            w.render_raised_text(rect, clip, theme, text_commands)
         });
     }
     fn on_child_event_handled(&mut self, rect: LayoutRect) {

@@ -24,8 +24,6 @@
 
 /// `pub fn with_id(mut self, id: WidgetId) -> Self` with the standard doc.
 /// Requires an `id: WidgetId` field.
-// Shared with iron-components.
-#[doc(hidden)]
 #[macro_export]
 macro_rules! with_id_builder {
     () => {
@@ -42,8 +40,6 @@ macro_rules! with_id_builder {
 /// `pub fn with_disabled(mut self, disabled: bool) -> Self` that writes
 /// `self.<field>` and, with `mark FLAGS`, calls `self.retained.mark(FLAGS)`.
 /// The doc comes from the caller (`/// ...` before `field`).
-// Shared with iron-components.
-#[doc(hidden)]
 #[macro_export]
 macro_rules! with_disabled_builder {
     ($(#[$meta:meta])* field $($field:ident).+ $(, mark $flags:expr)?) => {
@@ -60,8 +56,6 @@ macro_rules! with_disabled_builder {
 /// that writes `self.disabled`/`self.disabled_bind`. With `bind_mark FLAGS` the
 /// bind marks `self.retained` with `FLAGS` when it changes; with `mark FLAGS` it marks
 /// `self.retained` already at the call. The doc comes from the caller.
-// Shared with iron-components.
-#[doc(hidden)]
 #[macro_export]
 macro_rules! with_disabled_prop_builder {
     ($(#[$meta:meta])* plain) => {
@@ -95,8 +89,6 @@ macro_rules! with_disabled_prop_builder {
 /// `iron_engine_core::core::cursor::WidgetCursor` field (`field cursor`, or a path
 /// such as `field look.cursor`). The doc of `with_cursor` names the widget's
 /// default (`default "..."`).
-// Shared with iron-components.
-#[doc(hidden)]
 #[macro_export]
 macro_rules! with_cursor_builders {
     (field $($field:ident).+, default $default:literal) => {
@@ -134,7 +126,6 @@ macro_rules! with_cursor_builders {
 ///   that overrides a default read from the theme or from other state; also
 ///   generates `effective_max_width()`.
 // Shared with the other component crates.
-#[doc(hidden)]
 #[macro_export]
 macro_rules! with_max_width_builder {
     ($(#[$meta:meta])* field $($field:ident).+ $(, then $after:ident)?) => {
@@ -167,6 +158,65 @@ macro_rules! with_max_width_builder {
             let $this = self;
             self.$($field).+
                 .unwrap_or_else(|| ::iron_engine_core::css::MaxWidth::dp($default))
+        }
+    };
+}
+
+/// `style`, `with_style` and `set_style` for a component that keeps its
+/// per-instance [`StyleOverride`](crate::widget_kit::style::StyleOverride) in
+/// `self.style`. `set_style` marks `self.retained` for layout and paint when
+/// the style changed.
+#[macro_export]
+macro_rules! style_override_builders {
+    () => {
+        $crate::style_override_builders!(retained);
+    };
+    ($retained:ident) => {
+        /// Explicit changes over the theme's slot of this component
+        /// (corner, fill, border, material, elevation).
+        pub fn style(&self) -> &$crate::widget_kit::style::StyleOverride {
+            &self.style
+        }
+        /// Per-instance style: what it sets replaces the theme's value for
+        /// this component only; the rest follows the theme.
+        #[must_use]
+        pub fn with_style(mut self, style: $crate::widget_kit::style::StyleOverride) -> Self {
+            self.style = style;
+            self
+        }
+        /// Changes the per-instance style and repaints, only if it changed.
+        pub fn set_style(&mut self, style: $crate::widget_kit::style::StyleOverride) {
+            if self.style != style {
+                self.style = style;
+                self.$retained.mark(
+                    ::iron_engine_core::core::dirty::Dirty::LAYOUT
+                        | ::iron_engine_core::core::dirty::Dirty::PAINT,
+                );
+            }
+        }
+    };
+    (method $mark:ident) => {
+        /// Explicit changes over the theme's slot of this component
+        /// (corner, fill, border, material, elevation).
+        pub fn style(&self) -> &$crate::widget_kit::style::StyleOverride {
+            &self.style
+        }
+        /// Per-instance style: what it sets replaces the theme's value for
+        /// this component only; the rest follows the theme.
+        #[must_use]
+        pub fn with_style(mut self, style: $crate::widget_kit::style::StyleOverride) -> Self {
+            self.style = style;
+            self
+        }
+        /// Changes the per-instance style and repaints, only if it changed.
+        pub fn set_style(&mut self, style: $crate::widget_kit::style::StyleOverride) {
+            if self.style != style {
+                self.style = style;
+                self.$mark(
+                    ::iron_engine_core::core::dirty::Dirty::LAYOUT
+                        | ::iron_engine_core::core::dirty::Dirty::PAINT,
+                );
+            }
         }
     };
 }

@@ -192,7 +192,11 @@ impl Widget for Md3SearchBar {
         !self.disabled
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // Open, the view is painted as an overlay over the window
         // (its hit box is the viewport) while `rect` is still the collapsed
         // bar's box; a ring there is a stray rectangle on the view. The open
@@ -201,10 +205,12 @@ impl Widget for Md3SearchBar {
             return iron_engine_core::core::widget::FocusRing::Own;
         }
         // Collapsed: the pill, as `draw` paints it.
-        iron_engine_core::core::widget::FocusRing::Shape {
+        iron_engine_core::core::widget::FocusRing::role(
+            theme,
             rect,
-            radii: [rect.height * 0.5; 4],
-        }
+            md3_design::tokens::CornerRole::Full,
+            md3_design::shape::CornerSides::All,
+        )
     }
 
     fn cursor_at(

@@ -43,36 +43,9 @@ impl Widget for Md3Card {
         theme: &ThemeManager,
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        let s = theme.scheme();
-        let elev = self.resolve_elevation();
-        let bg_color = self.container_color(theme);
-        let border_color = if self.variant == CardVariant::Outlined {
-            s.outline_variant
-        } else {
-            Argb::TRANSPARENT
-        };
-
-        let instance = GpuPrimitiveInstance {
-            bounds: rect.to_array(),
-            clip_bounds: clip.to_array(),
-            corner_radii: self.corner_radii.to_array(),
-            bg_color: bg_color.to_linear_f32_rgba(),
-            state_color: [0.0, 0.0, 0.0, 0.0],
-            border_color: border_color.to_linear_f32_rgba(),
-            ripple_data: [0.0, 0.0, 0.0, 0.0],
-            notch_data: [
-                0.0,
-                0.0,
-                if self.variant == CardVariant::Outlined {
-                    1.0
-                } else {
-                    0.0
-                },
-                0.0,
-            ],
-            ..Default::default()
-        }
-        .with_elevation(elev);
+        let resolved = self.resolved(theme, rect.height);
+        let instance =
+            iron_controls::widget_kit::style::paint_surface(theme, &resolved, rect, clip, 1.0);
         match &self.box_style {
             Some(style) => style.paint(instance, instances),
             None => instances.push(instance),

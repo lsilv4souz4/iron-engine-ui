@@ -75,7 +75,8 @@ impl AsWidget for Box<dyn Widget> {
 ///   once it marks every change to it, it says so by writing
 ///   `retains_paint`);
 /// - `render`, `render_text`, `render_overlay`, `render_overlay_text`,
-///   `child_paint_offset`, `clips_children`: `paint_subtree_cacheable`;
+///   `render_raised`, `render_raised_text`, `child_paint_offset`,
+///   `clips_children`: `paint_subtree_cacheable`;
 /// - `paint_effects`: `requires_ordered_paint`;
 /// - `modal_stamp`: `top_modal_stamp`;
 /// - `accessibility_node`: `accessible_node`;
@@ -161,6 +162,7 @@ macro_rules! __delegate_widget {
     (@unless [children_mut $($r:ident)*] children_mut $c:tt) => {};
     (@unless [is_hit_testable $($r:ident)*] is_hit_testable $c:tt) => {};
     (@unless [focus_ring $($r:ident)*] focus_ring $c:tt) => {};
+    (@unless [focus_ring_of $($r:ident)*] focus_ring_of $c:tt) => {};
     (@unless [is_focusable $($r:ident)*] is_focusable $c:tt) => {};
     (@unless [wants_tab $($r:ident)*] wants_tab $c:tt) => {};
     (@unless [z_layer $($r:ident)*] z_layer $c:tt) => {};
@@ -171,6 +173,9 @@ macro_rules! __delegate_widget {
     (@unless [overlay_uses_window_viewport $($r:ident)*] overlay_uses_window_viewport $c:tt) => {};
     (@unless [render_overlay $($r:ident)*] render_overlay $c:tt) => {};
     (@unless [render_overlay_text $($r:ident)*] render_overlay_text $c:tt) => {};
+    (@unless [is_stacking_context $($r:ident)*] is_stacking_context $c:tt) => {};
+    (@unless [render_raised $($r:ident)*] render_raised $c:tt) => {};
+    (@unless [render_raised_text $($r:ident)*] render_raised_text $c:tt) => {};
     (@unless [on_child_event_handled $($r:ident)*] on_child_event_handled $c:tt) => {};
     (@unless [accessibility_node $($r:ident)*] accessibility_node $c:tt) => {};
     (@unless [virtual_accessibility_nodes $($r:ident)*] virtual_accessibility_nodes $c:tt) => {};
@@ -263,7 +268,7 @@ macro_rules! __delegate_widget {
         });
         $crate::__delegate_widget!(@unless_any $w [
             paint_subtree_cacheable render render_text render_overlay render_overlay_text
-            child_paint_offset clips_children
+            render_raised render_raised_text child_paint_offset clips_children
         ] {
             fn paint_subtree_cacheable(&self) -> bool {
                 self.$f.paint_subtree_cacheable()
@@ -545,8 +550,19 @@ macro_rules! __delegate_widget {
             fn focus_ring(
                 &self,
                 rect: $crate::layout::engine::LayoutRect,
+                theme: &$crate::core::theme::ThemeManager,
             ) -> $crate::core::widget::FocusRing {
-                self.$f.focus_ring(rect)
+                self.$f.focus_ring(rect, theme)
+            }
+        });
+        $crate::__delegate_widget!(@unless $w focus_ring_of {
+            fn focus_ring_of(
+                &self,
+                id: $crate::core::widget::WidgetId,
+                rect: $crate::layout::engine::LayoutRect,
+                theme: &$crate::core::theme::ThemeManager,
+            ) -> Option<$crate::core::widget::FocusRing> {
+                self.$f.focus_ring_of(id, rect, theme)
             }
         });
         $crate::__delegate_widget!(@unless $w is_focusable {
@@ -609,6 +625,33 @@ macro_rules! __delegate_widget {
                 text_commands: &mut Vec<$crate::core::widget::TextDrawCommand>,
             ) {
                 self.$f.render_overlay_text(rect, clip, theme, text_commands)
+            }
+        });
+        $crate::__delegate_widget!(@unless $w is_stacking_context {
+            fn is_stacking_context(&self) -> bool {
+                self.$f.is_stacking_context()
+            }
+        });
+        $crate::__delegate_widget!(@unless $w render_raised {
+            fn render_raised(
+                &self,
+                rect: $crate::layout::engine::LayoutRect,
+                clip: $crate::layout::engine::LayoutRect,
+                theme: &$crate::core::theme::ThemeManager,
+                instances: &mut Vec<$crate::scene::instance::GpuPrimitiveInstance>,
+            ) {
+                self.$f.render_raised(rect, clip, theme, instances)
+            }
+        });
+        $crate::__delegate_widget!(@unless $w render_raised_text {
+            fn render_raised_text(
+                &self,
+                rect: $crate::layout::engine::LayoutRect,
+                clip: $crate::layout::engine::LayoutRect,
+                theme: &$crate::core::theme::ThemeManager,
+                text_commands: &mut Vec<$crate::core::widget::TextDrawCommand>,
+            ) {
+                self.$f.render_raised_text(rect, clip, theme, text_commands)
             }
         });
         $crate::__delegate_widget!(@unless $w on_child_event_handled {

@@ -239,10 +239,10 @@ fn the_horizontal_thumb_follows_the_scroll_and_drags() {
     assert!((thumb.x - rect.x).abs() <= 2.5, "at the start: {thumb:?}");
     assert!(
         frame
-            .overlay_instances
+            .instances
             .iter()
             .any(|i| (i.bounds[0] - thumb.x).abs() < 0.5 && (i.bounds[2] - thumb.width).abs() < 0.5),
-        "the thumb is painted in the overlay"
+        "the thumb is raised paint of the grid (base layer, IMM-V7)"
     );
     // Drag the thumb by 100 dp: the content scrolls by content/track.
     let (cx, cy) = (thumb.x + thumb.width * 0.5, thumb.y + thumb.height * 0.5);

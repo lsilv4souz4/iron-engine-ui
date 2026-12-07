@@ -360,7 +360,11 @@ impl Widget for Md3DatePicker {
     fn is_focusable(&self) -> bool {
         true
     }
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        _rect: LayoutRect,
+        _theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // `render` paints the focus ring around the focused date cell.
         iron_engine_core::core::widget::FocusRing::Own
     }
@@ -472,18 +476,10 @@ impl Widget for Md3DatePicker {
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
         let s = theme.scheme();
-        instances.push(GpuPrimitiveInstance {
-            bounds: rect.to_array(),
-            clip_bounds: clip.to_array(),
-            corner_radii: [16.0, 16.0, 16.0, 16.0],
-            bg_color: s.surface_container.to_linear_f32_rgba(),
-            state_color: [0.0; 4],
-            border_color: s.outline_variant.to_linear_f32_rgba(),
-            ripple_data: [0.0; 4],
-            shadow_data: [2.0, 4.0, 0.0, 0.08],
-            shadow_key: [0.0; 4],
-            notch_data: [0.0; 4],
-        });
+        let look = theme.slot(md3_design::app_style::StyleSlot::DatePicker, rect.height);
+        instances.push(iron_controls::widget_kit::style::paint_surface(
+            theme, &look, rect, clip, 1.0,
+        ));
 
         if self.view != DatePickerView::Days {
             let body = clip.intersect(self.body_rect(rect));
@@ -526,7 +522,7 @@ impl Widget for Md3DatePicker {
                             pill.height + 4.0,
                         ],
                         clip_bounds: body.to_array(),
-                        corner_radii: [radius + 2.0; 4],
+                        corner_radii: [md3_design::shape::ShapeTokens::concentric(radius, -2.0); 4],
                         border_color: s.secondary.to_linear_f32_rgba(),
                         notch_data: [0.0, 0.0, 2.0, 0.0],
                         ..Default::default()
@@ -590,7 +586,10 @@ impl Widget for Md3DatePicker {
                 instances.push(GpuPrimitiveInstance {
                     bounds: [dot.x - 2.0, dot.y - 2.0, dot.width + 4.0, dot.height + 4.0],
                     clip_bounds: clip.to_array(),
-                    corner_radii: [dot.width * 0.5 + 2.0; 4],
+                    corner_radii: [md3_design::shape::ShapeTokens::concentric(
+                        dot.width * 0.5,
+                        -2.0,
+                    ); 4],
                     border_color: s.secondary.to_linear_f32_rgba(),
                     notch_data: [0.0, 0.0, 2.0, 0.0],
                     ..Default::default()
@@ -754,7 +753,7 @@ impl Widget for Md3DatePicker {
             } else if cell.month == self.month {
                 s.on_surface.to_linear_f32_rgba()
             } else {
-                s.outline_variant.to_linear_f32_rgba()
+                s.outline_variant.to_linear_f32_rgba() // style-variant: day number color (content)
             };
 
             text_commands.push(TextDrawCommand::styled(

@@ -68,29 +68,31 @@ symbols-rounded = ["md3-icons/symbols-rounded"]
 symbols-sharp = ["md3-icons/symbols-sharp"]
 
 [dependencies]
-md3-design = { version = "0.1.1", path = "../md3-design" }
-md3-charts = { version = "0.1.1", path = "../md3-charts", optional = true }
-iron-scene3d = { version = "0.1.1", path = "../iron-scene3d", optional = true }
-md3-icons = { version = "0.1.1", path = "../md3-icons", default-features = false }
-iron-engine-runtime = { version = "0.1.1", path = "../iron-engine-runtime" }
-iron-engine-core = { version = "0.1.1", path = "../iron-engine-core" }
-iron-platform = { version = "0.1.1", path = "../iron-platform" }
-iron-video = { version = "0.1.1", path = "../iron-video", optional = true }
-iron-platform-detect = { version = "0.1.1", path = "../iron-platform-detect" }
-iron-gpu-wgpu = { version = "0.1.1", path = "../iron-gpu-wgpu", optional = true }
-iron-host-winit = { version = "0.1.1", path = "../iron-host-winit", default-features = false, optional = true }
-iron-components = { version = "0.1.1", path = "../iron-components", default-features = false }
-iron-webview = { version = "0.1.1", path = "../iron-webview", optional = true }
-iron-mcp = { version = "0.1.1", path = "../iron-mcp", optional = true }
+md3-design = { version = "0.2.0", path = "../md3-design" }
+md3-charts = { version = "0.2.0", path = "../md3-charts", optional = true }
+iron-scene3d = { version = "0.2.0", path = "../iron-scene3d", optional = true }
+md3-icons = { version = "0.2.0", path = "../md3-icons", default-features = false }
+iron-engine-runtime = { version = "0.2.0", path = "../iron-engine-runtime" }
+iron-engine-core = { version = "0.2.0", path = "../iron-engine-core" }
+iron-platform = { version = "0.2.0", path = "../iron-platform" }
+iron-video = { version = "0.2.0", path = "../iron-video", optional = true }
+iron-platform-detect = { version = "0.2.0", path = "../iron-platform-detect" }
+iron-gpu-wgpu = { version = "0.2.0", path = "../iron-gpu-wgpu", optional = true }
+iron-host-winit = { version = "0.2.0", path = "../iron-host-winit", default-features = false, optional = true }
+iron-components = { version = "0.2.0", path = "../iron-components", default-features = false }
+iron-webview = { version = "0.2.0", path = "../iron-webview", optional = true }
+iron-mcp = { version = "0.2.0", path = "../iron-mcp", optional = true }
 
 # Native hosts scan the OS font directories; the browser has none.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-iron-engine-core = { version = "0.1.1", path = "../iron-engine-core", features = ["system-fonts"] }
+iron-engine-core = { version = "0.2.0", path = "../iron-engine-core", features = ["system-fonts"] }
 
 [dev-dependencies]
 insta = "1"
 # The contrast audit over real component frames (a11y/scene_contrast.rs).
 iron-engine-core = { path = "../iron-engine-core", features = ["inspector"] }
+# The symbol font, so tests that draw Material Symbol names see real glyphs.
+md3-icons = { path = "../md3-icons", default-features = false, features = ["symbols-outlined"] }
 swash = "0.2.10"
 fontdb = "0.24.0"
 # The accessibility tests inspect AccessKit nodes (the bridge itself lives in iron-host-winit).

@@ -47,11 +47,18 @@ fn list_stays_the_default_layout() {
 #[test]
 fn opening_keeps_the_fab_shape() {
     let items = || vec![FabMenuItem::new("Nota", "edit")];
-    let closed = Md3FabMenu::new("Create", "add", items()).fab_corner_radius(56.0);
+    let closed = Md3FabMenu::new("Create", "add", items())
+        .fab_corner_radius(56.0, &md3_design::ThemeManager::default());
     let open = Md3FabMenu::new("Create", "add", items()).with_expanded(true);
-    assert_eq!(open.fab_corner_radius(56.0), closed);
+    assert_eq!(
+        open.fab_corner_radius(56.0, &md3_design::ThemeManager::default()),
+        closed
+    );
     let expressive = Md3FabMenu::new("Create", "add", items())
         .with_expressive_selection(true)
         .with_expanded(true);
-    assert_eq!(expressive.fab_corner_radius(56.0), 28.0);
+    assert_eq!(
+        expressive.fab_corner_radius(56.0, &md3_design::ThemeManager::default()),
+        28.0
+    );
 }

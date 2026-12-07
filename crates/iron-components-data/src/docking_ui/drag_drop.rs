@@ -5,6 +5,7 @@
 //! preview on the GPU before the atomic commit on drop.
 
 use iron_controls::widget_kit::expressive_support::baseline_offset;
+use iron_controls::widget_kit::style::{paint_surface, resolve, StyleOverride};
 use iron_engine_core::core::coords::LogicalPoint;
 use iron_engine_core::core::metrics::TypeRole;
 use iron_engine_core::core::theme::ThemeManager;
@@ -12,6 +13,12 @@ use iron_engine_core::core::widget::TextDrawCommand;
 use iron_engine_core::docking::{DockZone, NodeIndex, PanelId};
 use iron_engine_core::layout::engine::LayoutRect;
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use md3_design::app_style::{BorderRole, StyleSlot};
+
+/// Opacity of the drop-zone tint (the slot fill at alpha 50/255).
+const PREVIEW_FADE: f32 = 50.0 / 255.0;
+/// Opacity of the floating chip (the slot fill at alpha 240/255).
+const CHIP_FADE: f32 = 240.0 / 255.0;
 
 /// Material 3 default from IronDesign `ComponentMetrics::dock`.
 pub const OUTER_EDGE_THRESHOLD_DP: f32 = md3_design::ComponentMetrics::MATERIAL3
@@ -214,26 +221,23 @@ impl DockDragSession {
         text_commands: &mut Vec<TextDrawCommand>,
     ) {
         let ws_clip = workspace_rect.to_array();
-        let s = theme.scheme();
 
         // 1. Translucent preview of the target docking zone
         if let Some(cand) = &self.active_candidate {
             let pr = cand.preview_rect;
-            let preview_bg = s.primary.with_alpha(50);
-            let preview_border = s.primary.with_alpha(220);
-
-            instances.push(GpuPrimitiveInstance {
-                bounds: [pr.x + 2.0, pr.y + 2.0, pr.width - 4.0, pr.height - 4.0],
-                clip_bounds: ws_clip,
-                corner_radii: [8.0; 4],
-                bg_color: preview_bg.to_linear_f32_rgba(),
-                state_color: [0.0; 4],
-                border_color: preview_border.to_linear_f32_rgba(),
-                ripple_data: [0.0; 4],
-                shadow_data: [4.0, 0.0, 0.0, 0.0],
-                shadow_key: [0.0; 4],
-                notch_data: [0.0; 4],
-            });
+            // The tint only: the in-window preview has no outline.
+            let local = StyleOverride {
+                border: Some((BorderRole::Transparent, 0.0)),
+                ..StyleOverride::NONE
+            };
+            let look = resolve(theme, StyleSlot::DragPreview, &local, pr.height);
+            instances.push(paint_surface(
+                theme,
+                &look,
+                LayoutRect::new(pr.x + 2.0, pr.y + 2.0, pr.width - 4.0, pr.height - 4.0),
+                workspace_rect,
+                PREVIEW_FADE,
+            ));
         }
 
         // 2. Floating chip that follows the user's cursor
@@ -251,21 +255,16 @@ impl DockDragSession {
         let chip_x = self.current_pos.x + 12.0;
         let chip_y = self.current_pos.y + 12.0;
 
-        let chip_bg = s.inverse_surface.with_alpha(240);
-        let chip_text_color = s.inverse_on_surface;
+        let chip = resolve(theme, StyleSlot::DragChip, &StyleOverride::NONE, chip_h);
+        let chip_text_color = chip.on_fill;
 
-        instances.push(GpuPrimitiveInstance {
-            bounds: [chip_x, chip_y, chip_w, chip_h],
-            clip_bounds: ws_clip,
-            corner_radii: [16.0; 4],
-            bg_color: chip_bg.to_linear_f32_rgba(),
-            state_color: [0.0; 4],
-            border_color: s.outline.with_alpha(100).to_linear_f32_rgba(),
-            ripple_data: [0.0; 4],
-            shadow_data: [8.0, 0.0, 0.0, 0.0],
-            shadow_key: [0.0; 4],
-            notch_data: [0.0; 4],
-        });
+        instances.push(paint_surface(
+            theme,
+            &chip,
+            LayoutRect::new(chip_x, chip_y, chip_w, chip_h),
+            workspace_rect,
+            CHIP_FADE,
+        ));
 
         text_commands.push(TextDrawCommand::styled(
             iron_engine_core::text::layout::ellipsize_weighted(

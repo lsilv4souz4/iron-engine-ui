@@ -103,6 +103,11 @@ impl GpuPrimitiveInstance {
         ((self.notch_data[3] + 1.5) * 0.25).floor().max(0.0) as u32
     }
 
+    /// Border width in dp (`notch_data[2]`); 0 is no border.
+    pub fn border_width(&self) -> f32 {
+        self.notch_data[2]
+    }
+
     /// Drawing mode, one of the `MODE_*` constants.
     pub fn mode(&self) -> u32 {
         self.paint_code() >> 4
@@ -158,6 +163,19 @@ impl GpuPrimitiveInstance {
     pub fn with_elevation(mut self, elevation: md3_design::tokens::Elevation) -> Self {
         self.shadow_data = elevation.to_shader_params();
         self.shadow_key = elevation.to_key_shader_params();
+        self
+    }
+
+    /// [`Self::with_elevation`] with the shadows of the theme's
+    /// [`ElevationConfig`](md3_design::tokens::ElevationConfig): level heights
+    /// and shadow strength set by the app.
+    pub fn with_elevation_config(
+        mut self,
+        elevation: md3_design::tokens::Elevation,
+        config: &md3_design::tokens::ElevationConfig,
+    ) -> Self {
+        self.shadow_data = elevation.to_shader_params_with(config);
+        self.shadow_key = elevation.to_key_shader_params_with(config);
         self
     }
 

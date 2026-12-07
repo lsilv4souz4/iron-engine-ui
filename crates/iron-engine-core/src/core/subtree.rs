@@ -5,8 +5,8 @@ use crate::{
         metrics::UiMetrics,
         theme::ThemeManager,
         widget::{
-            layout_widget_tree_in, render_widget_recursive, RenderOutput, TextDrawCommand, Widget,
-            WidgetId,
+            layout_widget_tree_in, render_widget_recursive, RaisedScope, RaisedStack, RenderOutput,
+            TextDrawCommand, Widget, WidgetId,
         },
     },
     css::values::CssContext,
@@ -24,6 +24,8 @@ pub struct SubtreeLayout {
     node: Option<crate::layout::NodeId>,
     root: Option<WidgetId>,
     cache: RefCell<Option<PaintCache>>,
+    /// Raised-paint buffers, kept between frames.
+    raised: RefCell<RaisedStack>,
     /// The root fills the whole viewport (see [`Self::set_fill`]).
     fill: bool,
 }
@@ -112,19 +114,28 @@ impl SubtreeLayout {
         );
         output.scene = Some(&mut commands);
         output.overlay_scene = Some(&mut overlays);
-        render_widget_recursive(
-            root,
-            node,
-            &self.engine,
-            crate::layout::Point {
-                x: rect.x,
-                y: rect.y,
-            },
-            (clip.intersect(rect), clip.intersect(rect)),
-            theme,
-            &mut output,
-            (None, false),
-        );
+        let mut raised = self.raised.take();
+        output.swap_raised(&mut raised);
+        // The subtree is a stacking context of its own: its raised paint
+        // stays in its frame, not in the walk that embeds it.
+        {
+            let mut window = RaisedScope::new(&mut output, true);
+            render_widget_recursive(
+                root,
+                node,
+                &self.engine,
+                crate::layout::Point {
+                    x: rect.x,
+                    y: rect.y,
+                },
+                (clip.intersect(rect), clip.intersect(rect)),
+                theme,
+                &mut window,
+                (None, false),
+            );
+        }
+        output.swap_raised(&mut raised);
+        self.raised.replace(raised);
         commands.extend(overlays);
         p.extend(overlay);
         text.extend(ot);

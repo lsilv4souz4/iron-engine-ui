@@ -1180,7 +1180,7 @@ impl McpServer {
                 Ok(node_json(node, &self.path_of(node.id)).to_text())
             }
             "focus" => {
-                let id = self.resolve(args)?.id;
+                let id = self.resolve_action(args)?.id;
                 act(
                     host.dispatch_action(&SemanticAction::Focus(id)),
                     "focus",
@@ -1188,7 +1188,7 @@ impl McpServer {
                 )
             }
             "click" => {
-                let id = self.resolve(args)?.id;
+                let id = self.resolve_action(args)?.id;
                 act(
                     host.dispatch_action(&SemanticAction::Click(id)),
                     "click",
@@ -1200,7 +1200,7 @@ impl McpServer {
                     .get("label")
                     .and_then(Json::as_str)
                     .ok_or("label is required")?;
-                let id = self.find_by_label(label, true)?.id;
+                let id = self.find_by_label(label, true, true)?.id;
                 act(
                     host.dispatch_action(&SemanticAction::Click(id)),
                     "select",
@@ -1628,6 +1628,18 @@ impl McpServer {
     }
 
     fn resolve(&self, args: &Json) -> Result<&AccessibleNode, String> {
+        self.resolve_as(args, false)
+    }
+
+    /// [`resolve`](Self::resolve) for a tool that acts on the node (click,
+    /// focus, keys): among several usable nodes of one label, the only one
+    /// on screen is the one meant (IMM-V2). Queries (`read_value`, `assert`)
+    /// keep answering that the label is ambiguous.
+    pub(super) fn resolve_action(&self, args: &Json) -> Result<&AccessibleNode, String> {
+        self.resolve_as(args, true)
+    }
+
+    fn resolve_as(&self, args: &Json, on_screen: bool) -> Result<&AccessibleNode, String> {
         let tree = self.tree.as_ref().ok_or("no frame yet")?;
         if let Some(text) = self.selector_arg(args)? {
             return self.one_by_selector(text);
@@ -1660,47 +1672,47 @@ impl McpServer {
                     role.map(|r| format!(" with role {r}")).unwrap_or_default()
                 )),
                 many => {
-                    let usable: Vec<_> = many
-                        .iter()
-                        .filter(|n| !n.is_disabled && (n.is_focusable || n.activates()))
-                        .collect();
-                    if let [one] = usable.as_slice() {
-                        return Ok(**one);
+                    if let Some(one) = self.prefer_usable(many, on_screen) {
+                        return Ok(one);
                     }
                     Err(format!(
-                        "{} nodes labeled {label:?}; use id or tag (one of {})",
+                        "{} nodes labeled {label:?}; use id or tag (one of {}){}",
                         many.len(),
                         many.iter()
                             .take(6)
                             .map(|n| n.id.0.to_string())
                             .collect::<Vec<_>>()
-                            .join(", ")
+                            .join(", "),
+                        target::candidates(many)
                     ))
                 }
             };
         }
-        self.find_by_label(label, false)
+        self.find_by_label(label, false, on_screen)
     }
 
-    fn find_by_label(&self, label: &str, activatable: bool) -> Result<&AccessibleNode, String> {
+    /// The node `label` names; `on_screen` as in [`resolve_action`](Self::resolve_action).
+    fn find_by_label(
+        &self,
+        label: &str,
+        activatable: bool,
+        on_screen: bool,
+    ) -> Result<&AccessibleNode, String> {
         let found = self.label_matches(None, Some(label), false, activatable)?;
         match found.as_slice() {
             [one] => Ok(one),
             [] => Err(format!("no node labeled {label:?}")),
             many => {
-                // Prefer the only enabled, focusable or activatable one.
-                let usable: Vec<_> = many
-                    .iter()
-                    .filter(|n| !n.is_disabled && (n.is_focusable || n.activates()))
-                    .collect();
-                if let [one] = usable.as_slice() {
+                // The only usable one, or the only usable one on screen.
+                if let Some(one) = self.prefer_usable(many, on_screen) {
                     return Ok(one);
                 }
                 let ids: Vec<String> = many.iter().take(6).map(|n| n.id.0.to_string()).collect();
                 Err(format!(
-                    "{} nodes labeled {label:?}; use id (one of {})",
+                    "{} nodes labeled {label:?}; use id (one of {}){}",
                     many.len(),
-                    ids.join(", ")
+                    ids.join(", "),
+                    target::candidates(many)
                 ))
             }
         }

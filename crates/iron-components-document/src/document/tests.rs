@@ -233,7 +233,7 @@ fn signature(p: &GpuPrimitiveInstance) -> String {
         r(&p.bg_color),
         r(&p.border_color),
         r(&p.corner_radii),
-        p.notch_data[2],
+        p.border_width(),
         r(&p.bounds[2..])
     )
 }
@@ -799,7 +799,7 @@ fn table_is_drawn_as_a_grid_with_cells_side_by_side() {
     // Cell frames: thin border, no corners.
     let cells: Vec<&GpuPrimitiveInstance> = prims
         .iter()
-        .filter(|p| p.notch_data[2] == 1.0 && p.corner_radii == [0.0; 4])
+        .filter(|p| p.border_width() == 1.0 && p.corner_radii == [0.0; 4])
         .collect();
     assert_eq!(cells.len(), 4, "{cells:?}");
     let (a, b, c, d) = (cells[0], cells[1], cells[2], cells[3]);

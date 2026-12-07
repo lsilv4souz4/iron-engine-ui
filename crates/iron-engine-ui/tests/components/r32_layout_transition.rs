@@ -236,7 +236,7 @@ fn any_animated_widget_can_use_a_transition_when_the_app_captures_first() {
     let height = spacer.height.clone();
     let animated = Md3Animated::new(props.clone(), FlexContainer::col())
         .with_layout_transition(&transition)
-        .with_style(FlexDivStyle::col().with_height(CssValue::Dp(10.0)));
+        .with_layout_style(FlexDivStyle::col().with_height(CssValue::Dp(10.0)));
     let top = Md3Animated::new(spacer, FlexContainer::col());
     let mut host = Host::new(FlexContainer::col().with_child(top).with_child(animated));
     let at = |host: &Host| {
@@ -262,7 +262,7 @@ fn any_animated_widget_can_use_a_transition_when_the_app_captures_first() {
 }
 
 fn hero_page(shared: Option<&SharedElement>, top: f32) -> Vec<Box<dyn Widget>> {
-    let mut hero = Md3Animated::new(MotionProps::new(), FlexContainer::col()).with_style(
+    let mut hero = Md3Animated::new(MotionProps::new(), FlexContainer::col()).with_layout_style(
         FlexDivStyle::col()
             .with_width(CssValue::Dp(80.0))
             .with_height(CssValue::Dp(ROW)),

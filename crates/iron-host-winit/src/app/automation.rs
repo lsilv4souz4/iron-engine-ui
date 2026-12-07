@@ -166,21 +166,28 @@ impl WinitApp {
         self.release_gpu_scratch(true);
     }
 
-    /// The GPU of the current generation reports a validation fault,
-    /// which recovery does not retry on its own: the host discards the
-    /// generation and shows the error screen, whose "Try again" starts a new
-    /// one. `false` when no generation is running (initializing or ready).
+    /// A validation fault that comes back on every generation, through
+    /// the recovery policy itself: the current generation faults, and so
+    /// does each one recovery starts, until the attempt budget is used up.
+    /// The host then discards the generation and shows the error screen,
+    /// whose "Try again" starts a new one. `false` when no generation is
+    /// running (initializing or ready).
     pub fn simulate_gpu_exhausted(&mut self) -> bool {
-        let generation = self.gpu_recovery.snapshot().generation;
-        let reported = self.gpu_recovery.report_fault(
-            generation,
-            crate::GpuFault::Validation,
-            iron_engine_core::time::Instant::now(),
-        );
-        if reported {
-            self.main_handle.wake();
+        let now = iron_engine_core::time::Instant::now();
+        let recovery = &self.gpu_recovery;
+        let detail = "simulated: a validation fault on every generation";
+        let generation = recovery.snapshot().generation;
+        if !recovery.report_fault_with_detail(generation, crate::GpuFault::Validation, detail, now)
+        {
+            return false;
         }
-        reported
+        // Bounded by the policy: each generation spends one attempt.
+        while let Some(generation) = recovery.begin_attempt(now) {
+            recovery.mark_ready(generation, now);
+            recovery.report_fault_with_detail(generation, crate::GpuFault::Validation, detail, now);
+        }
+        self.main_handle.wake();
+        true
     }
 
     /// The app goes to the background and comes back (hidden, then

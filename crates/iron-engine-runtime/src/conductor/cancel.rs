@@ -6,11 +6,22 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::task::{Context, Poll, Waker};
 
+/// Child list with amortized pruning: dead entries are swept only when the list
+/// doubled since the last sweep, so `child()` is O(1) amortized and the list
+/// stays within twice the live children plus a small floor.
+#[derive(Debug, Default)]
+struct Children {
+    list: Vec<Weak<Inner>>,
+    prune_at: usize,
+}
+
+const PRUNE_FLOOR: usize = 16;
+
 #[derive(Debug, Default)]
 struct Inner {
     cancelled: AtomicBool,
     /// Weak, so a long-lived parent does not keep every finished child alive.
-    children: Mutex<Vec<Weak<Inner>>>,
+    children: Mutex<Children>,
     /// Keeps the parent node alive while this one is, so a dropped middle token
     /// still propagates cancellation to its live children.
     _parent: Option<Arc<Inner>>,
@@ -139,12 +150,15 @@ impl CancellationToken {
             child.cancel();
         } else {
             let mut children = lock(&self.inner.children);
-            // Finished (cancelled) or dropped work: forget it.
-            children.retain(|w| {
-                w.upgrade()
-                    .is_some_and(|c| !c.cancelled.load(Ordering::Acquire))
-            });
-            children.push(Arc::downgrade(&child.inner));
+            if children.list.len() >= children.prune_at.max(PRUNE_FLOOR) {
+                // Finished (cancelled) or dropped work: forget it.
+                children.list.retain(|w| {
+                    w.upgrade()
+                        .is_some_and(|c| !c.cancelled.load(Ordering::Acquire))
+                });
+                children.prune_at = children.list.len().saturating_mul(2);
+            }
+            children.list.push(Arc::downgrade(&child.inner));
             drop(children);
             // Close the race with a concurrent cancel().
             if self.is_cancelled() {
@@ -162,7 +176,7 @@ impl CancellationToken {
         for (_, waker) in wakers {
             waker.wake();
         }
-        let children = std::mem::take(&mut *lock(&self.inner.children));
+        let children = std::mem::take(&mut lock(&self.inner.children).list);
         for child in children.iter().filter_map(Weak::upgrade) {
             Self { inner: child }.cancel();
         }
@@ -178,7 +192,7 @@ impl CancellationToken {
     /// Registered children, dead ones included until the next `child()`.
     #[cfg(test)]
     fn registered_children(&self) -> usize {
-        lock(&self.inner.children).len()
+        lock(&self.inner.children).list.len()
     }
     /// True once this token or one of its ancestors was cancelled.
     pub fn is_cancelled(&self) -> bool {
@@ -246,9 +260,9 @@ mod tests {
         for _ in 0..10_000 {
             let _short_lived = parent.child();
         }
-        // Each `child()` prunes dead entries of the earlier calls.
+        // Dead entries are swept when the list doubles.
         assert!(
-            parent.registered_children() <= 2,
+            parent.registered_children() <= 2 * PRUNE_FLOOR,
             "got {}",
             parent.registered_children()
         );

@@ -9,7 +9,7 @@ mod sensitivity;
 mod text_field;
 
 pub use input_group::Md3InputGroup;
-pub use select::Md3Select;
+pub use select::{Md3Select, SelectDensity};
 pub use sensitivity::zeroize_string;
 pub use text_field::{KeyFilter, Md3TextField, TextFieldVariant, TrailingAction};
 
@@ -20,17 +20,12 @@ use iron_engine_core::text::layout::{wrap_lines, TextLayout};
 /// Caret, selection anchor and IME composition of the focused field, by id
 /// (one slot: only one field has focus).
 #[derive(Debug, Clone, Default)]
-// Shared with iron-components.
-#[doc(hidden)]
 pub struct FocusedEdit {
-    // Shared with iron-components.
-    #[doc(hidden)]
+    /// Caret position in characters.
     pub caret: usize,
-    // Shared with iron-components.
-    #[doc(hidden)]
+    /// Selection anchor, when there is a selection.
     pub anchor: Option<usize>,
-    // Shared with iron-components.
-    #[doc(hidden)]
+    /// IME composition in progress.
     pub preedit: Option<String>,
 }
 
@@ -39,8 +34,7 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-// Shared with iron-components.
-#[doc(hidden)]
+/// Records the caret, anchor and IME composition of the field `id` that has focus.
 pub fn remember_caret(id: WidgetId, caret: usize, anchor: Option<usize>, preedit: Option<&str>) {
     let edit = FocusedEdit {
         caret,
@@ -50,8 +44,7 @@ pub fn remember_caret(id: WidgetId, caret: usize, anchor: Option<usize>, preedit
     FOCUSED_CARET.with(|slot| *slot.borrow_mut() = Some((id, edit)));
 }
 
-// Shared with iron-components.
-#[doc(hidden)]
+/// What [`remember_caret`] recorded for `id`, `None` when another field is the one recorded.
 pub fn recall_caret(id: WidgetId) -> Option<FocusedEdit> {
     FOCUSED_CARET.with(|slot| {
         slot.borrow()
@@ -64,8 +57,6 @@ pub fn recall_caret(id: WidgetId) -> Option<FocusedEdit> {
 /// A text editor recreated by a rebuild (same id) while the interaction
 /// manager keeps it focused: `true` once, at its first layout, so it takes
 /// the focus back (and the caret of [`recall_caret`]). `fresh` starts `true`.
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn adopts_rebuilt_focus(fresh: &mut bool, id: WidgetId) -> bool {
     let adopts = std::mem::replace(fresh, false)
         && iron_engine_core::core::interaction::focused_widget_hint() == Some(id);
@@ -82,8 +73,6 @@ type HostWake = std::sync::Arc<dyn Fn() + Send + Sync>;
 /// closure and [`Md3InputGroup`]). `label_inside` is the Filled/grouped
 /// layout (no label slot above the body); `support` is the supporting or
 /// error text and `counter` the widest counter text.
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn support_row_height(
     metrics: iron_engine_core::core::metrics::UiMetrics,
     support: Option<&str>,
@@ -103,12 +92,10 @@ pub fn support_row_height(
 }
 
 /// Body height of a field: 56 dp in the MD3 default; the label-inside
-/// layout also fits a 16 dp label line over the 24 dp input line.
-/// Line height of an inline input (the chip height).
 pub(crate) const INLINE_LINE_HEIGHT: f32 = 32.0;
 
-// Shared with iron-components.
-#[doc(hidden)]
+/// Body height of a field: 56 dp in the MD3 default; the label-inside
+/// layout also fits a 16 dp label line over the 24 dp input line.
 pub fn field_body_height(
     metrics: iron_engine_core::core::metrics::UiMetrics,
     label_inside: bool,

@@ -363,9 +363,10 @@ fn the_data_grid_drags_a_row_vertically_and_keeps_the_range_sideways() {
     assert_eq!(root.active_capture_widget(), Some(root.id()));
     root.handle_event(&mv(x0, r1.y + 4.0), rect);
     let frame = Frame::draw(&mut root, W, H);
+    // The drop line is raised paint of the grid (base layer, IMM-V7).
     assert!(
         frame
-            .overlay_instances
+            .instances
             .iter()
             .any(|i| (i.bounds[1] + 1.0 - r1.y).abs() < 0.6 && i.bounds[3] <= 2.5),
         "a line marks the landing row"

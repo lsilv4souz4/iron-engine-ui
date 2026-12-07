@@ -91,7 +91,7 @@ pub fn text(content: impl Into<String>, role: TypeRole) -> Label {
 }
 
 pub fn muted(content: impl Into<String>, role: TypeRole) -> Label {
-    text(content, role).with_color_role(|s| s.on_surface_variant)
+    text(content, role).with_color_role(iron_engine_ui::design::ColorRole::OnSurfaceVariant)
 }
 
 /// Row that wraps, with `gap` between items and lines.
@@ -122,10 +122,14 @@ pub fn panel(narrow: bool, min_height: f32) -> Md3Card {
     style.flex_shrink = 0.0;
     style.min_height = CssValue::Dp(min_height);
     Md3Card::new(CardVariant::Filled)
-        .with_color_role(|s| s.surface_container_low)
-        .with_corner_radius(PANEL_RADIUS)
+        .with_color_role(iron_engine_ui::design::ColorRole::SurfaceContainerLow)
+        .with_style(
+            iron_engine_ui::design::app_style::StyleOverride::NONE.radii(
+                iron_engine_ui::design::tokens::CornerRadius4::all(PANEL_RADIUS),
+            ),
+        )
         .with_hover_lift(false)
-        .with_style(style)
+        .with_layout_style(style)
 }
 
 /// A titled section of a demo ("Variants", "States"...): title, optional
@@ -424,9 +428,13 @@ impl Playground {
         stage_style.min_width = CssValue::Dp(280.0);
         stage_style.min_height = CssValue::Dp(200.0);
         let mut stage = Md3Card::new(CardVariant::Outlined)
-            .with_corner_radius(PANEL_RADIUS)
+            .with_style(
+                iron_engine_ui::design::app_style::StyleOverride::NONE.radii(
+                    iron_engine_ui::design::tokens::CornerRadius4::all(PANEL_RADIUS),
+                ),
+            )
             .with_hover_lift(false)
-            .with_style(stage_style);
+            .with_layout_style(stage_style);
         stage.add_child_box(self.stage);
         top.add_child(stage);
         let mut props_style = FlexDivStyle::col()
@@ -434,10 +442,14 @@ impl Playground {
             .with_padding_all(16.0);
         props_style.flex_shrink = 0.0;
         let mut props = Md3Card::new(CardVariant::Filled)
-            .with_color_role(|s| s.surface_container)
-            .with_corner_radius(PANEL_RADIUS)
+            .with_color_role(iron_engine_ui::design::ColorRole::SurfaceContainer)
+            .with_style(
+                iron_engine_ui::design::app_style::StyleOverride::NONE.radii(
+                    iron_engine_ui::design::tokens::CornerRadius4::all(PANEL_RADIUS),
+                ),
+            )
             .with_hover_lift(false)
-            .with_style(props_style);
+            .with_layout_style(props_style);
         props.add_child(self.properties);
         top.add_child(props);
         root.add_child(top);

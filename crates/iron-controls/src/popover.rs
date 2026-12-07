@@ -54,8 +54,6 @@ use iron_engine_core::layout::AlignItems;
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use iron_engine_core::scene::Affine2;
 use md3_design::motion::SpringPreset;
-use md3_design::tokens::shape::ShapeCorner;
-use md3_design::tokens::Elevation;
 
 use super::popup_host::{POPUP_DISMISS_Z, POPUP_Z};
 
@@ -212,6 +210,8 @@ pub struct Md3Popover<A> {
     /// Row that lets the surface keep its natural width (subtree root).
     frame: Box<dyn Widget>,
     frame_id: WidgetId,
+    /// Explicit changes over the theme's `Popover` slot.
+    style: crate::widget_kit::style::StyleOverride,
     surface_id: WidgetId,
     flags: Rc<SurfaceFlags>,
     layout: SubtreeLayout,
@@ -287,8 +287,6 @@ impl<A: Widget> Md3Popover<A> {
 
     /// Like `from_boxed`, with the surface ids derived from `fixed`
     /// (a widget rebuilt by its app keeps the same pieces).
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn from_boxed_fixed(
         anchor_child: A,
         content: Box<dyn Widget>,
@@ -316,6 +314,7 @@ impl<A: Widget> Md3Popover<A> {
             anchor: anchor_child,
             frame: Box::new(frame),
             frame_id,
+            style: crate::widget_kit::style::StyleOverride::NONE,
             surface_id,
             flags,
             layout: SubtreeLayout::default(),
@@ -367,6 +366,15 @@ impl<A: Widget> Md3Popover<A> {
         self
     }
 
+    crate::style_override_builders!(method mark_trigger);
+
+    /// Marks the trigger, whose marks the popover shares.
+    fn mark_trigger(&self, dirty: iron_engine_core::core::dirty::Dirty) {
+        if let Some(flags) = self.anchor.dirty_flags() {
+            flags.mark(dirty);
+        }
+    }
+
     /// Placement rule (`Anchored::MENU` by default; any preset or
     /// custom rule).
     pub fn with_placement(mut self, rule: Anchored) -> Self {
@@ -403,8 +411,6 @@ impl<A: Widget> Md3Popover<A> {
 
     /// The controller given earlier belongs to the wrapping widget,
     /// not to the app (see `with_own_controller`).
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn mark_own_controller(&mut self) {
         self.own_controller = true;
     }
@@ -412,8 +418,6 @@ impl<A: Widget> Md3Popover<A> {
     /// A controller of the widget that wraps the popover (a date
     /// field), not of the app: the open state is still carried across a
     /// rebuild.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn with_own_controller(mut self, controller: PopoverController) -> Self {
         self.controller = controller;
         self.watching_controller()
@@ -437,8 +441,6 @@ impl<A: Widget> Md3Popover<A> {
     }
 
     /// Changes the accessible name of the surface (a new locale).
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn set_label(&self, label: impl Into<String>) {
         *self.flags.label.borrow_mut() = Some(label.into());
     }
@@ -447,8 +449,6 @@ impl<A: Widget> Md3Popover<A> {
     /// takes the open popover over as it is: no entrance animation, no
     /// `on_open`, the focus left where it was (and returned to the trigger
     /// on closing, when it is inside).
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn adopt_open(mut self) -> Self {
         if self.controller.is_open() {
             self.take_over_open();
@@ -751,7 +751,14 @@ impl<A: Widget> Md3Popover<A> {
         }
         let anchor = self.anchor_rect.get();
         let r = self.surface_rect_for(placement);
-        let radius = ShapeCorner::Medium.radius_dp(r.height);
+        let radius = crate::widget_kit::style::resolve(
+            theme,
+            md3_design::app_style::StyleSlot::Popover,
+            &self.style,
+            r.height,
+        )
+        .radii
+        .top_left;
         let box_dp = 2.0 * POPOVER_ARROW_DP;
         let cx = (anchor.x + anchor.width * 0.5).clamp(
             r.x + radius + POPOVER_ARROW_DP,
@@ -773,8 +780,14 @@ impl<A: Widget> Md3Popover<A> {
             x,
             y,
             box_dp as u32,
-            crate::widget_kit::popup_surface::background(theme, theme.scheme().surface_container)
-                .to_linear_f32_rgba(),
+            crate::widget_kit::style::resolve(
+                theme,
+                md3_design::app_style::StyleSlot::Popover,
+                &self.style,
+                0.0,
+            )
+            .fill
+            .to_linear_f32_rgba(),
             clip.to_array(),
         ))
     }
@@ -1006,17 +1019,8 @@ impl<A: Widget + 'static> Widget for Md3Popover<A> {
             }
             let placement = self.place(rect, clip);
             let r = self.surface_rect_for(&placement);
-            let elevation = Elevation::Level2;
-            let mut surface = GpuPrimitiveInstance {
-                bounds: r.to_array(),
-                clip_bounds: clip.to_array(),
-                corner_radii: [ShapeCorner::Medium.radius_dp(r.height); 4],
-                bg_color: theme.scheme().surface_container.to_linear_f32_rgba(),
-                ..Default::default()
-            }
-            .with_elevation(elevation);
-            crate::widget_kit::popup_surface::apply(theme, &mut surface);
-            out.push(surface);
+            let slot = crate::widget_kit::style::resolve(theme, md3_design::app_style::StyleSlot::Popover, &self.style, r.height);
+            out.push(crate::widget_kit::style::paint_surface(theme, &slot, r, clip, 1.0));
             if let Some(scene) = self.content_paint(rect, clip, theme, true) {
                 out.extend(scene.primitives.iter().copied());
             }

@@ -146,6 +146,7 @@ impl Widget for Md3LinearProgress {
     ) {
         let s = theme.scheme();
         // Background track
+        // style-variant: extras state color (track, drag-over border)
         instances.push(progress_bar(rect, clip, 2.0, s.surface_container_highest));
 
         // Active progress indicator
@@ -583,19 +584,25 @@ impl Widget for Md3FileDropZone {
         let border_col = if self.is_drag_over {
             s.primary
         } else {
-            s.outline_variant
+            s.outline_variant // style-variant: extras state color (track, drag-over border)
         };
+        let panel = crate::widget_kit::style::resolve(
+            theme,
+            md3_design::app_style::StyleSlot::ExtrasPanel,
+            &crate::widget_kit::style::StyleOverride::NONE,
+            rect.height,
+        );
         instances.push(GpuPrimitiveInstance {
             bounds: rect.to_array(),
             clip_bounds: clip.to_array(),
-            corner_radii: [8.0, 8.0, 8.0, 8.0],
-            bg_color: s.surface_container_low.to_linear_f32_rgba(),
+            corner_radii: panel.radii.to_array(),
+            bg_color: panel.fill.to_linear_f32_rgba(),
             state_color: [0.0, 0.0, 0.0, 0.0],
             border_color: border_col.to_linear_f32_rgba(),
             ripple_data: [0.0, 0.0, 0.0, 0.0],
             shadow_data: [0.0, 0.0, 0.0, 0.0],
             shadow_key: [0.0; 4],
-            notch_data: [0.0, 0.0, 2.0, 0.0],
+            notch_data: [0.0, 0.0, panel.border.map_or(0.0, |b| b.1), 0.0],
         });
     }
 }

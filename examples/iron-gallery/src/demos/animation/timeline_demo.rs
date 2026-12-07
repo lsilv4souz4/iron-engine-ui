@@ -110,7 +110,15 @@ pub fn build_timeline_demo() -> Box<dyn Widget> {
     page.add_child(section(
         tr("Timeline with labels"),
         tr("Open the inspector (F12, then F9 until Animations) to control the same timeline."),
-        track(64.0, animated_block(&props, 64.0, 64.0, |s| s.tertiary)),
+        track(
+            64.0,
+            animated_block(
+                &props,
+                64.0,
+                64.0,
+                iron_engine_ui::design::app_style::FillRole::Tertiary,
+            ),
+        ),
     ));
     page.add_child(readout);
     page.add_child(transport);

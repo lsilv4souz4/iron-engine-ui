@@ -41,6 +41,10 @@ pub struct Md3MegaMenu {
     /// Glass on the navigation layer (open panel), read from the layout
     /// context.
     pub(super) glass: bool,
+    /// Floating surfaces of the last overlay paint (they become glass).
+    surfaces: crate::widget_kit::glass_chrome::SurfaceMarks,
+    /// Explicit changes over the theme's `MegaMenu` slot (the title strip).
+    style: crate::widget_kit::style::StyleOverride,
 }
 
 impl std::fmt::Debug for Md3MegaMenu {
@@ -54,6 +58,8 @@ impl std::fmt::Debug for Md3MegaMenu {
 }
 
 impl Md3MegaMenu {
+    crate::style_override_builders!();
+
     /// Creates the mega menu from the given categories.
     pub fn new(categories: Vec<MegaMenuCategory>) -> Self {
         let title_ids = categories.iter().map(|_| WidgetId::next()).collect();
@@ -64,6 +70,8 @@ impl Md3MegaMenu {
             strings: UiStrings::of(Locale::default()),
             rtl: false,
             glass: false,
+            surfaces: Default::default(),
+            style: Default::default(),
             categories,
             focus: 0,
             focused: false,
@@ -196,7 +204,11 @@ impl Widget for Md3MegaMenu {
         (0..self.categories.len()).any(|i| self.enabled(i))
     }
 
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        _rect: LayoutRect,
+        _theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // `render` paints the 2 dp focus ring on the focused title.
         iron_engine_core::core::widget::FocusRing::Own
     }
@@ -205,7 +217,7 @@ impl Widget for Md3MegaMenu {
         self.metrics = ctx.ui_metrics;
         self.strings = ctx.strings();
         self.rtl = ctx.is_rtl();
-        self.glass = ctx.glass_chrome();
+        self.glass = ctx.is_glass(md3_design::StyleSlot::Menu);
         let height = self.metrics.row_height(40.0, 20.0, 10.0) + BAR_INSET * 2.0;
         let mut style = FlexDivStyle::row()
             .with_width(CssValue::Percent(100.0))
@@ -233,7 +245,15 @@ impl Widget for Md3MegaMenu {
         let s = theme.scheme();
         let none = Argb::TRANSPARENT;
         let inner = clip.intersect(rect);
-        out.push(shape(rect, inner, [0.0; 4], s.surface_container, none, 0.0));
+        let strip = crate::widget_kit::style::resolve(
+            theme,
+            md3_design::StyleSlot::MegaMenu,
+            &self.style,
+            rect.height,
+        );
+        out.push(crate::widget_kit::style::paint_surface(
+            theme, &strip, rect, inner, 1.0,
+        ));
         for (i, r) in self.title_rects(rect).into_iter().enumerate() {
             let radius = [r.height * 0.5; 4];
             let opacity = if self.open == Some(i) {
@@ -251,7 +271,9 @@ impl Widget for Md3MegaMenu {
                 out.push(p);
             }
             if self.focused && self.focus == i && self.open.is_none() {
-                out.push(shape(r, inner, radius, none, s.primary, 2.0));
+                out.push(crate::widget_kit::expressive_support::focus_ring_shape(
+                    r, inner, radius, theme,
+                ));
             }
         }
     }
@@ -263,7 +285,14 @@ impl Widget for Md3MegaMenu {
         theme: &ThemeManager,
         out: &mut Vec<TextDrawCommand>,
     ) {
-        let s = theme.scheme();
+        // The titles read on the strip that was actually painted.
+        let on_strip = crate::widget_kit::style::resolve(
+            theme,
+            md3_design::StyleSlot::MegaMenu,
+            &self.style,
+            rect.height,
+        )
+        .on_fill;
         let style = self.metrics.type_style(TypeRole::LabelLarge);
         let inner = clip.intersect(rect);
         for (i, r) in self.title_rects(rect).into_iter().enumerate() {
@@ -271,9 +300,9 @@ impl Widget for Md3MegaMenu {
                 continue;
             };
             let color = if self.enabled(i) {
-                s.on_surface
+                on_strip
             } else {
-                s.on_surface.with_alpha(97)
+                on_strip.with_alpha(97)
             };
             out.push(styled_label_command(
                 &parse_mnemonic(&cat.label).text,
@@ -301,7 +330,13 @@ impl Widget for Md3MegaMenu {
         out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
         crate::widget_kit::glass_chrome::paint_menu_glass(
-            self.glass, clip, theme, primitives, text, out,
+            self.glass,
+            &self.surfaces,
+            clip,
+            theme,
+            primitives,
+            text,
+            out,
         );
     }
 
@@ -322,11 +357,20 @@ impl Widget for Md3MegaMenu {
     ) {
         self.bar_rect.set(rect);
         self.viewport.set(clip);
+        self.surfaces.begin(out.len());
         let Some(g) = self.geometry(rect, clip) else {
             return;
         };
         let mm = self.mm();
-        paint_surface(g.panel, clip, theme, true, mm.corner, out);
+        paint_surface(
+            g.panel,
+            clip,
+            theme,
+            true,
+            &crate::widget_kit::style::StyleOverride::NONE,
+            &self.surfaces,
+            out,
+        );
         for (c, (_, list)) in g.columns.iter().enumerate() {
             let hovered = self.cursor.filter(|(cc, _)| *cc == c).map(|(_, i)| i);
             paint_level(
@@ -340,10 +384,15 @@ impl Widget for Md3MegaMenu {
                     scroll: 0.0,
                     focus_visible: false,
                     rtl: self.rtl,
+                    // The panel is the surface; a column over it would cover
+                    // a translucent or glass panel.
+                    style: Default::default(),
+                    container: false,
                 },
                 &mm,
                 theme,
                 clip.intersect(g.panel),
+                &self.surfaces,
                 out,
             );
         }
@@ -388,6 +437,8 @@ impl Widget for Md3MegaMenu {
                     scroll: 0.0,
                     focus_visible: false,
                     rtl: self.rtl,
+                    style: Default::default(),
+                    container: false,
                 },
                 &mm,
                 theme,

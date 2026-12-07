@@ -373,7 +373,7 @@ pub fn build_with(dialogs: FileDialogService) -> Box<dyn Widget> {
     // Dropping an image anywhere on the page does the same as opening it
     // (the first one, if several arrive).
     let target = FileDropTarget::new(col)
-        .with_style(FlexDivStyle::col().with_width(CssValue::Percent(100.0)))
+        .with_layout_style(FlexDivStyle::col().with_width(CssValue::Percent(100.0)))
         .with_extensions(["png", "bmp"])
         .with_on_drop(move |batch| {
             let Some(file) = batch.files.first() else {

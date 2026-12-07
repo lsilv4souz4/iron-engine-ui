@@ -18,6 +18,7 @@ Building blocks shared by the Material Design 3 widgets of Iron Engine UI. Moved
 - `primitives`: `Md3Surface`, `Md3Icon`, `Md3Divider`, `Md3Badge`.
 - `scroll`: `Md3ScrollView`, `Axes`, `ScrollState`.
 - `pagination`: the `Pagination` model.
+- `style`: `StyleOverride`, `resolve`, `corners`, `paint_surface`, `focus_ring`: the per-instance style over the theme (theme, then `ThemeScope`, then this setter). A widget names its `StyleSlot` and keeps no radius, fill, border or elevation of its own; `iron-engine-ui/tests/style/no_style_literals.rs` fails if a literal comes back.
 - `services`: `ClipboardService`, `FileDialogService`, `OpenUrlService`, the widget clipboard.
 - `icon_lookup`: `symbol_codepoint` and `warn_icon_once`, the one rule for a Material Symbol name typed by an app (a wrong name draws nothing and warns once per name in debug builds).
 - Support for other widgets (hidden from the docs): state layers and interaction flags, overlay core (focus trap, scrim, light dismiss), transparent anchor wrappers, popup state carried across rebuilds, glass chrome, tab chrome, progress painting, and the `with_id` / `with_disabled` builder macros.

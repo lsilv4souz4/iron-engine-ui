@@ -446,8 +446,20 @@ impl DockTabGroup {
 }
 
 impl Widget for DockTabGroup {
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-        iron_engine_core::core::widget::FocusRing::Own
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        let bar_rect = self.tab_bar_rect(rect);
+        let focus = self
+            .active_index()
+            .map_or(bar_rect, |i| self.compute_tab_rect(i, bar_rect));
+        iron_engine_core::core::widget::FocusRing::slot(
+            theme,
+            focus,
+            md3_design::app_style::StyleSlot::DockTab,
+        )
     }
 
     fn has_open_popup(&self) -> bool {
@@ -545,18 +557,15 @@ impl Widget for DockTabGroup {
         let clip_arr = eff_clip.to_array();
 
         // 1. Tab bar background (MD3 Surface Container)
-        instances.push(GpuPrimitiveInstance {
-            bounds: [bar_rect.x, bar_rect.y, bar_rect.width, bar_rect.height],
-            clip_bounds: clip_arr,
-            corner_radii: [0.0; 4],
-            bg_color: s.surface_container.to_linear_f32_rgba(),
-            state_color: [0.0; 4],
-            border_color: s.outline_variant.with_alpha(80).to_linear_f32_rgba(),
-            ripple_data: [0.0; 4],
-            shadow_data: [0.0; 4],
-            shadow_key: [0.0; 4],
-            notch_data: [0.0; 4],
-        });
+        use iron_controls::widget_kit::style::{paint_surface, resolve, StyleOverride};
+        use md3_design::app_style::{FillRole, StyleSlot};
+        let bar_look = resolve(
+            theme,
+            StyleSlot::DockTabBar,
+            &StyleOverride::NONE,
+            bar_rect.height,
+        );
+        instances.push(paint_surface(theme, &bar_look, bar_rect, eff_clip, 1.0));
 
         // 2. Render each tab
         for (i, tab_id) in self.tabs.iter().enumerate() {
@@ -564,30 +573,23 @@ impl Widget for DockTabGroup {
             let is_active = self.active_tab.as_ref() == Some(tab_id);
             let is_hovered = self.hovered_tab.as_ref() == Some(tab_id);
 
-            let tab_bg = if is_active {
-                s.surface
+            // The active tab takes the slot fill; the others sit on the bar
+            // (or one step above it under the pointer).
+            let local = if is_active {
+                StyleOverride::NONE
             } else if is_hovered {
-                s.surface_container_high
+                StyleOverride {
+                    fill: Some(FillRole::ContainerHigh),
+                    ..StyleOverride::NONE
+                }
             } else {
-                s.surface_container
+                StyleOverride {
+                    fill: Some(FillRole::Container),
+                    ..StyleOverride::NONE
+                }
             };
-
-            instances.push(GpuPrimitiveInstance {
-                bounds: [tab_r.x, tab_r.y, tab_r.width, tab_r.height],
-                clip_bounds: clip_arr,
-                corner_radii: [8.0, 8.0, 0.0, 0.0],
-                bg_color: tab_bg.to_linear_f32_rgba(),
-                state_color: [0.0; 4],
-                border_color: [0.0; 4],
-                ripple_data: [0.0; 4],
-                shadow_data: if is_active {
-                    [1.0, 0.0, 0.0, 0.0]
-                } else {
-                    [0.0; 4]
-                },
-                shadow_key: [0.0; 4],
-                notch_data: [0.0; 4],
-            });
+            let tab_look = resolve(theme, StyleSlot::DockTab, &local, tab_r.height);
+            instances.push(paint_surface(theme, &tab_look, tab_r, eff_clip, 1.0));
 
             // Material 3 indicator on the bottom edge of the active tab
             if is_active {
@@ -627,22 +629,6 @@ impl Widget for DockTabGroup {
                     notch_data: [0.0; 4],
                 });
             }
-        }
-
-        // Keyboard focus indicator on the active tab.
-        // Focus-visible.
-        if self.bar_focused && iron_engine_core::core::interaction::focus_visible() {
-            let focus = self
-                .active_index()
-                .map_or(bar_rect, |i| self.compute_tab_rect(i, bar_rect));
-            instances.push(GpuPrimitiveInstance {
-                bounds: focus.to_array(),
-                clip_bounds: clip_arr,
-                corner_radii: [8.0, 8.0, 0.0, 0.0],
-                border_color: s.primary.to_linear_f32_rgba(),
-                notch_data: [0.0, 0.0, 2.0, 0.0],
-                ..Default::default()
-            });
         }
     }
 

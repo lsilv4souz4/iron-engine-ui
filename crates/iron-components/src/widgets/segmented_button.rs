@@ -7,7 +7,9 @@
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
+use md3_design::app_style::StyleSlot;
 use md3_design::color::{Argb, DynamicScheme};
+use md3_design::tokens::CornerRole;
 use md3_icons::Md3IconPaths;
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
@@ -26,7 +28,7 @@ use super::expressive_support::{
     styled_text_width, InteractionFlags,
 };
 use super::group_support::{GroupEvent, GroupFocus};
-use super::rtl_support::{mirror_radii, mirror_rect, mirror_x};
+use super::rtl_support::{mirror_radii, mirror_rect, mirror_x, spec_radii};
 
 type SelectionCallback = Rc<dyn Fn(&[usize])>;
 
@@ -310,18 +312,25 @@ impl Md3SegmentedButton {
         (w > 0.0).then(|| (((x - c.x) / w).floor().max(0.0) as usize).min(self.segments.len() - 1))
     }
 
-    fn corner_radii(&self, index: usize, height: f32) -> [f32; 4] {
-        let r = height * 0.5;
-        let first = index == 0;
-        let last = index + 1 == self.segments.len();
-        mirror_radii(
-            [
-                if first { r } else { 0.0 },
-                if last { r } else { 0.0 },
-                if last { r } else { 0.0 },
-                if first { r } else { 0.0 },
-            ],
-            self.nav.rtl,
+    /// Outer corners are the slot's; the joined ones are square.
+    fn corner_spec(&self, index: usize) -> [Option<CornerRole>; 4] {
+        let square = Some(CornerRole::None);
+        let first = if index == 0 { None } else { square };
+        let last = if index + 1 == self.segments.len() {
+            None
+        } else {
+            square
+        };
+        mirror_radii([first, last, last, first], self.nav.rtl)
+    }
+
+    /// Corner radii `[tl, tr, br, bl]` of segment `index`, from the theme.
+    pub fn corner_radii(&self, index: usize, height: f32, theme: &ThemeManager) -> [f32; 4] {
+        spec_radii(
+            theme,
+            StyleSlot::SegmentedButton,
+            height,
+            self.corner_spec(index),
         )
     }
 
@@ -343,8 +352,10 @@ impl Md3SegmentedButton {
                 disabled_container_with(s.on_surface, levels),
             )
         } else if selected {
+            // style-variant: segmented button variant colors
             (s.secondary_container, s.on_secondary_container, s.outline)
         } else {
+            // style-variant: segmented button variant colors
             (Argb::TRANSPARENT, s.on_surface, s.outline)
         }
     }
@@ -417,16 +428,21 @@ impl Widget for Md3SegmentedButton {
         self.retained.record(engine, start, node, ctx, &style, 0)
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         let i = self.nav.focus_index;
         if i >= self.segments.len() {
             return iron_engine_core::core::widget::FocusRing::Own;
         }
-        let seg = self.segment_rect(rect, i);
-        iron_engine_core::core::widget::FocusRing::Shape {
-            rect: self.segment_bounds(rect, i),
-            radii: self.corner_radii(i, seg.height),
-        }
+        iron_engine_core::core::widget::FocusRing::slot_corners(
+            theme,
+            self.segment_bounds(rect, i),
+            StyleSlot::SegmentedButton,
+            self.corner_spec(i),
+        )
     }
 
     fn render(
@@ -445,7 +461,7 @@ impl Widget for Md3SegmentedButton {
             let mut p = shape(
                 bounds,
                 clip,
-                self.corner_radii(i, seg.height),
+                self.corner_radii(i, seg.height, theme),
                 container,
                 outline,
                 1.0,

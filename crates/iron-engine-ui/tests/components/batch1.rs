@@ -101,13 +101,25 @@ fn icon_button_shape_morphs_round_to_square_and_settles() -> Result<(), String> 
         .with_expressive_selection(true)
         .toggleable(None, false);
     let rect = std_layout(&mut b, 400.0)?;
-    assert_eq!(b.corner_radii().top_left, 28.0);
+    assert_eq!(
+        b.corner_radii(&md3_design::ThemeManager::default())
+            .top_left,
+        28.0
+    );
     b.handle_event(&key(ENTER), rect);
     assert!(b.tick(FRAME), "the morph must animate");
-    let mid = b.corner_radii().top_left;
+    let mid = b
+        .corner_radii(&md3_design::ThemeManager::default())
+        .top_left;
     assert!(mid < 28.0 && mid > 0.0);
     assert!(settle(&mut b).is_some(), "icon button never settles");
-    assert!((b.corner_radii().top_left - 16.0).abs() < 0.05);
+    assert!(
+        (b.corner_radii(&md3_design::ThemeManager::default())
+            .top_left
+            - 16.0)
+            .abs()
+            < 0.05
+    );
     // Hover/press state layers also return to idle.
     let (x, y) = center(rect);
     b.handle_event(&DomEvent::pointer_move(x, y), rect);
@@ -153,12 +165,22 @@ fn toggle_button_morphs_on_selection_and_reports_state() -> Result<(), String> {
     assert!(rect.width >= MIN_TOUCH_TARGET_DP);
     let container = b.container_rect(rect);
     assert_eq!(container.height, 40.0);
-    assert_eq!(b.corner_radii_for(container.height).top_left, 20.0);
+    assert_eq!(
+        b.corner_radii_for(&md3_design::shape::ShapeTokens::default(), container.height)
+            .top_left,
+        20.0
+    );
     let (x, y) = center(rect);
     click(&mut b, rect, x, y);
     assert!(b.is_selected());
     assert!(settle(&mut b).is_some(), "toggle button never settles");
-    assert!((b.corner_radii_for(container.height).top_left - 12.0).abs() < 0.05);
+    assert!(
+        (b.corner_radii_for(&md3_design::shape::ShapeTokens::default(), container.height)
+            .top_left
+            - 12.0)
+            .abs()
+            < 0.05
+    );
     b.handle_event(&key(SPACE), rect);
     assert!(!b.is_selected());
     assert_eq!(*states.borrow(), vec![true, false]);

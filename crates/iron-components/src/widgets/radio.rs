@@ -596,12 +596,18 @@ impl Widget for Md3RadioButton {
         !self.disabled
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // The focus ring is the circular state layer of the radio.
-        iron_engine_core::core::widget::FocusRing::Shape {
-            rect: radio_state_layer(rect, self.metrics.components().touch_target),
-            radii: [STATE_LAYER * 0.5; 4],
-        }
+        iron_engine_core::core::widget::FocusRing::role(
+            theme,
+            radio_state_layer(rect, self.metrics.components().touch_target),
+            md3_design::tokens::CornerRole::Full,
+            md3_design::shape::CornerSides::All,
+        )
     }
 
     fn set_reduced_motion(&mut self, reduced: bool) {
@@ -1005,13 +1011,19 @@ impl Widget for Md3RadioGroup {
         !self.disabled && !self.options.is_empty()
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // The focused option's circular state layer.
         let row = self.option_rect(rect, self.focus_index);
-        iron_engine_core::core::widget::FocusRing::Shape {
-            rect: radio_state_layer(row, self.metrics.components().touch_target),
-            radii: [STATE_LAYER * 0.5; 4],
-        }
+        iron_engine_core::core::widget::FocusRing::role(
+            theme,
+            radio_state_layer(row, self.metrics.components().touch_target),
+            md3_design::tokens::CornerRole::Full,
+            md3_design::shape::CornerSides::All,
+        )
     }
 
     fn set_reduced_motion(&mut self, reduced: bool) {

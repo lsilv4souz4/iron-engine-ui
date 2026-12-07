@@ -28,13 +28,14 @@ pub use text::{DrawText, IntoText, TextDrawCommand, TextEffects};
 pub(crate) use theme_scope::begin_layout_frame;
 pub use theme_scope::{scoped_theme_of, ThemeScope};
 use tree::any_semantic_child;
+pub use tree::RaisedStack;
 pub use tree::{
-    begin_layout_run, dispatch_event_to_tree, find_mounted_widget, find_widget,
-    floating_overlay_painted, layout_run, layout_widget_tree, layout_widget_tree_in, paint_culling,
-    render_widget_tree, set_paint_culling, subtree_owns, take_widget, take_widget_if, tick_child,
-    walk_semantic, RenderOutput,
+    begin_layout_run, dispatch_event_to_tree, find_focus_ring_of, find_focus_ring_scoped,
+    find_mounted_widget, find_widget, floating_overlay_painted, layout_run, layout_widget_tree,
+    layout_widget_tree_in, paint_culling, render_widget_tree, set_paint_culling, subtree_owns,
+    take_widget, take_widget_if, tick_child, walk_semantic, RenderOutput,
 };
-pub(crate) use tree::{render_widget_recursive, transform_geometry};
+pub(crate) use tree::{render_widget_recursive, transform_geometry, RaisedScope};
 
 pub use iron_semantics::id::{keyed, WidgetId};
 
@@ -557,11 +558,24 @@ pub trait Widget: std::fmt::Debug + WidgetAny {
     /// rectangle and per-corner radii, including shape morphs), so widgets
     /// whose container is not the plain layout box with 4dp corners override
     /// this. [`FocusRing::Own`] means the widget draws its own indicator.
-    fn focus_ring(&self, rect: LayoutRect) -> FocusRing {
-        FocusRing::Shape {
-            rect,
-            radii: [4.0; 4],
-        }
+    /// A modal overlay whose `rect` is the window it dims names the surface
+    /// it paints (a dialog card with its slot); a ring that would cover the
+    /// whole window is not drawn. The radii come from `theme` (see the
+    /// constructors of [`FocusRing`]); the default is the 4dp box.
+    fn focus_ring(&self, rect: LayoutRect, theme: &ThemeManager) -> FocusRing {
+        FocusRing::themed_default(theme, rect)
+    }
+
+    /// The ring of a focusable `id` this widget paints without a widget of its
+    /// own (a toast of the toast host), at `rect`. `None` when `id` is not
+    /// one of those; the central ring then looks the widget up by id.
+    fn focus_ring_of(
+        &self,
+        _id: WidgetId,
+        _rect: LayoutRect,
+        _theme: &ThemeManager,
+    ) -> Option<FocusRing> {
+        None
     }
 
     /// Returns whether this widget can receive keyboard focus.
@@ -625,6 +639,12 @@ pub trait Widget: std::fmt::Debug + WidgetAny {
     }
 
     /// Emits GPU SDF primitives drawn on the top layer (overlay), after all children.
+    ///
+    /// The overlay is above the whole window, later siblings included: it is
+    /// for what floats free of the page (menus, popovers, tooltips, dialogs,
+    /// drag previews). Chrome that only has to cover the widget's own
+    /// children (scrollbars, focus rings of rows) uses
+    /// [`Widget::render_raised`], which later siblings still cover.
     fn render_overlay(
         &self,
         rect: LayoutRect,
@@ -637,6 +657,46 @@ pub trait Widget: std::fmt::Debug + WidgetAny {
 
     /// Emits texts drawn on the top layer (overlay), after all children.
     fn render_overlay_text(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        text_commands: &mut Vec<TextDrawCommand>,
+    ) {
+        let _ = (rect, clip, theme, text_commands);
+    }
+
+    /// This widget orders the raised paint of its subtree
+    /// ([`Widget::render_raised`]), like a CSS stacking context: what it and
+    /// its descendants raise is drawn in the base layer right after its whole
+    /// subtree, above every child, and below the siblings painted after it.
+    /// A transform, an opacity below 1 or [`Widget::paint_effects`] make a
+    /// scope too. Default `false`. Transparent wrappers forward it.
+    fn is_stacking_context(&self) -> bool {
+        false
+    }
+
+    /// Emits GPU SDF primitives drawn above the rest of the nearest enclosing
+    /// [`Widget::is_stacking_context`] (this widget itself when it is one):
+    /// chrome that must cover the children, such as a scrollbar over the
+    /// content or a header stuck over the rows it slid over. Unlike
+    /// [`Widget::render_overlay`], it stays in the base layer, so a sibling
+    /// painted later (a panel over a list) covers it like any other content.
+    /// Called on every walk, even when the widget's box is out of its clip;
+    /// `clip` is the one [`Widget::render`] gets. Raised paint of one scope
+    /// keeps its emission order: descendants first, the scope's own last.
+    fn render_raised(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        instances: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        let _ = (rect, clip, theme, instances);
+    }
+
+    /// Emits texts drawn with the raised paint ([`Widget::render_raised`]).
+    fn render_raised_text(
         &self,
         rect: LayoutRect,
         clip: LayoutRect,
@@ -760,6 +820,10 @@ pub fn child_has_open_popup<W: Widget + ?Sized>(widget: &W) -> bool {
 }
 
 /// Shape of the central keyboard focus indicator (see [`Widget::focus_ring`]).
+///
+/// A widget asks the theme for the radii it paints (the constructors below,
+/// all resolved against the `&ThemeManager` that `focus_ring` receives), so a
+/// themed corner moves the ring too.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum FocusRing {
     /// Stroke drawn inside `rect` with corner radii `[tl, tr, br, bl]`.
@@ -771,4 +835,97 @@ pub enum FocusRing {
     },
     /// The widget paints its own focus indicator; the central one is skipped.
     Own,
+}
+
+impl FocusRing {
+    /// Stroke inside `rect` whose corners are the theme's `role`.
+    pub fn role(
+        theme: &ThemeManager,
+        rect: LayoutRect,
+        role: md3_design::tokens::CornerRole,
+        sides: md3_design::shape::CornerSides,
+    ) -> Self {
+        Self::Shape {
+            rect,
+            radii: theme
+                .tokens()
+                .shape
+                .radii(role, sides, rect.height)
+                .to_array(),
+        }
+    }
+
+    /// Stroke inside `rect` with the corners the theme gives `slot`.
+    pub fn slot(
+        theme: &ThemeManager,
+        rect: LayoutRect,
+        slot: md3_design::app_style::StyleSlot,
+    ) -> Self {
+        Self::Shape {
+            rect,
+            radii: theme.slot(slot, rect.height).radii.to_array(),
+        }
+    }
+
+    /// Stroke inside `rect` with the corners `slot` has once the instance's
+    /// `style` is applied (corner role, explicit radii, sides, direction): the
+    /// same geometry the widget's surface is painted with
+    /// ([`ThemeManager::slot_with`]).
+    pub fn slot_with(
+        theme: &ThemeManager,
+        rect: LayoutRect,
+        slot: md3_design::app_style::StyleSlot,
+        style: &md3_design::app_style::StyleOverride,
+    ) -> Self {
+        Self::Shape {
+            rect,
+            radii: theme.slot_with(slot, rect.height, style).radii.to_array(),
+        }
+    }
+
+    /// Stroke inside `rect` with the radii the theme gives `slot`, except the
+    /// corners `[tl, tr, br, bl]` that name a role: those take that role from
+    /// the corner scale (connected buttons: outer corners from the slot, inner
+    /// corners from a role).
+    pub fn slot_corners(
+        theme: &ThemeManager,
+        rect: LayoutRect,
+        slot: md3_design::app_style::StyleSlot,
+        roles: [Option<md3_design::tokens::CornerRole>; 4],
+    ) -> Self {
+        let mut radii = theme.slot(slot, rect.height).radii.to_array();
+        for (radius, role) in radii.iter_mut().zip(roles) {
+            if let Some(role) = role {
+                *radius = theme.tokens().shape.radius(role, rect.height);
+            }
+        }
+        Self::Shape { rect, radii }
+    }
+
+    /// Stroke inside `rect` whose radius runs from the slot's radii
+    /// (`to_circle` `0.0`) to a circle (`1.0`, half the height).
+    pub fn slot_morph(
+        theme: &ThemeManager,
+        rect: LayoutRect,
+        slot: md3_design::app_style::StyleSlot,
+        to_circle: f32,
+    ) -> Self {
+        let base = theme.slot(slot, rect.height).radii;
+        let circle = md3_design::tokens::CornerRadius4::all(rect.height * 0.5);
+        Self::Shape {
+            rect,
+            radii: base.interpolate(circle, to_circle).to_array(),
+        }
+    }
+
+    /// The ring of a widget that says nothing: the measured box with the
+    /// `ExtraSmall` corners (4dp).
+    pub fn themed_default(theme: &ThemeManager, rect: LayoutRect) -> Self {
+        Self::role(
+            theme,
+            rect,
+            md3_design::tokens::CornerRole::ExtraSmall,
+            md3_design::shape::CornerSides::All,
+        )
+    }
 }

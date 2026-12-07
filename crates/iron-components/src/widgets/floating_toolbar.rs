@@ -22,6 +22,7 @@
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
+use md3_design::app_style::StyleSlot;
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
 
@@ -531,7 +532,7 @@ impl Md3FloatingToolbar {
 
     fn container_color(&self, s: &DynamicScheme) -> Argb {
         match self.variant {
-            ToolbarVariant::Standard => s.surface_container,
+            ToolbarVariant::Standard => s.surface_container, // style-variant: toolbar variant fill
             ToolbarVariant::Vibrant => s.primary_container,
         }
     }
@@ -566,7 +567,11 @@ impl Widget for Md3FloatingToolbar {
             iron_engine_core::scene::paint::append_paint(out, primitives, text);
         }
     }
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         let (_, items, fab) = self.parts(rect);
         if self.focus < self.actions.len() {
             return match items.get(self.focus) {
@@ -578,10 +583,7 @@ impl Widget for Md3FloatingToolbar {
             };
         }
         match fab {
-            Some(r) => iron_engine_core::core::widget::FocusRing::Shape {
-                rect: r,
-                radii: [self.metrics.components().fab_menu.fab_corner_radius; 4],
-            },
+            Some(r) => iron_engine_core::core::widget::FocusRing::slot(theme, r, StyleSlot::Fab),
             None => iron_engine_core::core::widget::FocusRing::Own,
         }
     }
@@ -595,8 +597,8 @@ impl Widget for Md3FloatingToolbar {
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
         self.rtl = ctx.is_rtl();
-        if ctx.glass_chrome() != self.glass {
-            self.glass = ctx.glass_chrome();
+        if ctx.is_glass(md3_design::StyleSlot::FloatingToolbar) != self.glass {
+            self.glass = ctx.is_glass(md3_design::StyleSlot::FloatingToolbar);
             self.retained.mark(Dirty::ALL);
         }
         // Only a change of the engine's policy is applied here.
@@ -630,7 +632,13 @@ impl Widget for Md3FloatingToolbar {
         let none = Argb::TRANSPARENT;
         let (container, items, fab) = self.parts(rect);
         if container.width > 0.5 && container.height > 0.5 {
-            let radius = container.width.min(container.height) * 0.5;
+            let radius = theme
+                .slot(
+                    StyleSlot::FloatingToolbar,
+                    container.width.min(container.height),
+                )
+                .radii
+                .to_array();
             let fill = if self.disabled {
                 super::expressive_support::disabled_container_with(
                     s.on_surface,
@@ -639,7 +647,7 @@ impl Widget for Md3FloatingToolbar {
             } else {
                 self.container_color(s)
             };
-            out.push(shape(container, clip, [radius; 4], fill, none, 0.0));
+            out.push(shape(container, clip, radius, fill, none, 0.0));
         }
         let inner = clip.intersect(container);
         for (i, r) in items.into_iter().enumerate() {
@@ -673,8 +681,8 @@ impl Widget for Md3FloatingToolbar {
             } else {
                 fill
             };
-            let corner = self.metrics.components().fab_menu.fab_corner_radius;
-            out.push(shape(r, clip, [corner; 4], fill, none, 0.0));
+            let corner = theme.slot(StyleSlot::Fab, r.height).radii.to_array();
+            out.push(shape(r, clip, corner, fill, none, 0.0));
             let opacity = InteractionFlags {
                 hovered: self.hovered == Some(slot),
                 pressed: self.pressed == Some(slot),
@@ -682,7 +690,7 @@ impl Widget for Md3FloatingToolbar {
             }
             .opacity_with(self.disabled, &theme.state_layers());
             if opacity > 0.0 {
-                let mut p = shape(r, clip, [corner; 4], none, none, 0.0);
+                let mut p = shape(r, clip, corner, none, none, 0.0);
                 p.state_color = state_layer(content, opacity);
                 out.push(p);
             }

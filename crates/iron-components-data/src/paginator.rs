@@ -430,7 +430,11 @@ impl Widget for Md3Paginator {
     fn is_focusable(&self) -> bool {
         true
     }
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        _rect: LayoutRect,
+        _theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // `render_overlay` paints the focus ring around the focused part.
         iron_engine_core::core::widget::FocusRing::Own
     }
@@ -486,7 +490,13 @@ impl Widget for Md3Paginator {
             }
         }
     }
-    fn render_overlay(
+    /// Orders its own chrome above its content.
+    fn is_stacking_context(&self) -> bool {
+        true
+    }
+    /// The focus ring stays in the base layer: a sibling painted later
+    /// (a panel over the paginator) covers it.
+    fn render_raised(
         &self,
         rect: LayoutRect,
         clip: LayoutRect,
@@ -502,7 +512,7 @@ impl Widget for Md3Paginator {
                 iron_controls::widget_kit::expressive_support::focus_ring_instance(
                     *r,
                     clip,
-                    r.height * 0.5,
+                    md3_design::tokens::CornerRole::Full,
                     theme,
                 ),
             );

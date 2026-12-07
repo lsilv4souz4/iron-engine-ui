@@ -3,43 +3,14 @@
 
 use crate::color::{Argb, ContrastLevel, DynamicScheme, Variant};
 use crate::motion::{MotionScheme, ReducedMotion, SpringPreset};
-use crate::tokens::{Elevation, StateLayerOpacity, TypographyScale};
+use crate::tokens::{StateLayerOpacity, TypographyScale};
 
+use crate::app_style::ResolvedStyle;
 use crate::components::ComponentMetrics;
 use crate::config::DesignConfig;
 use crate::metrics::{UiDensity, UiMetrics};
 use crate::shape::ShapeTokens;
-
-/// Elevation levels in dp (Material 3 levels 0 to 5).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ElevationTokens {
-    /// Elevation of levels 0 to 5, in dp.
-    pub levels: [f32; 6],
-}
-
-impl ElevationTokens {
-    const LEVELS: [Elevation; 6] = [
-        Elevation::Level0,
-        Elevation::Level1,
-        Elevation::Level2,
-        Elevation::Level3,
-        Elevation::Level4,
-        Elevation::Level5,
-    ];
-    /// Height in dp of `level`.
-    pub fn dp(&self, level: Elevation) -> f32 {
-        let index = Self::LEVELS.iter().position(|l| *l == level).unwrap_or(0);
-        self.levels.get(index).copied().unwrap_or(0.0)
-    }
-}
-
-impl Default for ElevationTokens {
-    fn default() -> Self {
-        Self {
-            levels: Self::LEVELS.map(Elevation::dp),
-        }
-    }
-}
+use crate::tokens::ElevationConfig;
 
 /// Motion: the spring scheme and whether motion must be reduced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -124,8 +95,10 @@ pub struct DesignTokens {
     pub typography: TypographyScale,
     /// Corner radius tokens.
     pub shape: ShapeTokens,
-    /// Elevation tokens.
-    pub elevation: ElevationTokens,
+    /// Elevation: the height of each level and the shadow strength.
+    pub elevation: ElevationConfig,
+    /// The slot table resolved for this theme state.
+    pub style: ResolvedStyle,
     /// Motion tokens.
     pub motion: MotionTokens,
     /// State layer opacities (hover, focus, press, drag, disabled).
@@ -258,8 +231,9 @@ impl DesignTokens {
         Self {
             color,
             typography: config.typography,
-            shape: ShapeTokens::material3(config.shape_family),
-            elevation: ElevationTokens::default(),
+            shape: ShapeTokens::from_scale(config.shape_family, config.shape_scale),
+            elevation: config.elevation.sanitized(),
+            style: ResolvedStyle::new(&config.style),
             motion: MotionTokens {
                 scheme: config.motion,
                 reduced: config.resolves_reduced_motion(false),
@@ -286,7 +260,7 @@ impl DesignTokens {
         for (name, color) in scheme_color_roles(&self.color) {
             push(format!("--md-sys-color-{name}"), color.to_hex());
         }
-        for (level, dp) in self.elevation.levels.iter().enumerate() {
+        for (level, dp) in self.elevation.level_dp.iter().enumerate() {
             push(
                 format!("--md-sys-elevation-level{level}"),
                 format!("{dp}dp"),
@@ -295,6 +269,7 @@ impl DesignTokens {
         let s = &self.shape;
         for (name, dp) in [
             ("none", s.none),
+            ("minimal", s.minimal),
             ("extra-small", s.extra_small),
             ("small", s.small),
             ("medium", s.medium),
@@ -307,6 +282,21 @@ impl DesignTokens {
             push(format!("--md-sys-shape-corner-{name}"), format!("{dp}dp"));
         }
         push("--md-sys-shape-corner-full".into(), "9999px".into());
+        for (name, slot) in [
+            ("container", crate::app_style::StyleSlot::Card),
+            ("floating", crate::app_style::StyleSlot::Popover),
+            ("field", crate::app_style::StyleSlot::TextField),
+            ("control", crate::app_style::StyleSlot::Button),
+            ("navigation", crate::app_style::StyleSlot::AppBar),
+        ] {
+            let style = self
+                .style
+                .style(slot, crate::app_style::StyleFilter::default());
+            push(
+                format!("--iron-sys-border-width-{name}"),
+                format!("{}dp", style.surface.border_width),
+            );
+        }
         push(
             "--iron-sys-shape-family".into(),
             match s.family {

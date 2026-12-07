@@ -21,7 +21,7 @@ fn s01_card_padding_and_gap() {
     assert_eq!(style.width, CssValue::Percent(100.0));
     // A custom style keeps its own fields; padding/gap still apply on top.
     let custom = Md3Card::default()
-        .with_style(FlexDivStyle::row())
+        .with_layout_style(FlexDivStyle::row())
         .with_gap(8.0);
     assert_eq!(custom.layout_style().gap_col, CssValue::Dp(8.0));
     assert_eq!(custom.layout_style().width, FlexDivStyle::row().width);
@@ -30,11 +30,14 @@ fn s01_card_padding_and_gap() {
 // A themed container with background, corners and children.
 #[test]
 fn s02_surface_container_with_children() {
-    let card = Md3Card::surface(|s| s.surface_container_high)
-        .with_corner_radius(8.0)
+    let card = Md3Card::surface(iron_engine_ui::design::ColorRole::SurfaceContainerHigh)
+        .with_style(
+            md3_design::app_style::StyleOverride::NONE
+                .radii(md3_design::tokens::CornerRadius4::all(8.0)),
+        )
         .with_child(Md3Text::new("a"));
-    assert_eq!(card.variant, CardVariant::Filled);
-    assert_eq!(card.children.len(), 1);
+    assert_eq!(card.variant(), CardVariant::Filled);
+    assert_eq!(iron_engine_ui::core::widget::Widget::children(&card).len(), 1);
     let theme = ThemeManager::default();
     assert_eq!(
         card.container_color(&theme),

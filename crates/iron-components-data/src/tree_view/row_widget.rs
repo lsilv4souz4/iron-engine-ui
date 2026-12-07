@@ -94,7 +94,7 @@ impl Widget for TreeRowWidget {
             out.push(GpuPrimitiveInstance {
                 bounds: rect.inset(4.0, 2.0).to_array(),
                 clip_bounds: clip.to_array(),
-                corner_radii: [(rect.height - 4.0).max(0.0) * 0.5; 4],
+                corner_radii: [(rect.height - 4.0).max(0.0) * 0.5; 4], // geometry: pill of the inset row highlight
                 bg_color: scheme.secondary_container.to_linear_f32_rgba(),
                 ..Default::default()
             });

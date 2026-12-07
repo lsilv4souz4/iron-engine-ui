@@ -17,30 +17,41 @@ use crate::widget_kit::expressive_support::{
 const FALLBACK_MARK_DP: f32 = 10.0;
 
 /// M3 menu surface: `surface_container`, elevation level 2, corners
-/// `corner` (token `menu-container-corner`).
+/// `corner` (token `menu-container-corner`), with the instance's `local` style
+/// over the slot. A static menu keeps its flat, outline-free look unless
+/// `local` sets the border or the elevation itself.
 pub(crate) fn paint_surface(
     rect: LayoutRect,
     clip: LayoutRect,
     theme: &ThemeManager,
     elevated: bool,
-    corner: f32,
+    local: &crate::widget_kit::style::StyleOverride,
+    marks: &crate::widget_kit::glass_chrome::SurfaceMarks,
     out: &mut Vec<GpuPrimitiveInstance>,
 ) {
-    let s = theme.scheme();
-    let mut p = shape(
-        rect,
-        clip,
-        [corner; 4],
-        s.surface_container,
-        s.outline_variant,
-        0.0,
-    );
+    use crate::widget_kit::style::StyleOverride;
+    use md3_design::app_style::{BorderRole, StyleSlot};
+    // A static menu (inside a layout) is flat and has no outline.
+    let local = if elevated {
+        *local
+    } else {
+        StyleOverride {
+            border: local.border.or(Some((BorderRole::Transparent, 0.0))),
+            // style-variant: separator line and explicit no-shadow override
+            elevation: local
+                .elevation
+                .or(Some(md3_design::tokens::Elevation::Level0)),
+            ..*local
+        }
+    };
+    let r = crate::widget_kit::style::resolve(theme, StyleSlot::Menu, &local, rect.height);
+    // Only a floating menu is a glass surface; a static one is content.
     if elevated {
-        p = p.with_elevation(md3_design::tokens::Elevation::Level2);
-        p.notch_data = [0.0, 0.0, 1.0, 0.0];
+        marks.mark(out.len());
     }
-    crate::widget_kit::popup_surface::apply(theme, &mut p);
-    out.push(p);
+    out.push(crate::widget_kit::style::paint_surface(
+        theme, &r, rect, clip, 1.0,
+    ));
 }
 
 /// Interaction state of an item (M3 state layers).
@@ -110,7 +121,7 @@ pub(crate) fn paint_item(
             line,
             clip,
             [0.0; 4],
-            s.outline_variant,
+            s.outline_variant, // style-variant: separator line and explicit no-shadow override
             Argb::TRANSPARENT,
             0.0,
         ));
@@ -125,7 +136,9 @@ pub(crate) fn paint_item(
         }
         if st.focus_visible {
             // Same stroke as the central focus ring, on the item's own shape.
-            out.push(shape(r, clip, [0.0; 4], Argb::TRANSPARENT, s.primary, 2.0));
+            out.push(crate::widget_kit::expressive_support::focus_ring_shape(
+                r, clip, [0.0; 4], theme,
+            ));
         }
     }
     let symbols = md3_icons::MaterialSymbolStyle::Outlined.is_available();
@@ -334,6 +347,12 @@ pub(crate) struct LevelPaint {
     pub focus_visible: bool,
     /// Text direction.
     pub rtl: bool,
+    /// The instance's style over the `Menu` slot.
+    pub style: crate::widget_kit::style::StyleOverride,
+    /// Paint the level's own container. A level that sits inside a surface
+    /// painted by its owner (the columns of the mega menu panel) leaves it
+    /// out, so a translucent or glass panel is not covered.
+    pub container: bool,
 }
 
 /// Surface, items (shared painter) and underline of the mnemonics.
@@ -343,11 +362,14 @@ pub(crate) fn paint_level(
     mm: &MenuMetrics,
     theme: &ThemeManager,
     clip: LayoutRect,
+    marks: &crate::widget_kit::glass_chrome::SurfaceMarks,
     out: &mut Vec<GpuPrimitiveInstance>,
 ) {
     let s = theme.scheme();
     let clip = clip.intersect(lp.rect);
-    paint_surface(lp.rect, clip, theme, lp.elevated, mm.corner, out);
+    if lp.container {
+        paint_surface(lp.rect, clip, theme, lp.elevated, &lp.style, marks, out);
+    }
     let lead = mm.lead(items);
     let content = scrolled(items, lp.rect, mm, lp.scroll);
     // A level taller than its box shows where the scroll is.
@@ -423,9 +445,11 @@ pub(crate) fn paint_cascade(
     from: usize,
     show_mnemonics: bool,
     elevated: impl Fn(usize) -> bool,
+    style: &crate::widget_kit::style::StyleOverride,
     mm: &MenuMetrics,
     theme: &ThemeManager,
     clip: LayoutRect,
+    marks: &crate::widget_kit::glass_chrome::SurfaceMarks,
     out: &mut Vec<GpuPrimitiveInstance>,
 ) {
     for (depth, r) in rects.iter().enumerate().skip(from) {
@@ -443,10 +467,13 @@ pub(crate) fn paint_cascade(
                 scroll: level.scroll,
                 focus_visible: cascade.keyboard,
                 rtl: cascade.rtl,
+                style: *style,
+                container: true,
             },
             mm,
             theme,
             clip,
+            marks,
             out,
         );
     }
@@ -479,6 +506,8 @@ pub(crate) fn paint_cascade_text(
                 scroll: level.scroll,
                 focus_visible: cascade.keyboard,
                 rtl: cascade.rtl,
+                style: Default::default(),
+                container: true,
             },
             mm,
             theme,

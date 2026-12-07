@@ -104,7 +104,7 @@ fn high_contrast_makes_glass_opaque_with_an_outline() -> Result<(), String> {
             _ => None,
         })
         .ok_or("no outline")?;
-    assert_eq!(outline.notch_data[2], 1.0, "1 dp outline");
+    assert_eq!(outline.border_width(), 1.0, "1 dp outline");
     assert_eq!(
         outline.border_color,
         theme.scheme().outline.to_linear_f32_rgba()

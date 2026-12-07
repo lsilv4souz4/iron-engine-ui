@@ -333,7 +333,11 @@ impl Widget for ItemLabel {
             out.push(GpuPrimitiveInstance {
                 bounds: tile.to_array(),
                 clip_bounds: clip.intersect(tile).to_array(),
-                corner_radii: [12.0; 4],
+                corner_radii: iron_controls::widget_kit::style::corners(
+                    theme,
+                    md3_design::tokens::CornerRole::Medium,
+                    0.0,
+                ),
                 bg_color: theme.scheme().surface_container_high.to_linear_f32_rgba(),
                 ..Default::default()
             });
@@ -1183,7 +1187,11 @@ impl Md3VirtualGrid {
 }
 
 impl Widget for Md3VirtualGrid {
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        _rect: LayoutRect,
+        _theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         iron_engine_core::core::widget::FocusRing::Own
     }
 
@@ -1294,7 +1302,11 @@ impl Widget for Md3VirtualGrid {
             out.push(GpuPrimitiveInstance {
                 bounds: cell.to_array(),
                 clip_bounds: view.intersect(cell).to_array(),
-                corner_radii: [12.0; 4],
+                corner_radii: iron_controls::widget_kit::style::corners(
+                    theme,
+                    md3_design::tokens::CornerRole::Medium,
+                    0.0,
+                ),
                 bg_color: if selected {
                     s.secondary_container.to_linear_f32_rgba()
                 } else {
@@ -1309,7 +1321,13 @@ impl Widget for Md3VirtualGrid {
             });
         }
     }
-    fn render_overlay(
+    /// Orders its own chrome above its content.
+    fn is_stacking_context(&self) -> bool {
+        true
+    }
+    /// The focus ring covers the items but stays in the base layer: a
+    /// sibling painted later (a panel over the list) covers it.
+    fn render_raised(
         &self,
         _rect: LayoutRect,
         clip: LayoutRect,
@@ -1329,7 +1347,7 @@ impl Widget for Md3VirtualGrid {
                 iron_controls::widget_kit::expressive_support::focus_ring_instance(
                     ring,
                     clip.intersect(list.viewport()),
-                    12.0,
+                    md3_design::tokens::CornerRole::Medium,
                     theme,
                 ),
             );

@@ -9,6 +9,8 @@ extern crate iron_wasm_test;
 
 mod support;
 
+#[path = "a11y/focus_ring_frame.rs"]
+mod focus_ring_frame;
 #[path = "a11y/focus_ring_geometry.rs"]
 mod focus_ring_geometry;
 #[path = "a11y/focus_ring_geometry_2.rs"]

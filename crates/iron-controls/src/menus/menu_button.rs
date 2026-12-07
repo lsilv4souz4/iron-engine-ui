@@ -62,6 +62,27 @@ impl Md3MenuButton {
         self
     }
 
+    /// Explicit changes over the theme's `Button` slot of the trigger
+    /// (corner, fill, border, material, elevation). The focus ring follows
+    /// the same corners. The open menu follows the theme's `Menu` slot.
+    pub fn style(&self) -> &crate::widget_kit::style::StyleOverride {
+        self.host.anchor().style()
+    }
+
+    /// Per-instance style of the trigger: what it sets replaces the theme's
+    /// value for this button only; the rest follows the theme.
+    #[must_use]
+    pub fn with_style(mut self, style: crate::widget_kit::style::StyleOverride) -> Self {
+        self.host.anchor_mut().set_style(style);
+        self
+    }
+
+    /// Changes the per-instance style of the trigger and repaints, only if
+    /// it changed (the trigger marks itself).
+    pub fn set_style(&mut self, style: crate::widget_kit::style::StyleOverride) {
+        self.host.anchor_mut().set_style(style);
+    }
+
     /// Creates a menu button with the given label and items.
     /// ```
     /// use iron_controls::menus::menu::Md3MenuItem;
@@ -108,7 +129,8 @@ impl Md3MenuButton {
         self.accessible_label = Some(label.into());
         self
     }
-    /// An icon before the label of the button.
+    /// An icon before the label of the button: an SVG path
+    /// (`Md3IconPaths::*`) or a Material Symbol name (`"dashboard"`).
     pub fn with_icon(mut self, icon: &'static str) -> Self {
         self.host.anchor_mut().set_icon_path(Some(icon));
         self
@@ -384,15 +406,15 @@ impl Widget for Md3MenuButton {
             !self.button().is_disabled() && !self.menu().items().is_empty()
         }
 
-        fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-            // `render` paints the focus ring around the button (radius 20).
-            iron_engine_core::core::widget::FocusRing::Own
+        fn focus_ring(&self, rect: LayoutRect, theme: &iron_engine_core::core::theme::ThemeManager) -> iron_engine_core::core::widget::FocusRing {
+            // The engine's ring, on the corners the button is painted with.
+            self.button().focus_ring(rect, theme)
         }
         fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
             self.host.service_carry();
             self.metrics = c.ui_metrics;
             self.host.popup_mut().set_ui_metrics(c.ui_metrics);
-            self.host.set_glass(c.glass_chrome());
+            self.host.set_glass(c.is_glass(md3_design::StyleSlot::Menu));
             if let Some(tip) = &mut self.tooltip {
                 tip.set_ui_metrics(c.ui_metrics);
             }
@@ -409,16 +431,6 @@ impl Widget for Md3MenuButton {
             o: &mut Vec<GpuPrimitiveInstance>,
         ) {
             self.button().render(r, c, t, o);
-            if self.focused {
-                o.push(GpuPrimitiveInstance {
-                    bounds: r.to_array(),
-                    clip_bounds: c.intersect(r).to_array(),
-                    corner_radii: [20.0; 4],
-                    border_color: t.scheme().primary.to_linear_f32_rgba(),
-                    notch_data: [0.0, 0.0, 2.0, 0.0],
-                    ..Default::default()
-                });
-            }
         }
         fn render_text(
             &self,

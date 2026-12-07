@@ -2,8 +2,6 @@
 
 /// Implements [`Widget`] for a public wrapper whose `section` field is an
 /// [`ExpansionSection`], delegating everything (same id, same children).
-// Shared with iron-components.
-#[doc(hidden)]
 #[macro_export]
 macro_rules! delegate_section {
     ($ty:ty) => {
@@ -23,8 +21,6 @@ macro_rules! delegate_section {
 }
 
 /// Inherent methods shared by the single-section components.
-// Shared with iron-components.
-#[doc(hidden)]
 #[macro_export]
 macro_rules! section_methods {
     () => {

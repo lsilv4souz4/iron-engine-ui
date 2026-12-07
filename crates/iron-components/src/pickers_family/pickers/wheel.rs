@@ -539,11 +539,17 @@ impl Widget for Md3Wheel {
     fn is_focusable(&self) -> bool {
         true
     }
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-        iron_engine_core::core::widget::FocusRing::Shape {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::role(
+            theme,
             rect,
-            radii: [12.0; 4],
-        }
+            md3_design::tokens::CornerRole::Medium,
+            md3_design::shape::CornerSides::All,
+        )
     }
     fn accessibility_node(
         &self,
@@ -1047,11 +1053,17 @@ impl Widget for Md3DateWheel {
     fn is_focusable(&self) -> bool {
         true
     }
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-        iron_engine_core::core::widget::FocusRing::Shape {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::role(
+            theme,
             rect,
-            radii: [12.0; 4],
-        }
+            md3_design::tokens::CornerRole::Medium,
+            md3_design::shape::CornerSides::All,
+        )
     }
     fn accessibility_node(
         &self,
@@ -1315,11 +1327,17 @@ impl Widget for Md3TimeWheel {
     fn is_focusable(&self) -> bool {
         true
     }
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-        iron_engine_core::core::widget::FocusRing::Shape {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::role(
+            theme,
             rect,
-            radii: [12.0; 4],
-        }
+            md3_design::tokens::CornerRole::Medium,
+            md3_design::shape::CornerSides::All,
+        )
     }
     fn accessibility_node(
         &self,

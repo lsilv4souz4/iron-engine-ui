@@ -64,8 +64,8 @@ use super::expressive_support::{
 /// Default side of the unit square, in dp.
 const DEFAULT_SIZE: f32 = 200.0;
 /// Radius of the drawn (and dragged) handle.
-const HANDLE_RADIUS: f32 = 8.0;
-const HANDLE_PRESSED_RADIUS: f32 = 11.0;
+const HANDLE_RADIUS: f32 = 8.0; // geometry: bezier handle
+const HANDLE_PRESSED_RADIUS: f32 = 11.0; // geometry: bezier handle
 /// Arrow step (Shift: ten times).
 const KEY_STEP: f32 = 0.01;
 /// Width of the preview track, on the right of the square.

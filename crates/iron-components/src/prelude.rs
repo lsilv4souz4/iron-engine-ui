@@ -37,7 +37,8 @@ pub use crate::widgets::{
     Md3Card, Md3Checkbox, Md3Chip, Md3CircularProgress, Md3CodeEditor, Md3ColorPicker,
     Md3ContextMenu, Md3DatePicker, Md3Divider, Md3Fab, Md3Icon, Md3InputGroup, Md3InternalWindow,
     Md3LinearProgress, Md3MenuItem, Md3Select, Md3Surface, Md3Switch, Md3TextField, Md3TimePicker,
-    Md3Tooltip, Md3TopAppBar, NavigationItem, NavigationMode, TextFieldVariant, TrailingAction,
+    Md3Tooltip, Md3TopAppBar, NavigationItem, NavigationMode, SelectDensity, TextFieldVariant,
+    TrailingAction,
 };
 // Multiline text area.
 pub use crate::widgets::Md3TextArea;

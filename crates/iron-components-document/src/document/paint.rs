@@ -18,7 +18,9 @@ impl Md3DocumentEditor {
         width: f32,
         clip: LayoutRect,
         s: &'a md3_design::color::DynamicScheme,
+        theme: &iron_engine_core::core::theme::ThemeManager,
     ) -> Painter<'a> {
+        let (block_corner, inline_corner) = Painter::corners(theme);
         Painter {
             s,
             clip,
@@ -27,6 +29,8 @@ impl Md3DocumentEditor {
             width: layout.width,
             fill_width: width,
             code_header: true,
+            block_corner,
+            inline_corner,
         }
     }
 
@@ -40,12 +44,13 @@ impl Md3DocumentEditor {
         width: f32,
         clip: LayoutRect,
         s: &md3_design::color::DynamicScheme,
+        theme: &iron_engine_core::core::theme::ThemeManager,
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         let (Some(block), Some(geom)) = (self.model.block(index), layout.blocks.first()) else {
             return;
         };
-        let painter = Self::painter(layout, ox, oy, width, clip, s);
+        let painter = Self::painter(layout, ox, oy, width, clip, s, theme);
         if matches!(block.kind, BlockKind::TableCell { .. }) {
             // The table grid.
             self.paint_cell_frame(index, ox, oy, clip, s, out);
@@ -64,6 +69,7 @@ impl Md3DocumentEditor {
         oy: f32,
         clip: [f32; 4],
         s: &md3_design::color::DynamicScheme,
+        theme: &iron_engine_core::core::theme::ThemeManager,
         out: &mut Vec<TextDrawCommand>,
     ) {
         let (Some(block), Some(geom)) = (self.model.block(index), layout.blocks.first()) else {
@@ -71,7 +77,7 @@ impl Md3DocumentEditor {
         };
         let [x, y, w, h] = clip;
         let width = self.text_view(self.view.get()).width;
-        let painter = Self::painter(layout, ox, oy, width, LayoutRect::new(x, y, w, h), s);
+        let painter = Self::painter(layout, ox, oy, width, LayoutRect::new(x, y, w, h), s, theme);
         painter.block_text(block, geom, &layout.lines, self.strings, &self.metrics, out);
     }
 

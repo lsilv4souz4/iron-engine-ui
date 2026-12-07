@@ -259,8 +259,6 @@ impl Md3NumberField {
     /// Compact editor of a grid cell: one line, no buttons, starting
     /// with `text` (which may be empty).
     #[cfg(feature = "components-data")]
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn as_cell_editor(&mut self, text: &str) {
         let before = self.field.retained_keys();
         self.buttons = false;

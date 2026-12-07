@@ -3,8 +3,6 @@
 //! and the tiered, panel and mega menus.
 
 pub mod menu;
-// Shared with iron-components.
-#[doc(hidden)]
 pub mod menu_a11y;
 pub mod menu_button;
 pub mod menu_cascade;

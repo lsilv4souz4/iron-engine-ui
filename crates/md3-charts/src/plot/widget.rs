@@ -3,6 +3,22 @@
 use super::*;
 
 impl<S: PlotSpec + 'static> Widget for Md3Plot<S> {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        let radii = theme
+            .slot_with(
+                md3_design::app_style::StyleSlot::Chart,
+                rect.height,
+                &self.style_override(),
+            )
+            .radii
+            .to_array();
+        iron_engine_core::core::widget::FocusRing::Shape { rect, radii }
+    }
+
     fn id(&self) -> WidgetId {
         self.id
     }
@@ -90,6 +106,9 @@ impl<S: PlotSpec + 'static> Widget for Md3Plot<S> {
         theme: &ThemeManager,
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
+        if let Some(p) = self.background(theme, rect, clip) {
+            out.push(p);
+        }
         let s = theme.scheme();
         let geo = self.geo(rect);
         let clip_plot = geo.plot.intersect(clip);
@@ -109,16 +128,6 @@ impl<S: PlotSpec + 'static> Widget for Md3Plot<S> {
                 3.0,
             );
         }
-        if self.focused {
-            out.push(GpuPrimitiveInstance {
-                bounds: rect.to_array(),
-                clip_bounds: clip.to_array(),
-                corner_radii: [if self.spec.chrome() { 12.0 } else { 4.0 }; 4],
-                border_color: s.secondary.to_linear_f32_rgba(),
-                notch_data: [0.0, 0.0, 2.0, 0.0],
-                ..Default::default()
-            });
-        }
         let mut tip = 0;
         if let Some((r, c)) = self.active {
             let sc = geo.scales();
@@ -132,6 +141,7 @@ impl<S: PlotSpec + 'static> Widget for Md3Plot<S> {
                     out,
                     LayoutRect::new(px - 6.0, py - 6.0, 12.0, 12.0),
                     clip_plot,
+                    // style-variant: plot marks and tooltip box (content)
                     s.surface.to_linear_f32_rgba(),
                     6.0,
                 );
@@ -144,7 +154,10 @@ impl<S: PlotSpec + 'static> Widget for Md3Plot<S> {
                 );
             }
             if let Some((tr, _)) = self.tooltip_rect(&geo, rect) {
-                Self::push_rect(out, tr, clip, s.inverse_surface.to_linear_f32_rgba(), 4.0);
+                let look = theme.slot(md3_design::app_style::StyleSlot::Tooltip, tr.height);
+                out.push(iron_engine_core::scene::surface::paint_surface(
+                    theme, &look, tr, clip, 1.0,
+                ));
                 tip = 1;
             }
         }
@@ -273,7 +286,10 @@ impl<S: PlotSpec + 'static> Widget for Md3Plot<S> {
                 r.x + 8.0,
                 r.y + r.height * 0.5 + style.size as f32 * 0.35,
                 &style,
-                s.inverse_on_surface.to_linear_f32_rgba(),
+                theme
+                    .slot(md3_design::app_style::StyleSlot::Tooltip, r.height)
+                    .on_fill
+                    .to_linear_f32_rgba(),
                 clip_arr,
             ));
             tip = 1;
@@ -298,7 +314,9 @@ impl<S: PlotSpec + 'static> Widget for Md3Plot<S> {
         }
         let geo = self.geo(rect);
         let visible = !geo.plot.intersect(clip).is_empty();
-        let split = (geo.legend.len() + usize::from(self.focused)).min(primitives.len());
+        // The background (when the slot paints one) comes before the swatches.
+        let background = usize::from(self.background(theme, rect, clip).is_some());
+        let split = (background + geo.legend.len()).min(primitives.len());
         iron_engine_core::scene::paint::append_paint(
             out,
             primitives.get(..split).unwrap_or(&[]),
@@ -424,6 +442,33 @@ impl<S: PlotSpec + 'static> Widget for Md3Plot<S> {
 }
 
 impl<S: PlotSpec> Md3Plot<S> {
+    /// The slot's background, pushed first by `render` and counted by
+    /// `ordered_paint` (absent when the slot has no fill, border or shadow).
+    fn background(
+        &self,
+        theme: &ThemeManager,
+        rect: LayoutRect,
+        clip: LayoutRect,
+    ) -> Option<GpuPrimitiveInstance> {
+        iron_engine_core::scene::surface::themed_surface(
+            theme,
+            md3_design::app_style::StyleSlot::Chart,
+            &self.style_override(),
+            rect,
+            clip,
+        )
+    }
+
+    /// Local change over the chart slot: a plot without chrome has the small corner.
+    fn style_override(&self) -> md3_design::app_style::StyleOverride {
+        if self.spec.chrome() {
+            md3_design::app_style::StyleOverride::NONE
+        } else {
+            md3_design::app_style::StyleOverride::NONE
+                .corner(md3_design::tokens::CornerRole::ExtraSmall)
+        }
+    }
+
     /// The kind's labels, built and shaped once per
     /// geometry and theme. They were rebuilt on every paint (an idle hover
     /// over an 80 × 80 heatmap formatted, measured and colour-solved 6400

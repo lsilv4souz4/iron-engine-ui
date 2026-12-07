@@ -28,12 +28,18 @@ impl Widget for Md3TimePicker {
     fn is_focusable(&self) -> bool {
         true
     }
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // The painted container is the 16 dp card of the whole picker.
-        iron_engine_core::core::widget::FocusRing::Shape {
+        iron_engine_core::core::widget::FocusRing::slot_with(
+            theme,
             rect,
-            radii: [16.0; 4],
-        }
+            md3_design::app_style::StyleSlot::TimePicker,
+            &md3_design::app_style::StyleOverride::NONE,
+        )
     }
     fn accessibility_node(
         &self,
@@ -151,23 +157,19 @@ impl Widget for Md3TimePicker {
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
         let s = theme.scheme();
-        instances.push(GpuPrimitiveInstance {
-            bounds: rect.to_array(),
-            clip_bounds: clip.to_array(),
-            corner_radii: [16.0, 16.0, 16.0, 16.0],
-            bg_color: s.surface_container.to_linear_f32_rgba(),
-            state_color: [0.0; 4],
-            border_color: s.outline_variant.to_linear_f32_rgba(),
-            ripple_data: [0.0; 4],
-            shadow_data: [2.0, 4.0, 0.0, 0.08],
-            shadow_key: [0.0; 4],
-            notch_data: [0.0; 4],
-        });
+        let look = theme.slot(md3_design::app_style::StyleSlot::TimePicker, rect.height);
+        instances.push(iron_controls::widget_kit::style::paint_surface(
+            theme, &look, rect, clip, 1.0,
+        ));
 
         // Dial face circle (center at cx, cy, radius 80)
         let cx = rect.x + (rect.width * 0.5);
         let cy = rect.y + self.dial_center_y(rect.width);
         let dial_radius = Self::dial_radius(rect.width);
+        let dial = theme.slot(
+            md3_design::app_style::StyleSlot::TimePickerDial,
+            dial_radius * 2.0,
+        );
 
         instances.push(GpuPrimitiveInstance {
             bounds: [
@@ -178,9 +180,12 @@ impl Widget for Md3TimePicker {
             ],
             clip_bounds: clip.to_array(),
             corner_radii: [dial_radius, dial_radius, dial_radius, dial_radius],
-            bg_color: s.surface_container_highest.to_linear_f32_rgba(),
+            bg_color: dial.fill.to_linear_f32_rgba(),
             state_color: [0.0; 4],
-            border_color: s.outline_variant.to_linear_f32_rgba(),
+            border_color: dial
+                .border
+                .map_or(md3_design::color::Argb::TRANSPARENT, |(color, _)| color)
+                .to_linear_f32_rgba(),
             ripple_data: [0.0; 4],
             shadow_data: [0.0; 4],
             shadow_key: [0.0; 4],
@@ -199,7 +204,11 @@ impl Widget for Md3TimePicker {
         instances.push(GpuPrimitiveInstance {
             bounds: [kx - 14.0, ky - 14.0, 28.0, 28.0],
             clip_bounds: clip.to_array(),
-            corner_radii: [14.0, 14.0, 14.0, 14.0],
+            corner_radii: iron_controls::widget_kit::style::corners(
+                theme,
+                md3_design::tokens::CornerRole::Medium,
+                0.0,
+            ),
             bg_color: s.primary.to_linear_f32_rgba(),
             state_color: [0.0; 4],
             border_color: [0.0; 4],
@@ -213,7 +222,11 @@ impl Widget for Md3TimePicker {
         instances.push(GpuPrimitiveInstance {
             bounds: [cx - 4.0, cy - 4.0, 8.0, 8.0],
             clip_bounds: clip.to_array(),
-            corner_radii: [4.0, 4.0, 4.0, 4.0],
+            corner_radii: iron_controls::widget_kit::style::corners(
+                theme,
+                md3_design::tokens::CornerRole::ExtraSmall,
+                0.0,
+            ),
             bg_color: s.primary.to_linear_f32_rgba(),
             state_color: [0.0; 4],
             border_color: [0.0; 4],

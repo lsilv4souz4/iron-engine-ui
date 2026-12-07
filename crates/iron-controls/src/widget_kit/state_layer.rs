@@ -16,20 +16,14 @@ use iron_engine_core::layout::engine::LayoutRect;
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 /// MD3 opacity of disabled content (38 %).
-// Shared with iron-components.
-#[doc(hidden)]
 pub const DISABLED_CONTENT: f32 = StateLayerOpacity::DISABLED_CONTENT;
 /// MD3 opacity of a disabled container (12 %).
-// Shared with iron-components.
-#[doc(hidden)]
 pub const DISABLED_CONTAINER: f32 = StateLayerOpacity::DISABLED_CONTAINER;
 
 /// Linear state layer color, with the opacity multiplied into alpha.
 ///
 /// Stateless: the hover/focus/pressed tracking and the animated opacity of the
 /// classic widgets live in [`StateLayer`].
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn state_layer(color: Argb, opacity: f32) -> [f32; 4] {
     let mut rgba = color.to_linear_f32_rgba();
     rgba[3] *= opacity.clamp(0.0, 1.0);
@@ -46,11 +40,12 @@ pub fn state_layer(color: Argb, opacity: f32) -> [f32; 4] {
 /// to position and scale; that is why the two integrators differ and were not
 /// unified (the trajectory, and therefore the pixels, would change).
 #[derive(Debug, Clone, PartialEq, Default)]
-// Shared with iron-components.
-#[doc(hidden)]
 pub struct StateLayer {
+    /// The pointer is over the component.
     pub hovered: bool,
+    /// The component is being pressed.
     pub pressed: bool,
+    /// The component has keyboard focus.
     pub focused: bool,
     motion: InteractiveTransition,
     /// Opacities in use, cached from the theme in `layout`
@@ -146,11 +141,13 @@ impl StateLayer {
         }
     }
 
+    /// Under reduced motion the layer snaps to its target instead of fading.
     pub fn set_reduced_motion(&mut self, reduced: bool, disabled: bool) {
         self.motion.set_reduced_motion(reduced);
         self.motion.set_target(self.target(disabled));
     }
 
+    /// Advances the fade by `dt` seconds; `true` while the layer is still changing.
     pub fn tick(&mut self, dt: f32, disabled: bool) -> bool {
         let target = self.target(disabled);
         self.motion.set_target(target);

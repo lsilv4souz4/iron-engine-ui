@@ -339,7 +339,7 @@ fn a_selectable_tile_retains_its_paint_and_every_setter_shows() {
             ("style", |t| t.style_mut().min_height = CssValue::Dp(160.0)),
             ("set style", |t| {
                 let style = t.style().clone().with_padding_all(20.0);
-                t.set_style(style);
+                t.set_layout_style(style);
             }),
         ],
     );
@@ -451,7 +451,7 @@ fn a_material_surface_retains_its_paint_and_every_setter_shows() {
     assert_changes_show::<Md3Material>(
         "material surface",
         || {
-            Md3Material::new(MaterialStyle::default(), Md3Text::new("R52 glass")).with_style(
+            Md3Material::new(MaterialStyle::default(), Md3Text::new("R52 glass")).with_layout_style(
                 FlexDivStyle::col()
                     .with_width(CssValue::Dp(200.0))
                     .with_height(CssValue::Dp(80.0)),
@@ -540,7 +540,7 @@ fn a_color_picker_retains_its_paint_and_every_public_write_shows() {
                 p.set_color(Argb::from_rgb(0xC0, 0x30, 0x30))
             }),
             ("style", |p| {
-                p.set_style(FlexDivStyle::col().with_width(CssValue::Dp(420.0)));
+                p.set_layout_style(FlexDivStyle::col().with_width(CssValue::Dp(420.0)));
             }),
         ],
     );

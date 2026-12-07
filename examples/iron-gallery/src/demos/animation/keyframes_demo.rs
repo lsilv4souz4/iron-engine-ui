@@ -22,7 +22,12 @@ fn grid_of(props: &[MotionProps]) -> FlexContainer {
         .style
         .with_width(CssValue::Dp(5.0 * 40.0 + 4.0 * 6.0 + 2.0));
     for item in props {
-        grid.add_child(animated_block(item, 40.0, 40.0, |s| s.secondary));
+        grid.add_child(animated_block(
+            item,
+            40.0,
+            40.0,
+            iron_engine_ui::design::app_style::FillRole::Secondary,
+        ));
     }
     grid
 }
@@ -88,7 +93,12 @@ pub fn build_keyframes_demo() -> Box<dyn Widget> {
     stage.add_child(bounce);
     stage.add_child(track(
         100.0,
-        animated_block(&ball, 40.0, 40.0, |s| s.primary),
+        animated_block(
+            &ball,
+            40.0,
+            40.0,
+            iron_engine_ui::design::app_style::FillRole::Primary,
+        ),
     ));
     page.add_child(section(
         tr("Keyframes"),

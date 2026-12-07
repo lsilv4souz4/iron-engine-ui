@@ -247,13 +247,31 @@ impl MainContext for WinitApp {
         self.theme_changed_by_job();
         true
     }
-    fn set_glass_chrome(&mut self, glass: bool) -> bool {
-        if self.theme_manager.config().glass_chrome == glass {
-            return false;
+    fn set_surface_group(
+        &mut self,
+        group: iron_engine_core::core::theme::SurfaceGroup,
+        patch: iron_engine_core::core::theme::SurfacePatch,
+    ) -> bool {
+        let before = self.theme_manager.revision();
+        self.theme_manager.set_surface_group(group, patch);
+        let changed = self.theme_manager.revision() != before;
+        if changed {
+            self.theme_changed_by_job();
         }
-        self.theme_manager.set_glass_chrome(glass);
-        self.theme_changed_by_job();
-        true
+        changed
+    }
+    fn set_slot_style(
+        &mut self,
+        slot: iron_engine_core::core::theme::StyleSlot,
+        patch: iron_engine_core::core::theme::SlotPatch,
+    ) -> bool {
+        let before = self.theme_manager.revision();
+        self.theme_manager.set_slot_style(slot, patch);
+        let changed = self.theme_manager.revision() != before;
+        if changed {
+            self.theme_changed_by_job();
+        }
+        changed
     }
     fn set_locale_tag(&mut self, tag: &'static str) -> bool {
         if self.theme_manager.locale_tag() == tag {

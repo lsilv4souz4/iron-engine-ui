@@ -12,6 +12,7 @@ pub mod material;
 pub mod paint;
 pub mod path_motion;
 pub mod stats;
+pub mod surface;
 pub mod texture;
 pub mod transform;
 pub mod vector;

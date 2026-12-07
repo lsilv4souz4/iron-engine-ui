@@ -18,6 +18,11 @@ fn exhausted_app() -> Result<WinitApp, &'static str> {
         .gpu_recovery
         .mark_ready(generation, iron_engine_core::time::Instant::now()));
     assert!(app.simulate_gpu_exhausted());
+    assert_eq!(
+        app.gpu_recovery_snapshot().attempts,
+        crate::GpuRecoveryPolicy::default().max_attempts,
+        "exhausted through the policy's attempts"
+    );
     app.service_gpu_recovery();
     assert_eq!(
         app.gpu_recovery_snapshot().status,
@@ -147,16 +152,9 @@ fn a_touch_on_the_button_retries_and_a_new_fault_brings_the_screen_back() -> Res
         app.gpu_recovery_snapshot().status,
         crate::GpuRecoveryStatus::Faulted
     );
-    // The retry fails again: the screen comes back and is drawn again.
-    let generation = app
-        .gpu_recovery
-        .begin_attempt(iron_engine_core::time::Instant::now())
-        .ok_or("retry")?;
-    assert!(app.gpu_recovery.report_fault(
-        generation,
-        crate::GpuFault::Validation,
-        iron_engine_core::time::Instant::now()
-    ));
+    // The retry fails again on every generation: the screen comes back and
+    // is drawn again.
+    assert!(fault_until_exhausted(&app, crate::GpuFault::Validation, "again") > 0);
     assert!(app.failure_screen_showing());
     app.failure_screen_event(&WindowEvent::RedrawRequested, services.window.as_ref());
     assert_eq!(mock.present_count(), 2);
@@ -171,5 +169,82 @@ fn a_platform_that_cannot_present_does_not_loop() -> Result<(), &'static str> {
     let mut app = exhausted_app()?;
     assert!(app.failure_screen_event(&WindowEvent::RedrawRequested, stubs.window.as_ref()));
     assert!(app.failure_screen.drawn.is_some());
+    Ok(())
+}
+
+/// Reports `fault` with `message` on each new generation until recovery
+/// gives up, as a fault that comes back on every generation does.
+fn fault_until_exhausted(app: &WinitApp, fault: crate::GpuFault, message: &str) -> usize {
+    let now = iron_engine_core::time::Instant::now();
+    let mut generations = 0;
+    while app.gpu_recovery.snapshot().status != crate::GpuRecoveryStatus::Exhausted {
+        let Some(generation) = app.gpu_recovery.begin_attempt(now) else {
+            break;
+        };
+        generations += 1;
+        assert!(app.gpu_recovery.mark_ready(generation, now));
+        assert!(app
+            .gpu_recovery
+            .report_fault_with_detail(generation, fault, message, now));
+    }
+    generations
+}
+
+/// The wgpu message reaches the log line, the telemetry issue and the
+/// failure observer: `last fault Some(Validation)` alone could not tell a
+/// surface reconfigure from an app texture.
+#[test]
+fn the_error_screen_reports_the_gpu_message() -> Result<(), &'static str> {
+    let (services, _mock) = iron_platform::mock::MockPlatform::services();
+    let told = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let sink = told.clone();
+    let mut app = WinitApp::new("Failure", 400, 300)
+        .with_root(FlexContainer::col())
+        .with_gpu_failure_observer(Box::new(move |detail| {
+            sink.borrow_mut().push(detail.into())
+        }));
+    app.main_window_id = Some(WindowId::from(1));
+    let message = "Validation Error\n\nCaused by:\n  In a set_scissor_rect command";
+    let max = crate::GpuRecoveryPolicy::default().max_attempts as usize;
+    assert_eq!(
+        fault_until_exhausted(&app, crate::GpuFault::Validation, message),
+        max + 1,
+        "startup and one generation per attempt"
+    );
+    assert!(app.failure_screen_showing());
+    app.watch_failure_screen(services.window.as_ref());
+    app.watch_failure_screen(services.window.as_ref());
+    let told = told.borrow();
+    assert_eq!(told.len(), 1, "once per showing");
+    let detail = told.first().ok_or("told")?;
+    assert!(detail.contains("last fault Some(Validation)"), "{detail}");
+    assert!(detail.ends_with(&format!(": {message}")), "{detail}");
+    Ok(())
+}
+
+/// A single validation fault (a passing one) does not show the error
+/// screen: the host discards the generation and recovery starts a new one.
+#[test]
+fn one_validation_fault_recovers_without_the_error_screen() -> Result<(), &'static str> {
+    let mut app = WinitApp::new("Failure", 400, 300).with_root(FlexContainer::col());
+    app.main_window_id = Some(WindowId::from(1));
+    let now = iron_engine_core::time::Instant::now();
+    let generation = app.gpu_recovery.begin_attempt(now).ok_or("startup")?;
+    assert!(app.gpu_recovery.mark_ready(generation, now));
+    assert!(app.gpu_recovery.report_fault_with_detail(
+        generation,
+        crate::GpuFault::Validation,
+        "Surface::configure: Failed to wait for GPU to come idle",
+        now
+    ));
+    assert_eq!(
+        app.gpu_recovery_snapshot().status,
+        crate::GpuRecoveryStatus::Faulted
+    );
+    assert!(!app.failure_screen_showing());
+    assert!(
+        app.gpu_recovery.begin_attempt(now).is_some(),
+        "a new generation"
+    );
     Ok(())
 }

@@ -385,7 +385,7 @@ impl DescriptionPair {
         let name: Box<dyn Widget> = Box::new(
             Md3Text::new(entry.name.clone())
                 .with_role(TypeRole::LabelLarge)
-                .with_color_role(|s: &md3_design::color::DynamicScheme| s.on_surface_variant)
+                .with_color_role(md3_design::ColorRole::OnSurfaceVariant)
                 // The pair's list item is named by the term: the text itself
                 // stays out of the tree so the term is read once.
                 .with_accessibility_hidden(true),

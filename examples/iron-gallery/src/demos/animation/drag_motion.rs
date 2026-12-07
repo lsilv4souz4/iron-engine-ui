@@ -19,7 +19,12 @@ pub fn build_drag_demo() -> Box<dyn Widget> {
         .with_height(CssValue::Dp(190.0))
         .with_flex_shrink(0.0);
     arena.add_child(
-        drag.view(block(72.0, 56.0, |s| s.primary)).with_style(
+        drag.view(block(
+            72.0,
+            56.0,
+            iron_engine_ui::design::app_style::FillRole::Primary,
+        ))
+        .with_layout_style(
             FlexDivStyle::col()
                 .with_width(CssValue::Dp(72.0))
                 .with_height(CssValue::Dp(56.0))
@@ -34,7 +39,7 @@ pub fn build_drag_demo() -> Box<dyn Widget> {
         .with_tolerance(10.0)
         .with_on_up(move |_| up.set(tr("Up").to_owned()))
         .with_on_down(move |_| down.set(tr("Down").to_owned()));
-    let mut zone = Md3Card::surface(|s| s.surface_container_highest).with_style(
+    let mut zone = Md3Card::surface(iron_engine_ui::design::ColorRole::SurfaceContainerHighest).with_layout_style(
         FlexDivStyle::col()
             .with_width(CssValue::Dp(320.0))
             .with_height(CssValue::Dp(96.0))

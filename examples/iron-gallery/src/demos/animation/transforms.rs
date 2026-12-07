@@ -44,7 +44,7 @@ pub fn build_transform_demo() -> Box<dyn Widget> {
     style.flex_shrink = 0.0;
     stage.add_child(
         Md3Transform::new(Affine2::IDENTITY, card)
-            .with_style(style)
+            .with_layout_style(style)
             .with_motion(
                 motion.clone(),
                 TransformPose {

@@ -450,6 +450,27 @@ impl Md3Modal {
             height,
         )
     }
+    /// The card as laid out in `viewport`, and the scale a predictive Back
+    /// gives it (1.0 at rest, 0.9 at the end of the gesture).
+    fn card(&self, viewport: LayoutRect) -> (LayoutRect, f32) {
+        let progress = if self.controller.is_open() {
+            self.back
+        } else {
+            0.0
+        };
+        (self.rect(viewport), 1.0 - 0.1 * progress)
+    }
+    /// The card as painted: the laid-out card shrunk around its centre by the
+    /// predictive Back. The paint transform and the focus ring both use it.
+    fn card_rect(&self, viewport: LayoutRect) -> LayoutRect {
+        let (card, s) = self.card(viewport);
+        LayoutRect::new(
+            card.x + card.width * (1.0 - s) * 0.5,
+            card.y + card.height * (1.0 - s) * 0.5,
+            card.width * s,
+            card.height * s,
+        )
+    }
     fn content_rect(&self, viewport: LayoutRect) -> LayoutRect {
         self.rect(viewport).inset(16.0, 16.0)
     }
@@ -716,6 +737,22 @@ impl Widget for Md3Modal {
     fn is_focusable(&self) -> bool {
         self.controller.is_open() && self.initial_focus == InitialFocus::Dialog
     }
+    /// The ring of the focused dialog goes around the card it paints (the
+    /// `Dialog` slot's rectangle and corners, shrunk like the card under a
+    /// predictive Back), not around `rect`, the window its scrim covers
+    /// (IMM-V5). The card is placed in the window viewport it was painted
+    /// in, like `render_overlay`.
+    fn focus_ring(
+        &self,
+        _rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        iron_engine_core::core::widget::FocusRing::slot(
+            theme,
+            self.card_rect(self.viewport.get()),
+            md3_design::app_style::StyleSlot::Dialog,
+        )
+    }
     fn overlay_uses_window_viewport(&self) -> bool {
         true
     }
@@ -775,19 +812,14 @@ impl Widget for Md3Modal {
                     .unwrap_or_default();
                 // Predictive Back: the scrim stays, the dialog shrinks to
                 // 90 % around its centre.
-                let p = if self.controller.is_open() {
-                    self.back
-                } else {
-                    0.0
-                };
-                let r = self.rect(clip);
-                let matrix = if p > 0.0 {
-                    let s = 1.0 - 0.1 * p;
+                let (r, s) = self.card(clip);
+                let shrunk = s < 1.0;
+                let matrix = if shrunk {
                     Affine2::scale(s, s).around(r.x + r.width * 0.5, r.y + r.height * 0.5)
                 } else {
                     Affine2::IDENTITY
                 };
-                let (scrim, panel) = if p > 0.0 {
+                let (scrim, panel) = if shrunk {
                     own.split_at(own.len().min(1))
                 } else {
                     (own.get(..0).unwrap_or_default(), own)
@@ -826,25 +858,23 @@ impl Widget for Md3Modal {
         if !self.visible() {
             return;
         }
-        // M3 scrim role at 32 % and the dialog container (surface
-        // container high, elevation level 3, 28 dp corners).
+        // M3 scrim role at 32 %; the dialog container is the `Dialog` slot of
+        // the theme (corners, fill, border, material, elevation).
         let scheme = theme.scheme();
         let mut scrim = overlay_core::scrim(clip, 0.32);
         let [sr, sg, sb, _] = scheme.scrim.to_linear_f32_rgba();
         scrim.bg_color = [sr, sg, sb, 0.32];
         out.push(scrim);
         let r = self.rect(clip);
-        let elevation = md3_design::tokens::Elevation::Level3;
-        let mut surface = GpuPrimitiveInstance {
-            bounds: r.to_array(),
-            clip_bounds: clip.to_array(),
-            bg_color: scheme.surface_container_high.to_linear_f32_rgba(),
-            corner_radii: [28.0; 4],
-            ..Default::default()
-        }
-        .with_elevation(elevation);
-        iron_controls::widget_kit::popup_surface::apply(theme, &mut surface);
-        out.push(surface);
+        let resolved = iron_controls::widget_kit::style::resolve(
+            theme,
+            md3_design::app_style::StyleSlot::Dialog,
+            &iron_controls::widget_kit::style::StyleOverride::NONE,
+            r.height,
+        );
+        out.push(iron_controls::widget_kit::style::paint_surface(
+            theme, &resolved, r, clip, 1.0,
+        ));
         if let Some(scene) = self.layout.paint(
             self.content.as_ref(),
             self.content_rect(clip),

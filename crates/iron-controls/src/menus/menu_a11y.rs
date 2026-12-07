@@ -14,13 +14,10 @@ use super::menu_cascade::*;
 
 /// Stable virtual ids per path (accessibility nodes).
 #[derive(Debug, Default)]
-// Shared with iron-components.
-#[doc(hidden)]
 pub struct MenuIds(RefCell<HashMap<Vec<usize>, WidgetId>>);
 
 impl MenuIds {
-    // Shared with iron-components.
-    #[doc(hidden)]
+    /// The id for the item at `key`, created on first use.
     pub fn id(&self, key: &[usize]) -> WidgetId {
         *self
             .0
@@ -30,8 +27,6 @@ impl MenuIds {
     }
 
     /// Path of an already emitted id.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn key_of(&self, id: WidgetId) -> Option<Vec<usize>> {
         self.0
             .borrow()

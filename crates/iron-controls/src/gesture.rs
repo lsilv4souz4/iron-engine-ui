@@ -982,7 +982,10 @@ pub struct Md3GestureArea {
 impl Md3GestureArea {
     /// Sets the style of the wrapper (builder).
     #[must_use]
-    pub fn with_style(mut self, style: iron_engine_core::css::flexbox::FlexDivStyle) -> Self {
+    pub fn with_layout_style(
+        mut self,
+        style: iron_engine_core::css::flexbox::FlexDivStyle,
+    ) -> Self {
         self.container.style = style;
         self.container.mark_dirty(Dirty::LAYOUT);
         self

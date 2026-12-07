@@ -19,7 +19,7 @@ workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-iron-engine-ui = { version = "0.1.1", path = "../iron-engine-ui", default-features = false, features = ["declarative"] }
+iron-engine-ui = { version = "0.2.0", path = "../iron-engine-ui", default-features = false, features = ["declarative"] }
 
 # The exports exist only on wasm32; on the desktop the functions are plain
 # Rust, tested by `cargo test -p iron-js`.

@@ -116,7 +116,7 @@ pub struct Breakpoint {
 impl Breakpoint {
     /// Classifies a window. Non-finite or negative sizes count as zero.
     pub fn from_size(width_dp: f32, height_dp: f32) -> Self {
-        let clean = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+        let clean = |v: f32| super::sane_dp(v, 0.0);
         let (width, height) = (clean(width_dp), clean(height_dp));
         Self {
             width,

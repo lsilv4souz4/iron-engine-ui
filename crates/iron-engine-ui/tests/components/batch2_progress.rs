@@ -592,7 +592,7 @@ fn standard_button_group_widens_pressed_button_and_settles() -> Result<(), Strin
         "neighbours give the space"
     );
     assert!(
-        g.corner_radii(1, 40.0)[0] < 20.0,
+        g.corner_radii(1, 40.0, &md3_design::ThemeManager::default())[0] < 20.0,
         "pressed shape is squarer"
     );
     g.handle_event(&DomEvent::pointer_up(x, y, 0), rect);
@@ -645,13 +645,20 @@ fn connected_button_group_selection_shapes_and_disabled() -> Result<(), String> 
         close(rects[1].x - (rects[0].x + rects[0].width), 2.0),
         "2 dp connected gap"
     );
-    assert_eq!(g.corner_radii(0, 40.0), [20.0; 4], "selected is a pill");
     assert_eq!(
-        g.corner_radii(1, 40.0),
+        g.corner_radii(0, 40.0, &md3_design::ThemeManager::default()),
+        [20.0; 4],
+        "selected is a pill"
+    );
+    assert_eq!(
+        g.corner_radii(1, 40.0, &md3_design::ThemeManager::default()),
         [8.0; 4],
         "middle has small inner corners"
     );
-    assert_eq!(g.corner_radii(2, 40.0), [8.0, 20.0, 20.0, 8.0]);
+    assert_eq!(
+        g.corner_radii(2, 40.0, &md3_design::ThemeManager::default()),
+        [8.0, 20.0, 20.0, 8.0]
+    );
     let (x, y) = center(rects[2]);
     assert_eq!(click(&mut g, rect, x, y), EventResponse::Consumed);
     assert_eq!(g.selected_indices(), vec![2]);
@@ -719,7 +726,10 @@ fn split_button_parts_menu_state_and_keyboard() -> Result<(), String> {
     assert!(close(t.x - (l.x + l.width), 2.0));
     assert!(t.width >= MIN_TOUCH_TARGET_DP);
     assert_eq!(
-        s.corner_radii(SplitButtonPart::Leading),
+        s.corner_radii(
+            SplitButtonPart::Leading,
+            &md3_design::ThemeManager::default()
+        ),
         [20.0, 4.0, 4.0, 20.0]
     );
     let (x, y) = center(l);
@@ -728,7 +738,10 @@ fn split_button_parts_menu_state_and_keyboard() -> Result<(), String> {
     let (x, y) = center(t);
     s.handle_event(&DomEvent::pointer_down(x, y, 0), rect);
     assert_eq!(
-        s.corner_radii(SplitButtonPart::Trailing)[0],
+        s.corner_radii(
+            SplitButtonPart::Trailing,
+            &md3_design::ThemeManager::default()
+        )[0],
         12.0,
         "inner corner grows on press"
     );
@@ -736,7 +749,10 @@ fn split_button_parts_menu_state_and_keyboard() -> Result<(), String> {
     s.handle_event(&DomEvent::click(x, y), rect);
     assert!(s.is_expanded());
     assert_eq!(
-        s.corner_radii(SplitButtonPart::Trailing),
+        s.corner_radii(
+            SplitButtonPart::Trailing,
+            &md3_design::ThemeManager::default()
+        ),
         [20.0; 4],
         "open menu button is round"
     );

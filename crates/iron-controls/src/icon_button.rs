@@ -6,9 +6,10 @@
 //! 48 dp. The accessible name is required in the constructor.
 
 use iron_engine_core::layout::NodeId;
+use md3_design::app_style::{ResolvedSlot, StyleSlot};
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
-use md3_design::tokens::CornerRadius4;
+use md3_design::tokens::{CornerRadius4, CornerRole};
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 use iron_engine_core::core::animation::InteractiveTransition;
@@ -23,9 +24,9 @@ use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use crate::widget_kit::expressive_support::{
     centered, disabled_container_with, disabled_content_with, is_activation_key,
-    is_activation_repeat, shape, state_layer, ExpressiveSpring, InteractionFlags,
-    MIN_TOUCH_TARGET_DP,
+    is_activation_repeat, state_layer, ExpressiveSpring, InteractionFlags, MIN_TOUCH_TARGET_DP,
 };
+use crate::widget_kit::style::{paint_surface, resolve, with_variant, StyleOverride, VariantMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 /// M3 icon button variant.
@@ -78,10 +79,10 @@ pub struct IconButtonMetrics {
     pub container_width: f32,
     /// Icon size, in dp.
     pub icon_size: u32,
-    /// Corner radius of the square (selected) shape.
-    pub square_radius: f32,
-    /// Corner radius while pressed.
-    pub pressed_radius: f32,
+    /// Corner role of the square (selected) shape.
+    pub square_corner: CornerRole,
+    /// Corner role while pressed.
+    pub pressed_corner: CornerRole,
     /// Outline width, in dp.
     pub outline_width: f32,
 }
@@ -89,13 +90,58 @@ pub struct IconButtonMetrics {
 impl IconButtonSize {
     /// Returns the metrics for this size with the given width class.
     pub fn metrics(self, width: IconButtonWidth) -> IconButtonMetrics {
-        // (height, icon, narrow, default, wide, square, pressed, outline)
+        // (height, icon, narrow, default, wide, square role, pressed role, outline)
         let (h, icon, narrow, default, wide, square, pressed, outline) = match self {
-            Self::ExtraSmall => (32.0, 20, 28.0, 32.0, 40.0, 12.0, 8.0, 1.0),
-            Self::Small => (40.0, 24, 32.0, 40.0, 52.0, 12.0, 8.0, 1.0),
-            Self::Medium => (56.0, 24, 48.0, 56.0, 72.0, 16.0, 12.0, 1.0),
-            Self::Large => (96.0, 32, 64.0, 96.0, 128.0, 28.0, 16.0, 2.0),
-            Self::ExtraLarge => (136.0, 40, 104.0, 136.0, 184.0, 28.0, 16.0, 3.0),
+            Self::ExtraSmall => (
+                32.0,
+                20,
+                28.0,
+                32.0,
+                40.0,
+                CornerRole::Medium,
+                CornerRole::Small,
+                1.0,
+            ),
+            Self::Small => (
+                40.0,
+                24,
+                32.0,
+                40.0,
+                52.0,
+                CornerRole::Medium,
+                CornerRole::Small,
+                1.0,
+            ),
+            Self::Medium => (
+                56.0,
+                24,
+                48.0,
+                56.0,
+                72.0,
+                CornerRole::Large,
+                CornerRole::Medium,
+                1.0,
+            ),
+            Self::Large => (
+                96.0,
+                32,
+                64.0,
+                96.0,
+                128.0,
+                CornerRole::ExtraLarge,
+                CornerRole::Large,
+                2.0,
+            ),
+            Self::ExtraLarge => (
+                136.0,
+                40,
+                104.0,
+                136.0,
+                184.0,
+                CornerRole::ExtraLarge,
+                CornerRole::Large,
+                3.0,
+            ),
         };
         IconButtonMetrics {
             container_height: h,
@@ -105,8 +151,8 @@ impl IconButtonSize {
                 IconButtonWidth::Wide => wide,
             },
             icon_size: icon,
-            square_radius: square,
-            pressed_radius: pressed,
+            square_corner: square,
+            pressed_corner: pressed,
             outline_width: outline,
         }
     }
@@ -114,8 +160,6 @@ impl IconButtonSize {
 
 /// Round → square → pressed corner morph shared by icon and toggle buttons.
 /// `progress` 0 is round, 1 is square, 2 is the pressed shape.
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn morph_corners(round: f32, square: f32, pressed: f32, progress: f32) -> CornerRadius4 {
     let round = CornerRadius4::all(round);
     let square = CornerRadius4::all(square);
@@ -167,6 +211,8 @@ pub struct Md3IconButton {
     /// Central state-layer opacities, cached from the theme in `layout`.
     state_layers: md3_design::tokens::StateLayerOpacity,
     shape_motion: ExpressiveSpring,
+    /// Explicit changes over the theme's `IconButton` slot.
+    style: StyleOverride,
     /// Shape changes on selection (M3 Expressive); off by default.
     expressive_selection: bool,
     /// Theme touch target, read from `CssContext` in layout.
@@ -219,6 +265,7 @@ impl Md3IconButton {
             state_motion: InteractiveTransition::default(),
             state_layers: md3_design::tokens::StateLayerOpacity::DEFAULT,
             shape_motion: ExpressiveSpring::new(0.0, SpringPreset::FastSpatial, 0.001),
+            style: StyleOverride::NONE,
             expressive_selection: false,
             min_touch: MIN_TOUCH_TARGET_DP,
             retained: Retained::new(),
@@ -411,16 +458,47 @@ impl Md3IconButton {
         }
     }
 
-    /// Current (possibly animating) corner radii of the container.
-    pub fn corner_radii(&self) -> CornerRadius4 {
+    style_override_builders!();
+
+    /// Current (possibly animating) corner radii of the container: the round
+    /// shape is the theme's `IconButton` slot (or this button's style), the
+    /// expressive square and pressed shapes come from the size.
+    pub fn corner_radii(&self, theme: &ThemeManager) -> CornerRadius4 {
         let m = self.metrics();
-        let round = m.container_height.min(m.container_width) * 0.5;
+        let side = m.container_height.min(m.container_width);
+        let slot = resolve(theme, StyleSlot::IconButton, &self.style, side);
+        if self.style.radii.is_some() {
+            return slot.radii;
+        }
+        let shape = &theme.tokens().shape;
         morph_corners(
-            round,
-            m.square_radius,
-            m.pressed_radius,
+            slot.radii.top_left,
+            shape.radius(m.square_corner, side),
+            shape.radius(m.pressed_corner, side),
             self.shape_motion.value(),
         )
+    }
+
+    /// What the container paints, and the content color: the variant table
+    /// while the slot keeps its built-in values; fill, border and elevation
+    /// that the theme or this button's style moved win over it.
+    fn painted(&self, theme: &ThemeManager) -> (ResolvedSlot, Argb) {
+        let m = self.metrics();
+        let side = m.container_height.min(m.container_width);
+        let slot = resolve(theme, StyleSlot::IconButton, &self.style, side);
+        let (container, content, outline) = self.resolve_colors(theme.scheme());
+        let state = self.is_selected();
+        let (mut out, shifted) = with_variant(
+            theme,
+            StyleSlot::IconButton,
+            &slot,
+            VariantMode::of(self.disabled, state),
+            container,
+            (outline.a() > 0).then_some((outline, m.outline_width)),
+            None,
+        );
+        out.radii = self.corner_radii(theme);
+        (out, if shifted.fill { slot.on_fill } else { content })
     }
 
     /// (container, content, outline) colors from the theme roles.
@@ -447,6 +525,12 @@ impl Md3IconButton {
                 outline,
             );
         }
+        self.enabled_variant_colors(s, selected)
+    }
+
+    /// Colors of an enabled button: what each variant and state looks like.
+    // style-variant: icon button variant table (container, content, outline)
+    fn enabled_variant_colors(&self, s: &DynamicScheme, selected: bool) -> (Argb, Argb, Argb) {
         match (self.variant, self.toggleable, selected) {
             (IconButtonVariant::Standard, _, true) => {
                 (Argb::TRANSPARENT, s.primary, Argb::TRANSPARENT)
@@ -570,10 +654,14 @@ impl Widget for Md3IconButton {
         self.retained.record(engine, start, node, ctx, &style, 0)
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         iron_engine_core::core::widget::FocusRing::Shape {
             rect: self.container_rect(rect),
-            radii: self.corner_radii().to_array(),
+            radii: self.corner_radii(theme).to_array(),
         }
     }
 
@@ -584,15 +672,8 @@ impl Widget for Md3IconButton {
         theme: &ThemeManager,
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        let (container, content, outline) = self.resolve_colors(theme.scheme());
-        let mut primitive = shape(
-            self.container_rect(rect),
-            clip,
-            self.corner_radii().to_array(),
-            container,
-            outline,
-            self.metrics().outline_width,
-        );
+        let (slot, content) = self.painted(theme);
+        let mut primitive = paint_surface(theme, &slot, self.container_rect(rect), clip, 1.0);
         primitive.state_color = state_layer(content, self.state_motion.value());
         instances.push(primitive);
     }
@@ -604,7 +685,7 @@ impl Widget for Md3IconButton {
         theme: &ThemeManager,
         out: &mut Vec<TextDrawCommand>,
     ) {
-        let (_, content, _) = self.resolve_colors(theme.scheme());
+        let (_, content) = self.painted(theme);
         let icon = if self.is_selected() {
             self.selected_icon.unwrap_or(self.icon)
         } else {

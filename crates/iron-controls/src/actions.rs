@@ -3,8 +3,9 @@
 //! Md3Button (five variants) and Md3Fab (regular and large), with flexbox layout.
 
 use iron_engine_core::layout::NodeId;
+use md3_design::app_style::{ResolvedSlot, StyleSlot};
 use md3_design::color::{Argb, DynamicScheme};
-use md3_design::tokens::{CornerRadius4, Elevation, StateLayerOpacity};
+use md3_design::tokens::{Elevation, StateLayerOpacity};
 
 use iron_engine_core::core::dirty::{Dirty, Retained};
 use iron_engine_core::core::metrics::TypeRole;
@@ -55,7 +56,7 @@ pub struct Md3Button {
     is_hovered: bool,
     is_pressed: bool,
     is_focused: bool,
-    corner_radii: CornerRadius4,
+    style: crate::widget_kit::style::StyleOverride,
     /// Callback run on click.
     pub on_click: Option<std::rc::Rc<dyn Fn()>>,
     /// "selected/current" state exposed to the screen reader
@@ -64,6 +65,9 @@ pub struct Md3Button {
     /// Destructive action painted in the error colors (`error`,
     /// `on_error`) instead of the primary ones.
     destructive: bool,
+    /// Fills the width of its parent instead of hugging the label
+    /// ([`with_full_width`](Self::with_full_width)).
+    full_width: bool,
     /// Cursor over the widget while enabled and disabled
     /// ([`with_cursor`](Self::with_cursor)).
     pub cursor: iron_engine_core::core::cursor::WidgetCursor,
@@ -110,9 +114,10 @@ impl PartialEq for Md3Button {
             && self.is_hovered == other.is_hovered
             && self.is_pressed == other.is_pressed
             && self.is_focused == other.is_focused
-            && self.corner_radii == other.corner_radii
+            && self.style == other.style
             && self.selected == other.selected
             && self.destructive == other.destructive
+            && self.full_width == other.full_width
             && self.tooltip_text() == other.tooltip_text()
     }
 }
@@ -148,13 +153,14 @@ impl Md3Button {
             is_hovered: false,
             is_pressed: false,
             is_focused: false,
-            corner_radii: CornerRadius4::all(20.0), // Stadium: 40 dp height / 2
+            style: crate::widget_kit::style::StyleOverride::NONE,
             cursor: iron_engine_core::core::cursor::WidgetCursor::new(Some(
                 iron_engine_core::core::cursor::CursorIcon::Default,
             )),
             on_click: None,
             selected: None,
             destructive: false,
+            full_width: false,
             ripple: Default::default(),
             reduced_motion: false,
             retained,
@@ -290,11 +296,6 @@ impl Md3Button {
         self.is_focused
     }
 
-    /// Corner radii of the button.
-    pub fn corner_radii(&self) -> CornerRadius4 {
-        self.corner_radii
-    }
-
     /// The "selected/current" state exposed to the screen reader, if any.
     pub fn selected(&self) -> Option<bool> {
         self.selected
@@ -352,6 +353,20 @@ impl Md3Button {
         }
     }
 
+    /// Whether the button fills the width of its parent.
+    pub fn is_full_width(&self) -> bool {
+        self.full_width
+    }
+
+    /// Makes the button fill the width of its parent (or hug its label
+    /// again) and marks it for layout, but only if it changed.
+    pub fn set_full_width(&mut self, full_width: bool) {
+        if self.full_width != full_width {
+            self.full_width = full_width;
+            self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+        }
+    }
+
     /// Changes the button text.
     pub fn set_label(&mut self, label: impl Into<String>) {
         let label = label.into();
@@ -361,14 +376,7 @@ impl Md3Button {
         }
     }
 
-    /// Changes the corner radii and marks the button for layout and painting, but only if
-    /// they changed.
-    pub fn set_corner_radii(&mut self, corner_radii: CornerRadius4) {
-        if self.corner_radii != corner_radii {
-            self.corner_radii = corner_radii;
-            self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
-        }
-    }
+    style_override_builders!();
 
     /// Marks the button as the selected/current item of a set.
     pub fn with_selected(mut self, selected: impl Into<Prop<bool>>) -> Self {
@@ -384,6 +392,21 @@ impl Md3Button {
     pub fn with_destructive(mut self, destructive: bool) -> Self {
         self.destructive = destructive;
         self.retained.mark(Dirty::PAINT);
+        self
+    }
+
+    /// Fills the width of its parent (100 %) instead of taking the width
+    /// of its label: a column of buttons then has one straight edge on each
+    /// side. The content stays centred, and a label that does not fit wraps
+    /// onto centred lines.
+    /// ```
+    /// use iron_controls::actions::{ButtonVariant, Md3Button};
+    ///
+    /// let wide = Md3Button::new("Black and white", ButtonVariant::Tonal).with_full_width(true);
+    /// assert!(wide.is_full_width());
+    /// ```
+    pub fn with_full_width(mut self, full_width: bool) -> Self {
+        self.set_full_width(full_width);
         self
     }
 
@@ -446,14 +469,16 @@ impl Md3Button {
         self
     }
 
-    /// Sets the button icon.
+    /// Sets the button icon: an SVG path (`Md3IconPaths::*`) or a
+    /// Material Symbol name (`"dashboard"`).
     pub fn with_icon(mut self, icon: &'static str) -> Self {
         self.icon_path = Some(icon);
         self
     }
 
     /// An icon after the label (a menu arrow, "open in a new window"),
-    /// with or without the one of [`with_icon`](Self::with_icon) before it.
+    /// with or without the one of [`with_icon`](Self::with_icon) before it;
+    /// an SVG path or a Material Symbol name, like `with_icon`.
     pub fn with_trailing_icon(mut self, icon: &'static str) -> Self {
         self.trailing_icon = Some(icon);
         self
@@ -486,8 +511,13 @@ impl Md3Button {
         .ceil();
         let total_w = (text_w + (pad_h * 2.0) + self.icons().space()).max(88.0);
 
+        let width = if self.full_width {
+            CssValue::Percent(100.0)
+        } else {
+            CssValue::Dp(total_w)
+        };
         let mut style = FlexDivStyle::center()
-            .with_width(CssValue::Dp(total_w))
+            .with_width(width)
             .with_height(CssValue::Dp(self.metrics.row_height(
                 self.metrics.components().control.button_height,
                 20.0,
@@ -529,7 +559,7 @@ impl Md3Button {
                     .with_alpha(alpha(self.state_layers.disabled_content)),
                 border,
                 0.0,
-                Elevation::Level0,
+                Elevation::Level0, // style-variant: button variant table (fill, border, elevation)
             );
         }
 
@@ -538,26 +568,28 @@ impl Md3Button {
                 s.primary,
                 s.on_primary,
                 Argb::TRANSPARENT,
-                Elevation::Level0,
+                Elevation::Level0, // style-variant: button variant table (fill, border, elevation)
             ),
             ButtonVariant::Elevated => (
+                // style-variant: button variant table (fill, border, elevation)
                 s.surface_container_low,
                 s.primary,
                 Argb::TRANSPARENT,
-                Elevation::Level1,
+                Elevation::Level1, // style-variant: button variant table (fill, border, elevation)
             ),
             ButtonVariant::Tonal => (
                 s.secondary_container,
                 s.on_secondary_container,
                 Argb::TRANSPARENT,
-                Elevation::Level0,
+                Elevation::Level0, // style-variant: button variant table (fill, border, elevation)
             ),
+            // style-variant: button variant table (fill, border, elevation)
             ButtonVariant::Outlined => (Argb::TRANSPARENT, s.primary, s.outline, Elevation::Level0),
             ButtonVariant::Text => (
                 Argb::TRANSPARENT,
                 s.primary,
                 Argb::TRANSPARENT,
-                Elevation::Level0,
+                Elevation::Level0, // style-variant: button variant table (fill, border, elevation)
             ),
         };
         // A destructive action trades the primary role for the error one.
@@ -581,12 +613,12 @@ impl Md3Button {
 
         let elev = if self.variant == ButtonVariant::Elevated {
             if self.is_hovered {
-                Elevation::Level2
+                Elevation::Level2 // style-variant: button variant table (fill, border, elevation)
             } else {
                 base_elev
             }
         } else if self.variant == ButtonVariant::Filled && self.is_hovered {
-            Elevation::Level1
+            Elevation::Level1 // style-variant: button variant table (fill, border, elevation)
         } else {
             base_elev
         };
@@ -600,14 +632,42 @@ impl Md3Button {
         )
     }
 
+    /// What the button paints for a box `height` dp tall, and its content
+    /// color. The variant table gives fill, border and elevation while the
+    /// slot keeps its built-in values; whatever the theme or this button's
+    /// [`StyleOverride`] moved in the slot wins over the table.
+    fn painted(&self, theme: &ThemeManager, height: f32) -> (ResolvedSlot, Argb) {
+        use crate::widget_kit::style::{resolve, with_variant, VariantMode};
+        let slot = resolve(theme, StyleSlot::Button, &self.style, height);
+        let (bg, fg, border, _, elev) = self.resolve_colors(theme.scheme());
+        let width = slot.border.map_or(0.0, |b| b.1);
+        let variant_border = (border.a() > 0 && width > 0.0).then_some((border, width));
+        // An error button or an explicit container keeps its own fill.
+        let state = self.destructive || self.container_color.is_some();
+        let mode = VariantMode::of(self.disabled, state);
+        let (mut out, m) = with_variant(
+            theme,
+            StyleSlot::Button,
+            &slot,
+            mode,
+            bg,
+            variant_border,
+            Some(elev),
+        );
+        if m.elevation && self.is_hovered {
+            out.elevation = slot.elevation.raise(slot.hover_raise);
+        }
+        (out, if m.fill { slot.on_fill } else { fg })
+    }
+
     /// Generates the GPU instances to draw the button.
     pub fn to_gpu_instance(
         &self,
         bounds: [f32; 4],
         clip: [f32; 4],
-        s: &DynamicScheme,
+        theme: &ThemeManager,
     ) -> GpuPrimitiveInstance {
-        let (bg, fg, border, _, elev) = self.resolve_colors(s);
+        let (slot, fg) = self.painted(theme, bounds[3]);
         let opacity = if self.disabled {
             0.0
         } else {
@@ -615,38 +675,24 @@ impl Md3Button {
         };
         let mut state_rgba = fg.to_linear_f32_rgba();
         state_rgba[3] *= opacity;
-
-        GpuPrimitiveInstance {
-            bounds,
-            clip_bounds: clip,
-            corner_radii: self.corner_radii.to_array(),
-            bg_color: bg.to_linear_f32_rgba(),
-            state_color: state_rgba,
-            border_color: border.to_linear_f32_rgba(),
-            ripple_data: if self.disabled {
-                [0.0; 4]
-            } else {
-                // The shader compares with the pixel's absolute logical position.
-                [
-                    bounds[0] + self.ripple.origin_x,
-                    bounds[1] + self.ripple.origin_y,
-                    self.ripple.current_radius,
-                    self.ripple.opacity,
-                ]
-            },
-            notch_data: [
-                0.0,
-                0.0,
-                if self.variant == ButtonVariant::Outlined {
-                    1.0
-                } else {
-                    0.0
-                },
-                0.0,
-            ],
-            ..Default::default()
+        let mut instance = crate::widget_kit::style::paint_surface(
+            theme,
+            &slot,
+            LayoutRect::new(bounds[0], bounds[1], bounds[2], bounds[3]),
+            LayoutRect::new(clip[0], clip[1], clip[2], clip[3]),
+            1.0,
+        );
+        instance.state_color = state_rgba;
+        if !self.disabled {
+            // The shader compares with the pixel's absolute logical position.
+            instance.ripple_data = [
+                bounds[0] + self.ripple.origin_x,
+                bounds[1] + self.ripple.origin_y,
+                self.ripple.current_radius,
+                self.ripple.opacity,
+            ];
         }
-        .with_elevation(elev)
+        instance
     }
 }
 
@@ -769,8 +815,11 @@ impl Widget for Md3Button {
         }
         let mut style = self.flex_style();
         style.height = CssValue::Auto;
-        let key =
-            iron_engine_core::layout::engine::layout_key(&(self.label.as_str(), self.icons()));
+        let key = iron_engine_core::layout::engine::layout_key(&(
+            self.label.as_str(),
+            self.icons(),
+            self.full_width,
+        ));
         if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
             return node;
         }
@@ -797,11 +846,17 @@ impl Widget for Md3Button {
         self.retained.record(engine, start, node, ctx, &style, key)
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-        iron_engine_core::core::widget::FocusRing::Shape {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        crate::widget_kit::style::focus_ring(
+            theme,
             rect,
-            radii: self.corner_radii.to_array(),
-        }
+            md3_design::app_style::StyleSlot::Button,
+            &self.style,
+        )
     }
 
     fn render(
@@ -811,7 +866,7 @@ impl Widget for Md3Button {
         theme: &ThemeManager,
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        instances.push(self.to_gpu_instance(rect.to_array(), clip.to_array(), theme.scheme()));
+        instances.push(self.to_gpu_instance(rect.to_array(), clip.to_array(), theme));
     }
 
     fn render_text(
@@ -824,7 +879,7 @@ impl Widget for Md3Button {
         if self.label.is_empty() {
             return;
         }
-        let (_, fg, _, _, _) = self.resolve_colors(theme.scheme());
+        let (_, fg) = self.painted(theme, rect.height);
         let label = self.metrics.type_style(TypeRole::LabelLarge);
         let font_size = label.size as f32;
         let icons = self.icons();
@@ -837,12 +892,13 @@ impl Widget for Md3Button {
             label.weight,
             width.max(1.0),
         );
-        let text_w = lines
+        let widths: Vec<f32> = lines
             .iter()
             .map(|line| {
                 iron_engine_core::text::layout::TextLayout::shape_styled(line, &label).width
             })
-            .fold(0.0, f32::max);
+            .collect();
+        let text_w = widths.iter().copied().fold(0.0, f32::max);
         let start_x = (rect.x + (rect.width - text_w - icon_space) * 0.5)
             .max(rect.x + pad.min(rect.width * 0.5));
         icons.paint(
@@ -856,10 +912,12 @@ impl Widget for Md3Button {
         let line_height = label.line_height;
         let top = rect.y + (rect.height - lines.len() as f32 * line_height) * 0.5;
         if width > 0.0 {
-            for (i, line) in lines.into_iter().enumerate() {
+            for (i, (line, line_w)) in lines.into_iter().zip(widths).enumerate() {
+                // Each line centred in the block (a wrapped label read
+                // ragged on the right, IMM-V1).
                 text_commands.push(iron_engine_core::core::widget::TextDrawCommand::styled(
                     line,
-                    start_x + icons.leading_space(),
+                    start_x + icons.leading_space() + (text_w - line_w) * 0.5,
                     top + (i as f32 + 0.5) * line_height + font_size * 0.35 - 1.0,
                     &label,
                     fg.to_linear_f32_rgba(),
@@ -1018,6 +1076,8 @@ pub struct Md3Fab {
     pub symbol: Option<char>,
     /// Style of the FAB symbol font.
     pub symbol_style: md3_icons::MaterialSymbolStyle,
+    /// Explicit changes over the theme's FAB slot.
+    style: crate::widget_kit::style::StyleOverride,
     layer: crate::widget_kit::state_layer::StateLayer,
     /// Glass on the navigation layer, read from the layout context.
     glass: bool,
@@ -1052,6 +1112,7 @@ impl PartialEq for Md3Fab {
             && self.is_hovered == other.is_hovered
             && self.label == other.label
             && self.disabled == other.disabled
+            && self.style == other.style
             && self.layer == other.layer
     }
 }
@@ -1086,6 +1147,8 @@ impl Md3Fab {
         self
     }
 
+    style_override_builders!();
+
     /// Style of the FAB symbol font (default Outlined).
     pub fn with_symbol_style(mut self, style: md3_icons::MaterialSymbolStyle) -> Self {
         self.symbol_style = style;
@@ -1104,6 +1167,7 @@ impl Md3Fab {
             disabled: false,
             symbol: None,
             symbol_style: md3_icons::MaterialSymbolStyle::Outlined,
+            style: crate::widget_kit::style::StyleOverride::NONE,
             layer: Default::default(),
             cursor: iron_engine_core::core::cursor::WidgetCursor::new(Some(
                 iron_engine_core::core::cursor::CursorIcon::Default,
@@ -1150,34 +1214,39 @@ impl Md3Fab {
         style
     }
 
-    /// (container, icon, elevation). Disabled: on_surface 12 %/38 %, no shadow.
-    pub fn resolve_colors(&self, s: &DynamicScheme) -> (Argb, Argb, Elevation) {
+    /// Content color, and `slot` adjusted for the state: the fill, border and
+    /// elevation come from the slot (hover raises it); disabled is
+    /// on_surface 12 %/38 % with no border and no shadow.
+    fn painted(
+        &self,
+        theme: &ThemeManager,
+        slot: &mut md3_design::app_style::ResolvedSlot,
+    ) -> Argb {
         use crate::widget_kit::expressive_support::with_opacity;
         if self.disabled {
             // The theme's central opacities, cached in `layout`.
             let levels = self.layer.levels();
-            return (
-                with_opacity(s.on_surface, levels.disabled_container),
-                with_opacity(s.on_surface, levels.disabled_content),
-                Elevation::Level0,
-            );
+            let on_surface = theme.scheme().on_surface;
+            slot.fill = with_opacity(on_surface, levels.disabled_container);
+            slot.border = None;
+            // style-variant: a disabled FAB casts no shadow
+            slot.elevation = Elevation::Level0;
+            return with_opacity(on_surface, levels.disabled_content);
         }
-        let elevation = if self.is_hovered {
-            Elevation::Level4
-        } else {
-            Elevation::Level3
-        };
-        (s.primary_container, s.on_primary_container, elevation)
+        if self.is_hovered {
+            slot.elevation = slot.elevation.raise(slot.hover_raise);
+        }
+        slot.on_fill
     }
 }
 
 impl Md3Fab {
-    /// Corner radius of the painted container.
-    fn corner_radius(&self) -> f32 {
+    /// Style slot of the painted container.
+    fn slot(&self) -> md3_design::app_style::StyleSlot {
         if self.is_large {
-            28.0
+            md3_design::app_style::StyleSlot::FabLarge
         } else {
-            16.0
+            md3_design::app_style::StyleSlot::Fab
         }
     }
 }
@@ -1226,7 +1295,8 @@ impl Widget for Md3Fab {
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         // What the layout reads from the context and only changes
         // the paint (glass chrome, motion, state-layer opacities) marks it.
-        let glass = ctx.glass_chrome();
+        let glass = ctx.is_glass(md3_design::StyleSlot::Fab)
+            || ctx.is_glass(md3_design::StyleSlot::FabLarge);
         if glass != self.glass {
             self.glass = glass;
             self.retained.mark(Dirty::PAINT);
@@ -1253,11 +1323,12 @@ impl Widget for Md3Fab {
         self.retained.record(engine, start, node, ctx, &style, 0)
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-        iron_engine_core::core::widget::FocusRing::Shape {
-            rect,
-            radii: [self.corner_radius(); 4],
-        }
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        crate::widget_kit::style::focus_ring(theme, rect, self.slot(), &self.style)
     }
 
     fn render(
@@ -1267,26 +1338,14 @@ impl Widget for Md3Fab {
         theme: &ThemeManager,
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        let s = theme.scheme();
-        let radius = self.corner_radius();
-        let (bg, fg, elev) = self.resolve_colors(s);
+        let mut slot =
+            crate::widget_kit::style::resolve(theme, self.slot(), &self.style, rect.height);
+        let fg = self.painted(theme, &mut slot);
+        let mut instance = crate::widget_kit::style::paint_surface(theme, &slot, rect, clip, 1.0);
         let mut state = fg.to_linear_f32_rgba();
         state[3] *= self.layer.opacity();
-
-        instances.push(
-            GpuPrimitiveInstance {
-                bounds: rect.to_array(),
-                clip_bounds: clip.to_array(),
-                corner_radii: [radius, radius, radius, radius],
-                bg_color: bg.to_linear_f32_rgba(),
-                state_color: state,
-                border_color: [0.0, 0.0, 0.0, 0.0],
-                ripple_data: [0.0, 0.0, 0.0, 0.0],
-                notch_data: [0.0, 0.0, 0.0, 0.0],
-                ..Default::default()
-            }
-            .with_elevation(elev),
-        );
+        instance.state_color = state;
+        instances.push(instance);
     }
 
     fn is_focusable(&self) -> bool {
@@ -1300,7 +1359,9 @@ impl Widget for Md3Fab {
         out: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         let size = if self.is_large { 36 } else { 24 };
-        let (_, fg, _) = self.resolve_colors(theme.scheme());
+        let mut slot =
+            crate::widget_kit::style::resolve(theme, self.slot(), &self.style, rect.height);
+        let fg = self.painted(theme, &mut slot);
         let x = rect.x + (rect.width - size as f32) * 0.5;
         let y = rect.y + (rect.height - size as f32) * 0.5;
         if let Some(cmd) = crate::widget_kit::expressive_support::symbol_command(

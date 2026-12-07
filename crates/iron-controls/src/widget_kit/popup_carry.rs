@@ -24,8 +24,6 @@ use iron_engine_core::core::widget::{layout_run, WidgetId};
 /// keeps its slots here, so none decides "rebuild" on its own clock: the
 /// diff view and the chat list measured a 500 ms window, the kind of
 /// timing check removed from the popups. A slot lives while [`is_rebuild_of`] holds.
-// Shared with iron-components and iron-components-document.
-#[doc(hidden)]
 #[derive(Debug)]
 pub struct RebuildSlots<T> {
     slots: Vec<(WidgetId, T, u64)>,
@@ -33,13 +31,11 @@ pub struct RebuildSlots<T> {
 
 impl<T> RebuildSlots<T> {
     /// No slot.
-    #[doc(hidden)]
     pub const fn new() -> Self {
         Self { slots: Vec::new() }
     }
 
     /// `id` was dropped now with `value`; an older slot of the same id goes.
-    #[doc(hidden)]
     pub fn keep(&mut self, id: WidgetId, value: T) {
         self.slots
             .retain(|(was, _, run)| *was != id && is_rebuild_of(*run));
@@ -47,7 +43,6 @@ impl<T> RebuildSlots<T> {
     }
 
     /// What `id` left, if it was dropped in this layout run or the last one.
-    #[doc(hidden)]
     pub fn take(&mut self, id: WidgetId) -> Option<T> {
         self.slots.retain(|(_, _, run)| is_rebuild_of(*run));
         let at = self.slots.iter().position(|(was, _, _)| *was == id)?;
@@ -69,9 +64,7 @@ impl<T> Default for RebuildSlots<T> {
 /// that (a loaded machine, a slow model) came back closed, and on wasm32,
 /// whose clock does not advance before the host sets one, any later
 /// instance with the same id opened.
-// Shared with iron-components.
-#[doc(hidden)]
-pub fn is_rebuild_of(dropped: u64) -> bool {
+pub(crate) fn is_rebuild_of(dropped: u64) -> bool {
     layout_run().wrapping_sub(dropped) <= 1
 }
 
@@ -90,8 +83,6 @@ thread_local! {
 
 /// What a popup carries across the app's rebuild (see the module).
 #[derive(Debug)]
-// Shared with iron-components.
-#[doc(hidden)]
 pub struct OpenCarry {
     kind: &'static str,
     /// Not laid out yet.
@@ -106,8 +97,6 @@ pub struct OpenCarry {
 
 impl OpenCarry {
     /// `kind` names the popup family in the warning ("select", "menu").
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn new(kind: &'static str) -> Self {
         Self {
             kind,
@@ -122,8 +111,6 @@ impl OpenCarry {
     /// instance that must open again (see the module). `label` is read only
     /// when needed: when the popup is open, or another instance was just
     /// dropped open.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn layout(&mut self, id: WidgetId, open: bool, label: impl FnOnce() -> String) -> bool {
         let mut label = Some(label);
         let mut reopen = false;
@@ -135,24 +122,18 @@ impl OpenCarry {
     }
 
     /// A popup opened at a point (a context menu) says where.
-    // Shared with iron-components.
-    #[doc(hidden)]
-    pub fn set_point(&mut self, point: [f32; 2]) {
+    pub(crate) fn set_point(&mut self, point: [f32; 2]) {
         self.point = Some(point);
     }
 
     /// Where the dropped instance was open, once, after `layout` answered
     /// `true`.
-    // Shared with iron-components.
-    #[doc(hidden)]
-    pub fn take_adopted_point(&mut self) -> Option<[f32; 2]> {
+    pub(crate) fn take_adopted_point(&mut self) -> Option<[f32; 2]> {
         self.adopted_point.take()
     }
 
     /// The popup just opened or closed (an event, not a layout): a rebuild
     /// before the next layout still knows.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn note(&mut self, id: WidgetId, open: bool, label: impl FnOnce() -> String) {
         if open {
             if self.open.as_ref().is_none_or(|(was, _)| *was != id) {

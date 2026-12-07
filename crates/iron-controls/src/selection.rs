@@ -3,8 +3,12 @@
 //! Md3Switch, Md3Checkbox (tri-state with animated check) and Md3Chip.
 
 use crate::widget_kit::expressive_support::baseline_offset;
+use crate::widget_kit::style::{
+    moved, paint_surface, resolve, with_variant, StyleOverride, VariantMode,
+};
 use iron_engine_core::core::keyboard::vk;
 use iron_engine_core::layout::NodeId;
+use md3_design::app_style::StyleSlot;
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::{MorphPathEngine, SpringPreset, SpringSolver};
 
@@ -22,15 +26,9 @@ use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::locale::{fill, Locale, UiStrings};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
-/// Corner radius of the switch track (pill). Shared by `render` and `focus_ring`.
-const SWITCH_TRACK_RADIUS: f32 = 16.0;
-/// Corner radius of the checkbox box. Shared by `render` and `focus_ring`.
-const CHECKBOX_RADIUS: f32 = 2.0;
 /// Side of the checkbox box and of its target (the state layer).
 const CHECKBOX_BOX: f32 = 18.0;
 const CHECKBOX_TARGET: f32 = 40.0;
-/// Corner radius of the chip container. Shared by `render` and `focus_ring`.
-const CHIP_RADIUS: f32 = 8.0;
 
 /// Binary on/off MD3 switch with spring physics on the thumb.
 #[derive(Debug, Clone, PartialEq)]
@@ -55,6 +53,8 @@ pub struct Md3Switch {
     disabled_bind: Option<Bind<bool>>,
     label_bind: Option<Bind<String>>,
     /// Retained layout and tick scheduling state.
+    /// Explicit changes over the theme's slot of this component.
+    style: StyleOverride,
     retained: Retained,
     /// Drawn as a settings row (see [`Md3Switch::as_row`]).
     row: bool,
@@ -77,6 +77,7 @@ impl Default for Md3Switch {
             selected_bind: None,
             disabled_bind: None,
             label_bind: None,
+            style: StyleOverride::NONE,
             retained: Retained::new(),
             label: None,
             accessible_description: None,
@@ -236,6 +237,8 @@ impl Md3Switch {
         bind_mark Dirty::PAINT
     );
 
+    style_override_builders!();
+
     /// (track, thumb). Disabled follows MD3: track
     /// on_surface 12 % (selected) or surface_container_highest 12 %, thumb
     /// surface (selected) or on_surface 38 %.
@@ -243,16 +246,18 @@ impl Md3Switch {
         match (self.disabled, self.is_selected) {
             (true, true) => (
                 with_opacity(s.on_surface, self.state.levels().disabled_container),
-                s.surface,
+                s.surface, // style-variant: switch, checkbox, radio and chip variant colors
             ),
             (true, false) => (
                 with_opacity(
+                    // style-variant: switch, checkbox, radio and chip variant colors
                     s.surface_container_highest,
                     self.state.levels().disabled_container,
                 ),
                 with_opacity(s.on_surface, self.state.levels().disabled_content),
             ),
             (false, true) => (s.primary, s.on_primary),
+            // style-variant: switch, checkbox, radio and chip variant colors
             (false, false) => (s.surface_container_highest, s.outline),
         }
     }
@@ -264,7 +269,7 @@ impl Md3Switch {
         } else if self.disabled {
             with_opacity(s.on_surface, self.state.levels().disabled_container)
         } else {
-            s.outline
+            s.outline // style-variant: switch, checkbox, radio and chip variant colors
         }
     }
 
@@ -332,18 +337,12 @@ impl Widget for Md3Switch {
         let (track_col, thumb_col) = self.resolve_colors(s);
 
         // 1. Track instance
-        instances.push(GpuPrimitiveInstance {
-            bounds: rect.to_array(),
-            clip_bounds: clip.to_array(),
-            corner_radii: [SWITCH_TRACK_RADIUS; 4],
-            bg_color: track_col.to_linear_f32_rgba(),
-            state_color: [0.0, 0.0, 0.0, 0.0],
-            border_color: self.resolve_border(s).to_linear_f32_rgba(),
-            ripple_data: [0.0, 0.0, 0.0, 0.0],
-            shadow_data: [0.0, 0.0, 0.0, 0.0],
-            shadow_key: [0.0; 4],
-            notch_data: [0.0, 0.0, if self.is_selected { 0.0 } else { 2.0 }, 0.0],
-        });
+        let look = StyleSlot::Switch;
+        let slot = resolve(theme, look, &self.style, rect.height);
+        let border = (!self.is_selected).then(|| (self.resolve_border(s), 2.0));
+        let mode = VariantMode::of(self.disabled, self.is_selected);
+        let (slot, _) = with_variant(theme, look, &slot, mode, track_col, border, None);
+        instances.push(paint_surface(theme, &slot, rect, clip, 1.0));
 
         // 2. Thumb instance, animated by the spring
         let position = self.spring_solver.position.clamp(0.0, 1.0);
@@ -448,13 +447,27 @@ impl Widget for Md3Switch {
         !self.disabled
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // The painted container is the pill track, not the layout box; a
         // row is focused as a whole.
-        let radius = if self.row { 12.0 } else { SWITCH_TRACK_RADIUS };
-        iron_engine_core::core::widget::FocusRing::Shape {
-            rect,
-            radii: [radius; 4],
+        if self.row {
+            iron_engine_core::core::widget::FocusRing::role(
+                theme,
+                rect,
+                md3_design::tokens::CornerRole::Medium,
+                md3_design::shape::CornerSides::All,
+            )
+        } else {
+            crate::widget_kit::style::focus_ring(
+                theme,
+                rect,
+                md3_design::app_style::StyleSlot::Switch,
+                &self.style,
+            )
         }
     }
 
@@ -568,6 +581,8 @@ pub struct Md3Checkbox {
     disabled_bind: Option<Bind<bool>>,
     label_bind: Option<Bind<String>>,
     /// Retained layout and tick scheduling state.
+    /// Explicit changes over the theme's slot of this component.
+    style: StyleOverride,
     retained: Retained,
 }
 
@@ -579,6 +594,7 @@ impl Default for Md3Checkbox {
             state_bind: None,
             disabled_bind: None,
             label_bind: None,
+            style: StyleOverride::NONE,
             retained: Retained::new(),
             disabled: false,
             progress: 0.0,
@@ -646,6 +662,7 @@ impl Md3Checkbox {
             disabled_bind: None,
             label_bind: None,
             retained,
+            style: StyleOverride::NONE,
             disabled: false,
             label: None,
             reduced_motion: false,
@@ -702,6 +719,8 @@ impl Md3Checkbox {
         bind_mark Dirty::PAINT
     );
 
+    style_override_builders!();
+
     /// (fill, outline, mark). Disabled uses
     /// on_surface 38 % on the container/outline and surface on the mark, as in MD3.
     pub fn resolve_colors(&self, s: &DynamicScheme) -> (Argb, Argb, Argb) {
@@ -709,14 +728,16 @@ impl Md3Checkbox {
         match (self.disabled, active) {
             (true, true) => {
                 let fill = with_opacity(s.on_surface, self.layer.levels().disabled_content);
+                // style-variant: switch, checkbox, radio and chip variant colors
                 (fill, fill, s.surface)
             }
             (true, false) => (
                 Argb::TRANSPARENT,
                 with_opacity(s.on_surface, self.layer.levels().disabled_content),
-                s.surface,
+                s.surface, // style-variant: switch, checkbox, radio and chip variant colors
             ),
             (false, true) => (s.primary, s.primary, s.on_primary),
+            // style-variant: switch, checkbox, radio and chip variant colors
             (false, false) => (Argb::TRANSPARENT, s.outline, s.on_primary),
         }
     }
@@ -838,18 +859,12 @@ impl Widget for Md3Checkbox {
             clip,
         ));
 
-        instances.push(GpuPrimitiveInstance {
-            bounds: rect.to_array(),
-            clip_bounds: clip.to_array(),
-            corner_radii: [CHECKBOX_RADIUS; 4],
-            bg_color: bg_color.to_linear_f32_rgba(),
-            state_color: [0.0, 0.0, 0.0, 0.0],
-            border_color: border_color.to_linear_f32_rgba(),
-            ripple_data: [0.0, 0.0, 0.0, 0.0],
-            shadow_data: [0.0, 0.0, 0.0, 0.0],
-            shadow_key: [0.0; 4],
-            notch_data: [0.0, 0.0, if is_active { 0.0 } else { 2.0 }, 0.0],
-        });
+        let look = StyleSlot::Checkbox;
+        let slot = resolve(theme, look, &self.style, rect.height);
+        let border = (!is_active).then_some((border_color, 2.0));
+        let mode = VariantMode::of(self.disabled, is_active);
+        let (slot, _) = with_variant(theme, look, &slot, mode, bg_color, border, None);
+        instances.push(paint_surface(theme, &slot, rect, clip, 1.0));
         if self.state == CheckState::Indeterminate {
             instances.push(GpuPrimitiveInstance {
                 bounds: [rect.x + 4.0, rect.y + 8.0, 10.0, 2.0],
@@ -875,7 +890,7 @@ impl Widget for Md3Checkbox {
                     instances.push(GpuPrimitiveInstance {
                         bounds: [rect.x + x - 0.8, rect.y + y - 0.8, 1.6, 1.6],
                         clip_bounds: clip.intersect(rect).to_array(),
-                        corner_radii: [0.8; 4],
+                        corner_radii: [0.8; 4], // geometry: check mark
                         bg_color: mark_color.to_linear_f32_rgba(),
                         ..Default::default()
                     });
@@ -935,11 +950,17 @@ impl Widget for Md3Checkbox {
         !self.disabled
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-        iron_engine_core::core::widget::FocusRing::Shape {
-            rect: Self::box_rect(rect),
-            radii: [CHECKBOX_RADIUS; 4],
-        }
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        crate::widget_kit::style::focus_ring(
+            theme,
+            Self::box_rect(rect),
+            md3_design::app_style::StyleSlot::Checkbox,
+            &self.style,
+        )
     }
 
     fn accessibility_node(
@@ -1018,6 +1039,8 @@ pub struct Md3Chip {
     /// chip shows "👍 3" and is read "👍: 3 reactions").
     accessible_label: Option<String>,
     /// Retained layout marks and the last layout record.
+    /// Explicit changes over the theme's slot of this component.
+    style: StyleOverride,
     retained: Retained,
     /// Key of what the last layout read (label and the leading/trailing
     /// space): a public field written while the chip is owned directly (no
@@ -1050,6 +1073,7 @@ impl PartialEq for Md3Chip {
             && self.kind == other.kind
             && self.disabled == other.disabled
             && self.layer == other.layer
+            && self.style == other.style
             && self.accessible_label == other.accessible_label
     }
 }
@@ -1078,6 +1102,7 @@ impl Md3Chip {
             layer: StateLayer::default(),
             strings: UiStrings::of(Locale::default()),
             accessible_label: None,
+            style: StyleOverride::NONE,
             retained: Retained::new(),
             layout_key: None,
             cursor: iron_engine_core::core::cursor::WidgetCursor::new(Some(
@@ -1349,6 +1374,8 @@ impl Md3Chip {
         LayoutRect::new(rect.x + rect.width - width, rect.y, width, rect.height)
     }
 
+    style_override_builders!();
+
     /// (container, outline, content) according to type, selection and disabled.
     pub fn resolve_colors(&self, s: &DynamicScheme) -> (Argb, Argb, Argb) {
         let selected = self.kind == ChipKind::Filter && self.is_selected;
@@ -1379,6 +1406,7 @@ impl Md3Chip {
                 ChipKind::Assist => s.on_surface,
                 _ => s.on_surface_variant,
             };
+            // style-variant: switch, checkbox, radio and chip variant colors
             (Argb::TRANSPARENT, s.outline, content)
         }
     }
@@ -1527,27 +1555,18 @@ impl Widget for Md3Chip {
         let s = theme.scheme();
         let (bg_color, border_color, content) = self.resolve_colors(s);
 
-        instances.push(GpuPrimitiveInstance {
-            bounds: rect.to_array(),
-            clip_bounds: clip.to_array(),
-            corner_radii: [CHIP_RADIUS; 4],
-            bg_color: bg_color.to_linear_f32_rgba(),
-            state_color: [0.0, 0.0, 0.0, 0.0],
-            border_color: border_color.to_linear_f32_rgba(),
-            ripple_data: [0.0, 0.0, 0.0, 0.0],
-            shadow_data: [0.0, 0.0, 0.0, 0.0],
-            shadow_key: [0.0; 4],
-            notch_data: [
-                0.0,
-                0.0,
-                if border_color == Argb::TRANSPARENT {
-                    0.0
-                } else {
-                    1.0
-                },
-                0.0,
-            ],
-        });
+        let look = StyleSlot::Chip;
+        let slot = resolve(theme, look, &self.style, rect.height);
+        let border = (border_color.a() > 0)
+            .then(|| slot.border.map(|b| (border_color, b.1)))
+            .flatten();
+        let mode = VariantMode::of(
+            self.disabled,
+            self.kind == ChipKind::Filter && self.is_selected,
+        );
+        let (slot, shifted) = with_variant(theme, look, &slot, mode, bg_color, border, None);
+        let content = if shifted.fill { slot.on_fill } else { content };
+        instances.push(paint_surface(theme, &slot, rect, clip, 1.0));
         // State layer in the content color.
         instances.extend(
             self.layer
@@ -1563,6 +1582,11 @@ impl Widget for Md3Chip {
         text_commands: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
         let (_, _, fg) = self.resolve_colors(theme.scheme());
+        let slot = resolve(theme, StyleSlot::Chip, &self.style, rect.height);
+        let from_slot = !self.disabled
+            && !(self.kind == ChipKind::Filter && self.is_selected)
+            && moved(theme, StyleSlot::Chip, &slot).fill;
+        let fg = if from_slot { slot.on_fill } else { fg };
         let icon_space = self.leading_space();
         let trailing = self.trailing_space();
         let width = (rect.width - 32.0 - icon_space - trailing).max(0.0);
@@ -1650,11 +1674,17 @@ impl Widget for Md3Chip {
         !self.disabled
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
-        iron_engine_core::core::widget::FocusRing::Shape {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
+        crate::widget_kit::style::focus_ring(
+            theme,
             rect,
-            radii: [CHIP_RADIUS; 4],
-        }
+            md3_design::app_style::StyleSlot::Chip,
+            &self.style,
+        )
     }
 
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {

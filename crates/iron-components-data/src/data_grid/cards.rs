@@ -42,7 +42,6 @@ pub const CARD_GAP_DP: f32 = 12.0;
 const CARD_PAD_DP: f32 = 16.0;
 const CARD_TITLE_DP: f32 = 28.0;
 const CARD_LINE_DP: f32 = 22.0;
-const CARD_RADIUS_DP: f32 = 12.0;
 /// At most this many "label: value" lines per card.
 const CARD_MAX_LINES: usize = 8;
 const CARD_CHECK_DP: f32 = 40.0;
@@ -848,30 +847,29 @@ impl Md3DataGrid {
                 }
                 let selected = self.is_row_selected(v);
                 let group = self.data.borrow().group_at(v).is_some();
-                out.push(GpuPrimitiveInstance {
-                    bounds: r.to_array(),
-                    clip_bounds: view.intersect(r).to_array(),
-                    corner_radii: [CARD_RADIUS_DP; 4],
-                    bg_color: if selected {
-                        s.secondary_container.to_linear_f32_rgba()
-                    } else if group {
-                        s.surface_container.to_linear_f32_rgba()
-                    } else {
-                        s.surface.to_linear_f32_rgba()
-                    },
-                    border_color: if selected {
-                        [0.0; 4]
-                    } else {
-                        s.outline_variant.to_linear_f32_rgba()
-                    },
-                    notch_data: [0.0, 0.0, if selected { 0.0 } else { 1.0 }, 0.0],
-                    state_color: if self.hovered == Some(v) {
-                        state_layer(s.on_surface, CARD_HOVER_OPACITY)
-                    } else {
-                        [0.0; 4]
-                    },
-                    ..Default::default()
-                });
+                use iron_controls::widget_kit::style::{paint_surface, resolve, StyleOverride};
+                use md3_design::app_style::{BorderRole, FillRole, StyleSlot};
+                // The selected and group states pick another role of the same slot.
+                let local = if selected {
+                    StyleOverride {
+                        fill: Some(FillRole::SecondaryContainer),
+                        border: Some((BorderRole::Transparent, 0.0)),
+                        ..StyleOverride::NONE
+                    }
+                } else if group {
+                    StyleOverride {
+                        fill: Some(FillRole::Container),
+                        ..StyleOverride::NONE
+                    }
+                } else {
+                    StyleOverride::NONE
+                };
+                let look = resolve(theme, StyleSlot::DataGridCard, &local, r.height);
+                let mut card = paint_surface(theme, &look, r, view.intersect(r), 1.0);
+                if self.hovered == Some(v) {
+                    card.state_color = state_layer(s.on_surface, CARD_HOVER_OPACITY);
+                }
+                out.push(card);
                 if self.checkbox() && !group {
                     let state = AccessibleToggled::from(selected);
                     self.draw_checkbox(self.card_check_rect(r), view, state, theme, out);
@@ -922,7 +920,7 @@ impl Md3DataGrid {
         }
     }
 
-    pub(super) fn render_cards_overlay(
+    pub(super) fn render_cards_raised(
         &self,
         clip: LayoutRect,
         theme: &ThemeManager,
@@ -946,7 +944,7 @@ impl Md3DataGrid {
             iron_controls::widget_kit::expressive_support::focus_ring_instance(
                 r,
                 bounds,
-                CARD_RADIUS_DP,
+                md3_design::tokens::CornerRole::Medium,
                 theme,
             ),
         );

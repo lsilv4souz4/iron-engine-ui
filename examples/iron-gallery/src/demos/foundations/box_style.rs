@@ -109,12 +109,13 @@ fn playground_style(
 /// A surface of `w` × `h` dp with the theme's container color and MD3
 /// elevation level 2, styled with `style`.
 fn surface(w: f32, h: f32, style: BoxStyle) -> Md3Surface {
-    let mut surface = Md3Surface {
-        elevation: iron_engine_ui::design::tokens::Elevation::Level2,
-        ..Default::default()
-    }
-    .with_bg_role(|s| s.surface_container_high)
-    .with_box_style(style);
+    let mut surface = Md3Surface::default()
+        .with_style(
+            iron_engine_ui::design::app_style::StyleOverride::NONE
+                .fill(iron_engine_ui::design::app_style::FillRole::ContainerHigh)
+                .elevation(iron_engine_ui::design::tokens::Elevation::Level2),
+        )
+        .with_box_style(style);
     surface.flex_style = FlexDivStyle::col()
         .with_width(CssValue::Dp(w))
         .with_height(CssValue::Dp(h));

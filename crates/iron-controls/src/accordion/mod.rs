@@ -26,7 +26,6 @@ use std::rc::Rc;
 use iron_engine_core::layout::{AlignItems, JustifyContent, NodeId};
 use md3_design::color::Argb;
 use md3_design::motion::SpringPreset;
-use md3_design::tokens::Elevation;
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 use iron_engine_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
@@ -50,8 +49,6 @@ use crate::widget_kit::state_layer::StateLayer;
 
 #[macro_use]
 mod macros;
-// Shared with iron-components.
-#[doc(hidden)]
 pub use crate::{delegate_section, section_methods};
 
 mod accordion_impl;
@@ -68,17 +65,11 @@ mod types;
 mod widget;
 
 pub(crate) use body::*;
+pub use chevron::chevron_path;
 pub use disclosure::*;
 pub(crate) use header::*;
 pub use item::*;
+pub use section::ExpansionSection;
+pub use types::ExpansionLook;
 pub(crate) use types::*;
 pub use widget::*;
-// Shared with iron-components.
-#[doc(hidden)]
-pub use chevron::chevron_path;
-// Shared with iron-components.
-#[doc(hidden)]
-pub use section::ExpansionSection;
-// Shared with iron-components.
-#[doc(hidden)]
-pub use types::ExpansionLook;

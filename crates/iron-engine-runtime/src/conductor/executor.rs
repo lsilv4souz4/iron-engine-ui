@@ -23,10 +23,15 @@ impl Wake for ThreadWaker {
     }
 }
 
-/// Upper bound of one sleep. A correct future wakes the thread long before;
-/// the bound only keeps a future that forgets to call its waker from hanging
-/// forever (it is then polled about 100 times per second, not in a hot loop).
+/// Upper bound of one sleep. A correct future wakes the thread long before.
+/// Debug builds re-poll every 10 ms, so a future that forgets its waker shows
+/// up as slow progress in tests. Release builds re-poll once a second: idle
+/// costs one poll per second instead of about a hundred, and a future that
+/// forgets its waker is late instead of hanging the app forever.
+#[cfg(debug_assertions)]
 const MAX_PARK: Duration = Duration::from_millis(10);
+#[cfg(not(debug_assertions))]
+const MAX_PARK: Duration = Duration::from_secs(1);
 
 /// A waker that unparks the current thread.
 pub(crate) fn thread_waker() -> Waker {
@@ -74,9 +79,9 @@ pub(crate) fn unregister_local(key: u64) {
 /// Runs `future` to completion, sleeping until it is woken.
 ///
 /// It is also the timer driver of the [`Sleep`](crate::conductor::timer::Sleep)s polled
-/// inside it: the thread parks until the earliest sleep's deadline (at most
-/// 10 ms per park, the guard against futures that forget their waker),
-/// never in a hot loop and without a timer thread.
+/// inside it: the thread parks until the earliest sleep's deadline (or a
+/// wake-up), never in a hot loop and without a timer thread. Debug builds
+/// also re-poll every 10 ms, which exposes futures that forget their waker.
 pub fn block_on<F: Future>(future: F) -> F::Output {
     struct Depth;
     impl Drop for Depth {
@@ -108,8 +113,8 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
             }
             continue;
         }
-        let park = next.map_or(MAX_PARK, |at| at.saturating_sub(now).min(MAX_PARK));
         // Spurious unparks are harmless: the loop polls again.
+        let park = next.map_or(MAX_PARK, |at| at.saturating_sub(now).min(MAX_PARK));
         std::thread::park_timeout(park);
     }
 }
@@ -322,6 +327,40 @@ mod tests {
         assert_eq!(block_on(rx), Ok(1));
         assert!(start.elapsed() >= Duration::from_millis(25));
         assert_eq!(block_on(async { 5 }), 5);
+    }
+
+    /// Release builds do not re-poll an idle future: a 150 ms sleep takes the
+    /// first poll, the wake-up at the deadline and the final one (the 10 ms
+    /// debug guard would give about 15).
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn block_on_does_not_poll_while_idle() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        let polls = AtomicU32::new(0);
+        let mut sleep = Box::pin(crate::conductor::timer::sleep(Duration::from_millis(150)));
+        block_on(std::future::poll_fn(|cx| {
+            polls.fetch_add(1, Ordering::Relaxed);
+            sleep.as_mut().poll(cx)
+        }));
+        assert!(polls.load(Ordering::Relaxed) <= 4, "{polls:?}");
+    }
+
+    /// Release builds keep a safety net: a future that returns `Pending`
+    /// without ever calling its waker is polled again within a second,
+    /// instead of hanging the thread forever.
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn block_on_repolls_a_future_that_forgets_its_waker() {
+        let mut first = true;
+        let started = std::time::Instant::now();
+        block_on(std::future::poll_fn(|_| {
+            if std::mem::take(&mut first) {
+                Poll::Pending
+            } else {
+                Poll::Ready(())
+            }
+        }));
+        assert!(started.elapsed() < Duration::from_secs(3));
     }
 
     #[test]

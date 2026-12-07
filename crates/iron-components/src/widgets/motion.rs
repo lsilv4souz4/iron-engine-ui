@@ -636,7 +636,11 @@ impl Widget for Md3MotionView {
             bounds: r.to_array(),
             clip_bounds: clip,
             bg_color: t.scheme().surface_container.to_linear_f32_rgba(),
-            corner_radii: [16.0; 4],
+            corner_radii: iron_controls::widget_kit::style::corners(
+                t,
+                md3_design::tokens::CornerRole::Large,
+                0.0,
+            ),
             border_color: if self.focused {
                 t.scheme().primary.to_linear_f32_rgba()
             } else {
@@ -695,7 +699,11 @@ impl Widget for Md3MotionView {
             MotionKind::Ripple => out.push(GpuPrimitiveInstance {
                 bounds: r.to_array(),
                 clip_bounds: clip,
-                corner_radii: [16.0; 4],
+                corner_radii: iron_controls::widget_kit::style::corners(
+                    t,
+                    md3_design::tokens::CornerRole::Large,
+                    0.0,
+                ),
                 bg_color: t.scheme().primary_container.to_linear_f32_rgba(),
                 state_color: t.scheme().primary.to_linear_f32_rgba(),
                 ripple_data: [

@@ -537,9 +537,7 @@ fn grow(children: Vec<Box<dyn Widget>>) -> FlexContainer {
     column
 }
 
-fn muted(s: &md3_design::color::DynamicScheme) -> md3_design::color::Argb {
-    s.on_surface_variant
-}
+const MUTED: md3_design::ColorRole = md3_design::ColorRole::OnSurfaceVariant;
 
 /// Title and description of an item; both mark the search matches.
 fn texts(item: &SettingItem, state: PageState) -> Vec<Box<dyn Widget>> {
@@ -552,7 +550,7 @@ fn texts(item: &SettingItem, state: PageState) -> Vec<Box<dyn Widget>> {
         out.push(Box::new(
             Md3Text::new(description.clone())
                 .with_role(TypeRole::BodyMedium)
-                .with_color_role(muted)
+                .with_color_role(MUTED)
                 .with_search_highlight(state.query),
         ));
     }
@@ -591,7 +589,7 @@ fn build_section(section: &SettingsSection, info: Rc<SectionInfo>, state: PageSt
         slot = slot.child(
             Md3Text::new(description.clone())
                 .with_role(TypeRole::BodyMedium)
-                .with_color_role(muted),
+                .with_color_role(MUTED),
         );
     }
     for (item, haystack) in section.items.iter().zip(info.haystacks.iter().cloned()) {
@@ -672,7 +670,7 @@ fn build_row(item: &SettingItem, state: PageState) -> Slot {
                 column.push(Box::new(
                     Md3Text::new(text.clone())
                         .with_role(TypeRole::BodySmall)
-                        .with_color_role(muted)
+                        .with_color_role(MUTED)
                         .with_search_highlight(state.query),
                 ));
             }

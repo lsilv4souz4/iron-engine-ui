@@ -1033,13 +1033,19 @@ impl Widget for Md3Stepper {
         self.accepts_input()
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // The focused step's header is painted as a 12 dp state layer.
         match self.header_rects(rect).get(self.focus_index) {
-            Some(&r) => iron_engine_core::core::widget::FocusRing::Shape {
-                rect: r,
-                radii: [12.0; 4],
-            },
+            Some(&r) => iron_engine_core::core::widget::FocusRing::role(
+                theme,
+                r,
+                md3_design::tokens::CornerRole::Medium,
+                md3_design::shape::CornerSides::All,
+            ),
             None => iron_engine_core::core::widget::FocusRing::Own,
         }
     }

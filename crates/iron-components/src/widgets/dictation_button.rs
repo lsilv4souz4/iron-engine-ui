@@ -630,9 +630,9 @@ impl Md3DictationButton {
             .with_role(TypeRole::BodyMedium)
             .with_overflow(TextOverflow::Ellipsis);
         status = if matches!(self.state, DictationState::Failed(_)) {
-            status.with_color_role(|s| s.error)
+            status.with_color_role(md3_design::ColorRole::Error)
         } else {
-            status.with_color_role(|s| s.on_surface_variant)
+            status.with_color_role(md3_design::ColorRole::OnSurfaceVariant)
         };
         status.style.max_width = CssValue::Dp(STATUS_MAX_WIDTH);
         status.style.flex_shrink = 1.0;

@@ -64,13 +64,13 @@ impl QuotePanel {
             Box::new(
                 Md3Text::new(reply.author.clone())
                     .with_role(TypeRole::LabelMedium)
-                    .with_color_role(|s| s.primary),
+                    .with_color_role(md3_design::ColorRole::Primary),
             ),
             Box::new(
                 Md3Text::new(reply.snippet.clone())
                     .with_role(TypeRole::BodySmall)
                     .with_overflow(TextOverflow::Ellipsis)
-                    .with_color_role(|s| s.on_surface_variant),
+                    .with_color_role(md3_design::ColorRole::OnSurfaceVariant),
             ),
         ];
         Self {
@@ -401,12 +401,12 @@ impl Md3ChatMessage {
                 header.add_child(
                     Md3Text::new(self.message.author.name.clone())
                         .with_role(TypeRole::LabelLarge)
-                        .with_color_role(|s| s.on_surface_variant),
+                        .with_color_role(md3_design::ColorRole::OnSurfaceVariant),
                 );
             }
             let time = Md3Text::new(self.message.timestamp.time_label(self.locale))
                 .with_role(TypeRole::LabelSmall)
-                .with_color_role(|s| s.on_surface_variant);
+                .with_color_role(md3_design::ColorRole::OnSurfaceVariant);
             self.time = Some(time.id());
             header.add_child(time);
             column.add_child(header);

@@ -68,7 +68,6 @@ use iron_engine_core::locale::{Locale, UiStrings};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
-use md3_design::tokens::Elevation;
 use md3_icons::Md3IconPaths;
 
 use super::expressive_support::{

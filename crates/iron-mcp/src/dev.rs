@@ -478,7 +478,7 @@ impl McpServer {
             // sheet) refuses a click; it is scrolled into view first, as the
             // system's accessibility does, and the click retried.
             "click" => {
-                let node = match self.resolve(args) {
+                let node = match self.resolve_action(args) {
                     Ok(node) => node,
                     Err(why) => return Some(Err(why)),
                 };
@@ -491,6 +491,7 @@ impl McpServer {
                     return None;
                 }
                 self.note_agent_call(name, args);
+                let others = self.other_label_matches(args, id);
                 Some(Err(if disabled {
                     format!("click: node {} is disabled", id.0)
                 } else if pending.started {
@@ -503,14 +504,14 @@ impl McpServer {
                         "click: node {} refused: not visible (outside its scroll area, nothing could scroll it into view) or not applicable",
                         id.0
                     )
-                }))
+                } + &others))
             }
             // Keys and focus aimed at a node outside its scroll area (a
             // slider below the fold of a sheet): the node is scrolled into
             // view and focused first. A refused focus used to send the key to
             // whatever had it (the app's own shortcut).
             _ if focuses_target(name, args) => {
-                let node = match self.resolve(args) {
+                let node = match self.resolve_action(args) {
                     Ok(node) => node,
                     Err(why) => return Some(Err(why)),
                 };
@@ -522,6 +523,7 @@ impl McpServer {
                     return None;
                 }
                 self.note_agent_call(name, args);
+                let others = self.other_label_matches(args, id);
                 Some(Err(if disabled {
                     format!("{name}: node {} is disabled", id.0)
                 } else {
@@ -529,7 +531,7 @@ impl McpServer {
                         "{name}: node {} could not take the focus: not visible (outside its scroll area, nothing could scroll it into view) or not focusable; nothing was sent",
                         id.0
                     )
-                }))
+                } + &others))
             }
             _ if is_secondary_capture(name, args) => {
                 self.secondary_capture_step(host, args, pending)

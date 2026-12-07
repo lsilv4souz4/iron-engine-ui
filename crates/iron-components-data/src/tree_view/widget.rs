@@ -223,7 +223,11 @@ impl Widget for Md3TreeView {
         self.visible_len() > 0
     }
 
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        _rect: LayoutRect,
+        _theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // `render` paints the focus ring around the focused row.
         iron_engine_core::core::widget::FocusRing::Own
     }
@@ -237,7 +241,13 @@ impl Widget for Md3TreeView {
     ) {
     }
 
-    fn render_overlay(
+    /// Orders its own chrome above its content.
+    fn is_stacking_context(&self) -> bool {
+        true
+    }
+    /// The focus ring covers the rows but stays in the base layer: a
+    /// sibling painted later (a panel over the tree) covers it.
+    fn render_raised(
         &self,
         rect: LayoutRect,
         clip: LayoutRect,
@@ -258,11 +268,21 @@ impl Widget for Md3TreeView {
                 iron_controls::widget_kit::expressive_support::focus_ring_instance(
                     ring.inset(2.0, 1.0),
                     clip.intersect(rect),
-                    (ring.height - 2.0).max(0.0) * 0.5,
+                    md3_design::tokens::CornerRole::Full,
                     theme,
                 ),
             );
         }
+    }
+
+    /// The dragged row follows the pointer above the page.
+    fn render_overlay(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<GpuPrimitiveInstance>,
+    ) {
         if let Some(drag) = &self.drag {
             let s = self.shared.borrow();
             let mounted = self.list().map_or(0..0, VirtualList::mounted_range);

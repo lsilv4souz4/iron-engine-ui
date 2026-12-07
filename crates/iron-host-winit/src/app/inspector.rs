@@ -285,7 +285,7 @@ fn outline(
     GpuPrimitiveInstance {
         bounds: rect,
         clip_bounds: clip,
-        corner_radii: [2.0; 4],
+        corner_radii: [2.0; 4], // geometry: inspector outline
         bg_color: fill,
         border_color: color,
         notch_data: [0.0, 0.0, width, 0.0],

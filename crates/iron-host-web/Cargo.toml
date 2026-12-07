@@ -15,7 +15,7 @@ workspace = true
 [dependencies]
 # The key table (`vk` constants) is the one place with key numbers; the
 # text input rules read it, on every target.
-iron-engine-core = { version = "0.1.1", path = "../iron-engine-core", default-features = false }
+iron-engine-core = { version = "0.2.0", path = "../iron-engine-core", default-features = false }
 
 [features]
 default = []
@@ -27,10 +27,10 @@ default = []
 # The browser has no system fonts: the engine's embedded families
 # (Geist + Roboto) are always on here, whatever the app's own features.
 # The host uses the crates below it, never the facade above it.
-iron-engine-core = { version = "0.1.1", path = "../iron-engine-core", default-features = false, features = ["font-geist", "font-roboto"] }
-iron-host-winit = { version = "0.1.1", path = "../iron-host-winit", default-features = false }
-iron-engine-runtime = { version = "0.1.1", path = "../iron-engine-runtime" }
-iron-platform-web = { version = "0.1.1", path = "../iron-platform-web" }
+iron-engine-core = { version = "0.2.0", path = "../iron-engine-core", default-features = false, features = ["font-geist", "font-roboto"] }
+iron-host-winit = { version = "0.2.0", path = "../iron-host-winit", default-features = false }
+iron-engine-runtime = { version = "0.2.0", path = "../iron-engine-runtime" }
+iron-platform-web = { version = "0.2.0", path = "../iron-platform-web" }
 wasm-bindgen = "=0.2.129"
 wasm-bindgen-futures = "=0.4.79"
 js-sys = "=0.3.106"

@@ -555,7 +555,7 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
         modal: bool,
     ) -> (Box<dyn Widget>, Option<Owner>) {
         let mut frame = Md3Transform::new(Affine2::IDENTITY, FlexContainer::col())
-            .with_style(frame_style(modal));
+            .with_layout_style(frame_style(modal));
         if let Some(slot) = frame.children_mut().first_mut() {
             *slot = screen;
         }

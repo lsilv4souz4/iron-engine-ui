@@ -65,7 +65,7 @@ const RECENT_MAX: usize = 8;
 const SQUARE_HEIGHT: f32 = 168.0;
 const BAR_HEIGHT: f32 = 24.0;
 const TRACK_HEIGHT: f32 = 14.0;
-const THUMB_RADIUS: f32 = 9.0;
+const THUMB_RADIUS: f32 = 9.0; // geometry: spectrum thumb
 /// 36 dp swatches 12 dp apart sit on a 48 dp pitch: each keeps a 48 dp
 /// touch target between its neighbours.
 const SWATCH: f32 = 36.0;

@@ -52,6 +52,7 @@ With the `iron-engine-ui` facade, hand the theme to the window with `WinitApp::w
 ## How components read the theme
 
 - **Painting:** every widget receives `&ThemeManager` in `render`; colors come from `theme.scheme()` (or `theme.tokens().color`), the shape family from `theme.corner_geometry()`.
+- **Style:** corners, fill, border, material and elevation come from `theme.slot(StyleSlot, height)`, never from literals in the widget. Order: theme (built-in table, group and slot patches, corner scale), then `ThemeScope` (`ThemeOverride::with_corner_scale`, `with_surface`, ...), then the instance setter (`StyleOverride`). Guarded by `iron-engine-ui/tests/style/no_style_literals.rs`; see `docs/referencia/tema.md`.
 - **Layout:** `render_widget_tree` copies `theme.ui_metrics()` into the `CssContext`. `UiMetrics` carries the text scale, the density and the `ComponentMetrics`, so a widget reads `self.metrics.components().menu.item_height` in layout, painting and events, always with the same value.
 - **Density and text scale** are still applied by `UiMetrics::row_height` and `UiMetrics::padding` over the default token values. The values of `ComponentMetrics::MATERIAL3` are exactly the old constants, so pixels do not change.
 

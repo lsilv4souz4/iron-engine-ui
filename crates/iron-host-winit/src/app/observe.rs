@@ -266,6 +266,7 @@ pub(crate) struct HudSlot {
     overlay_text: Vec<TextDrawCommand>,
     hits: Vec<iron_engine_core::core::interaction::WidgetHitBox>,
     boxes: HashMap<WidgetId, LayoutRect>,
+    raised: iron_engine_core::core::widget::RaisedStack,
 }
 
 impl std::fmt::Debug for HudSlot {
@@ -301,6 +302,7 @@ impl WinitApp {
                 overlay_text: Vec::new(),
                 hits: Vec::new(),
                 boxes: HashMap::new(),
+                raised: Default::default(),
             }
         });
         let open = !slot.handle.is_open();
@@ -357,18 +359,15 @@ impl WinitApp {
             return;
         }
         let ctx = CssContext::new(width, height).with_scale_factor(self.scale_factor);
-        let mut output = iron_engine_core::core::widget::RenderOutput {
-            ordered_effects_only: false,
-            scene: None,
-            overlay_scene: None,
-            instances: &mut slot.instances,
-            text_commands: &mut slot.text,
-            overlay_instances: &mut slot.overlay_instances,
-            overlay_text: &mut slot.overlay_text,
-            hit_boxes: &mut slot.hits,
-            box_map: &mut slot.boxes,
-            paint_cache: None,
-        };
+        let mut output = iron_engine_core::core::widget::RenderOutput::new(
+            &mut slot.instances,
+            &mut slot.text,
+            &mut slot.overlay_instances,
+            &mut slot.overlay_text,
+            &mut slot.hits,
+            &mut slot.boxes,
+        );
+        output.swap_raised(&mut slot.raised);
         render_widget_tree(
             &mut slot.widget,
             &mut slot.engine,
@@ -378,6 +377,7 @@ impl WinitApp {
             height,
             &mut output,
         );
+        output.swap_raised(&mut slot.raised);
         let start_instances = self.overlay_instances.len();
         let start_text = self.overlay_text.len();
         for (instances, text) in [

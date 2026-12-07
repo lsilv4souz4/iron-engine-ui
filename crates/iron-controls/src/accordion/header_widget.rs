@@ -91,10 +91,19 @@ impl Widget for ExpansionHeader {
                 ));
             }
         }
-        if let Some(layer) =
-            self.state
-                .instance(rect.to_array(), self.look.radius(), s.on_surface, clip)
-        {
+        if let Some(layer) = self.state.instance(
+            rect.to_array(),
+            crate::widget_kit::style::resolve(
+                theme,
+                self.look.slot(),
+                &crate::widget_kit::style::StyleOverride::NONE,
+                rect.height,
+            )
+            .radii
+            .to_array()[0],
+            s.on_surface,
+            clip,
+        ) {
             out.push(layer);
         }
     }
@@ -215,12 +224,13 @@ impl Widget for ExpansionHeader {
         self.interactive()
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // The header's state layer is painted with the look's corner radius.
-        iron_engine_core::core::widget::FocusRing::Shape {
-            rect,
-            radii: [self.look.radius(); 4],
-        }
+        iron_engine_core::core::widget::FocusRing::slot(theme, rect, self.look.slot())
     }
 
     fn set_reduced_motion(&mut self, reduced: bool) {

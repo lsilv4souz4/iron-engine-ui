@@ -23,34 +23,20 @@ pub(crate) mod platform {
 mod builders;
 mod prelude;
 
-// Shared with iron-components.
-#[doc(hidden)]
 pub mod expressive_support;
-// Shared with iron-components.
-#[doc(hidden)]
+pub mod field_notch;
 pub mod glass_chrome;
-// Shared with iron-components.
-#[doc(hidden)]
 pub mod overlay_core;
 // Icon names typed by apps: one rule for toolbar, FAB menu and icon button.
 pub mod icon_lookup;
 // Icons around a label, one geometry for the button-like widgets.
 pub mod label_icons;
 pub mod pagination;
-// Shared with iron-components.
-#[doc(hidden)]
 pub mod popup_carry;
-// The look of the floating surfaces, applied the same way by all.
-pub mod popup_surface;
 pub mod primitives;
-// Shared with iron-components.
-#[doc(hidden)]
 pub mod progress_support;
 pub mod scroll;
 pub mod services;
-// Shared with iron-components.
-#[doc(hidden)]
 pub mod state_layer;
-// Shared with iron-components.
-#[doc(hidden)]
+pub mod style;
 pub mod tab_chrome;

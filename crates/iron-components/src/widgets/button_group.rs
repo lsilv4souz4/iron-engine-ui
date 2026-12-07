@@ -17,8 +17,10 @@
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
+use md3_design::app_style::StyleSlot;
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
+use md3_design::tokens::CornerRole;
 use md3_icons::Md3IconPaths;
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
@@ -39,7 +41,7 @@ use super::expressive_support::{
 };
 use super::group_support::{GroupEvent, GroupFocus};
 use super::icon_button::IconButtonSize;
-use super::rtl_support::{mirror_radii, mirror_rect, mirror_x, mirrored};
+use super::rtl_support::{mirror_radii, mirror_rect, mirror_x, mirrored, spec_radii};
 
 /// Fraction of its width a pressed button grows by in a standard group.
 pub const BUTTON_GROUP_EXPANDED_RATIO: f32 = 0.15;
@@ -65,25 +67,29 @@ pub struct ExpressiveButtonMetrics {
     /// Gap between buttons of a standard group.
     pub group_gap: f32,
     /// Inner corner of connected groups.
-    pub connected_inner: f32,
+    pub connected_inner: CornerRole,
     /// Inner radius of the connected buttons when pressed.
-    pub connected_inner_pressed: f32,
+    pub connected_inner_pressed: CornerRole,
     /// Square (selected) and pressed corners of standard groups.
-    pub square: f32,
+    pub square: CornerRole,
     /// Radius of the pressed state.
-    pub pressed: f32,
+    pub pressed: CornerRole,
 }
 
 /// Expressive button metrics for the given size.
 pub fn expressive_button_metrics(size: IconButtonSize) -> ExpressiveButtonMetrics {
+    use CornerRole::{
+        ExtraLarge as XL, ExtraSmall as XS, Large as L, LargeIncreased as LI, Medium as M,
+        Small as S,
+    };
     // (height, padding, icon, icon gap, font, group gap, inner, inner pressed, square, pressed)
     let (height, padding, icon, icon_gap, font, group_gap, inner, inner_pressed, square, pressed) =
         match size {
-            IconButtonSize::ExtraSmall => (32.0, 12.0, 20, 4.0, 14, 18.0, 4.0, 4.0, 12.0, 8.0),
-            IconButtonSize::Small => (40.0, 16.0, 20, 8.0, 14, 12.0, 8.0, 4.0, 12.0, 8.0),
-            IconButtonSize::Medium => (56.0, 24.0, 24, 8.0, 16, 8.0, 8.0, 4.0, 16.0, 12.0),
-            IconButtonSize::Large => (96.0, 48.0, 32, 12.0, 24, 8.0, 16.0, 8.0, 28.0, 16.0),
-            IconButtonSize::ExtraLarge => (136.0, 64.0, 40, 16.0, 32, 8.0, 20.0, 12.0, 28.0, 16.0),
+            IconButtonSize::ExtraSmall => (32.0, 12.0, 20, 4.0, 14, 18.0, XS, XS, M, S),
+            IconButtonSize::Small => (40.0, 16.0, 20, 8.0, 14, 12.0, S, XS, M, S),
+            IconButtonSize::Medium => (56.0, 24.0, 24, 8.0, 16, 8.0, S, XS, L, M),
+            IconButtonSize::Large => (96.0, 48.0, 32, 12.0, 24, 8.0, L, S, XL, L),
+            IconButtonSize::ExtraLarge => (136.0, 64.0, 40, 16.0, 32, 8.0, LI, M, XL, L),
         };
     ExpressiveButtonMetrics {
         height,
@@ -553,39 +559,44 @@ impl Md3ButtonGroup {
         })
     }
 
-    /// Corner radii `[tl, tr, br, bl]` of button `i`.
-    pub fn corner_radii(&self, i: usize, height: f32) -> [f32; 4] {
+    /// Corners `[tl, tr, br, bl]` of button `i`: `None` is the radius of the
+    /// `ButtonGroup` slot, `Some` a role of the corner scale.
+    fn corner_spec(&self, i: usize) -> [Option<CornerRole>; 4] {
         let m = self.button_metrics();
-        let full = height * 0.5;
         // Pressing changes the shape only in expressive mode (like selecting).
         let pressed = self.nav.pressed == Some(i) && !self.disabled && self.expressive_selection;
         match self.variant {
             ButtonGroupVariant::Standard => {
                 let r = if pressed {
-                    m.pressed
+                    Some(m.pressed)
                 } else if self.is_selected(i) && self.expressive_selection {
-                    m.square
+                    Some(m.square)
                 } else {
-                    full
+                    None
                 };
                 [r; 4]
             }
             ButtonGroupVariant::Connected => {
                 if self.is_selected(i) && self.expressive_selection {
-                    return [full; 4];
+                    return [None; 4];
                 }
-                let inner = if pressed {
+                let inner = Some(if pressed {
                     m.connected_inner_pressed
                 } else {
                     m.connected_inner
-                };
+                });
                 let last = self.items.len().saturating_sub(1);
-                let start = if i == 0 { full } else { inner };
-                let end = if i == last { full } else { inner };
+                let start = if i == 0 { None } else { inner };
+                let end = if i == last { None } else { inner };
                 // In RTL the start side is the right one.
                 mirror_radii([start, end, end, start], self.nav.rtl)
             }
         }
+    }
+
+    /// Corner radii `[tl, tr, br, bl]` of button `i`, from the theme.
+    pub fn corner_radii(&self, i: usize, height: f32, theme: &ThemeManager) -> [f32; 4] {
+        spec_radii(theme, StyleSlot::ButtonGroup, height, self.corner_spec(i))
     }
 
     fn colors(
@@ -603,6 +614,7 @@ impl Md3ButtonGroup {
         match (self.selection, selected) {
             (ButtonGroupSelection::None, _) => (s.secondary_container, s.on_secondary_container),
             (_, true) => (s.primary, s.on_primary),
+            // style-variant: button group variant colors
             (_, false) => (s.surface_container, s.on_surface_variant),
         }
     }
@@ -692,13 +704,19 @@ impl Widget for Md3ButtonGroup {
         self.retained.record(engine, start, node, ctx, &style, key)
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         let i = self.nav.focus_index;
         match self.button_rects(rect).get(i) {
-            Some(&r) => iron_engine_core::core::widget::FocusRing::Shape {
-                rect: r,
-                radii: self.corner_radii(i, r.height),
-            },
+            Some(&r) => iron_engine_core::core::widget::FocusRing::slot_corners(
+                theme,
+                r,
+                StyleSlot::ButtonGroup,
+                self.corner_spec(i),
+            ),
             None => iron_engine_core::core::widget::FocusRing::Own,
         }
     }
@@ -716,7 +734,7 @@ impl Widget for Md3ButtonGroup {
             let mut p = shape(
                 r,
                 clip,
-                self.corner_radii(i, r.height),
+                self.corner_radii(i, r.height, theme),
                 container,
                 Argb::TRANSPARENT,
                 0.0,
@@ -1137,13 +1155,16 @@ impl Md3SplitButton {
     }
 
     /// (leading start padding, leading end padding, trailing icon, trailing padding, inner, inner pressed)
-    fn split_tokens(&self) -> (f32, f32, u32, f32, f32, f32) {
+    fn split_tokens(&self) -> (f32, f32, u32, f32, CornerRole, CornerRole) {
+        use CornerRole::{
+            ExtraSmall as XS, Large as L, LargeIncreased as LI, Medium as M, Small as S,
+        };
         match self.size {
-            IconButtonSize::ExtraSmall => (12.0, 10.0, 22, 13.0, 4.0, 8.0),
-            IconButtonSize::Small => (16.0, 12.0, 22, 13.0, 4.0, 12.0),
-            IconButtonSize::Medium => (24.0, 24.0, 26, 15.0, 4.0, 12.0),
-            IconButtonSize::Large => (48.0, 48.0, 38, 29.0, 8.0, 16.0),
-            IconButtonSize::ExtraLarge => (64.0, 64.0, 50, 43.0, 12.0, 20.0),
+            IconButtonSize::ExtraSmall => (12.0, 10.0, 22, 13.0, XS, S),
+            IconButtonSize::Small => (16.0, 12.0, 22, 13.0, XS, M),
+            IconButtonSize::Medium => (24.0, 24.0, 26, 15.0, XS, M),
+            IconButtonSize::Large => (48.0, 48.0, 38, 29.0, S, L),
+            IconButtonSize::ExtraLarge => (64.0, 64.0, 50, 43.0, M, LI),
         }
     }
 
@@ -1189,22 +1210,35 @@ impl Md3SplitButton {
         }
     }
 
-    /// Corner radii of a part `[tl, tr, br, bl]`: the outer corners are full,
-    /// the connected ones inner (left and right swap in RTL).
-    pub fn corner_radii(&self, part: SplitButtonPart) -> [f32; 4] {
-        let full = self.m().height * 0.5;
+    /// Corners of a part `[tl, tr, br, bl]`: `None` is the radius of the
+    /// `SplitButton` slot (outer), `Some` a role (the connected inner corners).
+    fn corner_spec(&self, part: SplitButtonPart) -> [Option<CornerRole>; 4] {
         let (_, _, _, _, inner, inner_pressed) = self.split_tokens();
-        let inner = if self.pressed == Some(part) && !self.disabled && self.expressive_selection {
-            inner_pressed
-        } else {
-            inner
+        let inner = Some(
+            if self.pressed == Some(part) && !self.disabled && self.expressive_selection {
+                inner_pressed
+            } else {
+                inner
+            },
+        );
+        let spec = match part {
+            SplitButtonPart::Leading => [None, inner, inner, None],
+            SplitButtonPart::Trailing if self.expanded && self.expressive_selection => [None; 4],
+            SplitButtonPart::Trailing => [inner, None, None, inner],
         };
-        let radii = match part {
-            SplitButtonPart::Leading => [full, inner, inner, full],
-            SplitButtonPart::Trailing if self.expanded && self.expressive_selection => [full; 4],
-            SplitButtonPart::Trailing => [inner, full, full, inner],
-        };
-        mirror_radii(radii, self.rtl)
+        mirror_radii(spec, self.rtl)
+    }
+
+    /// Corner radii of a part `[tl, tr, br, bl]`: the outer corners are the
+    /// slot's, the connected ones inner (left and right swap in RTL).
+    pub fn corner_radii(&self, part: SplitButtonPart, theme: &ThemeManager) -> [f32; 4] {
+        let height = self.m().height;
+        spec_radii(
+            theme,
+            StyleSlot::SplitButton,
+            height,
+            self.corner_spec(part),
+        )
     }
 
     fn colors(
@@ -1236,8 +1270,10 @@ impl Md3SplitButton {
                 Argb::TRANSPARENT,
             ),
             SplitButtonVariant::Outlined => {
+                // style-variant: button group variant colors
                 (Argb::TRANSPARENT, s.on_surface_variant, s.outline_variant)
             }
+            // style-variant: button group variant colors
             SplitButtonVariant::Elevated => (s.surface_container_low, s.primary, Argb::TRANSPARENT),
         }
     }
@@ -1420,8 +1456,16 @@ impl Widget for Md3SplitButton {
             (SplitButtonPart::Leading, l),
             (SplitButtonPart::Trailing, t),
         ] {
-            let mut p = shape(r, clip, self.corner_radii(part), container, outline, 1.0);
+            let mut p = shape(
+                r,
+                clip,
+                self.corner_radii(part, theme),
+                container,
+                outline,
+                1.0,
+            );
             if self.variant == SplitButtonVariant::Elevated && !self.disabled {
+                // style-variant: button group variant colors
                 p = p.with_elevation(md3_design::tokens::Elevation::Level1);
             }
             let opacity = InteractionFlags {
@@ -1514,17 +1558,23 @@ impl Widget for Md3SplitButton {
         !self.disabled
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // The focused part is painted as its own container with `corner_radii`.
         let (leading, trailing) = self.part_rects(rect);
         let part_rect = match self.focus {
             SplitButtonPart::Leading => leading,
             SplitButtonPart::Trailing => trailing,
         };
-        iron_engine_core::core::widget::FocusRing::Shape {
-            rect: part_rect,
-            radii: self.corner_radii(self.focus),
-        }
+        iron_engine_core::core::widget::FocusRing::slot_corners(
+            theme,
+            part_rect,
+            StyleSlot::SplitButton,
+            self.corner_spec(self.focus),
+        )
     }
 
     fn tick(&mut self, _dt: f32) -> bool {

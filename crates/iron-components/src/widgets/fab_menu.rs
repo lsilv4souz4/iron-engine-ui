@@ -21,6 +21,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
+use md3_design::app_style::StyleSlot;
 use md3_design::color::Argb;
 use md3_icons::Md3IconPaths;
 
@@ -346,8 +347,8 @@ impl Md3FabMenu {
 
     /// Corner radius of the FAB shape for a box of `height`; shared by `render`
     /// and `focus_ring` (morphs from the FAB square to the open circle).
-    fn corner_radius(&self, height: f32) -> f32 {
-        let r = self.sizes().fab_corner_radius;
+    fn corner_radius(&self, height: f32, theme: &ThemeManager) -> f32 {
+        let r = theme.slot(StyleSlot::Fab, height).radii.top_left;
         if !self.expressive_selection {
             return r;
         }
@@ -461,8 +462,8 @@ impl Md3FabMenu {
 
     /// Corner radius of the FAB for a box of height `height` (changes on
     /// opening only in expressive mode).
-    pub fn fab_corner_radius(&self, height: f32) -> f32 {
-        self.corner_radius(height)
+    pub fn fab_corner_radius(&self, height: f32, theme: &ThemeManager) -> f32 {
+        self.corner_radius(height, theme)
     }
 
     /// Final item rectangles (menu open).
@@ -679,16 +680,26 @@ impl Widget for Md3FabMenu {
     fn tick_idle(&self) -> bool {
         !self.animating && !self.retained.flags().needs_tick()
     }
-    fn focus_ring(&self, rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // Items paint their own focus ring in render_overlay (the central ring
         // is clipped to the FAB box), so only the FAB itself uses Shape.
         if self.focus_item.is_some() {
             return iron_engine_core::core::widget::FocusRing::Own;
         }
-        iron_engine_core::core::widget::FocusRing::Shape {
+        iron_engine_core::core::widget::FocusRing::slot_morph(
+            theme,
             rect,
-            radii: [self.corner_radius(rect.height); 4],
-        }
+            StyleSlot::Fab,
+            if self.expressive_selection {
+                self.reveal.value()
+            } else {
+                0.0
+            },
+        )
     }
 
     fn id(&self) -> WidgetId {
@@ -744,7 +755,7 @@ impl Widget for Md3FabMenu {
         let s = theme.scheme();
         let (container, content) = self.colors(s, &theme.state_layers());
         // Closed: rounded square of the FAB; open: circle.
-        let corner = self.corner_radius(rect.height);
+        let corner = self.corner_radius(rect.height, theme);
         out.push(shape(
             rect,
             clip,

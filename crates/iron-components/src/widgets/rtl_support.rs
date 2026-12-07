@@ -49,12 +49,30 @@ pub(crate) fn mirrored(
 /// Corner radii `[top-left, top-right, bottom-right, bottom-left]` of a
 /// shape mirrored horizontally: left and right corners swap, so the
 /// connected (inner) corners of a group stay between its items.
-pub(crate) fn mirror_radii(radii: [f32; 4], rtl: bool) -> [f32; 4] {
+pub(crate) fn mirror_radii<T: Copy>(radii: [T; 4], rtl: bool) -> [T; 4] {
     if !rtl {
         return radii;
     }
     let [tl, tr, br, bl] = radii;
     [tr, tl, bl, br]
+}
+
+/// Radii of a shape whose corners are the radius of `slot` (a `None` entry)
+/// or a role of the corner scale (a `Some`), for a box `height` dp tall.
+pub(crate) fn spec_radii(
+    theme: &iron_engine_core::core::theme::ThemeManager,
+    slot: md3_design::app_style::StyleSlot,
+    height: f32,
+    spec: [Option<md3_design::tokens::CornerRole>; 4],
+) -> [f32; 4] {
+    let base = theme.slot(slot, height).radii.to_array();
+    let mut out = base;
+    for (r, role) in out.iter_mut().zip(spec) {
+        if let Some(role) = role {
+            *r = theme.tokens().shape.radius(role, height);
+        }
+    }
+    out
 }
 
 /// An x position reflected inside `container` (a point, no width).

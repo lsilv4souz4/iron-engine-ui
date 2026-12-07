@@ -50,8 +50,6 @@ use iron_controls::widget_kit::primitives::Md3Icon;
 
 /// Side of the preview square (dp).
 const PREVIEW: f32 = 48.0;
-/// Card corner radius (dp, M3 medium shape).
-const CORNER: f32 = 12.0;
 
 type IdCallback = Rc<dyn Fn(&str)>;
 
@@ -222,7 +220,7 @@ impl Md3Attachment {
         let mut square = FlexContainer::row().with_child(
             symbol
                 .with_size(24.0)
-                .with_color_role(|s| s.on_secondary_container),
+                .with_color_role(md3_design::ColorRole::OnSecondaryContainer),
         );
         square.style = FlexDivStyle::center()
             .with_width(CssValue::Dp(PREVIEW))
@@ -253,7 +251,7 @@ impl Md3Attachment {
             texts.add_child(
                 Md3Text::new(self.size_text.clone())
                     .with_role(TypeRole::BodySmall)
-                    .with_color_role(|s| s.on_surface_variant),
+                    .with_color_role(md3_design::ColorRole::OnSurfaceVariant),
             );
         }
         if let Some(progress) = self.progress {
@@ -434,7 +432,11 @@ impl Widget for Md3Attachment {
         out.push(shape(
             rect,
             clip,
-            [CORNER; 4],
+            iron_controls::widget_kit::style::corners(
+                theme,
+                md3_design::tokens::CornerRole::Medium,
+                0.0,
+            ),
             scheme.surface_container_highest,
             Argb::TRANSPARENT,
             0.0,

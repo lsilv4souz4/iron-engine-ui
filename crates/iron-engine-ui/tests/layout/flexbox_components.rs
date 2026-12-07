@@ -39,12 +39,12 @@ fn test_md3_button_and_flex_layout() {
 fn test_md3_card_and_variants() {
     let mut card = Md3Card::new(CardVariant::Elevated);
     assert_eq!(
-        card.resolve_elevation(),
+        card.resolve_elevation(&md3_design::ThemeManager::default()),
         md3_design::tokens::Elevation::Level1
     );
-    card.is_hovered = true;
+    card.set_hovered(true);
     assert_eq!(
-        card.resolve_elevation(),
+        card.resolve_elevation(&md3_design::ThemeManager::default()),
         md3_design::tokens::Elevation::Level2
     );
 }
@@ -362,8 +362,11 @@ fn test_adaptive_scaffold_responsive_modes() {
 fn test_theme_manager_and_gpu_instances() {
     let theme = ThemeManager::default();
     let surface = Md3Surface::default();
-    let inst =
-        surface.to_gpu_instance([0.0, 0.0, 200.0, 100.0], [-1000.0, -1000.0, 2000.0, 2000.0]);
+    let inst = surface.to_gpu_instance(
+        &theme,
+        [0.0, 0.0, 200.0, 100.0],
+        [-1000.0, -1000.0, 2000.0, 2000.0],
+    );
     assert_eq!(inst.bounds, [0.0, 0.0, 200.0, 100.0]);
     assert!(theme.scheme().primary.to_hex().starts_with('#'));
 }

@@ -313,7 +313,7 @@ fn dictation_level_drives_the_ring_and_reduced_motion_freezes_it() {
     let mut paint = Vec::new();
     button.render(RECT, RECT, &ThemeManager::default(), &mut paint);
     assert_eq!(paint.len(), 1, "the ring");
-    assert!(paint[0].notch_data[2] > 0.0, "a stroke, not a fill");
+    assert!(paint[0].border_width() > 0.0, "a stroke, not a fill");
 
     button.set_reduced_motion(true);
     handle.emit(SpeechEvent::Level(1.0));

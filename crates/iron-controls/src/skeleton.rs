@@ -38,15 +38,12 @@ use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use crate::widget_kit::expressive_support::{centered, shape};
+use md3_design::app_style::StyleSlot;
 
 /// Height of one text line of the skeleton (dp).
 pub const SKELETON_LINE_DP: f32 = 16.0;
 /// Spacing between text lines (dp).
 pub const SKELETON_LINE_GAP_DP: f32 = 8.0;
-/// `corner.extra_small` corner (4 dp) of the text lines.
-pub const SKELETON_CORNER_SMALL_DP: f32 = 4.0;
-/// `corner.medium` corner (12 dp) of the rectangles.
-pub const SKELETON_CORNER_MEDIUM_DP: f32 = 12.0;
 /// Duration of one shimmer pass (s).
 pub const SKELETON_SHIMMER_SECONDS: f32 = 1.5;
 
@@ -96,6 +93,9 @@ pub struct Md3Skeleton {
     clock: f32,
     /// Marks and retained layout annotation (sheet).
     retained: Retained,
+    /// Explicit changes over the theme's skeleton slots (corner, fill,
+    /// border, material, elevation).
+    style: crate::widget_kit::style::StyleOverride,
     strings: &'static UiStrings,
 }
 
@@ -111,11 +111,14 @@ impl Md3Skeleton {
             running: None,
             clock: 0.0,
             retained: Retained::new(),
+            style: crate::widget_kit::style::StyleOverride::NONE,
             strings: UiStrings::of(Locale::default()),
         }
     }
 
     with_id_builder!();
+
+    crate::style_override_builders!();
 
     /// `lines` lines of text (at least one).
     pub fn text(lines: usize) -> Self {
@@ -186,8 +189,8 @@ impl Md3Skeleton {
         }
     }
 
-    /// Blocks (rectangle, corner) inside the widget rectangle.
-    fn blocks(&self, rect: LayoutRect) -> Vec<(LayoutRect, f32)> {
+    /// Blocks (rectangle, style slot) inside the widget rectangle.
+    fn blocks(&self, rect: LayoutRect) -> Vec<(LayoutRect, StyleSlot)> {
         match self.shape {
             SkeletonShape::Text { lines } => (0..lines)
                 .map(|i| {
@@ -199,13 +202,13 @@ impl Md3Skeleton {
                     let y = rect.y + i as f32 * (SKELETON_LINE_DP + SKELETON_LINE_GAP_DP);
                     (
                         LayoutRect::new(rect.x, y, rect.width * fraction, SKELETON_LINE_DP),
-                        SKELETON_CORNER_SMALL_DP,
+                        StyleSlot::SkeletonText,
                     )
                 })
                 .collect(),
-            SkeletonShape::Rect { .. } => vec![(rect, SKELETON_CORNER_MEDIUM_DP)],
+            SkeletonShape::Rect { .. } => vec![(rect, StyleSlot::Skeleton)],
             SkeletonShape::Circle { diameter } => {
-                vec![(centered(rect, diameter, diameter), diameter * 0.5)]
+                vec![(centered(rect, diameter, diameter), StyleSlot::Avatar)]
             }
             SkeletonShape::ListItem => {
                 let top =
@@ -219,10 +222,10 @@ impl Md3Skeleton {
                     LIST_AVATAR_DP,
                 );
                 vec![
-                    (avatar, LIST_AVATAR_DP * 0.5),
+                    (avatar, StyleSlot::Avatar),
                     (
                         LayoutRect::new(text_x, rect.y + top, text_w, SKELETON_LINE_DP),
-                        SKELETON_CORNER_SMALL_DP,
+                        StyleSlot::SkeletonText,
                     ),
                     (
                         LayoutRect::new(
@@ -231,7 +234,7 @@ impl Md3Skeleton {
                             text_w * 0.6,
                             SKELETON_LINE_DP,
                         ),
-                        SKELETON_CORNER_SMALL_DP,
+                        StyleSlot::SkeletonText,
                     ),
                 ]
             }
@@ -312,18 +315,25 @@ impl Widget for Md3Skeleton {
     ) {
         self.visibility.note(rect, clip);
         let scheme = theme.scheme();
-        let base = scheme.surface_container_highest;
+        // style-variant: shimmer band color (content)
         let band = scheme.surface_bright.with_alpha(0x66);
         let animating = self.is_animating();
         let phase = self.clock / SKELETON_SHIMMER_SECONDS;
-        for (block, radius) in self.blocks(rect) {
-            out.push(shape(
-                block,
-                clip,
-                [radius; 4],
-                base,
-                Argb::TRANSPARENT,
-                0.0,
+        for (block, slot) in self.blocks(rect) {
+            // Corners, border, material and elevation of the block's slot;
+            // the fill is the skeleton's own.
+            let mut look =
+                crate::widget_kit::style::resolve(theme, slot, &self.style, block.height);
+            let radius = look.radii.to_array();
+            look.fill = crate::widget_kit::style::resolve(
+                theme,
+                StyleSlot::Skeleton,
+                &self.style,
+                block.height,
+            )
+            .fill;
+            out.push(crate::widget_kit::style::paint_surface(
+                theme, &look, block, clip, 1.0,
             ));
             if animating {
                 let band_width = block.width * SHIMMER_BAND;
@@ -332,7 +342,7 @@ impl Widget for Md3Skeleton {
                 out.push(shape(
                     highlight,
                     clip.intersect(block),
-                    [radius; 4],
+                    radius,
                     band,
                     Argb::TRANSPARENT,
                     0.0,

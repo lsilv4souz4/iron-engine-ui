@@ -87,14 +87,10 @@ const PROGRESS_HEIGHT: f32 = 4.0;
 const BUTTON_HEIGHT: f32 = 20.0;
 /// Horizontal padding of a compact button, in dp.
 const BUTTON_PAD: f32 = 8.0;
-/// Corner radius of a compact button, in dp.
-const BUTTON_RADIUS: f32 = 4.0;
 /// Height of a separator, in dp.
 const SEPARATOR_HEIGHT: f32 = 12.0;
 
-fn muted(s: &md3_design::color::DynamicScheme) -> md3_design::color::Argb {
-    s.on_surface_variant
-}
+const MUTED: md3_design::ColorRole = md3_design::ColorRole::OnSurfaceVariant;
 
 fn rect_instance(
     rect: LayoutRect,
@@ -206,7 +202,7 @@ impl StatusItem {
                     Some(symbol) => Md3Icon::from_symbol(symbol),
                     None => Md3Icon::from_path(""),
                 };
-                let icon = Box::new(symbol.with_size(ICON_SIZE).with_color_role(muted));
+                let icon = Box::new(symbol.with_size(ICON_SIZE).with_color_role(MUTED));
                 match text {
                     Some(text) => {
                         Box::new(StatusRegion::group(vec![icon, Box::new(status_text(text))]))
@@ -224,7 +220,7 @@ impl StatusItem {
 fn status_text(text: Prop<String>) -> Md3Text {
     Md3Text::new(text)
         .with_role(TypeRole::BodySmall)
-        .with_color_role(muted)
+        .with_color_role(MUTED)
         .with_overflow(TextOverflow::Ellipsis)
 }
 
@@ -253,6 +249,8 @@ pub struct Md3StatusBar {
     assembled: bool,
     children: Vec<Box<dyn Widget>>,
     child_node_ids: Vec<NodeId>,
+    /// Explicit changes over the theme's `StatusBarStrip` slot.
+    style: crate::widget_kit::style::StyleOverride,
     retained: RetainedContainer,
 }
 
@@ -291,11 +289,14 @@ impl Md3StatusBar {
             assembled: false,
             children: Vec::new(),
             child_node_ids: Vec::new(),
+            style: crate::widget_kit::style::StyleOverride::NONE,
             retained: RetainedContainer::new(),
         }
     }
 
     with_id_builder!();
+
+    crate::style_override_builders!();
 
     /// Height in dp, from 24 (default) to 28.
     pub fn with_height(mut self, height: f32) -> Self {
@@ -347,8 +348,6 @@ impl Md3StatusBar {
     }
 
     /// Height the bar takes in a layout with `ctx`: 0 when it hides there.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn height_in(&self, ctx: &CssContext) -> f32 {
         if self.hides_in(ctx) {
             0.0
@@ -363,8 +362,6 @@ impl Md3StatusBar {
 
     /// Docks the bar at the bottom edge of its parent (absolute position),
     /// for `Md3AdaptiveScaffold::with_status_bar`.
-    // Shared with iron-components.
-    #[doc(hidden)]
     pub fn set_docked(&mut self, docked: bool) {
         if self.docked != docked {
             self.docked = docked;
@@ -493,10 +490,21 @@ impl Widget for Md3StatusBar {
         if self.hidden {
             return;
         }
-        let scheme = theme.scheme();
-        out.push(rect_instance(rect, clip, 0.0, scheme.surface_container));
-        let border = LayoutRect::new(rect.x, rect.y, rect.width, 1.0);
-        out.push(rect_instance(border, clip, 0.0, scheme.outline_variant));
+        let mut strip = crate::widget_kit::style::resolve(
+            theme,
+            md3_design::StyleSlot::StatusBarStrip,
+            &self.style,
+            rect.height,
+        );
+        // The border is the strip's top edge (a line), not an outline.
+        let edge = strip.border.take();
+        out.push(crate::widget_kit::style::paint_surface(
+            theme, &strip, rect, clip, 1.0,
+        ));
+        if let Some((color, width)) = edge {
+            let border = LayoutRect::new(rect.x, rect.y, rect.width, width);
+            out.push(rect_instance(border, clip, 0.0, color));
+        }
     }
 
     fn children(&self) -> &[Box<dyn Widget>] {
@@ -687,7 +695,14 @@ impl Widget for Separator {
             rect,
             clip,
             0.0,
-            theme.scheme().outline_variant,
+            crate::widget_kit::style::resolve(
+                theme,
+                md3_design::StyleSlot::StatusBarStrip,
+                &crate::widget_kit::style::StyleOverride::NONE,
+                rect.height,
+            )
+            .border
+            .map_or(md3_design::color::Argb::TRANSPARENT, |(color, _)| color),
         ));
     }
 }
@@ -807,11 +822,17 @@ impl Widget for StatusButton {
         self.retained.record(engine, start, node, ctx, &style, key)
     }
 
-    fn focus_ring(&self, rect: LayoutRect) -> FocusRing {
-        FocusRing::Shape {
+    fn focus_ring(
+        &self,
+        rect: LayoutRect,
+        theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> FocusRing {
+        crate::widget_kit::style::focus_ring(
+            theme,
             rect,
-            radii: [BUTTON_RADIUS; 4],
-        }
+            md3_design::app_style::StyleSlot::StatusBar,
+            &crate::widget_kit::style::StyleOverride::NONE,
+        )
     }
 
     fn render(
@@ -825,7 +846,19 @@ impl Widget for StatusButton {
         if opacity > 0.0 {
             let alpha = (opacity * 255.0).round() as u8;
             let color = theme.scheme().on_surface.with_alpha(alpha);
-            out.push(rect_instance(rect, clip, BUTTON_RADIUS, color));
+            out.push(rect_instance(
+                rect,
+                clip,
+                crate::widget_kit::style::resolve(
+                    theme,
+                    md3_design::app_style::StyleSlot::StatusBar,
+                    &crate::widget_kit::style::StyleOverride::NONE,
+                    rect.height,
+                )
+                .radii
+                .top_left,
+                color,
+            ));
         }
     }
 

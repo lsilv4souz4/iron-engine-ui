@@ -42,6 +42,13 @@ pub struct Md3TieredMenu {
     own_rect: Cell<LayoutRect>,
     viewport: Cell<LayoutRect>,
     ids: MenuIds,
+    /// Glass on the navigation layer (open popup levels), read from the
+    /// layout context.
+    glass: bool,
+    /// Floating surfaces of the last overlay paint (they become glass).
+    surfaces: crate::widget_kit::glass_chrome::SurfaceMarks,
+    /// Explicit changes over the theme's `Menu` slot (every level).
+    style: crate::widget_kit::style::StyleOverride,
 }
 
 impl std::fmt::Debug for Md3TieredMenu {
@@ -75,10 +82,14 @@ impl Md3TieredMenu {
             own_rect: Cell::new(LayoutRect::default()),
             viewport: Cell::new(LayoutRect::default()),
             ids: MenuIds::default(),
+            glass: false,
+            surfaces: Default::default(),
+            style: Default::default(),
         }
     }
 
     with_id_builder!();
+    crate::style_override_builders!();
 
     /// Button `label` that opens the list in an anchored popup.
     pub fn popup(label: impl Into<String>, items: Vec<Md3MenuItem>) -> Self {
@@ -374,7 +385,11 @@ impl Widget for Md3TieredMenu {
         self.items.iter().any(focusable)
     }
 
-    fn focus_ring(&self, _rect: LayoutRect) -> iron_engine_core::core::widget::FocusRing {
+    fn focus_ring(
+        &self,
+        _rect: LayoutRect,
+        _theme: &iron_engine_core::core::theme::ThemeManager,
+    ) -> iron_engine_core::core::widget::FocusRing {
         // `render` paints the 2 dp focus ring on the focused item or level.
         iron_engine_core::core::widget::FocusRing::Own
     }
@@ -383,6 +398,7 @@ impl Widget for Md3TieredMenu {
         self.metrics = ctx.ui_metrics;
         self.strings = ctx.strings();
         self.rtl = ctx.is_rtl();
+        self.glass = ctx.is_glass(md3_design::StyleSlot::Menu);
         self.cascade.rtl = self.rtl;
         let mm = self.mm();
         let (w, h) = match &self.trigger {
@@ -449,13 +465,8 @@ impl Widget for Md3TieredMenu {
                     out.push(p);
                 }
                 if self.focused {
-                    out.push(shape(
-                        rect,
-                        inner,
-                        radius,
-                        Argb::TRANSPARENT,
-                        s.primary,
-                        2.0,
+                    out.push(crate::widget_kit::expressive_support::focus_ring_shape(
+                        rect, inner, radius, theme,
                     ));
                 }
             }
@@ -469,19 +480,27 @@ impl Widget for Md3TieredMenu {
                         0,
                         false,
                         |depth| self.trigger.is_some() || depth > 0,
+                        &self.style,
                         &self.mm(),
                         theme,
                         clip,
+                        &Default::default(),
                         out,
                     );
                     if self.focused {
-                        out.push(shape(
+                        // The ring follows the corners the list is painted with.
+                        out.push(crate::widget_kit::expressive_support::focus_ring_shape(
                             *first,
                             inner,
-                            [4.0; 4],
-                            Argb::TRANSPARENT,
-                            s.primary,
-                            2.0,
+                            crate::widget_kit::style::resolve(
+                                theme,
+                                md3_design::StyleSlot::Menu,
+                                &self.style,
+                                first.height,
+                            )
+                            .radii
+                            .to_array(),
+                            theme,
                         ));
                     }
                 }
@@ -535,14 +554,28 @@ impl Widget for Md3TieredMenu {
     fn ordered_paint(
         &self,
         _: LayoutRect,
-        _: LayoutRect,
-        _: &ThemeManager,
+        clip: LayoutRect,
+        theme: &ThemeManager,
         primitives: &[GpuPrimitiveInstance],
         text: &[TextDrawCommand],
-        _overlay: bool,
+        overlay: bool,
         out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
     ) {
-        iron_engine_core::scene::paint::append_paint(out, primitives, text);
+        // The marks are of the overlay pass: the main pass has no floating
+        // surface of its own.
+        if overlay {
+            crate::widget_kit::glass_chrome::paint_menu_glass(
+                self.glass,
+                &self.surfaces,
+                clip,
+                theme,
+                primitives,
+                text,
+                out,
+            );
+        } else {
+            iron_engine_core::scene::paint::append_paint(out, primitives, text);
+        }
     }
 
     fn has_open_popup(&self) -> bool {
@@ -562,6 +595,7 @@ impl Widget for Md3TieredMenu {
     ) {
         self.own_rect.set(rect);
         self.viewport.set(clip);
+        self.surfaces.begin(out.len());
         if self.has_overlay() {
             let rects = self.levels(rect, clip);
             paint_cascade(
@@ -571,9 +605,11 @@ impl Widget for Md3TieredMenu {
                 self.overlay_levels(),
                 false,
                 |depth| self.trigger.is_some() || depth > 0,
+                &self.style,
                 &self.mm(),
                 theme,
                 clip,
+                &self.surfaces,
                 out,
             );
         }

@@ -19,8 +19,6 @@ use iron_engine_core::core::keyboard::KeyCode;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
 
 /// A pointer hover event (move, enter, leave).
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn is_hover(event: &DomEvent) -> bool {
     matches!(
         event.kind,
@@ -30,8 +28,6 @@ pub fn is_hover(event: &DomEvent) -> bool {
 
 /// Events that end an interaction already in course (blur, cancel, leave):
 /// they always reach the widget that started it, even under a modal.
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn is_lifecycle(event: &DomEvent) -> bool {
     matches!(
         event.kind,
@@ -40,16 +36,12 @@ pub fn is_lifecycle(event: &DomEvent) -> bool {
 }
 
 /// Escape pressed (key down).
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn is_escape(event: &DomEvent) -> bool {
     KeyCode::from_event(event) == Some(KeyCode::Escape)
 }
 
 /// Which pointer events count as a dismissing press outside the surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-// Shared with iron-components.
-#[doc(hidden)]
 pub enum DismissOn {
     /// Only `Click` (modal, sheet, drawer).
     Click,
@@ -58,8 +50,6 @@ pub enum DismissOn {
 }
 
 /// A pointer press outside every rectangle of `inside`.
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn light_dismiss(event: &DomEvent, on: DismissOn, inside: &[LayoutRect]) -> bool {
     let press = match on {
         DismissOn::Click => matches!(event.kind, DomEventKind::Click),
@@ -77,8 +67,6 @@ pub fn light_dismiss(event: &DomEvent, on: DismissOn, inside: &[LayoutRect]) -> 
 }
 
 /// The full-viewport scrim: black at `alpha` (clamped to 0..=1).
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn scrim(clip: LayoutRect, alpha: f32) -> GpuPrimitiveInstance {
     GpuPrimitiveInstance {
         bounds: clip.to_array(),
@@ -91,8 +79,6 @@ pub fn scrim(clip: LayoutRect, alpha: f32) -> GpuPrimitiveInstance {
 /// The focus trap of an open overlay: every semantic widget of `content`
 /// (an inner scope declared by the content wins). `include_owner` also puts
 /// the overlay itself first in the cycle (the sheets do; the modal doesn't).
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn trap_scope(
     owner: WidgetId,
     content: &dyn Widget,
@@ -110,9 +96,7 @@ pub fn trap_scope(
 /// scrim's hit box already keeps the pointer off the page) and the rest is
 /// swallowed when it aims at the page; a target outside the page is left to
 /// the widgets beside the modal.
-// Shared with iron-components.
-#[doc(hidden)]
-pub fn route_below_modal(
+pub(crate) fn route_below_modal(
     base: &mut dyn Widget,
     target: WidgetId,
     event: &DomEvent,
@@ -138,8 +122,6 @@ pub fn route_below_modal(
 /// holds a modal opened later (it is on top, whatever its place in the
 /// tree), the event goes down to it untouched: its buttons, scrim and close
 /// button must work. Otherwise [`route_below_modal`] applies.
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn route_under_modal(
     base: &mut dyn Widget,
     own_stamp: u64,
@@ -155,8 +137,6 @@ pub fn route_under_modal(
 
 /// Event for the content of a closed overlay: only lifecycle events reach it
 /// (to finish an interaction that started while it was open).
-// Shared with iron-components.
-#[doc(hidden)]
 pub fn route_closed_content(
     content: &mut dyn Widget,
     target: WidgetId,
