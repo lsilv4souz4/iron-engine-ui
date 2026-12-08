@@ -13,9 +13,9 @@ use iron_engine_core::scene::transform::Affine2;
 use iron_engine_core::scene::{BoxFilter, BoxMask, GroupEffects, MotionPath, MotionPathPose};
 use iron_engine_core::time::Instant;
 use md3_design::motion::{
-    global_time_scale, next_animation_id, register_animation_source, AnimationCommand,
-    AnimationInfo, AnimationSource, AnimationState, Ease, Follower, Interpolate, Playable,
-    ReducedMotion, Tween, REDUCED_MOTION_FADE,
+    AnimationCommand, AnimationInfo, AnimationSource, AnimationState, Ease, Follower, Interpolate,
+    Playable, REDUCED_MOTION_FADE, ReducedMotion, Tween, global_time_scale, next_animation_id,
+    register_animation_source,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -837,10 +837,20 @@ impl Md3Animated {
     /// Sets the style of the wrapper (builder).
     #[must_use]
     pub fn with_layout_style(mut self, style: FlexDivStyle) -> Self {
+        self.set_layout_style(style);
+        self
+    }
+
+    /// Replaces the style of the wrapper. While it is leaving a layout the
+    /// new style waits and applies if the exit is cancelled.
+    pub fn set_layout_style(&mut self, style: FlexDivStyle) {
+        if self.exit_restore.is_some() {
+            self.exit_restore = Some(style);
+            return;
+        }
         self.base_style = style.clone();
         self.container.style = style;
         self.retained.mark(Dirty::ALL);
-        self
     }
 
     /// Point that scale and rotation turn around, as fractions of the box (builder).

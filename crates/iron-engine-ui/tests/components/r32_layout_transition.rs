@@ -338,3 +338,84 @@ fn a_group_hands_out_one_shared_element_per_key() {
     assert_eq!(group.element("foto-1"), group.element("foto-1"));
     assert_ne!(group.element("foto-1"), group.element("foto-2"));
 }
+
+/// Lays `root` out in a 400x300 window and returns the box of the first item.
+fn first_item_box(root: impl Widget + 'static) -> LayoutRect {
+    let mut app = WinitApp::new("item-style", 400, 300).with_root(root);
+    for _ in 0..3 {
+        assert!(app.build_main_scene(400, 300), "layout rejected");
+    }
+    let item: &Md3Animated = app.root_widget().expect("root").children()[0].children()[0]
+        .as_any()
+        .downcast_ref()
+        .expect("wrapped");
+    item.props().measured()
+}
+
+fn fill_style() -> FlexDivStyle {
+    FlexDivStyle::col()
+        .with_position(LayoutPosition::Absolute)
+        .with_inset(
+            CssValue::Dp(0.0),
+            CssValue::Dp(0.0),
+            CssValue::Dp(0.0),
+            CssValue::Dp(0.0),
+        )
+}
+
+#[test]
+fn an_item_style_of_absolute_inset_zero_fills_the_window_in_either_call_order() {
+    let build = || {
+        KeyedList::new(
+            vec![1u32],
+            |i: &u32| *i,
+            |_| Box::new(FlexContainer::col()) as Box<dyn Widget>,
+        )
+        .with_layout_style(FlexDivStyle::col().with_height(CssValue::Percent(100.0)))
+    };
+    let transition = linear();
+    let a = build()
+        .with_item_style(fill_style())
+        .with_layout_transition(&transition);
+    let b = build()
+        .with_layout_transition(&transition)
+        .with_item_style(fill_style());
+    let mut c = build().with_layout_transition(&transition);
+    c.set_item_style(fill_style());
+    for (n, list) in [a, b, c].into_iter().enumerate() {
+        let root = FlexContainer::new(
+            FlexDivStyle::col()
+                .with_width(CssValue::Percent(100.0))
+                .with_height(CssValue::Dp(300.0))
+                .with_position(LayoutPosition::Relative),
+        )
+        .with_child(list);
+        let rect = first_item_box(root);
+        assert_eq!((rect.width, rect.height), (400.0, 300.0), "case {n}");
+    }
+}
+
+#[test]
+fn an_item_style_with_half_height_measures_half_of_the_list() {
+    let transition = linear();
+    for item_first in [true, false] {
+        let half = FlexDivStyle::col().with_height(CssValue::Percent(50.0));
+        let list = KeyedList::new(
+            vec![1u32],
+            |i: &u32| *i,
+            |_| Box::new(FlexContainer::col()) as Box<dyn Widget>,
+        )
+        .with_layout_style(FlexDivStyle::col().with_height(CssValue::Percent(100.0)));
+        let list = if item_first {
+            list.with_item_style(half)
+                .with_layout_transition(&transition)
+        } else {
+            list.with_layout_transition(&transition)
+                .with_item_style(half)
+        };
+        let root = FlexContainer::new(FlexDivStyle::col().with_height(CssValue::Percent(100.0)))
+            .with_child(list);
+        let rect = first_item_box(root);
+        assert_eq!(rect.height, 150.0, "item_first={item_first}");
+    }
+}

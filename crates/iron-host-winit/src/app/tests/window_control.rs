@@ -43,3 +43,14 @@ fn fullscreen_flag_and_startup_options() {
     MainContext::set_fullscreen(&mut app, true);
     assert!(MainContext::is_fullscreen(&app));
 }
+
+#[test]
+#[allow(deprecated)]
+fn deprecated_on_close_requested_behaves_as_with_on_close_requested() {
+    let answer = Rc::new(Cell::new(CloseDecision::Cancel));
+    let a = answer.clone();
+    let mut app = WinitApp::new("Fechar", 800, 600).on_close_requested(move |_| a.get());
+    assert!(app.close_vetoed(), "Cancel keeps the window open");
+    answer.set(CloseDecision::Close);
+    assert!(!app.close_vetoed());
+}

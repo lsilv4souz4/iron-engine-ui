@@ -10,7 +10,7 @@
 //! and nothing is cloned for the cache. Two different payloads that collide
 //! in 64 bits would be treated as unchanged; that is the accepted trade-off.
 use super::{
-    ordered::OrderedOp, Affine2, GpuPrimitiveInstance, MaterialStyle, PaintCommand, TransformClip,
+    Affine2, GpuPrimitiveInstance, MaterialStyle, PaintCommand, TransformClip, ordered::OrderedOp,
 };
 use iron_engine_core::{core::widget::TextDrawCommand, layout::LayoutRect};
 use std::hash::{Hash, Hasher};
@@ -146,7 +146,9 @@ fn hash_style(style: &MaterialStyle, h: &mut SceneHasher) {
         style.corner_radius,
         style.saturation,
         style.refraction,
+        style.border_width,
     ]);
+    h.floats(&style.border_color);
     h.write_u8(style.geometry as u8);
     h.floats(&style.tint);
     h.write_u8(u8::from(style.reduced_transparency));
@@ -1126,7 +1128,7 @@ pub(super) fn metadata_bytes(commands: &[PaintCommand], budget: usize) -> Option
 mod tests {
     //! Pure CPU tests of the damage planner; no adapter required.
     use super::*;
-    use crate::{ordered::flatten, MaterialStyle};
+    use crate::{MaterialStyle, ordered::flatten};
 
     const VIEWPORT: LayoutRect = LayoutRect::new(0.0, 0.0, 200.0, 200.0);
 

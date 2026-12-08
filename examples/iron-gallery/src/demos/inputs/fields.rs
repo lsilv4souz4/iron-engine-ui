@@ -26,6 +26,7 @@ fn field_column(variant: TextFieldVariant, status: &Label, key: &str) -> FlexCon
     let title = match variant {
         TextFieldVariant::Outlined => "Outlined",
         TextFieldVariant::Filled => "Filled",
+        TextFieldVariant::Plain => "Plain",
     };
     // Each variant is a named group, so the two "Full name" fields are told
     // apart by the column they sit in.

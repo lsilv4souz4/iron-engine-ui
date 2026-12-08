@@ -22,6 +22,15 @@ impl WinitApp {
         self
     }
 
+    /// Old name of [`with_on_unhandled_key`](Self::with_on_unhandled_key).
+    #[deprecated(since = "0.2.1", note = "use `with_on_unhandled_key`")]
+    pub fn on_unhandled_key(
+        self,
+        handler: impl FnMut(&mut WinitApp, UnhandledKey) -> bool + 'static,
+    ) -> Self {
+        self.with_on_unhandled_key(handler)
+    }
+
     /// Delivers one key press to the main window: the `KeyDown`, then its
     /// text (if any), then the [`on_unhandled_key`](Self::with_on_unhandled_key)
     /// handler when neither was taken. `true` if anything handled it.

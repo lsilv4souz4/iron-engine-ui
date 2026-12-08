@@ -101,6 +101,9 @@ pub struct DesignConfig {
     /// disabled). Every widget reads them from the theme unless it declares a
     /// local override, like a CSS custom property set on `:root`.
     pub state_layers: StateLayerOpacity,
+    /// Adjustments of the glass presets, one per variant. Every glass
+    /// surface of the variant follows them; a surface can still tune itself.
+    pub glass: crate::glass::GlassTunings,
 }
 
 impl Default for DesignConfig {
@@ -125,6 +128,7 @@ impl Default for DesignConfig {
             components: ComponentMetrics::MATERIAL3,
             font: FontSettings::default(),
             state_layers: StateLayerOpacity::default(),
+            glass: crate::glass::GlassTunings::default(),
         }
     }
 }
@@ -274,6 +278,17 @@ impl DesignConfig {
     /// that does not override them locally.
     pub fn with_state_layers(mut self, state_layers: StateLayerOpacity) -> Self {
         self.state_layers = state_layers.sanitized();
+        self
+    }
+    /// Adjusts the glass preset of `variant` for the whole app (values are
+    /// limited to their range). Surfaces of the variant follow it; reduced
+    /// transparency and high contrast still win.
+    pub fn with_glass_tuning(
+        mut self,
+        variant: crate::glass::GlassVariant,
+        tuning: crate::glass::GlassTuning,
+    ) -> Self {
+        self.glass.set(variant, tuning);
         self
     }
     /// Replaces every font setting at once.

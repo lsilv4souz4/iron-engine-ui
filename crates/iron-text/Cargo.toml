@@ -13,8 +13,8 @@ description = "Text models for Iron Engine UI: rich text (blocks and styled span
 workspace = true
 
 [dependencies]
-iron-engine-core = { version = "0.2.0", path = "../iron-engine-core" }
-md3-design = { version = "0.2.0", path = "../md3-design" }
+iron-engine-core = { version = "0.2.1", path = "../iron-engine-core" }
+md3-design = { version = "0.2.1", path = "../md3-design" }
 
 # Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
 # wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.

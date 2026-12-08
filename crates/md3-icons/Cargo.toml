@@ -16,9 +16,9 @@ workspace = true
 # The full fonts, one package per style (a package cannot pass 10 MB on
 # crates.io). Always dependencies, so the files are on disk for `iron icons`;
 # each one is embedded only by its `symbols-*` feature below.
-md3-icons-outlined = { version = "0.2.0", path = "../md3-icons-outlined" }
-md3-icons-rounded = { version = "0.2.0", path = "../md3-icons-rounded" }
-md3-icons-sharp = { version = "0.2.0", path = "../md3-icons-sharp" }
+md3-icons-outlined = { version = "0.2.1", path = "../md3-icons-outlined" }
+md3-icons-rounded = { version = "0.2.1", path = "../md3-icons-rounded" }
+md3-icons-sharp = { version = "0.2.1", path = "../md3-icons-sharp" }
 
 [dev-dependencies]
 # Test-only: verifies the published SHA-256 of the bundled font assets.

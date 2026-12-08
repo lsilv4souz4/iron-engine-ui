@@ -87,7 +87,9 @@ fn ltr_digest() -> u64 {
 /// Recorded with the code before the mirroring (every scene of `ltr_scenes`).
 /// Recorded again when the outlined field's label took
 /// `on-surface-variant` instead of the outline colour (the only change).
-const LTR_DIGEST: u64 = 0x8030_5b4e_29db_f48b;
+/// Recorded again when the open select's list moved to the overlay layer
+/// (the scene's select now draws only its header).
+const LTR_DIGEST: u64 = 0x15c1_0313_56f4_5c0c;
 
 #[test]
 #[ignore = "prints the digest of the LTR scenes (to record LTR_DIGEST)"]

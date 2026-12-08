@@ -78,6 +78,10 @@ pub enum TextFieldVariant {
     /// label inside the body and a bottom active indicator that thickens on
     /// focus (1 dp to 2 dp, Expressive spring).
     Filled,
+    /// No outline, no fill and no indicator: for a field inside a box that
+    /// already has a frame. The label is the hint while the field is empty
+    /// (it never floats) and the theme's focus ring still marks the focus.
+    Plain,
 }
 
 /// Action shown at the end of a [`Md3TextField`] (24 dp icon, 48 dp
@@ -483,6 +487,7 @@ impl Md3TextField {
             self.support_text(),
             self.max_length,
             self.label_inside(),
+            self.plain_hint(),
             self.grouped,
             self.inline,
             self.max_width.key(),
@@ -1164,6 +1169,22 @@ impl Md3TextField {
         self.variant == TextFieldVariant::Filled || self.grouped
     }
 
+    /// A Plain field outside a group: no label above or over the body, the
+    /// label is the hint of the empty value.
+    fn plain_hint(&self) -> bool {
+        self.variant == TextFieldVariant::Plain && !self.grouped
+    }
+
+    /// The text shown over an empty value: the placeholder, or the label of
+    /// a Plain field that has no placeholder.
+    fn hint_text(&self) -> &str {
+        if self.placeholder.is_empty() && self.plain_hint() {
+            self.label.lines().next().unwrap_or_default()
+        } else {
+            &self.placeholder
+        }
+    }
+
     fn floated_target(&self) -> bool {
         self.is_focused
             || !self.value.is_empty()
@@ -1623,11 +1644,7 @@ impl Md3TextField {
         }
         let mut style = FlexDivStyle::col().with_width(CssValue::Percent(100.0));
         self.max_width.apply(&mut style);
-        style.min_height = CssValue::Dp(if self.label_inside() {
-            self.body_height()
-        } else {
-            self.metrics.text_height(8.0) + self.body_height()
-        });
+        style.min_height = CssValue::Dp(self.label_slot() + self.body_height());
         style.flex_shrink = 0.0;
         style
     }
@@ -1654,7 +1671,7 @@ impl Md3TextField {
     /// 12 dp before each corner (the label stays inside the padding).
     /// `None` with no label (or a Filled or grouped field).
     fn outline_notch(&self, rect: LayoutRect) -> Option<(f32, f32)> {
-        if self.label_inside() || self.inline {
+        if self.label_inside() || self.plain_hint() || self.inline {
             return None;
         }
         crate::widget_kit::field_notch::outline_notch(
@@ -1667,7 +1684,7 @@ impl Md3TextField {
     /// Room above the body for the floating label: 8 dp (scaled with the
     /// text), the label being a single line.
     fn label_slot(&self) -> f32 {
-        if self.label_inside() {
+        if self.label_inside() || self.plain_hint() {
             return 0.0;
         }
         self.metrics.text_height(8.0)
@@ -1954,6 +1971,8 @@ impl Md3TextField {
         match self.variant {
             TextFieldVariant::Outlined => md3_design::app_style::StyleSlot::TextField,
             TextFieldVariant::Filled => md3_design::app_style::StyleSlot::TextFieldFilled,
+            // Only the corner radii of the focus ring come from the slot.
+            TextFieldVariant::Plain => md3_design::app_style::StyleSlot::TextField,
         }
     }
 
@@ -1997,6 +2016,8 @@ impl Md3TextField {
             crate::widget_kit::style::resolve(theme, self.shape_slot(), &self.style, body.height);
         let base_w = r.border.map_or(0.0, |b| b.1);
         match self.variant {
+            // Nothing is painted: the box around the field has the frame.
+            TextFieldVariant::Plain => {}
             TextFieldVariant::Outlined => {
                 let idle = r.border.map_or(Argb::TRANSPARENT, |b| b.0);
                 let mut border_col = self.resolve_border_color(s, idle);
@@ -2061,7 +2082,7 @@ impl Md3TextField {
         s: &DynamicScheme,
     ) -> Vec<crate::search_highlight::DrawnLine> {
         use crate::search_highlight::DrawnLine;
-        if self.label.is_empty() || self.inline {
+        if self.label.is_empty() || self.inline || self.plain_hint() {
             return Vec::new();
         }
         // One line, cut with an ellipsis: the bytes of the label it shows.
@@ -2306,15 +2327,16 @@ impl Md3TextField {
         }
 
         // Placeholder shown when empty (in the inner label, only while floating).
-        if self.value.is_empty() && !self.placeholder.is_empty() && self.floated_target() {
+        let hint = self.hint_text();
+        if self.value.is_empty() && !hint.is_empty() && self.floated_target() {
             // From the start (right) edge of the value's room in RTL.
             let x = if self.rtl {
-                line.text_x + line.text_width - self.input_width(&self.placeholder)
+                line.text_x + line.text_width - self.input_width(hint)
             } else {
                 line.text_x
             };
             text_commands.push(TextDrawCommand::styled(
-                self.placeholder.clone(),
+                hint.to_owned(),
                 x,
                 baseline,
                 &self.input_style(),

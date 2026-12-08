@@ -4,6 +4,7 @@ use iron_engine_ui::js::events::DomEvent;
 use iron_engine_ui::prelude::*;
 use iron_engine_ui::render::PaintCommand;
 use iron_engine_ui::render::{GLASS_CLEAR_DIM, GLASS_TEXT_CONTRAST};
+use md3_design::app_style::{BorderRole, SlotPatch, StyleSlot, SurfacePatch};
 use md3_design::color::{Argb, ContrastLevel};
 
 fn theme(dark: bool, contrast: ContrastLevel) -> ThemeManager {
@@ -97,21 +98,21 @@ fn high_contrast_makes_glass_opaque_with_an_outline() -> Result<(), String> {
     let commands = paint(&surface, &theme);
     let style = style_of(&commands).ok_or("no material")?;
     assert!(style.reduced_transparency && !style.glass.is_active());
-    let outline = commands
-        .iter()
-        .find_map(|c| match c {
-            PaintCommand::Paint { primitives, .. } => primitives.first().copied(),
-            _ => None,
-        })
-        .ok_or("no outline")?;
-    assert_eq!(outline.border_width(), 1.0, "1 dp outline");
     assert_eq!(
-        outline.border_color,
+        commands.len(),
+        1,
+        "the line is in the material, no extra box"
+    );
+    assert_eq!(style.border_width, 1.0, "1 dp outline");
+    assert_eq!(
+        style.border_color,
         theme.scheme().outline.to_linear_f32_rgba()
     );
     // A plain material keeps its old behaviour: no outline.
     let plain = Md3Material::new(MaterialStyle::default(), Md3Text::new("x"));
-    assert_eq!(paint(&plain, &theme).len(), 1);
+    let commands = paint(&plain, &theme);
+    assert_eq!(commands.len(), 1);
+    assert_eq!(style_of(&commands).ok_or("no material")?.border_width, 0.0);
     Ok(())
 }
 
@@ -210,4 +211,243 @@ fn no_glow_with_reduced_motion_off_glass_or_outside() {
     let id = plain.id();
     press(&mut plain, id, 10.0, 10.0);
     assert_eq!(plain.glow(), 0.0);
+}
+
+fn tuned() -> GlassTuning {
+    GlassTuning::NONE.with_blur(3.0).with_adaptive(0.0)
+}
+
+#[test]
+fn local_tuning_paints_with_its_values_and_keeps_the_rest() -> Result<(), String> {
+    let theme = theme(false, ContrastLevel::Standard);
+    let preset = MaterialStyle::glass(GlassVariant::Regular, &theme);
+    let surface =
+        Md3Material::glass(GlassVariant::Regular, Md3Text::new("x")).with_glass_tuning(tuned());
+    let style = style_of(&paint(&surface, &theme)).ok_or("no material")?;
+    assert_eq!(style.radius, 3.0);
+    assert_eq!(style.glass.adaptive, 0.0);
+    assert_eq!(style.glass.lens, preset.glass.lens);
+    assert_eq!(style.glass.luminance_range, preset.glass.luminance_range);
+    // Out-of-range values are limited.
+    let wild = Md3Material::glass(GlassVariant::Regular, Md3Text::new("x"))
+        .with_glass_tuning(GlassTuning::NONE.with_lens(99.0).with_tint_opacity(0.4));
+    let style = style_of(&paint(&wild, &theme)).ok_or("no material")?;
+    assert_eq!(style.glass.lens, 24.0);
+    assert_eq!(style.tint[3], 0.4);
+    assert!(style.valid());
+    Ok(())
+}
+
+#[test]
+fn reduced_transparency_and_high_contrast_win_over_the_tuning() -> Result<(), String> {
+    let mut reduced = theme(false, ContrastLevel::Standard);
+    reduced.set_reduced_transparency(true);
+    let high = theme(true, ContrastLevel::High);
+    for theme in [&reduced, &high] {
+        let surface = Md3Material::glass(GlassVariant::Regular, Md3Text::new("x"))
+            .with_glass_tuning(tuned().with_lens(20.0).with_specular(1.0));
+        let style = style_of(&paint(&surface, theme)).ok_or("no material")?;
+        assert!(style.reduced_transparency);
+        assert!(!style.glass.is_active());
+    }
+    Ok(())
+}
+
+#[test]
+fn interactive_glow_survives_the_tuning() -> Result<(), String> {
+    let theme = theme(false, ContrastLevel::Standard);
+    let mut surface = Md3Material::glass(GlassVariant::Regular, Md3Text::new("x"))
+        .with_glass_tuning(tuned().with_specular(0.95))
+        .with_interactive(true);
+    paint(&surface, &theme);
+    let id = surface.id();
+    press(&mut surface, id, 50.0, 20.0);
+    let style = style_of(&paint(&surface, &theme)).ok_or("no material")?;
+    assert!(style.glass.glow > 0.0);
+    assert_eq!(style.glass.specular, 0.95);
+    assert_eq!(style.radius, 3.0);
+    Ok(())
+}
+
+#[test]
+fn the_theme_tuning_covers_its_variant_and_the_piece_wins() -> Result<(), String> {
+    let mut theme = theme(false, ContrastLevel::Standard);
+    theme.set_glass_tuning(GlassVariant::Regular, tuned().with_lens(16.0));
+    for _ in 0..2 {
+        let surface = Md3Material::glass(GlassVariant::Regular, Md3Text::new("x"));
+        let style = style_of(&paint(&surface, &theme)).ok_or("no material")?;
+        assert_eq!(
+            (style.radius, style.glass.adaptive, style.glass.lens),
+            (3.0, 0.0, 16.0)
+        );
+    }
+    // The other variant is untouched.
+    let clear = Md3Material::glass(GlassVariant::Clear, Md3Text::new("x"));
+    let style = style_of(&paint(&clear, &theme)).ok_or("no material")?;
+    assert_eq!(style.glass.lens, 10.0);
+    // The piece over the theme.
+    let own = Md3Material::glass(GlassVariant::Regular, Md3Text::new("x"))
+        .with_glass_tuning(GlassTuning::NONE.with_blur(8.0));
+    let style = style_of(&paint(&own, &theme)).ok_or("no material")?;
+    assert_eq!(
+        (style.radius, style.glass.adaptive, style.glass.lens),
+        (8.0, 0.0, 16.0)
+    );
+    // The config carries the same tuning.
+    let config = DesignConfig::default().with_glass_tuning(GlassVariant::Clear, tuned());
+    let mut from_config = ThemeManager::default();
+    from_config.set_config(config).map_err(|e| e.to_string())?;
+    assert_eq!(from_config.glass_tuning(GlassVariant::Clear), tuned());
+    Ok(())
+}
+
+#[test]
+fn clear_dimming_still_darkens_with_a_tuning() -> Result<(), String> {
+    let mut theme = theme(false, ContrastLevel::Standard);
+    theme.set_glass_tuning(GlassVariant::Clear, GlassTuning::NONE.with_blur(5.0));
+    let surface = Md3Material::glass(GlassVariant::Clear, Md3Text::new("x"))
+        .with_glass_tuning(GlassTuning::NONE.with_specular(0.5))
+        .with_dimming(true);
+    let style = style_of(&paint(&surface, &theme)).ok_or("no material")?;
+    assert_eq!(style.glass.dim, GLASS_CLEAR_DIM);
+    assert_eq!(style.radius, 5.0);
+    Ok(())
+}
+
+fn gold() -> Argb {
+    Argb::from_rgb(200, 160, 40)
+}
+
+#[test]
+fn a_glass_border_has_the_radius_of_the_glass_and_one_dp() -> Result<(), String> {
+    let theme = theme(false, ContrastLevel::Standard);
+    let mut surface =
+        Md3Material::glass(GlassVariant::Regular, Md3Text::new("x")).with_border(1.0, gold());
+    surface.material_mut().corner_radius = 22.0;
+    let commands = paint(&surface, &theme);
+    assert_eq!(commands.len(), 1, "same primitive as the glass, no box");
+    let style = style_of(&commands).ok_or("no material")?;
+    assert_eq!(style.corner_radius, 22.0, "the border follows the corners");
+    assert_eq!(style.border_width, 1.0);
+    assert_eq!(style.border_color, gold().to_linear_f32_rgba());
+    assert!(style.valid());
+    // A role of the theme works too, and without a border nothing is drawn.
+    let role = Md3Material::glass(GlassVariant::Regular, Md3Text::new("x"))
+        .with_border(2.0, BorderRole::Primary);
+    let style = style_of(&paint(&role, &theme)).ok_or("no material")?;
+    assert_eq!(
+        (style.border_width, style.border_color),
+        (2.0, theme.scheme().primary.to_linear_f32_rgba())
+    );
+    let none = Md3Material::glass(GlassVariant::Regular, Md3Text::new("x"));
+    let style = style_of(&paint(&none, &theme)).ok_or("no material")?;
+    assert_eq!(style.border_width, 0.0);
+    // The flat fallback draws the same line.
+    let flat = style.fallback_instance(
+        LayoutRect::new(0.0, 0.0, 10.0, 10.0),
+        LayoutRect::new(0.0, 0.0, 10.0, 10.0),
+    );
+    assert_eq!(flat.border_width(), 0.0);
+    Ok(())
+}
+
+#[test]
+fn the_slot_border_covers_every_surface_of_the_slot_and_the_piece_wins() -> Result<(), String> {
+    let mut theme = theme(false, ContrastLevel::Standard);
+    theme.set_slot_style(
+        StyleSlot::Card,
+        SlotPatch::default()
+            .with_surface(SurfacePatch::default().with_border(BorderRole::Custom(gold()), 1.0)),
+    );
+    for _ in 0..2 {
+        let surface = Md3Material::glass(GlassVariant::Regular, Md3Text::new("x"))
+            .with_style_slot(StyleSlot::Card);
+        let style = style_of(&paint(&surface, &theme)).ok_or("no material")?;
+        assert_eq!(
+            (style.border_width, style.border_color),
+            (1.0, gold().to_linear_f32_rgba())
+        );
+    }
+    let own = Md3Material::glass(GlassVariant::Regular, Md3Text::new("x"))
+        .with_style_slot(StyleSlot::Card)
+        .with_border(3.0, BorderRole::Tertiary);
+    let style = style_of(&paint(&own, &theme)).ok_or("no material")?;
+    assert_eq!(
+        (style.border_width, style.border_color),
+        (3.0, theme.scheme().tertiary.to_linear_f32_rgba())
+    );
+    // A surface that does not name the slot is untouched.
+    let other = Md3Material::glass(GlassVariant::Regular, Md3Text::new("x"));
+    assert_eq!(
+        style_of(&paint(&other, &theme))
+            .ok_or("no material")?
+            .border_width,
+        0.0
+    );
+    Ok(())
+}
+
+#[test]
+fn high_contrast_draws_one_line_the_theme_outline() -> Result<(), String> {
+    let mut theme = theme(false, ContrastLevel::High);
+    theme.set_slot_style(
+        StyleSlot::Card,
+        SlotPatch::default()
+            .with_surface(SurfacePatch::default().with_border(BorderRole::Custom(gold()), 4.0)),
+    );
+    let surface = Md3Material::glass(GlassVariant::Regular, Md3Text::new("x"))
+        .with_style_slot(StyleSlot::Card)
+        .with_border(3.0, gold());
+    let commands = paint(&surface, &theme);
+    assert_eq!(commands.len(), 1, "one line only");
+    let style = style_of(&commands).ok_or("no material")?;
+    assert_eq!(style.border_width, 1.0);
+    assert_eq!(
+        style.border_color,
+        theme.scheme().outline.to_linear_f32_rgba()
+    );
+    // Reduced transparency keeps the border on opaque glass.
+    let mut reduced = self::theme(false, ContrastLevel::Standard);
+    reduced.set_reduced_transparency(true);
+    let style = style_of(&paint(&surface, &reduced)).ok_or("no material")?;
+    assert!(style.reduced_transparency);
+    assert_eq!(style.border_width, 3.0);
+    Ok(())
+}
+
+#[test]
+fn the_border_rides_with_the_pointer_glow() -> Result<(), String> {
+    let theme = theme(false, ContrastLevel::Standard);
+    let mut surface = Md3Material::glass(GlassVariant::Regular, Md3Text::new("Bar"))
+        .with_interactive(true)
+        .with_border(1.0, gold());
+    paint(&surface, &theme);
+    let id = surface.id();
+    press(&mut surface, id, 50.0, 20.0);
+    let style = style_of(&paint(&surface, &theme)).ok_or("no material")?;
+    // The border and the glow are in the same material, which the renderer
+    // lights up together.
+    assert_eq!(style.glass.glow, 1.0);
+    assert_eq!(style.border_width, 1.0);
+    Ok(())
+}
+
+#[test]
+fn a_plain_material_takes_a_border_too() -> Result<(), String> {
+    let theme = theme(false, ContrastLevel::Standard);
+    let surface =
+        Md3Material::new(MaterialStyle::default(), Md3Text::new("x")).with_border(1.0, gold());
+    let style = style_of(&paint(&surface, &theme)).ok_or("no material")?;
+    assert_eq!(
+        (style.border_width, style.border_color),
+        (1.0, gold().to_linear_f32_rgba())
+    );
+    // High contrast keeps a plain material's border as the theme outline.
+    let high = self::theme(false, ContrastLevel::High);
+    let style = style_of(&paint(&surface, &high)).ok_or("no material")?;
+    assert_eq!(
+        style.border_color,
+        high.scheme().outline.to_linear_f32_rgba()
+    );
+    Ok(())
 }

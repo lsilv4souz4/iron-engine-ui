@@ -25,7 +25,7 @@
 
 use crate::color::{Argb, DynamicScheme};
 use crate::shape::{CornerSides, ShapeTokens};
-use crate::tokens::{sane_dp, CornerRadius4, CornerRole, Elevation, ElevationLevel};
+use crate::tokens::{CornerRadius4, CornerRole, Elevation, ElevationLevel, sane_dp};
 
 /// Neutral and container color roles a fill can point at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -167,6 +167,12 @@ impl BorderRole {
             Self::Transparent => Argb::TRANSPARENT,
             Self::Custom(color) => color,
         }
+    }
+}
+
+impl From<Argb> for BorderRole {
+    fn from(color: Argb) -> Self {
+        Self::Custom(color)
     }
 }
 

@@ -281,11 +281,13 @@ fn out_of_range_optics_are_rejected() {
             ..GlassOptics::default()
         },
     ] {
-        assert!(!MaterialStyle {
-            glass,
-            ..Default::default()
-        }
-        .valid());
+        assert!(
+            !MaterialStyle {
+                glass,
+                ..Default::default()
+            }
+            .valid()
+        );
     }
 }
 
@@ -340,5 +342,40 @@ fn regular_glass_keeps_text_contrast_over_white_and_black_pixels() -> R {
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(
+    target_arch = "wasm32",
+    ignore = "needs a GPU device; these tests cannot open one on wasm32"
+)]
+fn the_own_border_is_a_thin_line_inside_the_shape_and_takes_the_glow() -> R {
+    let _gpu = gpu_lock();
+    let bordered = |glow: f32| MaterialStyle {
+        border_width: 1.0,
+        border_color: [1.0, 0.0, 0.0, 1.0],
+        glass: GlassOptics {
+            glow,
+            glow_center: [24.0, 0.0],
+            ..GlassOptics::default()
+        },
+        ..clear_style(GlassOptics::default())
+    };
+    let plain = render(&fill(0.2), clear_style(GlassOptics::default()))?;
+    let line = render(&fill(0.2), bordered(0.0))?;
+    // Top edge of RECT is y = 8: the first row is the line, the next is not.
+    assert!(red(&line, 32, 8) > 200 && red(&plain, 32, 8) < 80, "line");
+    assert_eq!(red(&line, 32, 10), red(&plain, 32, 10), "only the rim");
+    assert_eq!(red(&line, 4, 32), red(&plain, 4, 32), "nothing outside");
+    // The pointer light reaches the line.
+    let lit = render(&fill(0.2), bordered(1.0))?;
+    let green = |image: &[u8]| image[(8 * SIZE as usize + 32) * 4 + 1];
+    assert!(
+        green(&lit) > green(&line),
+        "{} > {}",
+        green(&lit),
+        green(&line)
+    );
     Ok(())
 }

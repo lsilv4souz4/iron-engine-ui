@@ -20,23 +20,23 @@ default = []
 security = ["dep:iron-security", "iron-security/webview"]
 
 [dependencies]
-iron-security = { version = "0.2.0", path = "../iron-security", optional = true }
-iron-engine-core = { version = "0.2.0", path = "../iron-engine-core" }
-iron-components = { version = "0.2.0", path = "../iron-components", default-features = false }
-iron-webview-core = { version = "0.2.0", path = "../iron-webview-core" }
-md3-design = { version = "0.2.0", path = "../md3-design" }
+iron-security = { version = "0.2.1", path = "../iron-security", optional = true }
+iron-engine-core = { version = "0.2.1", path = "../iron-engine-core" }
+iron-components = { version = "0.2.1", path = "../iron-components", default-features = false }
+iron-webview-core = { version = "0.2.1", path = "../iron-webview-core" }
+md3-design = { version = "0.2.1", path = "../md3-design" }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-iron-webview-windows = { version = "0.2.0", path = "../iron-webview-windows" }
+iron-webview-windows = { version = "0.2.1", path = "../iron-webview-windows" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-iron-webview-web = { version = "0.2.0", path = "../iron-webview-web" }
+iron-webview-web = { version = "0.2.1", path = "../iron-webview-web" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-iron-webview-linux = { version = "0.2.0", path = "../iron-webview-linux" }
+iron-webview-linux = { version = "0.2.1", path = "../iron-webview-linux" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-iron-webview-macos = { version = "0.2.0", path = "../iron-webview-macos" }
+iron-webview-macos = { version = "0.2.1", path = "../iron-webview-macos" }
 
 [dev-dependencies]
 # Paint helpers shared by the style tests (`iron_engine_core::testing`).

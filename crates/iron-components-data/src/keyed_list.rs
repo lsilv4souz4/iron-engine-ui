@@ -8,8 +8,8 @@ use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{FlexContainer, Widget, WidgetId};
 use iron_engine_core::css::flexbox::FlexDivStyle;
 use iron_engine_core::css::values::CssContext;
-use iron_engine_core::layout::engine::LayoutRect;
 use iron_engine_core::layout::LayoutEngine;
+use iron_engine_core::layout::engine::LayoutRect;
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
@@ -54,6 +54,8 @@ pub struct KeyedList<T, K> {
     leaving: Vec<(K, T)>,
     /// Top-left corner of the list in the last layout.
     origin: [f32; 2],
+    /// Style of the wrapper around each item when there is a transition.
+    item_style: FlexDivStyle,
 }
 
 impl<T, K> std::fmt::Debug for KeyedList<T, K> {
@@ -99,6 +101,7 @@ where
             transition: None,
             leaving: Vec::new(),
             origin: [0.0; 2],
+            item_style: FlexDivStyle::col(),
         };
         list.reconcile(initial);
         list
@@ -122,14 +125,41 @@ where
         self
     }
 
+    /// Style of the box that wraps each item when the list has a layout
+    /// transition (a column by default), so an item can be absolute with
+    /// `inset: 0` or take a percentage height. `flex_shrink` is always 0.
+    /// The order against [`with_layout_transition`](Self::with_layout_transition)
+    /// does not matter.
+    pub fn with_item_style(mut self, style: FlexDivStyle) -> Self {
+        self.set_item_style(style);
+        self
+    }
+
+    /// Same as [`with_item_style`](Self::with_item_style), on a list already
+    /// built: the wrappers already mounted take the style too.
+    pub fn set_item_style(&mut self, style: FlexDivStyle) {
+        self.item_style = style;
+        let style = self.wrapper_style();
+        for child in &mut self.inner.children {
+            if let Some(wrapper) = animated_mut(child) {
+                wrapper.set_layout_style(style.clone());
+            }
+        }
+        self.inner.mark_dirty(Dirty::LAYOUT | Dirty::PAINT);
+    }
+
+    fn wrapper_style(&self) -> FlexDivStyle {
+        let mut style = self.item_style.clone();
+        style.flex_shrink = 0.0;
+        style
+    }
+
     fn wrap(&self, child: Box<dyn Widget>) -> Box<dyn Widget> {
         let Some(transition) = &self.transition else {
             return child;
         };
-        let mut style = FlexDivStyle::col();
-        style.flex_shrink = 0.0;
         let mut wrapper = Md3Animated::boxed(MotionProps::new(), child)
-            .with_layout_style(style)
+            .with_layout_style(self.wrapper_style())
             .with_layout_transition(transition);
         if let Some(wake) = &self.wake {
             wrapper.set_wakeup_notifier(wake.clone());
@@ -141,6 +171,12 @@ where
     pub fn with_layout_style(mut self, style: FlexDivStyle) -> Self {
         self.inner.style = style;
         self
+    }
+
+    /// Old name of [`with_layout_style`](Self::with_layout_style).
+    #[deprecated(since = "0.2.1", note = "use `with_layout_style`")]
+    pub fn with_style(self, style: FlexDivStyle) -> Self {
+        self.with_layout_style(style)
     }
 
     /// Lays the items out in a row.
@@ -367,5 +403,24 @@ where
             }
         }
         active || !self.leaving.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod deprecated_names {
+    use super::*;
+    use iron_engine_core::css::values::CssValue;
+
+    #[test]
+    #[allow(deprecated)]
+    fn with_style_is_with_layout_style() {
+        let style = FlexDivStyle::row().with_width(CssValue::Px(123.0));
+        let list = KeyedList::new(
+            vec![1u32],
+            |i| *i,
+            |_| Box::new(FlexContainer::col()) as Box<dyn Widget>,
+        )
+        .with_style(style.clone());
+        assert_eq!(list.inner.style, style);
     }
 }

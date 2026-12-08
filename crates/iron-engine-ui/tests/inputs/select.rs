@@ -131,19 +131,14 @@ fn imm_v4_compact_select_is_40_dp() -> Result<(), String> {
         "header text inside the 40 dp row"
     );
 
-    // Open, only the header shrank: the options keep their rows.
-    let open_standard = {
-        let mut s = select();
-        let r = std_layout(&mut s, 280.0)?;
-        s.handle_event(&key(DOWN), r);
-        std_layout(&mut s, 280.0)?.height
-    };
+    // Open, the box stays the header (the list floats) and the options keep
+    // their rows.
     compact.handle_event(&key(DOWN), rect);
     assert!(compact.is_open());
-    assert_eq!(
-        std_layout(&mut compact, 280.0)?.height,
-        open_standard - (standard_h - 40.0)
-    );
+    assert_eq!(std_layout(&mut compact, 280.0)?.height, 40.0);
+    let rows = compact.virtual_accessibility_nodes(rect);
+    assert_eq!(rows.len(), 3);
+    assert!(rows.iter().all(|r| r.bounds.height == 40.0));
 
     // The setter lays it out again.
     compact.set_density(SelectDensity::Standard);
@@ -182,11 +177,17 @@ fn imm_v9_select_rows_scale_with_the_text_once() -> Result<(), String> {
     let standard_h = layout(&mut standard, 480.0, metrics)?.height;
     assert_eq!(standard_h, header + 2.0 * 18.0);
 
-    // Open, each option row adds its line and paddings.
-    standard.handle_event(&key(DOWN), LayoutRect::new(0.0, 0.0, 480.0, standard_h));
+    // Open, the box stays the header and each option row of the list is its
+    // line and paddings.
+    let header_rect = LayoutRect::new(0.0, 0.0, 480.0, standard_h);
+    standard.handle_event(&key(DOWN), header_rect);
     assert!(standard.is_open());
-    let open_h = layout(&mut standard, 480.0, metrics)?.height;
-    assert_eq!(open_h, standard_h + 3.0 * (option + 2.0 * 10.0));
+    assert_eq!(layout(&mut standard, 480.0, metrics)?.height, standard_h);
+    let rows = standard.virtual_accessibility_nodes(header_rect);
+    assert_eq!(rows.len(), 3);
+    for row in &rows {
+        assert_eq!(row.bounds.height, option + 2.0 * 10.0);
+    }
     Ok(())
 }
 
@@ -211,4 +212,213 @@ fn imm_v6_accessible_label_names_the_combobox() -> Result<(), String> {
     named.set_accessible_label(None);
     assert_eq!(name(&named, rect).as_deref(), Some("Cidade"));
     Ok(())
+}
+
+// ---------------------------------------------------------------------
+// The open list stays inside the window (G4): it opens on the overlay,
+// below the header or above it when there is more room, and scrolls when
+// neither side holds every option.
+
+mod in_window {
+    use super::*;
+    use iron_engine_ui::core::accessibility::AccessibleNode;
+    use iron_engine_ui::layout::engine::LayoutRect;
+
+    const WINDOW: LayoutRect = LayoutRect::new(0.0, 0.0, 1240.0, 800.0);
+
+    fn twelve() -> Md3Select {
+        Md3Select::new("Model", (1..=12).map(|n| format!("Option {n}")))
+    }
+
+    /// Select laid out at `y`, painted once (the host learns the window).
+    fn placed(s: &mut Md3Select, y: f32) -> Result<LayoutRect, String> {
+        let h = std_layout(s, 280.0)?.height;
+        let rect = LayoutRect::new(100.0, y, 280.0, h);
+        let mut prims = Vec::new();
+        s.render_overlay(rect, WINDOW, &ThemeManager::default(), &mut prims);
+        Ok(rect)
+    }
+
+    fn repaint(s: &Md3Select, rect: LayoutRect) -> usize {
+        let mut prims = Vec::new();
+        s.render_overlay(rect, WINDOW, &ThemeManager::default(), &mut prims);
+        prims.len()
+    }
+
+    fn options(s: &Md3Select, rect: LayoutRect) -> Vec<AccessibleNode> {
+        s.virtual_accessibility_nodes(rect)
+    }
+
+    fn inside_window(r: LayoutRect) -> bool {
+        r.x >= WINDOW.x
+            && r.y >= WINDOW.y
+            && r.x + r.width <= WINDOW.x + WINDOW.width
+            && r.y + r.height <= WINDOW.y + WINDOW.height
+    }
+
+    fn wheel(s: &mut Md3Select, rect: LayoutRect, at: (f32, f32), delta_y: f32) {
+        let mut event = DomEvent::new(DomEventKind::Wheel {
+            delta_x: 0.0,
+            delta_y,
+        });
+        event.client_x = at.0;
+        event.client_y = at.1;
+        s.handle_event(&event, rect);
+    }
+
+    #[test]
+    fn twelve_options_at_y360_stay_inside_the_window_and_scroll() -> Result<(), String> {
+        let mut s = twelve();
+        let rect = placed(&mut s, 360.0)?;
+        s.handle_event(&key(DOWN), rect);
+        assert!(s.is_open());
+        repaint(&s, rect);
+        let shown = options(&s, rect);
+        assert!(!shown.is_empty());
+        for node in &shown {
+            assert!(inside_window(node.bounds), "{:?}", node.bounds);
+        }
+        assert!(
+            shown.len() < 12,
+            "{} rows fit below, the rest scrolls",
+            shown.len()
+        );
+        // Every option is reachable: ArrowDown to the last leaves it visible
+        // and the highlight on it, inside the window.
+        for _ in 0..11 {
+            s.handle_event(&key(DOWN), rect);
+            repaint(&s, rect);
+        }
+        assert_eq!(s.highlighted_index(), Some(11));
+        let last = s.option_id(11).ok_or("last option id")?;
+        let shown = options(&s, rect);
+        let node = shown
+            .iter()
+            .find(|n| n.id == last)
+            .ok_or("the last option is visible")?;
+        assert!(inside_window(node.bounds), "{:?}", node.bounds);
+        assert!(shown.iter().all(|n| inside_window(n.bounds)));
+        // Up again brings the first back.
+        for _ in 0..11 {
+            s.handle_event(&key(38), rect);
+            repaint(&s, rect);
+        }
+        let first = s.option_id(0).ok_or("first option id")?;
+        assert!(options(&s, rect).iter().any(|n| n.id == first));
+        Ok(())
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_list_and_home_end_reach_the_ends() -> Result<(), String> {
+        let mut s = twelve();
+        let rect = placed(&mut s, 360.0)?;
+        s.handle_event(&key(DOWN), rect);
+        repaint(&s, rect);
+        let first = s.option_id(0).ok_or("id")?;
+        let before = options(&s, rect);
+        assert!(before.iter().any(|n| n.id == first));
+        let inside = before[0].bounds;
+        wheel(&mut s, rect, (inside.x + 10.0, inside.y + 10.0), -400.0);
+        repaint(&s, rect);
+        let after = options(&s, rect);
+        assert!(
+            !after.iter().any(|n| n.id == first),
+            "the wheel moved the first option out of the list"
+        );
+        let last = s.option_id(11).ok_or("id")?;
+        assert!(after.iter().any(|n| n.id == last), "down to the last");
+        assert!(after.iter().all(|n| inside_window(n.bounds)));
+        // End and Home move the highlight and bring it into view.
+        s.handle_event(&key(35), rect);
+        repaint(&s, rect);
+        assert_eq!(s.highlighted_index(), Some(11));
+        s.handle_event(&key(36), rect);
+        repaint(&s, rect);
+        assert_eq!(s.highlighted_index(), Some(0));
+        assert!(options(&s, rect).iter().any(|n| n.id == first));
+        Ok(())
+    }
+
+    #[test]
+    fn a_click_on_a_scrolled_option_selects_that_option() -> Result<(), String> {
+        let picked = Rc::new(Cell::new(usize::MAX));
+        let sink = picked.clone();
+        let mut s = twelve().with_on_change(move |i| sink.set(i));
+        let rect = placed(&mut s, 360.0)?;
+        s.handle_event(&key(DOWN), rect);
+        repaint(&s, rect);
+        s.handle_event(&key(35), rect);
+        repaint(&s, rect);
+        let last = s.option_id(11).ok_or("id")?;
+        let node = options(&s, rect)
+            .into_iter()
+            .find(|n| n.id == last)
+            .ok_or("last visible")?;
+        let (x, y) = center(node.bounds);
+        let mut event = DomEvent::new(DomEventKind::Click);
+        event.client_x = x;
+        event.client_y = y;
+        s.handle_event(&event, rect);
+        assert_eq!(picked.get(), 11);
+        assert_eq!(s.selected_index(), Some(11));
+        assert!(!s.is_open());
+        Ok(())
+    }
+
+    #[test]
+    fn near_the_top_it_opens_below_with_every_option() -> Result<(), String> {
+        let mut s = twelve();
+        let rect = placed(&mut s, 20.0)?;
+        s.handle_event(&key(DOWN), rect);
+        repaint(&s, rect);
+        let shown = options(&s, rect);
+        assert_eq!(shown.len(), 12, "everything fits below");
+        assert!(shown[0].bounds.y >= rect.y + rect.height);
+        assert!(shown.iter().all(|n| inside_window(n.bounds)));
+        Ok(())
+    }
+
+    #[test]
+    fn near_the_bottom_it_opens_above_when_more_room_is_there() -> Result<(), String> {
+        let mut s = Md3Select::new("Model", (1..=5).map(|n| format!("Option {n}")));
+        let rect = placed(&mut s, 700.0)?;
+        s.handle_event(&key(DOWN), rect);
+        repaint(&s, rect);
+        let shown = options(&s, rect);
+        assert_eq!(shown.len(), 5, "all five fit above");
+        assert!(shown.iter().all(|n| n.bounds.y + n.bounds.height <= rect.y));
+        assert!(shown.iter().all(|n| inside_window(n.bounds)));
+        Ok(())
+    }
+}
+
+#[test]
+fn an_index_set_before_the_options_applies_when_they_arrive() {
+    let mut s = Md3Select::new("Cidade", Vec::<String>::new());
+    assert!(s.set_selected_index(Some(1)).is_ok(), "kept as pending");
+    assert_eq!(s.selected_index(), None, "nothing to select yet");
+    s.set_options(["Lisboa", "Porto", "Faro"]);
+    assert_eq!(s.selected_index(), Some(1));
+    // An index outside a non-empty list is still refused.
+    assert!(s.set_selected_index(Some(9)).is_err());
+    assert_eq!(s.selected_index(), Some(1));
+}
+
+#[test]
+fn a_pending_index_waits_for_an_option_it_can_point_at() {
+    let mut s = Md3Select::new("Cidade", Vec::<String>::new());
+    assert!(s.set_selected_index(Some(2)).is_ok());
+    s.set_options(["Lisboa"]);
+    assert_eq!(s.selected_index(), None, "index 2 is not an option yet");
+    s.set_options(["Lisboa", "Porto", "Faro"]);
+    assert_eq!(s.selected_index(), Some(2));
+}
+
+#[test]
+fn a_later_call_replaces_the_pending_index() {
+    let mut s = Md3Select::new("Cidade", Vec::<String>::new());
+    assert!(s.set_selected_index(Some(2)).is_ok());
+    assert!(s.set_selected_index(None).is_ok());
+    s.set_options(["Lisboa", "Porto", "Faro"]);
+    assert_eq!(s.selected_index(), None);
 }

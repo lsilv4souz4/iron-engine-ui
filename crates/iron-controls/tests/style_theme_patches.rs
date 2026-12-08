@@ -76,8 +76,18 @@ fn select_list_slot_patch_moves_fill_border_and_elevation() {
     let mut select = Md3Select::new("pick", vec!["a".to_string(), "b".to_string()]);
     select.set_open(true);
     let theme = themed(StyleSlot::SelectList);
-    let p = paint(&select, rect(), &theme);
-    let base = paint(&select, rect(), &ThemeManager::default());
+    let list = |theme: &ThemeManager| {
+        let mut out = Vec::new();
+        select.render_overlay(
+            rect(),
+            LayoutRect::new(0.0, 0.0, 800.0, 600.0),
+            theme,
+            &mut out,
+        );
+        out.into_iter().next().unwrap_or_default()
+    };
+    let p = list(&theme);
+    let base = list(&ThemeManager::default());
     assert_eq!(p.bg_color, theme.scheme().error.to_linear_f32_rgba());
     assert_eq!(p.border_width(), 3.0);
     assert_ne!(p.shadow_data, base.shadow_data);

@@ -35,9 +35,10 @@ fn select_click_returns_redraw_response_without_extra_motion() {
     let response =
         manager.on_pointer_up(LogicalPoint::new(20.0, 20.0), 0, &hits, &mut root, &boxes);
     let mut text = Vec::new();
-    root.render_text(
+    // The open list is on the overlay layer.
+    root.render_overlay_text(
         hits[0].rect,
-        hits[0].clip,
+        LayoutRect::new(0.0, 0.0, 800.0, 600.0),
         &ThemeManager::default(),
         &mut text,
     );

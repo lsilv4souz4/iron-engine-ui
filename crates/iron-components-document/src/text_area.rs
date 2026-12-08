@@ -22,16 +22,16 @@ use iron_engine_core::core::{ScrollAxis, ScrollController};
 use iron_engine_core::css::flexbox::FlexDivStyle;
 use iron_engine_core::css::values::{CssContext, CssValue};
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
-use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::layout::NodeId;
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use iron_engine_core::text::edit::{
-    key_commands, CaretBlink, EditCommand, EditOutcome, LineLayout, ShapedLines, TextEditState,
-    TextPos,
+    CaretBlink, EditCommand, EditOutcome, LineLayout, ShapedLines, TextEditState, TextPos,
+    key_commands,
 };
 use iron_engine_core::text::layout::{CaretAffinity, TextLayout};
 
-use iron_controls::inputs::{support_row_height, Md3TextField, TextFieldVariant};
+use iron_controls::inputs::{Md3TextField, TextFieldVariant, support_row_height};
 
 type HostWake = std::sync::Arc<dyn Fn() + Send + Sync>;
 type TextCallback = std::rc::Rc<dyn Fn(&str)>;
@@ -286,19 +286,22 @@ struct Geometry {
 impl Geometry {
     fn new(metrics: UiMetrics, variant: TextFieldVariant) -> Self {
         let filled = variant == TextFieldVariant::Filled;
+        let plain = variant == TextFieldVariant::Plain;
         Self {
             line_h: metrics.text_height(24.0),
-            label_slot: if filled {
+            label_slot: if filled || plain {
                 0.0
             } else {
                 metrics.text_height(8.0)
             },
             pad_top: if filled {
                 8.0 + metrics.text_height(16.0)
+            } else if plain {
+                8.0
             } else {
                 16.0
             },
-            pad_bottom: if filled { 8.0 } else { 16.0 },
+            pad_bottom: if filled || plain { 8.0 } else { 16.0 },
         }
     }
     fn body_height(&self, rows: usize) -> f32 {
@@ -657,11 +660,7 @@ impl Md3TextArea {
             16.0
         };
         let end = if self.trailing.is_some() { 52.0 } else { 16.0 };
-        if self.rtl {
-            (end, start)
-        } else {
-            (start, end)
-        }
+        if self.rtl { (end, start) } else { (start, end) }
     }
 
     fn pads(&self) -> f32 {
@@ -819,6 +818,20 @@ impl Md3TextArea {
         self.look.variant() == TextFieldVariant::Filled
     }
 
+    fn is_plain(&self) -> bool {
+        self.look.variant() == TextFieldVariant::Plain
+    }
+
+    /// The hint over an empty text: the placeholder, or the label of a Plain
+    /// area that has none.
+    fn hint_text(&self) -> &str {
+        if self.placeholder.is_empty() && self.is_plain() {
+            self.look.label().lines().next().unwrap_or_default()
+        } else {
+            &self.placeholder
+        }
+    }
+
     fn layout_now(&self) -> ShapedLines {
         wrap_layout(self.input_style().size, self.wrap_width.get())
     }
@@ -853,7 +866,7 @@ impl Md3TextArea {
             &self.look.label(),
             self.look.support_text(),
             &counter,
-            self.is_filled(),
+            (self.is_filled(), self.is_plain()),
             self.min_rows,
             self.max_rows,
             self.auto_resize,
@@ -1517,7 +1530,7 @@ impl Md3TextArea {
         theme: &ThemeManager,
         text_commands: &mut Vec<TextDrawCommand>,
     ) {
-        if self.look.label().is_empty() {
+        if self.look.label().is_empty() || self.is_plain() {
             return;
         }
         let s = theme.scheme();
@@ -1696,7 +1709,10 @@ impl Widget for Md3TextArea {
             &self.look.label(),
             &support,
             &counter,
-            variant == TextFieldVariant::Filled,
+            (
+                variant == TextFieldVariant::Filled,
+                variant == TextFieldVariant::Plain,
+            ),
             min,
             max,
             auto,
@@ -1754,7 +1770,7 @@ impl Widget for Md3TextArea {
         self.sync_scroll(rect);
         let s = theme.scheme();
         let body = self.body_rect(rect);
-        let notch = if self.is_filled() {
+        let notch = if self.is_filled() || self.is_plain() {
             None
         } else {
             iron_controls::widget_kit::field_notch::outline_notch(
@@ -1866,9 +1882,10 @@ impl Widget for Md3TextArea {
         let view_clip = clip.intersect(viewport).to_array();
         self.paint_label(rect, clip, theme, text_commands);
         let floated = !self.is_filled() || self.look.label_float_progress() >= 0.5;
-        if self.edit.is_empty() && !self.placeholder.is_empty() && floated {
+        let hint = self.hint_text();
+        if self.edit.is_empty() && !hint.is_empty() && floated {
             text_commands.push(TextDrawCommand::styled(
-                self.placeholder.clone(),
+                hint.to_owned(),
                 viewport.x,
                 self.row_baseline(rect, 0),
                 &style,
@@ -2137,13 +2154,15 @@ impl Widget for Md3TextArea {
         let Some((_, label)) = &self.trailing else {
             return Vec::new();
         };
-        vec![iron_engine_core::core::accessibility::AccessibleNode::new(
-            self.trailing_id,
-            iron_engine_core::core::accessibility::AccessibilityRole::Button,
-            self.trailing_rect(rect),
-        )
-        .with_label(label.clone())
-        .with_disabled(self.look.is_disabled())]
+        vec![
+            iron_engine_core::core::accessibility::AccessibleNode::new(
+                self.trailing_id,
+                iron_engine_core::core::accessibility::AccessibilityRole::Button,
+                self.trailing_rect(rect),
+            )
+            .with_label(label.clone())
+            .with_disabled(self.look.is_disabled()),
+        ]
     }
 }
 
@@ -2605,5 +2624,78 @@ mod r68_lines_change_bench {
             assert!(whole.as_secs_f64() * 1e3 < 21.0, "{whole:?}");
             assert!(lines.as_secs_f64() * 1e3 < 5.0, "{lines:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod plain_variant_tests {
+    use super::*;
+
+    fn rect() -> LayoutRect {
+        LayoutRect::new(0.0, 0.0, 300.0, 120.0)
+    }
+
+    /// Primitives that frame or fill the body: as wide as it, or bordered.
+    fn frames(area: &Md3TextArea) -> usize {
+        let mut out = Vec::new();
+        area.render(rect(), rect(), &ThemeManager::default(), &mut out);
+        out.iter()
+            .filter(|i| i.bounds[2] >= rect().width - 0.5 || i.border_width() > 0.0)
+            .count()
+    }
+
+    fn texts(area: &Md3TextArea) -> Vec<String> {
+        let mut out = Vec::new();
+        area.render_text(rect(), rect(), &ThemeManager::default(), &mut out);
+        out.iter().map(|c| c.text.to_string()).collect()
+    }
+
+    fn focused(mut area: Md3TextArea) -> Md3TextArea {
+        area.set_focus(true);
+        area
+    }
+
+    #[test]
+    fn outlined_and_filled_still_paint_a_frame() {
+        for variant in [TextFieldVariant::Outlined, TextFieldVariant::Filled] {
+            let area = Md3TextArea::new("Notes").with_variant(variant);
+            assert!(frames(&area) > 0, "{variant:?}");
+        }
+    }
+
+    #[test]
+    fn plain_paints_no_outline_nor_fill_with_and_without_focus() {
+        let area = Md3TextArea::new("Notes").with_variant(TextFieldVariant::Plain);
+        assert_eq!(frames(&area), 0);
+        assert_eq!(frames(&focused(area)), 0);
+    }
+
+    #[test]
+    fn plain_keeps_the_theme_focus_ring() {
+        let area = focused(Md3TextArea::new("Notes").with_variant(TextFieldVariant::Plain));
+        let ring = area.focus_ring(rect(), &ThemeManager::default());
+        assert!(matches!(
+            ring,
+            iron_engine_core::core::widget::FocusRing::Shape { .. }
+        ));
+    }
+
+    #[test]
+    fn plain_label_is_the_hint_while_empty() {
+        let area = Md3TextArea::new("Notes").with_variant(TextFieldVariant::Plain);
+        assert_eq!(texts(&area), ["Notes"]);
+        assert_eq!(texts(&focused(area)), ["Notes"]);
+        let typed = Md3TextArea::new("Notes")
+            .with_variant(TextFieldVariant::Plain)
+            .with_value("hello");
+        assert_eq!(texts(&typed), ["hello"]);
+    }
+
+    #[test]
+    fn plain_placeholder_wins_over_the_label_as_hint() {
+        let area = Md3TextArea::new("Notes")
+            .with_placeholder("Write")
+            .with_variant(TextFieldVariant::Plain);
+        assert_eq!(texts(&area), ["Write"]);
     }
 }

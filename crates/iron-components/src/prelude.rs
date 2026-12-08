@@ -127,7 +127,7 @@ pub use iron_engine_core::css::{
     values::{CssContext, CssValue},
 };
 pub use iron_engine_core::scene::instance::GpuPrimitiveInstance;
-pub use iron_engine_core::scene::material::{GlassOptics, GlassVariant, MaterialStyle};
+pub use iron_engine_core::scene::material::{GlassOptics, GlassTuning, GlassVariant, MaterialStyle};
 pub use iron_engine_core::scene::transform::{Affine2, TransformClip};
 pub use md3_design::shape::CornerGeometry;
 

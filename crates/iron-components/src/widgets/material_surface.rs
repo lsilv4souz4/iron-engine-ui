@@ -1,7 +1,8 @@
 //! A reusable backdrop surface. The host composes the background before its children.
 use crate::prelude::*;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
-use iron_engine_core::scene::material::GLASS_CLEAR_DIM;
+use iron_engine_core::scene::material::{GLASS_CLEAR_DIM, GlassTuning};
+use md3_design::app_style::{BorderRole, StyleSlot};
 
 /// Time the interaction light of glass takes to fade, seconds.
 pub const GLASS_GLOW_FADE_S: f32 = 0.45;
@@ -18,6 +19,12 @@ pub struct Md3Material {
     glass: Option<GlassVariant>,
     /// Clear glass: dark layer for bright media.
     dimming: bool,
+    /// Local glass tuning, over the theme's.
+    tuning: GlassTuning,
+    /// Local border, over the slot's: width in dp and color.
+    border: Option<(f32, BorderRole)>,
+    /// Slot whose theme border this surface draws when it has no local one.
+    slot: Option<StyleSlot>,
     /// Glass lights up where it is pressed.
     interactive: bool,
     reduced_motion: bool,
@@ -37,6 +44,9 @@ impl Md3Material {
             theme_surface: false,
             glass: None,
             dimming: false,
+            tuning: GlassTuning::NONE,
+            border: None,
+            slot: None,
             interactive: false,
             reduced_motion: false,
             glow: 0.0,
@@ -69,6 +79,69 @@ impl Md3Material {
             self.dimming = dimming;
             self.mark_paint();
         }
+    }
+
+    /// Tunes this surface's glass over the theme's tuning for its variant:
+    /// each value set here wins, the rest follows the theme and the preset.
+    /// Values are limited to their range. Reduced transparency and high
+    /// contrast still turn the glass opaque; no effect without a glass preset.
+    pub fn with_glass_tuning(mut self, tuning: GlassTuning) -> Self {
+        self.tuning = tuning.sanitized();
+        self
+    }
+
+    /// Changes [`Self::with_glass_tuning`] in place.
+    pub fn set_glass_tuning(&mut self, tuning: GlassTuning) {
+        let tuning = tuning.sanitized();
+        if self.tuning != tuning {
+            self.tuning = tuning;
+            self.mark_paint();
+        }
+    }
+
+    /// Local glass tuning of this surface.
+    pub fn glass_tuning(&self) -> GlassTuning {
+        self.tuning
+    }
+
+    /// Thin border drawn by the material itself, inside its shape: same
+    /// corners (also per side), same layer, and it takes the edge light and
+    /// the interaction light of glass. `color` is a theme role or an `Argb`.
+    /// It wins over the border of the theme slot ([`Self::with_style_slot`]).
+    /// In high contrast the theme's outline replaces it (one line only);
+    /// reduced transparency keeps it. Zero or negative width draws none.
+    pub fn with_border(mut self, width_dp: f32, color: impl Into<BorderRole>) -> Self {
+        self.border = Some((width_dp, color.into()));
+        self
+    }
+
+    /// Changes [`Self::with_border`] in place.
+    pub fn set_border(&mut self, width_dp: f32, color: impl Into<BorderRole>) {
+        let border = Some((width_dp, color.into()));
+        if self.border != border {
+            self.border = border;
+            self.mark_paint();
+        }
+    }
+
+    /// Takes the local border back, so the slot's (if any) applies again.
+    pub fn clear_border(&mut self) {
+        if self.border.take().is_some() {
+            self.mark_paint();
+        }
+    }
+
+    /// The border set by [`Self::with_border`], width in dp and color.
+    pub fn border(&self) -> Option<(f32, BorderRole)> {
+        self.border
+    }
+
+    /// Draws the border that the theme gives to `slot` (set once for the app
+    /// with `ThemeManager::set_slot_style` or a surface group), for every
+    /// surface that names the slot. A local [`Self::with_border`] wins.
+    pub fn with_style_slot(mut self, slot: StyleSlot) -> Self {
+        self.slot = Some(slot);
+        self
     }
 
     /// Material style used by the surface.
@@ -131,33 +204,34 @@ impl Md3Material {
         self.container.style = style;
         self
     }
+    /// Old name of [`with_layout_style`](Self::with_layout_style).
+    #[deprecated(since = "0.2.1", note = "use `with_layout_style`")]
+    pub fn with_style(self, style: FlexDivStyle) -> Self {
+        self.with_layout_style(style)
+    }
     /// Resolve tint RGB/fallback from the current MD3 surface role at paint time.
     pub fn with_theme_surface(mut self) -> Self {
         self.theme_surface = true;
         self
     }
-    /// High contrast: the opaque glass keeps its shape with a 1 dp outline.
-    fn contrast_outline(
-        &self,
-        rect: LayoutRect,
-        clip: LayoutRect,
-        theme: &ThemeManager,
-    ) -> Option<GpuPrimitiveInstance> {
-        if self.glass.is_none() || theme.contrast() != md3_design::color::ContrastLevel::High {
-            return None;
-        }
-        let corner = self.material.corner_radius.max(0.0);
-        Some(
-            GpuPrimitiveInstance {
-                bounds: rect.to_array(),
-                clip_bounds: clip.to_array(),
-                corner_radii: [corner; 4],
-                border_color: theme.scheme().outline.to_linear_f32_rgba(),
-                notch_data: [0.0, 0.0, 1.0, 0.0],
-                ..Default::default()
-            }
-            .with_corner_geometry(self.material.geometry),
-        )
+    /// Border width (dp) and linear color of this surface for `theme`: the
+    /// local border, else the slot's. High contrast gives the theme's outline
+    /// in one line (glass always has it; other materials when they have a
+    /// border). `None` draws none.
+    fn resolved_border(&self, theme: &ThemeManager) -> Option<(f32, [f32; 4])> {
+        let scheme = theme.scheme();
+        let chosen = self.border.or_else(|| {
+            let (color, width) = theme.slot(self.slot?, 0.0).border?;
+            Some((width, BorderRole::Custom(color)))
+        });
+        let chosen = if theme.contrast() == md3_design::color::ContrastLevel::High {
+            (self.glass.is_some() || chosen.is_some()).then_some((1.0, BorderRole::Outline))
+        } else {
+            chosen
+        };
+        let (width, role) = chosen?;
+        let color = role.color(scheme).to_linear_f32_rgba();
+        (width.is_finite() && width > 0.0 && color[3] > 0.0).then_some((width.min(64.0), color))
     }
 
     fn opaque_policy(theme: &ThemeManager) -> bool {
@@ -169,6 +243,7 @@ impl Md3Material {
             let mut style = MaterialStyle::glass(variant, theme);
             style.corner_radius = self.material.corner_radius;
             style.geometry = self.material.geometry;
+            style.apply_glass_tuning(self.tuning);
             if self.dimming && variant == GlassVariant::Clear {
                 style.glass.dim = GLASS_CLEAR_DIM;
             }
@@ -180,6 +255,7 @@ impl Md3Material {
                 style.reduced_transparency = true;
                 style.glass = GlassOptics::default();
             }
+            self.apply_border(&mut style, theme);
             return style;
         }
         let mut style = self.material;
@@ -199,7 +275,15 @@ impl Md3Material {
             style.reduced_transparency = true;
             style.refraction = 0.0;
         }
+        self.apply_border(&mut style, theme);
         style
+    }
+
+    fn apply_border(&self, style: &mut MaterialStyle, theme: &ThemeManager) {
+        if let Some((width, color)) = self.resolved_border(theme) {
+            style.border_width = width;
+            style.border_color = color;
+        }
     }
 }
 impl Widget for Md3Material {
@@ -287,7 +371,6 @@ impl Widget for Md3Material {
         self.painted.set(rect);
         // Deterministic opaque fallback for custom hosts using legacy flat output.
         out.push(self.resolved_style(theme).fallback_instance(rect, clip));
-        out.extend(self.contrast_outline(rect, clip, theme));
     }
     fn ordered_paint(
         &self,
@@ -303,12 +386,20 @@ impl Widget for Md3Material {
             self.painted.set(rect);
             let style = self.resolved_style(theme);
             out.push(iron_engine_core::scene::paint::PaintCommand::Material { rect, clip, style });
-            if let Some(outline) = self.contrast_outline(rect, clip, theme) {
-                out.push(iron_engine_core::scene::paint::PaintCommand::Paint {
-                    primitives: vec![outline],
-                    text: Vec::new(),
-                });
-            }
         }
+    }
+}
+
+#[cfg(test)]
+mod deprecated_names {
+    use super::*;
+
+    #[test]
+    #[allow(deprecated)]
+    fn with_style_is_with_layout_style() {
+        let style = FlexDivStyle::row().with_width(CssValue::Px(123.0));
+        let old = Md3Material::new(MaterialStyle::default(), FlexContainer::col())
+            .with_style(style.clone());
+        assert_eq!(old.container.style, style);
     }
 }

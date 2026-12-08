@@ -16,11 +16,12 @@ use iron_engine_core::core::dirty::Dirty;
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{FocusRing, TextDrawCommand, Widget};
 use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use iron_engine_core::testing::{paint, paint_all};
 use md3_design::app_style::{
     FillRole, MaterialKind, SlotPatch, StyleOverride, StyleSlot, SurfaceGroup, SurfacePatch,
 };
-use md3_design::color::{contrast_ratio, Argb, ContrastLevel};
+use md3_design::color::{Argb, ContrastLevel, contrast_ratio};
 use md3_design::tokens::CornerRole;
 
 fn rect() -> LayoutRect {
@@ -170,8 +171,16 @@ fn escape_colors_are_ignored_under_high_contrast() {
     assert_ne!(paint(&badge, rect(), &high).bg_color, linear(red));
 }
 
+/// First primitive the open list paints on the overlay (its surface).
+fn list_surface(select: &Md3Select, theme: &ThemeManager) -> GpuPrimitiveInstance {
+    let window = LayoutRect::new(0.0, 0.0, 800.0, 600.0);
+    let mut out = Vec::new();
+    select.render_overlay(rect(), window, theme, &mut out);
+    out.into_iter().next().unwrap_or_default()
+}
+
 #[test]
-fn open_select_ring_has_the_corner_of_the_list() {
+fn open_select_list_has_the_corner_of_the_list_and_the_ring_the_header_one() {
     let mut theme = ThemeManager::default();
     theme.set_slot_style(
         StyleSlot::SelectList,
@@ -180,12 +189,13 @@ fn open_select_ring_has_the_corner_of_the_list() {
     let mut select = Md3Select::new("Pick", ["a", "b"]);
     select.set_open(true);
     assert!(select.is_open());
+    assert_eq!(list_surface(&select, &theme).corner_radii, [28.0; 4]);
+    // The header keeps its own slot: the ring follows what it paints.
     let FocusRing::Shape { radii, .. } = select.focus_ring(rect(), &theme) else {
         panic!("the ring follows the painted shape");
     };
-    assert_eq!(radii, [28.0; 4]);
-    let body = paint(&select, rect(), &theme);
-    assert_eq!(body.corner_radii, radii);
+    assert_eq!(paint(&select, rect(), &theme).corner_radii, radii);
+    assert_ne!(radii, [28.0; 4]);
 }
 
 #[test]

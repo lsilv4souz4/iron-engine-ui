@@ -209,7 +209,7 @@ pub use iron_engine_core::scene::{
     Background, BlendMode, Border, BorderStyle, BoxFilter, BoxMask, BoxShadow, BoxStyle, ColorStop,
     Gradient,
 };
-pub use iron_engine_core::scene::{GlassOptics, GlassVariant, MaterialStyle};
+pub use iron_engine_core::scene::{GlassOptics, GlassTuning, GlassVariant, MaterialStyle};
 
 pub use crate::widgets::{DynamicView, KeyedList, Md3SelectableTile};
 pub use crate::widgets::{FullscreenController, FullscreenView, Md3Modal, ModalController};

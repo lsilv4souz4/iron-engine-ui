@@ -118,10 +118,15 @@ fn r82_open_select_follows_the_popup_surface() -> Result<(), String> {
     let mut open = select();
     open.set_open(true);
     let r = std_layout(&mut open, 320.0)?;
-    assert_eq!(popup_surfaces(&paint_with(&open, r, &theme).0, &theme), 1);
-    assert_eq!(
-        popup_surfaces(&paint_with(&open, r, &ThemeManager::default()).0, &theme),
-        0
-    );
+    // The list is the popup surface, on the overlay; the header is a field.
+    let list = |theme: &ThemeManager| {
+        let mut out = Vec::new();
+        let window = LayoutRect::new(0.0, 0.0, 800.0, 600.0);
+        open.render_overlay(r, window, theme, &mut out);
+        out
+    };
+    assert_eq!(popup_surfaces(&paint_with(&open, r, &theme).0, &theme), 0);
+    assert_eq!(popup_surfaces(&list(&theme), &theme), 1);
+    assert_eq!(popup_surfaces(&list(&ThemeManager::default()), &theme), 0);
     Ok(())
 }

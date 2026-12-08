@@ -202,6 +202,12 @@ impl ThemeScope {
         self
     }
 
+    /// Old name of [`with_layout_style`](Self::with_layout_style).
+    #[deprecated(since = "0.2.1", note = "use `with_layout_style`")]
+    pub fn with_style(self, style: FlexDivStyle) -> Self {
+        self.with_layout_style(style)
+    }
+
     /// The override in force.
     pub fn changes(&self) -> &ThemeOverride {
         &self.changes
@@ -400,7 +406,9 @@ mod style_scope_tests {
                 SurfacePatch::default().with_border_width(3.0),
             );
         let scope = ThemeScope::new(changes, FlexContainer::col());
-        let inside = scope.scoped_theme(&app).unwrap_or_else(|| Rc::new(app.clone()));
+        let inside = scope
+            .scoped_theme(&app)
+            .unwrap_or_else(|| Rc::new(app.clone()));
         assert_eq!(
             inside.slot(StyleSlot::Card, 80.0).fill,
             inside.scheme().scrim
@@ -449,9 +457,26 @@ mod style_scope_tests {
                 .with_elevation(ElevationConfig::default().with_shadow_strength(0.0)),
             FlexContainer::col(),
         );
-        assert!(flat
-            .scoped_theme(&app)
-            .is_some_and(|t| t.tokens().elevation.shadow_strength == 0.0));
+        assert!(
+            flat.scoped_theme(&app)
+                .is_some_and(|t| t.tokens().elevation.shadow_strength == 0.0)
+        );
         assert_eq!(app.tokens().elevation.shadow_strength, 1.0);
+    }
+}
+
+#[cfg(test)]
+mod deprecated_names {
+    use super::*;
+    use crate::core::widget::FlexContainer;
+    use crate::css::values::CssValue;
+
+    #[test]
+    #[allow(deprecated)]
+    fn with_style_is_with_layout_style() {
+        let style = FlexDivStyle::row().with_width(CssValue::Px(123.0));
+        let old = ThemeScope::new(ThemeOverride::default(), FlexContainer::col())
+            .with_style(style.clone());
+        assert_eq!(old.style, style);
     }
 }

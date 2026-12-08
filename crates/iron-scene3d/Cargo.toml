@@ -13,10 +13,10 @@ description = "3D scenes for Iron Engine UI apps: scene graph, cameras, PBR ligh
 workspace = true
 
 [dependencies]
-iron-engine-runtime = { version = "0.2.0", path = "../iron-engine-runtime" }
+iron-engine-runtime = { version = "0.2.1", path = "../iron-engine-runtime" }
 # image-png: the in-house PNG and JPEG decoders, for glTF textures.
-iron-engine-core = { version = "0.2.0", path = "../iron-engine-core", features = ["image-png"] }
-iron-gpu-wgpu = { version = "0.2.0", path = "../iron-gpu-wgpu" }
+iron-engine-core = { version = "0.2.1", path = "../iron-engine-core", features = ["image-png"] }
+iron-gpu-wgpu = { version = "0.2.1", path = "../iron-gpu-wgpu" }
 wgpu = "30.0.1"
 bytemuck = { version = "1.25.2", features = ["derive"] }
 

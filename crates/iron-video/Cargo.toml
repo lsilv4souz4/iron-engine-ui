@@ -14,7 +14,7 @@ workspace = true
 
 [dependencies]
 wgpu = "30.0.1"
-iron-gpu-wgpu = { version = "0.2.0", path = "../iron-gpu-wgpu" }
+iron-gpu-wgpu = { version = "0.2.1", path = "../iron-gpu-wgpu" }
 
 # The Vulkan backend of wgpu exists on these; elsewhere every entry point
 # answers "not available".
@@ -22,7 +22,7 @@ iron-gpu-wgpu = { version = "0.2.0", path = "../iron-gpu-wgpu" }
 ash = { version = "0.38.0", default-features = false, features = ["std"] }
 # The thread that frees the objects of a busy GPU is created by the
 # conductor (`spawn_dedicated`).
-iron-engine-runtime = { version = "0.2.0", path = "../iron-engine-runtime" }
+iron-engine-runtime = { version = "0.2.1", path = "../iron-engine-runtime" }
 
 [target.'cfg(target_os = "android")'.dependencies]
 # AHardwareBuffer needs API 26 (the app decodes with AMediaCodec, API 26+).

@@ -57,13 +57,15 @@ fn disabled_buttons_ignore_mouse_and_keyboard_and_fab_draws_icon() {
 #[test]
 fn select_displays_options_commits_click_and_accepts_keyboard() {
     let mut s = Md3Select::new("Edition", ["2024", "2021"]);
-    let r = LayoutRect::new(10.0, 20.0, 300.0, 136.0);
+    // The box is the header; the list opens below it on the overlay.
+    let r = LayoutRect::new(10.0, 20.0, 300.0, 56.0);
     s.handle_event(&DomEvent::click(25.0, 40.0), r);
     assert!(s.is_open());
     let mut text = Vec::new();
-    s.render_text(r, r, &ThemeManager::default(), &mut text);
+    let window = LayoutRect::new(0.0, 0.0, 800.0, 600.0);
+    s.render_overlay_text(r, window, &ThemeManager::default(), &mut text);
     assert!(text.iter().any(|t| t.text == "2021"));
-    s.handle_event(&DomEvent::click(25.0, 135.0), r);
+    s.handle_event(&DomEvent::click(25.0, 140.0), r);
     assert_eq!(s.selected_text(), Some("2021"));
     assert!(!s.is_open());
     // An arrow only highlights; Enter confirms; Esc changes nothing.

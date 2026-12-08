@@ -30,6 +30,7 @@ pub mod components;
 pub mod config;
 pub mod design_tokens;
 pub mod fonts;
+pub mod glass;
 pub mod metrics;
 pub mod presets;
 pub mod shape;
@@ -52,6 +53,7 @@ pub use design_tokens::{
     scheme_color_roles, DesignTokens, FocusIndicator, MotionTokens, SpacingTokens,
 };
 pub use fonts::{FontFamily, FontSettings, OpticalCurve, OpticalSizing};
+pub use glass::{GlassTuning, GlassTunings, GlassVariant};
 pub use metrics::{TypeRole, TypeStyle, UiDensity, UiMetrics};
 pub use presets::ThemePreset;
 pub use shape::{

@@ -660,6 +660,15 @@ impl WinitApp {
         self
     }
 
+    /// Old name of [`with_on_close_requested`](Self::with_on_close_requested).
+    #[deprecated(since = "0.2.1", note = "use `with_on_close_requested`")]
+    pub fn on_close_requested(
+        self,
+        handler: impl FnMut(&mut WinitApp) -> iron_engine_core::core::conductor::CloseDecision + 'static,
+    ) -> Self {
+        self.with_on_close_requested(handler)
+    }
+
     /// Closes the main window the way its close button (or Alt+F4) does:
     /// the [`with_on_close_requested`](Self::with_on_close_requested) handler
     /// decides first, then the detached panels that cannot close yet; when

@@ -13,7 +13,7 @@ description = "Semantic and scene types of Iron Engine UI shared by the core and
 workspace = true
 
 [dependencies]
-md3-design = { version = "0.2.0", path = "../md3-design" }
+md3-design = { version = "0.2.1", path = "../md3-design" }
 unicode-segmentation = "1.13.3"
 
 # Wasm tests (tools/test-wasm.sh): the unit tests run on Node through

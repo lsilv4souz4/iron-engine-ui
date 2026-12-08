@@ -365,6 +365,24 @@ impl ThemeManager {
             self.rebuild(self.tokens.metrics);
         }
     }
+    /// The app-level tuning of the glass preset of `variant`.
+    pub fn glass_tuning(&self, variant: crate::glass::GlassVariant) -> crate::glass::GlassTuning {
+        self.config.glass.get(variant)
+    }
+    /// Adjusts the glass preset of `variant` for every surface that uses it
+    /// (the revision changes only if the value does).
+    pub fn set_glass_tuning(
+        &mut self,
+        variant: crate::glass::GlassVariant,
+        tuning: crate::glass::GlassTuning,
+    ) {
+        let mut glass = self.config.glass;
+        glass.set(variant, tuning);
+        if self.config.glass != glass {
+            self.config.glass = glass;
+            self.rebuild(self.tokens.metrics);
+        }
+    }
     /// The resolved color scheme.
     pub fn scheme(&self) -> &DynamicScheme {
         &self.tokens.color

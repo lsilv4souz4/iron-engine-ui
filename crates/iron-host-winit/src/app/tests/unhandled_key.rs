@@ -163,3 +163,10 @@ fn space_in_fullscreen_reaches_the_app_only_with_app_keys() -> Result<(), &'stat
     assert_eq!(seen[1].key_code, 'S' as u32);
     Ok(())
 }
+
+#[test]
+#[allow(deprecated)]
+fn deprecated_on_unhandled_key_installs_the_handler() {
+    let app = WinitApp::new("Keys", 640, 480).on_unhandled_key(|_app, _key| true);
+    assert!(app.unhandled_key_handler.is_some());
+}

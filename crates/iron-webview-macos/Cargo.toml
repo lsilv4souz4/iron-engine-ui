@@ -15,7 +15,7 @@ readme = "README.md"
 workspace = true
 
 [dependencies]
-iron-webview-core = { version = "0.2.0", path = "../iron-webview-core" }
+iron-webview-core = { version = "0.2.1", path = "../iron-webview-core" }
 
 # WKWebView ships with macOS: no new run-time dependency.
 [target.'cfg(target_os = "macos")'.dependencies]

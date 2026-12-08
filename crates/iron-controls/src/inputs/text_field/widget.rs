@@ -9,7 +9,7 @@ use iron_engine_core::css::values::CssContext;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
 use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
-use iron_engine_core::text::edit::{key_commands, EditCommand, EditOutcome};
+use iron_engine_core::text::edit::{EditCommand, EditOutcome, key_commands};
 use iron_engine_core::text::layout::TextLayout;
 
 use super::*;
@@ -103,6 +103,7 @@ impl Widget for Md3TextField {
         }
         let start = engine.slot_cursor();
         let label_inside = self.label_inside();
+        let label_slot = self.label_slot();
         let grouped = self.grouped;
         let inline = self.inline;
         let support = self.support_text().map(str::to_owned);
@@ -111,11 +112,6 @@ impl Widget for Md3TextField {
             .create_keyed_height_node(&style, ctx, key, || {
                 move |width| {
                     // The label is one line: its slot never grows.
-                    let label_slot = if label_inside {
-                        0.0
-                    } else {
-                        metrics.text_height(8.0)
-                    };
                     // Inside a group the group lays out the support row.
                     let support = if grouped {
                         0.0

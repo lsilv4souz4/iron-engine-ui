@@ -13,9 +13,9 @@ readme = "README.md"
 workspace = true
 
 [dependencies]
-iron-platform = { version = "0.2.0", path = "../iron-platform" }
+iron-platform = { version = "0.2.1", path = "../iron-platform" }
 
 # The socket's listening thread is created by the conductor
 # (`spawn_dedicated`). Same condition as the `instance` module.
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-iron-engine-runtime = { version = "0.2.0", path = "../iron-engine-runtime" }
+iron-engine-runtime = { version = "0.2.1", path = "../iron-engine-runtime" }

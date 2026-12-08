@@ -23,6 +23,11 @@ pub struct MaterialStyle {
     /// Glass optics (lens, edge light, adaptation, dimming, glow). The default
     /// turns all of them off and the material draws exactly as before.
     pub glass: GlassOptics,
+    /// Width of the thin border the material draws inside its own shape, dp.
+    /// Zero (the default) draws none.
+    pub border_width: f32,
+    /// Linear, unpremultiplied RGBA color of the border.
+    pub border_color: [f32; 4],
 }
 
 /// Optical layer of a glass material. Every
@@ -114,19 +119,12 @@ impl Default for MaterialStyle {
             reduced_transparency: false,
             fallback: [0.9; 3],
             glass: GlassOptics::default(),
+            border_width: 0.0,
+            border_color: [0.0; 4],
         }
     }
 }
-/// Glass variants. Do not mix them on one screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GlassVariant {
-    /// Legible default: more blur, luminance adapted so the theme text keeps
-    /// [`GLASS_TEXT_CONTRAST`]. For bars, menus and sheets with text.
-    Regular,
-    /// Highly translucent, no adaptation: only over rich media (photos,
-    /// video), with a dimming layer when the media is bright.
-    Clear,
-}
+pub use md3_design::glass::{GlassTuning, GlassVariant};
 
 /// Minimum contrast ratio between the theme text (`on_surface`) and regular
 /// glass (WCAG AA for body text).
@@ -143,7 +141,45 @@ impl MaterialStyle {
     /// Glass preset for `variant`, from the theme: tint and fallback from
     /// `surface_container`, and (regular) a luminance range that keeps the
     /// theme text at [`GLASS_TEXT_CONTRAST`] over any backdrop.
+    ///
+    /// The app-level tuning of the theme for `variant`
+    /// (`DesignConfig::with_glass_tuning`) is already applied.
     pub fn glass(variant: GlassVariant, theme: &crate::core::theme::ThemeManager) -> Self {
+        let mut style = Self::glass_preset(variant, theme);
+        style.apply_glass_tuning(theme.glass_tuning(variant));
+        style
+    }
+
+    /// Applies `tuning` over the style: each value it sets replaces the
+    /// current one (limited to its range), the rest stays. Values the preset
+    /// derives from others (the luminance range follows the theme text, not
+    /// the tint) are kept.
+    pub fn apply_glass_tuning(&mut self, tuning: GlassTuning) {
+        let t = tuning.sanitized();
+        if let Some(v) = t.blur {
+            self.radius = v;
+        }
+        if let Some(v) = t.tint_opacity {
+            self.tint[3] = v;
+        }
+        if let Some(v) = t.saturation {
+            self.saturation = v;
+        }
+        if let Some(v) = t.adaptive {
+            self.glass.adaptive = v;
+        }
+        if let Some(v) = t.lens {
+            self.glass.lens = v;
+        }
+        if let Some(v) = t.specular {
+            self.glass.specular = v;
+        }
+        if let Some(v) = t.light_angle {
+            self.glass.light_angle = v;
+        }
+    }
+
+    fn glass_preset(variant: GlassVariant, theme: &crate::core::theme::ThemeManager) -> Self {
         let scheme = theme.scheme();
         let surface = scheme.surface_container.to_linear_f32_rgba();
         let text = relative_luminance(scheme.on_surface.to_linear_f32_rgba());
@@ -176,6 +212,8 @@ impl MaterialStyle {
                 luminance_range,
                 ..GlassOptics::default()
             },
+            border_width: 0.0,
+            border_color: [0.0; 4],
         };
         match variant {
             GlassVariant::Regular => base,
@@ -228,11 +266,14 @@ impl MaterialStyle {
         } else {
             0.0
         };
+        let border = self.border_width.is_finite() && self.border_width > 0.0;
         super::instance::GpuPrimitiveInstance {
             bounds: rect.to_array(),
             clip_bounds: clip.to_array(),
             corner_radii: [corner; 4],
             bg_color: [color[0], color[1], color[2], 1.0],
+            border_color: if border { self.border_color } else { [0.0; 4] },
+            notch_data: [0.0, 0.0, if border { self.border_width } else { 0.0 }, 0.0],
             ..Default::default()
         }
         .with_corner_geometry(self.geometry)
@@ -244,9 +285,11 @@ impl MaterialStyle {
             self.corner_radius,
             self.saturation,
             self.refraction,
+            self.border_width,
         ]
         .iter()
         .chain(self.tint.iter())
+        .chain(self.border_color.iter())
         .chain(self.fallback.iter())
         .all(|v| v.is_finite())
             && (0.0..=128.0).contains(&self.radius)
@@ -254,6 +297,8 @@ impl MaterialStyle {
             && (0.0..=2.0).contains(&self.saturation)
             && (0.0..=4.0).contains(&self.refraction)
             && self.glass.valid()
+            && (0.0..=64.0).contains(&self.border_width)
+            && self.border_color.iter().all(|v| (0.0..=1.0).contains(v))
             && self
                 .tint
                 .iter()

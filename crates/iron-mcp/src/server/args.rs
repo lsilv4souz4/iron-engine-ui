@@ -26,6 +26,7 @@ pub(super) fn check_tool_arguments(tool: &str, arguments: Option<&Json>) -> Resu
     };
     let mut problems = Vec::new();
     check(&tool_schema(tool), arguments, "arguments", &mut problems);
+    click_point_hint(tool, arguments, &mut problems);
     if tool == "run_script" && problems.is_empty() {
         check_steps(arguments, &mut problems);
     }
@@ -81,6 +82,18 @@ fn check_steps(arguments: &Json, problems: &mut Vec<String>) {
             step_arguments,
             &format!("{at} ({tool}).arguments"),
             problems,
+        );
+        click_point_hint(tool, step_arguments, problems);
+    }
+}
+
+/// `click` acts on a widget found by id or label; a point goes to `pointer`.
+/// One tool per case: `click` does not take `x`/`y`, it says where to go.
+fn click_point_hint(tool: &str, arguments: &Json, problems: &mut Vec<String>) {
+    if tool == "click" && (arguments.get("x").is_some() || arguments.get("y").is_some()) {
+        problems.insert(
+            0,
+            "for a point, use pointer {x, y, action: \"click\"}".to_owned(),
         );
     }
 }
@@ -201,6 +214,30 @@ mod tests {
             .unwrap_or_default();
         assert!(text.contains("unknown field arguments.txt"), "{text}");
         assert!(text.contains("arguments.text is required"), "{text}");
+    }
+
+    #[test]
+    fn a_click_with_a_point_points_to_the_pointer_tool() {
+        for body in [r#"{"x":10,"y":20}"#, r#"{"id":3,"x":10}"#] {
+            let text = check_tool_arguments("click", Some(&args(body)))
+                .err()
+                .unwrap_or_default();
+            assert!(
+                text.contains("for a point, use pointer {x, y, action: \"click\"}"),
+                "{text}"
+            );
+            assert!(text.contains("nothing was done"), "{text}");
+        }
+        let script = check_tool_arguments(
+            "run_script",
+            Some(&args(
+                r#"{"steps":[{"tool":"click","arguments":{"x":1,"y":2}}]}"#,
+            )),
+        )
+        .err()
+        .unwrap_or_default();
+        assert!(script.contains("use pointer {x, y"), "{script}");
+        assert!(check_tool_arguments("click", Some(&args(r#"{"id":3}"#))).is_ok());
     }
 
     #[test]

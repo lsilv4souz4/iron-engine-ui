@@ -213,7 +213,8 @@ fn expanded_select_rows_and_editor_hit_testing_follow_scaled_glyphs() -> Result<
     root.handle_event(&DomEvent::click(20., 20.), closed);
     f.draw(&mut root, &theme, 320., 1000.);
     let opened = f.boxes[&id];
-    assert!(opened.height > closed.height + 100.);
+    // The list floats on the overlay: the box stays the header.
+    assert_eq!(opened.height, closed.height);
     let command = f
         .text
         .iter()

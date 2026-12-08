@@ -30,7 +30,7 @@ pub use canvas::{
 pub use filter::{CanvasFilter, ColorMatrix};
 pub use instance::GpuPrimitiveInstance;
 pub use material::{
-    GlassOptics, GlassVariant, MaterialStyle, GLASS_CLEAR_DIM, GLASS_TEXT_CONTRAST,
+    GlassOptics, GlassTuning, GlassVariant, MaterialStyle, GLASS_CLEAR_DIM, GLASS_TEXT_CONTRAST,
 };
 pub use paint::{PaintCommand, TextureFilter};
 pub use path_motion::{MotionPath, MotionPathPose, PathMeasure, PathMorph, PathTrim};

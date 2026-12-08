@@ -18,8 +18,8 @@ use iron_controls::widget_kit::expressive_support::baseline_offset;
 use iron_engine_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
 use iron_engine_core::core::file_drop::{ExtensionFilter, FileDropBatch, FileDropBatcher};
 use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
-use iron_engine_core::core::widget::tick_child;
 use iron_engine_core::core::widget::TextDrawCommand;
+use iron_engine_core::core::widget::tick_child;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
 use iron_engine_core::layout::LayoutEngine;
 use iron_engine_core::locale::UiStrings;
@@ -108,6 +108,11 @@ impl FileDropTarget {
     pub fn with_on_drop(mut self, callback: impl Fn(FileDropBatch) + 'static) -> Self {
         self.on_drop = Some(DropHook(Rc::new(callback)));
         self
+    }
+    /// Old name of [`with_on_drop`](Self::with_on_drop).
+    #[deprecated(since = "0.2.1", note = "use `with_on_drop`")]
+    pub fn on_drop(self, callback: impl Fn(FileDropBatch) + 'static) -> Self {
+        self.with_on_drop(callback)
     }
     /// Files are being dragged over the region.
     pub fn is_hovering(&self) -> bool {
@@ -346,4 +351,23 @@ impl Widget for FileDropTarget {
 
 fn overlay_core_is_hover(event: &DomEvent) -> bool {
     super::overlay_core::is_hover(event)
+}
+
+#[cfg(test)]
+mod deprecated_names {
+    use super::*;
+
+    #[test]
+    #[allow(deprecated)]
+    fn on_drop_is_with_on_drop() {
+        let seen = Rc::new(Cell::new(0));
+        let s = seen.clone();
+        let target = FileDropTarget::new(FlexContainer::col()).on_drop(move |_| s.set(s.get() + 1));
+        let hook = target.on_drop.as_ref().map(|h| h.0.clone());
+        assert!(hook.is_some(), "the old name installs the callback");
+        if let Some(hook) = hook {
+            hook(FileDropBatch::default());
+        }
+        assert_eq!(seen.get(), 1);
+    }
 }

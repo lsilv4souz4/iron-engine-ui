@@ -13,11 +13,11 @@ readme = "README.md"
 workspace = true
 
 [dependencies]
-iron-engine-runtime = { version = "0.2.0", path = "../iron-engine-runtime" }
-iron-platform = { version = "0.2.0", path = "../iron-platform" }
+iron-engine-runtime = { version = "0.2.1", path = "../iron-engine-runtime" }
+iron-platform = { version = "0.2.1", path = "../iron-platform" }
 # The accessibility tree the web mirror reads. Workspace crate, no GPU,
 # window or AccessKit dependency, so the pure mapping and diff test on the desktop.
-iron-semantics = { version = "0.2.0", path = "../iron-semantics" }
+iron-semantics = { version = "0.2.1", path = "../iron-semantics" }
 
 # Browser bindings. They exist only for wasm32 and only here and in
 # iron-host-web. Versions are

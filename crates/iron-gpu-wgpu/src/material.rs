@@ -230,6 +230,8 @@ struct Params {
     /// Glass: lens band, luminance low, luminance high, scale (same units as
     /// the corner radius).
     glass_c: [f32; 4],
+    /// Border: linear RGBA (its width in pixels is `extra.y`).
+    border: [f32; 4],
     inverse_x: [f32; 4],
     inverse_y: [f32; 4],
     local_clip: [f32; 4],
@@ -1031,6 +1033,7 @@ impl MaterialComposer {
                 glass_a: [0.0; 4],
                 glass_b: [0.0; 4],
                 glass_c: [0.0; 4],
+                border: [0.0; 4],
                 inverse_x: [1.0, 0.0, 0.0, 0.0],
                 inverse_y: [0.0, 1.0, 0.0, 0.0],
                 local_clip: [0.0; 4],
@@ -1439,7 +1442,13 @@ impl MaterialComposer {
                 style.geometry.shader_flag(),
                 style.saturation,
             ],
-            extra: [(style.refraction * scale).min(64.0), 0.0, 0.0, 0.0],
+            extra: [
+                (style.refraction * scale).min(64.0),
+                (style.border_width * scale).min(64.0),
+                0.0,
+                0.0,
+            ],
+            border: style.border_color,
             glass_a: [
                 (style.glass.lens * scale).min(96.0),
                 style.glass.specular,
@@ -1532,6 +1541,7 @@ impl MaterialComposer {
                 glass_a: [0.0; 4],
                 glass_b: [0.0; 4],
                 glass_c: [0.0; 4],
+                border: [0.0; 4],
                 inverse_x: [1.0, 0.0, 0.0, 0.0],
                 inverse_y: [0.0, 1.0, 0.0, 0.0],
                 local_clip: [0.0; 4],
@@ -1572,7 +1582,7 @@ const CLEAR_SHADER: &str = r#"
 const SHADER: &str = r#"
 struct SceneClip { inverse_x:vec4<f32>, inverse_y:vec4<f32>, rect:vec4<f32> }
 struct Params { bounds:vec4<f32>,crop:vec4<f32>,tint:vec4<f32>,settings:vec4<f32>,extra:vec4<f32>,
-glass_a:vec4<f32>,glass_b:vec4<f32>,glass_c:vec4<f32>,
+glass_a:vec4<f32>,glass_b:vec4<f32>,glass_c:vec4<f32>,border:vec4<f32>,
 inverse_x:vec4<f32>,inverse_y:vec4<f32>,local_clip:vec4<f32>,clip_info:vec4<f32>,clips:array<SceneClip,32> }
 @group(0) @binding(0) var source:texture_2d<f32>;
 @group(0) @binding(1) var original:texture_2d<f32>;
@@ -1637,7 +1647,7 @@ fn shape_distance(point:vec2<f32>)->f32 {
     let vibrant=clamp(mix(vec3<f32>(gray),rgb,u.settings.w),vec3<f32>(0.0),vec3<f32>(1.0));
     let alpha=u.tint.a+blurred.a*(1.0-u.tint.a);
     var result=vec4<f32>(u.tint.rgb*u.tint.a+vibrant*blurred.a*(1.0-u.tint.a),alpha);
-    if (u.glass_a.y>0.0 || u.glass_a.w>0.0 || u.glass_b.x>0.0 || u.glass_b.y>0.0) {
+    if (u.glass_a.y>0.0 || u.glass_a.w>0.0 || u.glass_b.x>0.0 || u.glass_b.y>0.0 || (u.extra.y>0.0 && u.border.a>0.0)) {
         var color=result.rgb/max(result.a,1e-6);
         // Adaptation: keep the luminance inside the theme range (legible text).
         if (u.glass_a.w>0.0) {
@@ -1648,6 +1658,13 @@ fn shape_distance(point:vec2<f32>)->f32 {
             color=mix(color,adapted,u.glass_a.w);
         }
         color=color*(1.0-u.glass_b.x);
+        // Own border: a thin line inside the shape, under the edge light and
+        // the interaction light so both reach it.
+        if (u.extra.y>0.0 && u.border.a>0.0) {
+            let line=u.border.a*clamp(0.5+(distance+u.extra.y)/max(fwidth(distance),1e-4),0.0,1.0);
+            color=mix(color,u.border.rgb,line);
+            result.a=result.a+line*(1.0-result.a);
+        }
         // Edge light: one window-wide light; a weaker reflection opposite.
         if (u.glass_a.y>0.0) {
             let light=vec2<f32>(cos(u.glass_a.z),sin(u.glass_a.z));

@@ -25,17 +25,17 @@ use iron_engine_core::core::interaction::WidgetHitBox;
 use iron_engine_core::core::keyboard::{FocusRestore, KeyCode};
 use iron_engine_core::core::metrics::UiMetrics;
 use iron_engine_core::core::popup_window::{
-    allocate_popup_window_id, close_popup_window, open_popup_window, os_popup_windows_available,
-    push_popup_window_event, take_popup_window_dismissal, take_popup_window_events,
-    update_popup_window, PopupWindowId,
+    PopupWindowId, allocate_popup_window_id, close_popup_window, open_popup_window,
+    os_popup_windows_available, push_popup_window_event, take_popup_window_dismissal,
+    take_popup_window_events, update_popup_window,
 };
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
 use iron_engine_core::css::values::CssContext;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
 use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use iron_engine_core::scene::Affine2;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use crate::menus::menu::Md3ContextMenu;
 
@@ -558,6 +558,21 @@ impl<A: Widget, P: PopupContent + 'static> PopupHost<A, P> {
         }
     }
 
+    /// What the popup takes from a layout pass (the open-state carry, the
+    /// metrics, the placement, glass, reduced motion), for an owner that lays
+    /// out its anchor itself.
+    pub fn layout_popup(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) {
+        self.service_carry();
+        self.popup.set_ui_metrics(ctx.ui_metrics);
+        // The metrics may have changed the popup's size.
+        let (anchor, viewport) = (self.anchor_rect.get(), self.viewport.get());
+        self.place_open(anchor, viewport);
+        self.glass = ctx.is_glass(md3_design::StyleSlot::Menu);
+        if let Some(reduced) = engine.reduced_motion {
+            self.set_reveal_reduced_motion(reduced);
+        }
+    }
+
     /// Notes the open state for a rebuild before the next layout.
     fn note_open(&mut self) {
         if !self.popup.carries_open_state() {
@@ -1004,15 +1019,7 @@ impl<A: Widget + 'static, P: PopupContent + 'static> Widget for PopupHost<A, P> 
             !self.reveal_pending() && self.anchor.tick_idle()
         }
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_engine_core::layout::NodeId {
-            self.service_carry();
-            self.popup.set_ui_metrics(ctx.ui_metrics);
-            // The metrics may have changed the popup's size.
-            let (anchor, viewport) = (self.anchor_rect.get(), self.viewport.get());
-            self.place_open(anchor, viewport);
-            self.glass = ctx.is_glass(md3_design::StyleSlot::Menu);
-            if let Some(reduced) = engine.reduced_motion {
-                self.set_reveal_reduced_motion(reduced);
-            }
+            self.layout_popup(engine, ctx);
             self.anchor.layout(engine, ctx)
         }
 

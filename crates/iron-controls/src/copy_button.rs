@@ -37,12 +37,12 @@ use std::time::Duration;
 
 use iron_engine_core::layout::NodeId;
 
-use iron_engine_core::core::accessibility::{announce, AccessibleLive};
-use iron_engine_core::core::conductor::{current_main_handle, Clock, TaskHandle};
+use iron_engine_core::core::accessibility::{AccessibleLive, announce};
+use iron_engine_core::core::conductor::{Clock, TaskHandle, current_main_handle};
 use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
 use iron_engine_core::core::prop::{Bind, Prop};
 use iron_engine_core::core::theme::ThemeManager;
-use iron_engine_core::core::widget::{tick_child, Widget, WidgetId};
+use iron_engine_core::core::widget::{Widget, WidgetId, tick_child};
 use iron_engine_core::css::flexbox::FlexDivStyle;
 use iron_engine_core::css::values::CssContext;
 use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
@@ -195,6 +195,13 @@ impl Md3CopyButton {
         self.copied_text = Some(label.into());
         self.assembled = false;
         self
+    }
+
+    /// Old form of [`with_label`](Self::with_label) plus
+    /// [`with_copied_label`](Self::with_copied_label).
+    #[deprecated(since = "0.2.1", note = "use `with_label(a).with_copied_label(b)`")]
+    pub fn with_labels(self, copy: impl Into<String>, copied: impl Into<String>) -> Self {
+        self.with_label(copy.into()).with_copied_label(copied)
     }
 
     /// Called after each successful copy.
@@ -477,7 +484,7 @@ impl Widget for Md3CopyButton {
 mod tests {
     use super::*;
     use crate::widget_kit::services::{
-        install_widget_clipboard, widget_clipboard, ClipboardService,
+        ClipboardService, install_widget_clipboard, widget_clipboard,
     };
     use iron_engine_core::core::accessibility::take_announcements;
     use iron_engine_core::core::graph::Signal;
@@ -695,5 +702,23 @@ mod tests {
         assert_eq!(a.id(), key);
         assert_eq!(inner_id(&a), inner_id(&b));
         assert_ne!(inner_id(&a), key);
+    }
+}
+
+#[cfg(test)]
+mod deprecated_names {
+    use super::*;
+
+    #[test]
+    #[allow(deprecated)]
+    fn with_labels_is_with_label_and_with_copied_label() {
+        let old = Md3CopyButton::new("x").with_labels("Copiar", "Copiado");
+        let new = Md3CopyButton::new("x")
+            .with_label("Copiar")
+            .with_copied_label("Copiado");
+        assert_eq!(old.label(), "Copiar");
+        assert_eq!(old.label(), new.label());
+        assert_eq!(old.copied_label(), "Copiado");
+        assert_eq!(old.copied_label(), new.copied_label());
     }
 }
