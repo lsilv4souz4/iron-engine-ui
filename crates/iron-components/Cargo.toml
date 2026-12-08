@@ -36,17 +36,17 @@ security = ["dep:iron-security"]
 devtools = []
 
 [dependencies]
-iron-engine-runtime = { version = "0.2.1", path = "../iron-engine-runtime" }
-iron-text = { version = "0.2.1", path = "../iron-text" }
-iron-controls = { version = "0.2.1", path = "../iron-controls", default-features = false }
-iron-components-data = { version = "0.2.1", path = "../iron-components-data", default-features = false }
-iron-components-document = { version = "0.2.1", path = "../iron-components-document" }
-iron-security = { version = "0.2.1", path = "../iron-security", optional = true }
-iron-engine-core = { version = "0.2.1", path = "../iron-engine-core" }
-md3-design = { version = "0.2.1", path = "../md3-design" }
-iron-platform = { version = "0.2.1", path = "../iron-platform" }
-iron-platform-detect = { version = "0.2.1", path = "../iron-platform-detect" }
-md3-icons = { version = "0.2.1", path = "../md3-icons", default-features = false }
+iron-engine-runtime = { version = "0.2.2", path = "../iron-engine-runtime" }
+iron-text = { version = "0.2.2", path = "../iron-text" }
+iron-controls = { version = "0.2.2", path = "../iron-controls", default-features = false }
+iron-components-data = { version = "0.2.2", path = "../iron-components-data", default-features = false }
+iron-components-document = { version = "0.2.2", path = "../iron-components-document" }
+iron-security = { version = "0.2.2", path = "../iron-security", optional = true }
+iron-engine-core = { version = "0.2.2", path = "../iron-engine-core" }
+md3-design = { version = "0.2.2", path = "../md3-design" }
+iron-platform = { version = "0.2.2", path = "../iron-platform" }
+iron-platform-detect = { version = "0.2.2", path = "../iron-platform-detect" }
+md3-icons = { version = "0.2.2", path = "../md3-icons", default-features = false }
 
 [dev-dependencies]
 # Paint helpers shared by the style tests (`iron_engine_core::testing`).

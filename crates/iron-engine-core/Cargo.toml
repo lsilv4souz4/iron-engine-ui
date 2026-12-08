@@ -74,15 +74,15 @@ name = "image_fuzz"
 required-features = ["image-png"]
 
 [dependencies]
-md3-design = { version = "0.2.1", path = "../md3-design" }
-md3-icons = { version = "0.2.1", path = "../md3-icons", default-features = false }
-md3-fonts = { version = "0.2.1", path = "../md3-fonts", default-features = false }
-iron-engine-runtime = { version = "0.2.1", path = "../iron-engine-runtime" }
-iron-semantics = { version = "0.2.1", path = "../iron-semantics" }
+md3-design = { version = "0.2.2", path = "../md3-design" }
+md3-icons = { version = "0.2.2", path = "../md3-icons", default-features = false }
+md3-fonts = { version = "0.2.2", path = "../md3-fonts", default-features = false }
+iron-engine-runtime = { version = "0.2.2", path = "../iron-engine-runtime" }
+iron-semantics = { version = "0.2.2", path = "../iron-semantics" }
 # Only for `impl From<InvariantError> for UiError`; the widget tree knows nothing about docking.
 
 # Layout & typography (all pure Rust, wasm-clean)
-iron-layout = { version = "0.2.1", path = "../iron-layout" }
+iron-layout = { version = "0.2.2", path = "../iron-layout" }
 swash = "0.2.10"
 fontdb = { version = "0.24.0", default-features = false, features = ["std"] }
 unicode-segmentation = "1.13.3"

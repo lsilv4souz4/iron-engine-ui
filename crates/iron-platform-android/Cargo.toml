@@ -13,7 +13,7 @@ readme = "README.md"
 workspace = true
 
 [dependencies]
-iron-platform = { version = "0.2.1", path = "../iron-platform" }
+iron-platform = { version = "0.2.2", path = "../iron-platform" }
 
 # JNI over the activity that android-activity (winit's NativeActivity) publishes
 # in `ndk-context`. The `unsafe` stays in `src/native.rs`, `src/a11y/android.rs` and `src/overlay.rs`.

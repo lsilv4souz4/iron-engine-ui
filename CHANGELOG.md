@@ -7,6 +7,20 @@ public API).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-08
+
+### Changed
+
+- Every anchored popup (menu, submenu, select list, autocomplete, tooltip,
+  popover) keeps 8 dp from the window edges: `Anchored::resolve` places it
+  inside `Anchored::usable_viewport`, and `Anchored::VIEWPORT_MARGIN` names the
+  distance. Before, a popup could end flush with the edge.
+
+### Fixed
+
+- A `Md3Select` list that has to scroll opens with whole options: its height
+  ends on an option, so the last visible one is no longer cut until scrolled.
+
 ## [0.2.1] - 2026-12-08
 
 ### Added

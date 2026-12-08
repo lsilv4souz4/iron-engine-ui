@@ -17,6 +17,9 @@
 //! 4. the cross axis always stays inside the viewport; with `clamp`, the side
 //!    axis does too.
 //!
+//! The popup keeps [`Anchored::VIEWPORT_MARGIN`] (8 dp) from every viewport
+//! edge: the rules above use the viewport inset by it.
+//!
 //! A viewport with no area on an axis is treated as unknown: nothing is
 //! flipped or clamped on it (a popup measured before the first frame).
 //!
@@ -208,7 +211,28 @@ impl Anchored {
         }
     }
 
+    /// Distance, in dp, every anchored popup keeps from the viewport edges.
+    pub const VIEWPORT_MARGIN: f32 = 8.0;
+
+    /// The part of `viewport` a popup may use: [`Self::VIEWPORT_MARGIN`] in
+    /// from each edge. An axis without area stays unknown, and one too small
+    /// for both margins is used whole.
+    pub fn usable_viewport(viewport: LayoutRect) -> LayoutRect {
+        let m = Self::VIEWPORT_MARGIN;
+        let inset = |start: f32, extent: f32| {
+            if extent > 2.0 * m {
+                (start + m, extent - 2.0 * m)
+            } else {
+                (start, extent)
+            }
+        };
+        let (x, width) = inset(viewport.x, viewport.width);
+        let (y, height) = inset(viewport.y, viewport.height);
+        LayoutRect::new(x, y, width, height)
+    }
+
     /// Resolves the popup rectangle. `desired` is (width, height) in dp.
+    /// The popup stays inside [`Self::usable_viewport`] of `viewport`.
     pub fn resolve(
         &self,
         anchor: LayoutRect,
@@ -216,6 +240,7 @@ impl Anchored {
         viewport: LayoutRect,
         rtl: bool,
     ) -> Placement {
+        let viewport = Self::usable_viewport(viewport);
         let finite = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
         // An axis without area is unknown: it limits nothing.
         let view_height = if viewport.height > 0.0 {
@@ -327,10 +352,31 @@ mod tests {
     }
 
     #[test]
+    fn every_popup_keeps_the_viewport_margin() {
+        let m = Anchored::VIEWPORT_MARGIN;
+        // A combobox at the bottom right, wider and taller than the room.
+        let anchor = LayoutRect::new(330.0, 200.0, 70.0, 20.0);
+        let p = Anchored::COMBOBOX.with_max_height(Some(500.0)).resolve(
+            anchor,
+            (100.0, 500.0),
+            VIEW,
+            false,
+        );
+        assert!(p.rect.x >= m && p.rect.y >= m, "{:?}", p.rect);
+        assert!(p.rect.x + p.rect.width <= VIEW.width - m, "{:?}", p.rect);
+        assert!(p.rect.y + p.rect.height <= VIEW.height - m, "{:?}", p.rect);
+        assert_eq!(p.max_height, VIEW.height - 2.0 * m);
+        // An axis too small for both margins is used whole; one without
+        // area stays unknown.
+        let tiny = LayoutRect::new(0.0, 0.0, 10.0, 0.0);
+        assert_eq!(Anchored::usable_viewport(tiny), tiny);
+    }
+
+    #[test]
     fn cross_axis_is_kept_inside_and_rtl_mirrors_start_and_end() {
         let anchor = LayoutRect::new(350.0, 20.0, 40.0, 20.0);
         let p = Anchored::MENU.resolve(anchor, (120.0, 50.0), VIEW, false);
-        assert_eq!(p.rect.x, 280.0);
+        assert_eq!(p.rect.x, 272.0, "kept 8 dp from the right edge");
         let p = Anchored::MENU.resolve(anchor, (120.0, 50.0), VIEW, true);
         assert_eq!(p.rect.x, 270.0, "RTL aligns the end edges");
         let item = LayoutRect::new(100.0, 50.0, 100.0, 30.0);
@@ -367,7 +413,10 @@ mod tests {
             false,
         );
         assert_eq!(p.rect.width, 200.0);
-        assert_eq!(p.rect.height, 300.0, "limited to the viewport");
+        assert_eq!(
+            p.rect.height, 284.0,
+            "limited to the viewport, inside its margin"
+        );
     }
 
     #[test]

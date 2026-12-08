@@ -38,29 +38,30 @@ use iron_engine_core::core::anchored::{
     AnchorAlign, AnchorSide, Anchored, PhysicalSide, Placement,
 };
 use iron_engine_core::core::animation::InteractiveTransition;
-use iron_engine_core::core::interaction::{request_focus_after_layout, WidgetHitBox};
+use iron_engine_core::core::interaction::{WidgetHitBox, request_focus_after_layout};
 use iron_engine_core::core::keyboard::{FocusRestore, KeyCode};
 use iron_engine_core::core::subtree::SubtreeLayout;
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{
-    find_widget, walk_semantic, EventResponse, FlexContainer, TextDrawCommand, Widget, WidgetId,
+    EventResponse, FlexContainer, TextDrawCommand, Widget, WidgetId, find_widget, walk_semantic,
 };
 use iron_engine_core::core::{graph::Signal, reactive::WidgetWakeBinding};
 use iron_engine_core::css::flexbox::FlexDivStyle;
 use iron_engine_core::css::values::CssContext;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
-use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::layout::AlignItems;
-use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::scene::Affine2;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_design::motion::SpringPreset;
 
 use super::popup_host::{POPUP_DISMISS_Z, POPUP_Z};
 
 /// Distance in dp between the arrow and the surface (the arrow occupies this space).
 pub const POPOVER_ARROW_DP: f32 = 6.0;
-/// Minimum margin in dp between the popover and the window edge.
-const VIEWPORT_MARGIN: f32 = 8.0;
+/// Minimum margin in dp between the popover and the window edge (the rule
+/// every anchored popup keeps).
+const VIEWPORT_MARGIN: f32 = Anchored::VIEWPORT_MARGIN;
 /// Initial scale of the entrance (the popover grows to 1).
 const ENTER_SCALE: f32 = 0.92;
 
@@ -570,15 +571,10 @@ impl<A: Widget> Md3Popover<A> {
     }
 
     fn place(&self, anchor: LayoutRect, viewport: LayoutRect) -> Placement {
-        let inner = LayoutRect::new(
-            viewport.x + VIEWPORT_MARGIN,
-            viewport.y + VIEWPORT_MARGIN,
-            (viewport.width - 2.0 * VIEWPORT_MARGIN).max(0.0),
-            (viewport.height - 2.0 * VIEWPORT_MARGIN).max(0.0),
-        );
-        let mut placement = self
-            .effective_rule()
-            .resolve(anchor, self.size.get(), inner, self.rtl);
+        // `resolve` keeps the window margin itself.
+        let mut placement =
+            self.effective_rule()
+                .resolve(anchor, self.size.get(), viewport, self.rtl);
         placement.rect.height = placement.rect.height.min(placement.max_height.max(0.0));
         placement
     }

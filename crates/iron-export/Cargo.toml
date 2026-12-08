@@ -20,6 +20,6 @@ path = "src/bin/iron_export.rs"
 [dependencies]
 # ZIP writer, CRC-32 and DEFLATE (`archive`); PNG decode and encode for the
 # logo sizes (`image`, in-house codecs behind `image-png`).
-iron-engine-core = { version = "0.2.1", path = "../iron-engine-core", features = ["image-png"] }
+iron-engine-core = { version = "0.2.2", path = "../iron-engine-core", features = ["image-png"] }
 # SHA-256 of the MSIX block map and base64 (`common`).
-iron-engine-runtime = { version = "0.2.1", path = "../iron-engine-runtime" }
+iron-engine-runtime = { version = "0.2.2", path = "../iron-engine-runtime" }

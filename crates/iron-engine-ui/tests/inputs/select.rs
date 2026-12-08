@@ -308,6 +308,38 @@ mod in_window {
         Ok(())
     }
 
+    /// The report's case: the list keeps the window margin and opens with
+    /// whole options only (the cut last row read as a defect).
+    #[test]
+    fn a_scrolling_list_keeps_the_window_margin_and_shows_whole_options() -> Result<(), String> {
+        let mut s = twelve();
+        let rect = placed(&mut s, 360.0)?;
+        s.handle_event(&key(DOWN), rect);
+        repaint(&s, rect);
+        let shown = options(&s, rect);
+        let row = shown.first().ok_or("an option is visible")?.bounds.height;
+        assert!(row > 0.0);
+        for node in &shown {
+            assert!(
+                (node.bounds.height - row).abs() < 0.01,
+                "every visible option is whole: {:?}",
+                node.bounds
+            );
+        }
+        let bottom = shown
+            .iter()
+            .map(|n| n.bounds.y + n.bounds.height)
+            .fold(f32::MIN, f32::max);
+        let margin = iron_engine_ui::core::anchored::Anchored::VIEWPORT_MARGIN;
+        assert!(
+            bottom <= WINDOW.y + WINDOW.height - margin + 0.01,
+            "the list ends {} dp from the bottom edge",
+            WINDOW.y + WINDOW.height - bottom
+        );
+        assert!(shown.len() < 12, "the rest still scrolls");
+        Ok(())
+    }
+
     #[test]
     fn the_wheel_scrolls_the_list_and_home_end_reach_the_ends() -> Result<(), String> {
         let mut s = twelve();

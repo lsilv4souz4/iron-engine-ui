@@ -248,6 +248,21 @@ impl SelectList {
         end - self.tops.get(index).copied().unwrap_or(end)
     }
 
+    /// The tallest height up to `room` that ends on a whole row, so a
+    /// scrolling list does not open with its last visible option cut; `room`
+    /// itself when not even the first row fits.
+    fn whole_rows(&self, room: f32) -> f32 {
+        let fitting = self
+            .tops
+            .iter()
+            .skip(1)
+            .chain(std::iter::once(&self.content))
+            .copied()
+            .take_while(|end| *end <= room)
+            .last();
+        fitting.unwrap_or(room)
+    }
+
     fn max_scroll(&self) -> f32 {
         (self.content - self.rect.height).max(0.0)
     }
@@ -330,8 +345,11 @@ impl PopupContent for SelectList {
     }
     fn place(&mut self, anchor: LayoutRect, viewport: LayoutRect) {
         let content = self.measure(anchor.width.max(1.0));
-        let (view_top, view_bottom) = if viewport.height > 0.0 {
-            (viewport.y, viewport.y + viewport.height)
+        // The room is measured in the area `resolve` will use, inside the
+        // window margin.
+        let usable = Anchored::usable_viewport(viewport);
+        let (view_top, view_bottom) = if usable.height > 0.0 {
+            (usable.y, usable.y + usable.height)
         } else {
             (f32::NEG_INFINITY, f32::INFINITY)
         };
@@ -345,9 +363,9 @@ impl PopupContent for SelectList {
         } else if content <= above {
             (AnchorSide::Top, content)
         } else if below >= above {
-            (AnchorSide::Bottom, below)
+            (AnchorSide::Bottom, self.whole_rows(below))
         } else {
-            (AnchorSide::Top, above)
+            (AnchorSide::Top, self.whole_rows(above))
         };
         let placement = Anchored::COMBOBOX
             .with_side(side)

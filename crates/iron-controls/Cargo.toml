@@ -21,14 +21,14 @@ components-data = []
 image-png = ["iron-engine-core/image-png"]
 
 [dependencies]
-iron-engine-core = { version = "0.2.1", path = "../iron-engine-core" }
-md3-design = { version = "0.2.1", path = "../md3-design" }
-iron-platform = { version = "0.2.1", path = "../iron-platform" }
+iron-engine-core = { version = "0.2.2", path = "../iron-engine-core" }
+md3-design = { version = "0.2.2", path = "../md3-design" }
+iron-platform = { version = "0.2.2", path = "../iron-platform" }
 # `widget_kit`: platform services, async dialog replies, popup faults.
-iron-platform-detect = { version = "0.2.1", path = "../iron-platform-detect" }
-iron-engine-runtime = { version = "0.2.1", path = "../iron-engine-runtime" }
+iron-platform-detect = { version = "0.2.2", path = "../iron-platform-detect" }
+iron-engine-runtime = { version = "0.2.2", path = "../iron-engine-runtime" }
 raw-window-handle = "0.6.2"
-md3-icons = { version = "0.2.1", path = "../md3-icons", default-features = false }
+md3-icons = { version = "0.2.2", path = "../md3-icons", default-features = false }
 
 [dev-dependencies]
 # Paint helpers shared by the style tests (`iron_engine_core::testing`).

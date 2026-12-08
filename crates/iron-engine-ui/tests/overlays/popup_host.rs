@@ -12,7 +12,7 @@ use iron_engine_ui::core::keyboard::KeyCode;
 use iron_engine_ui::js::events::{DomEvent, DomEventKind};
 use iron_engine_ui::prelude::*;
 use iron_engine_ui::widgets::{
-    Md3MenuButton, Md3TooltipBox, PopupHost, TooltipContent, POPUP_DISMISS_Z, POPUP_Z,
+    Md3MenuButton, Md3TooltipBox, POPUP_DISMISS_Z, POPUP_Z, PopupHost, TooltipContent,
 };
 
 fn items() -> Vec<Md3MenuItem> {
@@ -42,8 +42,10 @@ fn press(menu: &mut dyn Widget, code: KeyCode) -> EventResponse {
     menu.handle_event(&key(code.vk()), LayoutRect::default())
 }
 
-/// The earlier placement rule, kept verbatim as the reference.
+/// The earlier placement rule, kept verbatim as the reference, inside the
+/// window margin every anchored popup keeps since 0.2.2.
 fn reference_place(menu: &Md3ContextMenu, anchor: LayoutRect, viewport: LayoutRect) -> LayoutRect {
+    let viewport = Anchored::usable_viewport(viewport);
     let mut m = menu.clone();
     // Same width measurement as before (the widest item or the minimum).
     let mut probe = menu.clone();
