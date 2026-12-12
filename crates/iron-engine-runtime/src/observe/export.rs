@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::common::json::escape_into;
+use std::fmt::Write as _;
 
 const SCHEMA: &str = "iron-observe/1";
 
@@ -172,7 +173,8 @@ impl Observer {
         let mut o = String::with_capacity(256 + events.len() * 96);
         o.push_str("{\"traceEvents\":[");
         o.push_str("{\"name\":\"process_name\",\"ph\":\"M\",\"pid\":1,\"tid\":0,\"args\":{\"name\":\"iron-engine-ui\"}}");
-        let mut body = String::new();
+        // Written in place: no temporary `String` per number or per event.
+        let mut body = String::with_capacity(events.len() * 96);
         for ev in &events {
             body.push(',');
             match ev {
@@ -194,7 +196,7 @@ impl Observer {
                     num(&mut body, start_ms * 1000.0);
                     body.push_str(",\"dur\":");
                     num(&mut body, ((end_ms - start_ms) * 1000.0).max(0.0));
-                    body.push_str(&format!(",\"pid\":1,\"tid\":{thread}}}"));
+                    let _ = write!(body, ",\"pid\":1,\"tid\":{thread}}}");
                 }
                 TraceEvent::Instant {
                     cat,
@@ -211,7 +213,7 @@ impl Observer {
                     escape_into(&mut body, cat);
                     body.push_str(",\"ph\":\"i\",\"s\":\"t\",\"ts\":");
                     num(&mut body, at_ms * 1000.0);
-                    body.push_str(&format!(",\"pid\":1,\"tid\":{thread}}}"));
+                    let _ = write!(body, ",\"pid\":1,\"tid\":{thread}}}");
                 }
                 TraceEvent::Counter { name, at_ms, value } => {
                     body.push_str("{\"name\":");
@@ -247,7 +249,7 @@ impl Observer {
 
 fn num(o: &mut String, v: f64) {
     if v.is_finite() {
-        o.push_str(&v.to_string());
+        let _ = write!(o, "{v}");
     } else {
         o.push_str("null");
     }

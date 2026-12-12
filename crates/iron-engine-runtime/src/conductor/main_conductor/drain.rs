@@ -114,17 +114,26 @@ impl<C: ?Sized + 'static> MainConductor<C> {
                 ..DrainReport::default()
             };
         }
-        // Reset even if a job panics, so the conductor stays usable.
-        struct Reset<'a>(&'a std::cell::Cell<bool>, &'a AtomicBool);
-        impl Drop for Reset<'_> {
+        // Reset even if a job panics, so the conductor stays usable. Posts,
+        // listeners and timers made during a drain leave the wake-up to its
+        // end; when a job panics that end never comes, so the reset wakes
+        // the host instead (at worst one empty drain).
+        struct Reset<'a, C: ?Sized + 'static>(&'a std::cell::Cell<bool>, &'a Arc<Shared<C>>);
+        impl<C: ?Sized + 'static> Drop for Reset<'_, C> {
             fn drop(&mut self) {
                 self.0.set(false);
-                self.1.store(false, Ordering::SeqCst);
+                self.1.draining.store(false, Ordering::SeqCst);
+                if std::thread::panicking() {
+                    MainHandle {
+                        shared: self.1.clone(),
+                    }
+                    .wake();
+                }
             }
         }
         self.shared.draining.store(true, Ordering::SeqCst);
         let _main_mark = crate::conductor::compute::MainDrainMark::enter();
-        let reset = Reset(&self.draining, &self.shared.draining);
+        let reset = Reset(&self.draining, &self.shared);
         // Clear before reading so a post (or a bare wake) during the drain
         // calls the notifier again: wake-ups are coalesced, never lost.
         self.shared.wake_pending.store(false, Ordering::Release);

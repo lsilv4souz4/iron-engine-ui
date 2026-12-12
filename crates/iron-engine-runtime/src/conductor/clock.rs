@@ -410,6 +410,18 @@ pub fn time_frozen() -> bool {
     CONTROLLED.load(std::sync::atomic::Ordering::Relaxed) && control().frozen_at.is_some()
 }
 
+/// Real monotonic time for bounded waits (the park loop of `block_on`): never
+/// frozen, never replaced by [`set_clock`], so a wait of a real duration
+/// always ends. Origin: first call. Not on wasm32, where `block_on` does not
+/// wait in a loop (there are no other threads to wake it).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn wall_now() -> Duration {
+    #[allow(clippy::disallowed_types)]
+    static WALL: OnceLock<std::time::Instant> = OnceLock::new();
+    #[allow(clippy::disallowed_types)]
+    WALL.get_or_init(std::time::Instant::now).elapsed()
+}
+
 fn raw_system_now() -> Duration {
     if let Some(clock) = CLOCK.get() {
         return clock();

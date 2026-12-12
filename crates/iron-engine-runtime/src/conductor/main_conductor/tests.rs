@@ -1074,3 +1074,86 @@ fn a_posted_job_reports_its_origin_while_tracked() {
     );
     assert!(conductor.take_job_origins().is_empty(), "taken once");
 }
+
+fn counting_notifier(main: &MainConductor<Host>) -> Arc<AtomicUsize> {
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let counter = wakes.clone();
+    main.set_wake_notifier(Arc::new(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+    }));
+    wakes
+}
+
+const ROOMY: DrainBudget = DrainBudget {
+    max_jobs: 64,
+    max_time: Duration::from_secs(5),
+};
+
+#[test]
+fn a_job_posting_a_job_costs_no_wake_when_the_same_drain_runs_it() {
+    let main = MainConductor::<Host>::new(16);
+    let wakes = counting_notifier(&main);
+    let inner = main.handle();
+    let _ = main.handle().post(move |host: &mut Host| {
+        host.log.push(1);
+        let _ = inner.post(|host: &mut Host| host.log.push(2));
+    });
+    assert_eq!(wakes.load(Ordering::SeqCst), 1, "the outside post wakes");
+    let mut host = Host::default();
+    let report = main.drain_until_idle(&mut host, ROOMY);
+    assert_eq!((report.ran, report.remaining), (2, 0));
+    assert_eq!(host.log, vec![1, 2]);
+    assert_eq!(
+        wakes.load(Ordering::SeqCst),
+        1,
+        "the job posted inside the drain ran in it: no second wake"
+    );
+}
+
+#[test]
+fn a_job_left_for_the_next_drain_wakes_once_at_the_end() {
+    let main = MainConductor::<Host>::new(16);
+    let wakes = counting_notifier(&main);
+    let inner = main.handle();
+    let _ = main.handle().post(move |host: &mut Host| {
+        host.log.push(1);
+        let _ = inner.post(|host: &mut Host| host.log.push(2));
+        let _ = inner.post(|host: &mut Host| host.log.push(3));
+    });
+    let mut host = Host::default();
+    let report = main.drain(&mut host, ROOMY);
+    assert_eq!((report.ran, report.remaining), (1, 2));
+    assert_eq!(wakes.load(Ordering::SeqCst), 2, "one wake for the leftover");
+    let report = main.drain(&mut host, ROOMY);
+    assert_eq!((report.ran, report.remaining), (2, 0));
+    assert_eq!(host.log, vec![1, 2, 3]);
+}
+
+#[test]
+#[allow(clippy::panic)]
+#[cfg_attr(
+    target_arch = "wasm32",
+    ignore = "wasm32 aborts on panic, catch_unwind cannot catch"
+)]
+fn a_panicking_drain_still_wakes_for_what_was_posted_during_it() {
+    let main = MainConductor::<Host>::new(16);
+    let wakes = counting_notifier(&main);
+    let inner = main.handle();
+    let _ = main.handle().post(move |_: &mut Host| {
+        let _ = inner.post(|host: &mut Host| host.log.push(7));
+        panic!("job failed");
+    });
+    let mut host = Host::default();
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        main.drain(&mut host, ROOMY)
+    }));
+    assert!(unwound.is_err());
+    assert_eq!(
+        wakes.load(Ordering::SeqCst),
+        2,
+        "the reset wakes the host for the job posted before the panic"
+    );
+    let report = main.drain(&mut host, ROOMY);
+    assert_eq!(report.ran, 1);
+    assert_eq!(host.log, vec![7]);
+}

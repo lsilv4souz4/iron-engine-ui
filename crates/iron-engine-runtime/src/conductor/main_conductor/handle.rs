@@ -64,7 +64,15 @@ impl<C: ?Sized + 'static> MainHandle<C> {
             token,
             origin: job_origin(),
         })?;
-        self.wake();
+        // During a drain the end of the drain wakes the host if work is
+        // left (`remaining > 0`), like listeners and timers do: a job that
+        // posts a job costs no extra wake-up, and with `drain_until_idle` the
+        // new job runs in the same call. The `draining` flag is reset before
+        // the backlog is counted, so a post from another thread is either
+        // counted or sees the flag down and wakes by itself.
+        if !self.shared.draining.load(Ordering::SeqCst) {
+            self.wake();
+        }
         Ok(())
     }
     /// Like [`post`](Self::post), but the job is skipped if it would start

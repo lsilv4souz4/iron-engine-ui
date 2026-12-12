@@ -105,8 +105,19 @@ where
                 break;
             }
         }
-        if !ended && !self.token.is_cancelled() {
-            *lock(&self.slot) = Some((source, on_item));
+        if !ended {
+            // Checked under the slot lock: a cancel from another thread
+            // (`TaskHandle` drop) cancels first and then takes the slot under
+            // the same lock, so the pair is never put back after it.
+            // Otherwise the source's waker would keep this listener (and the
+            // closure) alive until the source wakes again, or forever.
+            let mut slot = lock(&self.slot);
+            if self.token.is_cancelled() {
+                drop(slot);
+                drop((source, on_item));
+            } else {
+                *slot = Some((source, on_item));
+            }
         }
     }
 }

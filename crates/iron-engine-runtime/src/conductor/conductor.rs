@@ -308,6 +308,13 @@ impl<S: Send + 'static> Conductor<S> {
                     Clock::Virtual(clock) => Some(clock.enter()),
                     Clock::System => None,
                 };
+                // The batch is declared before the exit guard so it drops
+                // after it: when a message panics, the guard cancels and
+                // closes first, and only then do the messages still in the
+                // batch drop and resolve their replies as dropped. Whoever
+                // sees such a reply sees a closed conductor (before, the
+                // reply could resolve while `tell` still succeeded).
+                let mut batch = std::collections::VecDeque::new();
                 // However the worker ends (also by a panicking message), the
                 // conductor is dead: cancel, close and drop queued envelopes
                 // so `tell` fails and pending replies resolve as dropped.
@@ -317,7 +324,6 @@ impl<S: Send + 'static> Conductor<S> {
                     timers: timers.clone(),
                 };
                 let mut state = state;
-                let mut batch = std::collections::VecDeque::new();
                 loop {
                     timers.run_due(&mut state);
                     let deadline = timers.next_deadline();

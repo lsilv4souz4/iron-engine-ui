@@ -7,6 +7,29 @@ public API).
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-12
+
+### Changed
+
+- `iron-engine-runtime` JSON writing is faster with byte-identical output:
+  `escape_into`/`quote` copy runs of plain text at once and scan 8 bytes at a
+  time (about 2.9x on long text); `JsonWriter::number`/`integer` and the Chrome
+  Trace export write numbers in place (about 1.8x).
+- A `MainHandle::post` made while the main conductor drains no longer calls
+  the wake notifier: the end of the drain wakes once if work is left.
+- `block_on` re-polls only when the future's waker fires; a bare
+  `Thread::unpark` of its thread no longer forces a poll.
+
+### Fixed
+
+- A panicking job in `MainConductor::drain` no longer leaves listeners,
+  timers or posts made during the drain without a wake-up.
+- A main-thread listener cancelled from another thread could keep its source
+  and closure alive; they are now dropped.
+- When a message of a threaded `Conductor` panics, replies of messages already
+  taken from the mailbox resolve only after the conductor reads as closed.
+- `block_on` no longer polls the future after spurious wake-ups of its thread.
+
 ## [0.2.2] - 2026-12-08
 
 ### Changed

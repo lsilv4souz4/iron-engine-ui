@@ -12,14 +12,20 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread::Thread;
 use std::time::Duration;
 
-struct ThreadWaker(Thread);
+struct ThreadWaker {
+    thread: Thread,
+    /// Set by every wake: [`block_on`] polls again only after a wake or a
+    /// timeout, never after a spurious unpark.
+    woken: std::sync::atomic::AtomicBool,
+}
 
 impl Wake for ThreadWaker {
     fn wake(self: Arc<Self>) {
-        self.0.unpark();
+        self.wake_by_ref();
     }
     fn wake_by_ref(self: &Arc<Self>) {
-        self.0.unpark();
+        self.woken.store(true, std::sync::atomic::Ordering::Release);
+        self.thread.unpark();
     }
 }
 
@@ -35,7 +41,14 @@ const MAX_PARK: Duration = Duration::from_secs(1);
 
 /// A waker that unparks the current thread.
 pub(crate) fn thread_waker() -> Waker {
-    Waker::from(Arc::new(ThreadWaker(std::thread::current())))
+    Waker::from(flagged_thread_waker())
+}
+
+fn flagged_thread_waker() -> Arc<ThreadWaker> {
+    Arc::new(ThreadWaker {
+        thread: std::thread::current(),
+        woken: std::sync::atomic::AtomicBool::new(false),
+    })
 }
 
 thread_local! {
@@ -82,6 +95,10 @@ pub(crate) fn unregister_local(key: u64) {
 /// inside it: the thread parks until the earliest sleep's deadline (or a
 /// wake-up), never in a hot loop and without a timer thread. Debug builds
 /// also re-poll every 10 ms, which exposes futures that forget their waker.
+///
+/// Only a wake through the future's [`Waker`] polls again early: a bare
+/// [`Thread::unpark`] of this thread is treated as spurious and waits out
+/// the rest of the park (at most 10 ms in debug, 1 s in release).
 pub fn block_on<F: Future>(future: F) -> F::Output {
     struct Depth;
     impl Drop for Depth {
@@ -91,10 +108,14 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
     }
     BLOCK_ON_DEPTH.with(|d| d.set(d.get() + 1));
     let _depth = Depth;
-    let waker = thread_waker();
+    let flag = flagged_thread_waker();
+    let waker = Waker::from(flag.clone());
     let mut cx = Context::from_waker(&waker);
     let mut future = pin!(future);
     loop {
+        // Cleared before the poll: a wake during the poll is kept.
+        flag.woken
+            .store(false, std::sync::atomic::Ordering::Release);
         if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
             return output;
         }
@@ -113,9 +134,31 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
             }
             continue;
         }
-        // Spurious unparks are harmless: the loop polls again.
+        // Parks for `park` of real time, or until a wake. An unpark that is
+        // not a wake (allowed by `park`, and Windows can return early) parks
+        // again for what is left instead of polling the future for nothing.
         let park = next.map_or(MAX_PARK, |at| at.saturating_sub(now).min(MAX_PARK));
-        std::thread::park_timeout(park);
+        // Without threads (wasm32) `park_timeout` returns at once and nothing
+        // else can wake this thread: poll again, as before.
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = &flag;
+            std::thread::park_timeout(park);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let parked = crate::conductor::clock::wall_now();
+        #[cfg(not(target_arch = "wasm32"))]
+        loop {
+            if flag.woken.swap(false, std::sync::atomic::Ordering::Acquire) {
+                break;
+            }
+            let left =
+                park.saturating_sub(crate::conductor::clock::wall_now().saturating_sub(parked));
+            if left.is_zero() {
+                break;
+            }
+            std::thread::park_timeout(left);
+        }
     }
 }
 
