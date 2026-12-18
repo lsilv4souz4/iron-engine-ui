@@ -5,12 +5,17 @@
 //! the group (focus stays on the group and the active item is exposed as the active
 //! descendant, as in ARIA radiogroup).
 
+use iron_controls::widget_kit::interaction_events::InteractionEvents;
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
+use iron_controls::widget_kit::state_fade::{ItemFade, StateFade, StateMix};
+use iron_controls::widget_kit::style::{OwnLook, StyleOverride, VariantMode};
 use iron_engine_core::layout::NodeId;
+use md3_design::app_style::{InteractionState, StyleSlot};
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
+use md3_design::tokens::Elevation;
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 use iron_engine_core::core::dirty::{Dirty, Retained};
@@ -156,6 +161,7 @@ fn radio_colors(
     levels: &md3_design::tokens::StateLayerOpacity,
     selected: bool,
     disabled: bool,
+    invalid: bool,
 ) -> (Argb, Argb) {
     // (ring/dot, label)
     if disabled {
@@ -163,6 +169,8 @@ fn radio_colors(
             disabled_content_with(s.on_surface, levels),
             disabled_content_with(s.on_surface, levels),
         )
+    } else if invalid {
+        (s.error, s.on_surface)
     } else if selected {
         (s.primary, s.on_surface)
     } else {
@@ -184,20 +192,25 @@ fn radio_state_layer(row: LayoutRect, touch: f32) -> LayoutRect {
     )
 }
 
-/// Paints one radio in `row`. `(selected, disabled)` and
-/// `(dot_progress, state_opacity)` are grouped to keep the argument count low.
+/// Paints one radio in `row`. `(row, touch)`, `(selected, disabled, invalid)`,
+/// `(dot_progress, state_opacity)` and `(style, mix)` are grouped to keep the
+/// argument count low. `mix` is the style of the radio's interaction state
+/// over the theme's `Radio` slot: its fill and border are the ring's, its
+/// content color is the dot's.
 fn paint_radio(
-    row: LayoutRect,
-    touch: f32,
+    (row, touch): (LayoutRect, f32),
     clip: LayoutRect,
-    (s, levels): (&DynamicScheme, &md3_design::tokens::StateLayerOpacity),
-    (selected, disabled): (bool, bool),
+    theme: &ThemeManager,
+    (selected, disabled, invalid): (bool, bool, bool),
     (dot_progress, state_opacity): (f32, f32),
+    (style, mix): (&StyleOverride, &StateMix),
     out: &mut Vec<GpuPrimitiveInstance>,
 ) {
-    let (color, _) = radio_colors(s, levels, selected, disabled);
+    let s = theme.scheme();
+    let (color, _) = radio_colors(s, &theme.state_layers(), selected, disabled, invalid);
     let cx = row.x + touch * 0.5;
     let cy = row.y + row.height * 0.5;
+    let state_opacity = mix.layer_opacity(state_opacity);
     if state_opacity > 0.0 {
         let layer = radio_state_layer(row, touch);
         let mut p = shape(
@@ -209,20 +222,40 @@ fn paint_radio(
             0.0,
         );
         p.state_color = state_layer(
-            if selected { s.primary } else { s.on_surface },
+            mix.layer_color(if invalid && !disabled {
+                s.error
+            } else if selected {
+                s.primary
+            } else {
+                s.on_surface
+            }),
             state_opacity,
         );
         out.push(p);
     }
     let ring = LayoutRect::new(cx - RING * 0.5, cy - RING * 0.5, RING, RING);
-    out.push(shape(
-        ring,
-        clip,
-        [RING * 0.5; 4],
-        Argb::TRANSPARENT,
-        color,
-        2.0,
-    ));
+    let look = OwnLook {
+        fill: Argb::TRANSPARENT,
+        border: Some((color, 2.0)),
+        elevation: Elevation::Level0,
+        radii: [RING * 0.5; 4],
+        content: color,
+    }
+    .styled(
+        theme,
+        StyleSlot::Radio,
+        style,
+        VariantMode::of(disabled, selected || invalid),
+        RING,
+        mix,
+    );
+    let (outline, width) = look.border.unwrap_or((Argb::TRANSPARENT, 0.0));
+    let mut ring_shape = shape(ring, clip, look.radii, look.fill, outline, width);
+    if look.elevation != Elevation::Level0 {
+        ring_shape = ring_shape.with_elevation(look.elevation);
+    }
+    out.push(ring_shape);
+    let color = look.content;
     let dot = DOT * dot_progress.clamp(0.0, 1.2);
     if dot > 0.05 {
         let r = LayoutRect::new(cx - dot * 0.5, cy - dot * 0.5, dot, dot);
@@ -263,11 +296,20 @@ pub struct Md3RadioButton {
     selected_bind: Option<Bind<bool>>,
     disabled_bind: Option<Bind<bool>>,
     label_bind: Option<Bind<String>>,
+    /// Per-instance changes over the theme's `Radio` slot.
+    style: StyleOverride,
+    /// Style of the current interaction state, and the change between states.
+    fade: StateFade,
     /// Retained layout and tick scheduling state.
     retained: Retained,
     reduced_motion: bool,
     /// Text direction of the last layout: mirrors Left/Right in the group.
     rtl: bool,
+    /// The interaction events reported to the app (hover, focus, press,
+    /// long press, double click) and the signals they are published to.
+    interaction: InteractionEvents,
+    /// The initial focus ([`with_autofocus`](Self::with_autofocus)).
+    autofocus: iron_controls::widget_kit::autofocus::Autofocus,
 }
 
 impl std::fmt::Debug for Md3RadioButton {
@@ -302,16 +344,30 @@ impl Md3RadioButton {
             member: None,
             on_select: None,
             flags: InteractionFlags::default(),
+            interaction: InteractionEvents::NONE,
+            autofocus: iron_controls::widget_kit::autofocus::Autofocus::NONE,
             dot: ExpressiveSpring::new(0.0, SpringPreset::FastSpatial, 0.001),
             state_motion: Default::default(),
             state_layers: md3_design::tokens::StateLayerOpacity::DEFAULT,
             group_bind: None,
             selected_bind: None,
             disabled_bind: None,
+            style: StyleOverride::NONE,
+            fade: StateFade::default(),
         }
     }
 
     with_id_builder!();
+    iron_controls::autofocus!(builders field autofocus);
+    iron_controls::style_override_builders!();
+
+    /// The interaction state the style follows.
+    fn interaction_state(&self) -> InteractionState {
+        self.flags.interaction(
+            self.disabled,
+            InteractionState::REST.selected(self.is_selected()),
+        )
+    }
 
     /// Standalone selected state: a bool, or a graph signal/computed (a
     /// writable signal also receives the user's selection).
@@ -454,6 +510,7 @@ impl Md3RadioButton {
         if self.is_selected() {
             return;
         }
+        iron_controls::widget_kit::feedback::toggle();
         self.set_selected(true);
         if let Some(cb) = &self.on_select {
             cb();
@@ -461,13 +518,61 @@ impl Md3RadioButton {
     }
 }
 
+impl Md3RadioButton {
+    iron_controls::interaction_event_builders!(field interaction);
+
+    /// The component's own tick, besides the hold of the interaction events.
+    fn tick_inner(&mut self, dt: f32) -> bool {
+        self.retained.mark(Dirty::PAINT);
+        let reactive = self.sync_props();
+        self.dot
+            .set_target(if self.is_selected() { 1.0 } else { 0.0 });
+        self.state_motion
+            .set_target(self.flags.opacity_with(self.disabled, &self.state_layers));
+        let dot = self.dot.tick(dt);
+        let state = self.state_motion.tick(dt);
+        let live = self.fade.is_styled().then(|| self.interaction_state());
+        let fading = self.fade.tick(|| live.unwrap_or_default(), dt);
+        reactive || dot || state || fading
+    }
+
+    /// The component's own handling of an event, before the interaction
+    /// events are reported.
+    fn handle_event_inner(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        if let Some(response) = self.flags.handle(event, rect, self.disabled) {
+            return response;
+        }
+        if self.disabled {
+            return EventResponse::Ignored;
+        }
+        let inside = rect.contains_point(event.client_x, event.client_y);
+        match event.kind {
+            DomEventKind::PointerUp { .. } if self.flags.pressed => {
+                self.flags.pressed = false;
+                EventResponse::Consumed
+            }
+            DomEventKind::Click if inside => {
+                self.select_by_user();
+                EventResponse::Consumed
+            }
+            _ if is_activation_key(event) => {
+                self.select_by_user();
+                EventResponse::Consumed
+            }
+            DomEventKind::KeyDown { .. } => self.rove(event),
+            _ => EventResponse::Ignored,
+        }
+    }
+}
+
 impl Widget for Md3RadioButton {
-    iron_engine_core::retained_leaf!(retained);
+    iron_controls::interactive_leaf!(retained, interaction);
     fn id(&self) -> WidgetId {
         self.id
     }
 
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.interaction.set_wake(&wake);
         Bind::wake(self.group_bind.as_ref(), &wake);
         Bind::wake(self.selected_bind.as_ref(), &wake);
         Bind::wake(self.disabled_bind.as_ref(), &wake);
@@ -475,6 +580,9 @@ impl Widget for Md3RadioButton {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.autofocus.on_layout(self.id, !self.disabled);
+        // The springs of the theme (and of a `ThemeScope`).
+        self.dot.set_motion(&ctx.motion);
         self.sync_props();
         self.metrics = ctx.ui_metrics;
         self.rtl = ctx.is_rtl();
@@ -484,6 +592,10 @@ impl Widget for Md3RadioButton {
             self.state_motion
                 .set_target(self.flags.opacity_with(self.disabled, &self.state_layers));
             self.state_motion.finish();
+            self.retained.mark(Dirty::PAINT);
+        }
+        let state = self.interaction_state();
+        if self.fade.sync(StyleSlot::Radio, &self.style, ctx, || state) {
             self.retained.mark(Dirty::PAINT);
         }
         if let Some(reduced) = engine.reduced_motion {
@@ -528,13 +640,18 @@ impl Widget for Md3RadioButton {
         theme: &ThemeManager,
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
+        let mix = self
+            .fade
+            .mix(theme, StyleSlot::Radio, &self.style, RING, || {
+                self.interaction_state()
+            });
         paint_radio(
-            rect,
-            self.metrics.components().touch_target,
+            (rect, self.metrics.components().touch_target),
             clip,
-            (theme.scheme(), &theme.state_layers()),
-            (self.is_selected(), self.disabled),
+            theme,
+            (self.is_selected(), self.disabled, false),
             (self.dot.value(), self.state_motion.value()),
+            (&self.style, &mix),
             instances,
         );
     }
@@ -554,6 +671,7 @@ impl Widget for Md3RadioButton {
             &theme.state_layers(),
             self.is_selected(),
             self.disabled,
+            false,
         );
         let label = self.metrics.type_style(TypeRole::BodyMedium);
         out.push(styled_label_command(
@@ -567,34 +685,24 @@ impl Widget for Md3RadioButton {
     }
 
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
-        if let Some(response) = self.flags.handle(event, rect, self.disabled) {
-            return response;
+        if self.interaction.intercepts(event) {
+            return EventResponse::Consumed;
         }
-        if self.disabled {
-            return EventResponse::Ignored;
-        }
-        let inside = rect.contains_point(event.client_x, event.client_y);
-        match event.kind {
-            DomEventKind::PointerUp { .. } if self.flags.pressed => {
-                self.flags.pressed = false;
-                EventResponse::Consumed
-            }
-            DomEventKind::Click if inside => {
-                self.select_by_user();
-                EventResponse::Consumed
-            }
-            _ if is_activation_key(event) => {
-                self.select_by_user();
-                EventResponse::Consumed
-            }
-            DomEventKind::KeyDown { .. } => self.rove(event),
-            _ => EventResponse::Ignored,
-        }
+        let response = self.handle_event_inner(event, rect);
+        self.interaction.observe(
+            event,
+            self.flags.snapshot(),
+            self.disabled,
+            Some(self.retained.flags()),
+        );
+        response
     }
 
     fn is_focusable(&self) -> bool {
         !self.disabled
     }
+
+    iron_controls::autofocus!(widget field autofocus);
 
     fn focus_ring(
         &self,
@@ -615,18 +723,14 @@ impl Widget for Md3RadioButton {
         self.reduced_motion = reduced;
         self.dot.set_reduced_motion(reduced);
         self.state_motion.set_reduced_motion(reduced);
+        self.fade.set_reduced_motion(reduced);
     }
 
     fn tick(&mut self, dt: f32) -> bool {
-        self.retained.mark(Dirty::PAINT);
-        let reactive = self.sync_props();
-        self.dot
-            .set_target(if self.is_selected() { 1.0 } else { 0.0 });
-        self.state_motion
-            .set_target(self.flags.opacity_with(self.disabled, &self.state_layers));
-        let dot = self.dot.tick(dt);
-        let state = self.state_motion.tick(dt);
-        reactive || dot || state
+        // The component's own tick applies a bound `disabled` first.
+        let active = self.tick_inner(dt);
+        let hold = self.interaction.tick(self.disabled);
+        active || hold.waiting
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
@@ -667,6 +771,14 @@ pub struct Md3RadioGroup {
     /// Text direction of the last layout: mirrors Left/Right.
     rtl: bool,
     reduced_motion: Option<bool>,
+    /// Per-instance changes over the theme's `Radio` slot, for every option.
+    style: StyleOverride,
+    /// Style of each option's interaction state; the fade follows the option
+    /// that is hovered, pressed or focused.
+    items_fade: ItemFade<usize>,
+    /// The error, the required flag and the supporting text of the whole
+    /// group (a line under the options).
+    status: iron_controls::widget_kit::field_status::FieldStatus,
     /// Retained layout and tick scheduling state. The public fields
     /// of a mounted group are only reached through `downcast_mut`, which
     /// marks everything.
@@ -736,16 +848,55 @@ impl Md3RadioGroup {
             follow,
             rtl: false,
             reduced_motion: None,
+            style: StyleOverride::NONE,
+            items_fade: ItemFade::default(),
+            status: iron_controls::widget_kit::field_status::FieldStatus::new(),
             retained,
         }
     }
 
     with_id_builder!();
+    iron_controls::style_override_builders!();
+    iron_controls::field_status_builders!(field status, retained retained);
 
     with_disabled_builder!(
         /// Disables (or enables) the group.
         field disabled
     );
+
+    /// Hover, press and focus of option `index`.
+    fn option_flags(&self, index: usize) -> InteractionFlags {
+        InteractionFlags {
+            hovered: self.hovered == Some(index),
+            pressed: self.pressed == Some(index),
+            focused: self.focused && self.focus_index == index,
+        }
+    }
+
+    /// The interaction state the style of option `index` follows.
+    fn option_state(&self, index: usize) -> InteractionState {
+        self.status.state(self.option_flags(index).interaction(
+            self.disabled,
+            InteractionState::REST.selected(self.selected() == Some(index)),
+        ))
+    }
+
+    /// The option that is pressed, hovered or shows the focus, with its state.
+    fn hot_option(&self) -> Option<(usize, InteractionState)> {
+        if self.disabled {
+            return None;
+        }
+        let focus = InteractionFlags {
+            focused: self.focused,
+            ..InteractionFlags::default()
+        }
+        .focus_shown();
+        let index = self
+            .pressed
+            .or(self.hovered)
+            .or(focus.then_some(self.focus_index))?;
+        Some((index, self.option_state(index)))
+    }
 
     /// Sets the callback invoked with the index when the user changes the selection.
     pub fn with_on_change(mut self, callback: impl Fn(usize) + 'static) -> Self {
@@ -799,6 +950,7 @@ impl Md3RadioGroup {
         }
         self.focus_index = index;
         if self.selected() != Some(index) {
+            iron_controls::widget_kit::feedback::toggle();
             self.controller.select(Some(index));
             if let Some(cb) = &self.on_change {
                 cb(index);
@@ -889,12 +1041,7 @@ impl Md3RadioGroup {
     }
 
     fn state_opacity(&self, index: usize, levels: &md3_design::tokens::StateLayerOpacity) -> f32 {
-        InteractionFlags {
-            hovered: self.hovered == Some(index),
-            pressed: self.pressed == Some(index),
-            focused: self.focused && self.focus_index == index,
-        }
-        .opacity_with(self.disabled, levels)
+        self.option_flags(index).opacity_with(self.disabled, levels)
     }
 }
 
@@ -905,15 +1052,24 @@ impl Widget for Md3RadioGroup {
     }
 
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.status.set_wake(&wake);
         self.follow.set_wake(wake);
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        for spring in &mut self.dots {
+            spring.set_motion(&ctx.motion);
+        }
         // The public fields this layout draws (a direct write is seen).
         let key = self.fields_key();
         let _ = self.retained.note_fields(key);
         self.metrics = ctx.ui_metrics;
+        self.status.sync();
         self.rtl = ctx.is_rtl();
+        if self.items_fade.sync(StyleSlot::Radio, &self.style, ctx) {
+            self.retained.mark(Dirty::PAINT);
+        }
         if let Some(reduced) = engine.reduced_motion {
             if self.reduced_motion != Some(reduced) {
                 self.set_reduced_motion(reduced);
@@ -925,8 +1081,16 @@ impl Widget for Md3RadioGroup {
             .iter()
             .map(|o| styled_text_width(o, &label))
             .fold(0.0, f32::max);
-        let width = self.metrics.components().touch_target + LABEL_GAP + label_w + TRAILING_PAD;
-        let height = self.row_height() * self.options.len() as f32;
+        let mut width = self.metrics.components().touch_target + LABEL_GAP + label_w + TRAILING_PAD;
+        // The line under the options is not narrower than its text: a short
+        // list of options does not wrap the message into a column.
+        if let Some(text) = self.status.support_text() {
+            let line = self.metrics.type_style(TypeRole::BodySmall);
+            let inset = iron_controls::widget_kit::field_status::SUPPORT_INSET;
+            width = width.max(styled_text_width(text, &line).ceil() + inset * 2.0);
+        }
+        let height = self.row_height() * self.options.len() as f32
+            + self.status.row_height(self.metrics, width);
         let mut style = FlexDivStyle::col()
             .with_width(CssValue::Dp(width))
             .with_height(CssValue::Dp(height));
@@ -952,17 +1116,26 @@ impl Widget for Md3RadioGroup {
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
         let selected = self.selected();
+        let invalid = self.status.is_invalid();
         for i in 0..self.options.len() {
+            let mix = self
+                .items_fade
+                .mix(theme, StyleSlot::Radio, &self.style, RING, i, || {
+                    self.option_state(i)
+                });
             paint_radio(
-                self.option_rect(rect, i),
-                self.metrics.components().touch_target,
+                (
+                    self.option_rect(rect, i),
+                    self.metrics.components().touch_target,
+                ),
                 clip,
-                (theme.scheme(), &theme.state_layers()),
-                (selected == Some(i), self.disabled),
+                theme,
+                (selected == Some(i), self.disabled, invalid),
                 (
                     self.dots.get(i).map_or(0.0, ExpressiveSpring::value),
                     self.state_opacity(i, &theme.state_layers()),
                 ),
+                (&self.style, &mix),
                 instances,
             );
         }
@@ -976,6 +1149,18 @@ impl Widget for Md3RadioGroup {
         out: &mut Vec<TextDrawCommand>,
     ) {
         let selected = self.selected();
+        if !self.status.is_empty() {
+            self.status.paint_row(
+                self.metrics,
+                rect,
+                rect.y + self.row_height() * self.options.len() as f32,
+                clip,
+                theme,
+                self.disabled,
+                self.rtl,
+                out,
+            );
+        }
         let label = self.metrics.type_style(TypeRole::BodyMedium);
         for (i, option) in self.options.iter().enumerate() {
             let row = self.option_rect(rect, i);
@@ -984,6 +1169,7 @@ impl Widget for Md3RadioGroup {
                 &theme.state_layers(),
                 selected == Some(i),
                 self.disabled,
+                self.status.is_invalid(),
             );
             out.push(styled_label_command(
                 option,
@@ -1032,6 +1218,7 @@ impl Widget for Md3RadioGroup {
         for dot in &mut self.dots {
             dot.set_reduced_motion(reduced);
         }
+        self.items_fade.set_reduced_motion(reduced);
     }
 
     fn tick(&mut self, dt: f32) -> bool {
@@ -1039,9 +1226,23 @@ impl Widget for Md3RadioGroup {
         let _ = self.follow.take();
         let selected = self.selected();
         let mut active = false;
+        if self.status.sync() {
+            self.retained
+                .mark(iron_controls::widget_kit::field_status::STATUS_DIRTY);
+            active = true;
+        }
         for (i, dot) in self.dots.iter_mut().enumerate() {
             dot.set_target(if selected == Some(i) { 1.0 } else { 0.0 });
             active |= dot.tick(dt);
+        }
+        let hot = if self.items_fade.is_styled() {
+            self.hot_option()
+        } else {
+            None
+        };
+        if self.items_fade.tick(|| hot, dt) {
+            self.retained.mark(Dirty::PAINT);
+            active = true;
         }
         active
     }
@@ -1052,6 +1253,7 @@ impl Widget for Md3RadioGroup {
             .with_focusable(self.is_focusable())
             .with_focused(self.focused && !self.disabled)
             .with_disabled(self.disabled);
+        node = self.status.annotate(node);
         node.active_descendant = self.option_ids.get(self.focus_index).copied();
         Some(node)
     }

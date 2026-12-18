@@ -106,6 +106,10 @@ fn the_fab_shows_hover_press_and_focus_on_the_next_frame() {
             app.inject_key_with(13, false, false, false);
         });
         twin.assert_same(&format!("Enter (reduced {reduced})"));
+        // The press wave of Enter grows and fades in 375 ms, longer than the
+        // ten frames `assert_rests` settles with.
+        twin.settle();
+        twin.frames(30);
         twin.assert_rests(&format!("FAB after the inputs (reduced {reduced})"));
     }
 }

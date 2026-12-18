@@ -19,7 +19,9 @@
 #[macro_use]
 extern crate iron_wasm_test;
 
-use iron_engine_ui::declarative::{load_str, Event, EventKind, Format, ReloadReport, Session};
+use iron_engine_ui::declarative::{
+    load_str, Event, EventKind, Format, ReloadReport, ScreenLoadError, Session, SessionError,
+};
 
 /// A loaded screen and its state, without the window: what the browser
 /// session wraps.
@@ -29,9 +31,9 @@ pub struct ScreenSession {
 }
 
 impl ScreenSession {
-    /// Loads a JSON screen. The error text comes from the validator.
-    pub fn load_json(json: &str) -> Result<Self, String> {
-        let screen = load_str(json, Format::Json).map_err(|e| e.to_string())?;
+    /// Loads a JSON screen. The error comes from the parser or the validator.
+    pub fn load_json(json: &str) -> Result<Self, ScreenLoadError> {
+        let screen = load_str(json, Format::Json)?;
         Ok(Self {
             session: Session::new(screen),
         })
@@ -43,42 +45,36 @@ impl ScreenSession {
     }
 
     /// Writes a text state key.
-    pub fn set_text(&self, key: &str, value: &str) -> Result<(), String> {
-        self.session
-            .set_text(key, value)
-            .map_err(|e| format!("{e:?}"))
+    pub fn set_text(&self, key: &str, value: &str) -> Result<(), SessionError> {
+        self.session.set_text(key, value)
     }
     /// Writes a bool state key.
-    pub fn set_bool(&self, key: &str, value: bool) -> Result<(), String> {
-        self.session
-            .set_bool(key, value)
-            .map_err(|e| format!("{e:?}"))
+    pub fn set_bool(&self, key: &str, value: bool) -> Result<(), SessionError> {
+        self.session.set_bool(key, value)
     }
     /// Writes a number state key.
-    pub fn set_number(&self, key: &str, value: f64) -> Result<(), String> {
-        self.session
-            .set_number(key, value)
-            .map_err(|e| format!("{e:?}"))
+    pub fn set_number(&self, key: &str, value: f64) -> Result<(), SessionError> {
+        self.session.set_number(key, value)
     }
     /// Reads a text state key.
-    pub fn get_text(&self, key: &str) -> Result<String, String> {
-        self.session.get_text(key).map_err(|e| format!("{e:?}"))
+    pub fn get_text(&self, key: &str) -> Result<String, SessionError> {
+        self.session.get_text(key)
     }
     /// Reads a bool state key.
-    pub fn get_bool(&self, key: &str) -> Result<bool, String> {
-        self.session.get_bool(key).map_err(|e| format!("{e:?}"))
+    pub fn get_bool(&self, key: &str) -> Result<bool, SessionError> {
+        self.session.get_bool(key)
     }
     /// Reads a number state key.
-    pub fn get_number(&self, key: &str) -> Result<f64, String> {
-        self.session.get_number(key).map_err(|e| format!("{e:?}"))
+    pub fn get_number(&self, key: &str) -> Result<f64, SessionError> {
+        self.session.get_number(key)
     }
     /// Shows page `id`.
-    pub fn navigate(&self, id: &str) -> Result<(), String> {
-        self.session.navigate(id).map_err(|e| format!("{e:?}"))
+    pub fn navigate(&self, id: &str) -> Result<(), SessionError> {
+        self.session.navigate(id)
     }
     /// Activates node `id` as a click would.
-    pub fn activate(&self, id: &str) -> Result<(), String> {
-        self.session.activate(id).map_err(|e| format!("{e:?}"))
+    pub fn activate(&self, id: &str) -> Result<(), SessionError> {
+        self.session.activate(id)
     }
     /// The page shown now.
     pub fn current_page(&self) -> String {
@@ -86,8 +82,8 @@ impl ScreenSession {
     }
     /// Replaces the screen description; the state that still exists is
     /// kept. Returns the reload report as JSON.
-    pub fn replace_screen_json(&self, json: &str) -> Result<String, String> {
-        let screen = load_str(json, Format::Json).map_err(|e| e.to_string())?;
+    pub fn replace_screen_json(&self, json: &str) -> Result<String, ScreenLoadError> {
+        let screen = load_str(json, Format::Json)?;
         Ok(report_json(&self.session.replace_screen(screen)))
     }
     /// Installs the event handler.
@@ -152,9 +148,17 @@ pub fn report_json(report: &ReloadReport) -> String {
     )
 }
 
+/// The text an error reaches JavaScript as: its `Display` form, for a load
+/// error, a refused state or navigation call and a host failure alike.
+/// Kept outside the browser module so native tests pin it.
+#[cfg(any(target_arch = "wasm32", test))]
+fn error_text(error: impl std::fmt::Display) -> String {
+    error.to_string()
+}
+
 #[cfg(target_arch = "wasm32")]
 mod browser {
-    use super::{event_json, ScreenSession};
+    use super::{error_text, event_json, ScreenSession};
     use iron_engine_ui::core::conductor::MainHandle;
     use wasm_bindgen::prelude::*;
 
@@ -180,7 +184,7 @@ mod browser {
             if self.handle.is_some() {
                 Ok(())
             } else {
-                Err(js("the screen was unmounted".to_owned()))
+                Err(js_error("the screen was unmounted"))
             }
         }
     }
@@ -191,44 +195,44 @@ mod browser {
         #[wasm_bindgen(js_name = setText)]
         pub fn set_text(&self, key: &str, value: &str) -> Result<(), JsValue> {
             self.ensure_mounted()?;
-            self.inner.set_text(key, value).map_err(js)
+            self.inner.set_text(key, value).map_err(js_error)
         }
         /// Writes a bool state key.
         #[wasm_bindgen(js_name = setBool)]
         pub fn set_bool(&self, key: &str, value: bool) -> Result<(), JsValue> {
             self.ensure_mounted()?;
-            self.inner.set_bool(key, value).map_err(js)
+            self.inner.set_bool(key, value).map_err(js_error)
         }
         /// Writes a number state key.
         #[wasm_bindgen(js_name = setNumber)]
         pub fn set_number(&self, key: &str, value: f64) -> Result<(), JsValue> {
             self.ensure_mounted()?;
-            self.inner.set_number(key, value).map_err(js)
+            self.inner.set_number(key, value).map_err(js_error)
         }
         /// Reads a text state key.
         #[wasm_bindgen(js_name = getText)]
         pub fn get_text(&self, key: &str) -> Result<String, JsValue> {
-            self.inner.get_text(key).map_err(js)
+            self.inner.get_text(key).map_err(js_error)
         }
         /// Reads a bool state key.
         #[wasm_bindgen(js_name = getBool)]
         pub fn get_bool(&self, key: &str) -> Result<bool, JsValue> {
-            self.inner.get_bool(key).map_err(js)
+            self.inner.get_bool(key).map_err(js_error)
         }
         /// Reads a number state key.
         #[wasm_bindgen(js_name = getNumber)]
         pub fn get_number(&self, key: &str) -> Result<f64, JsValue> {
-            self.inner.get_number(key).map_err(js)
+            self.inner.get_number(key).map_err(js_error)
         }
         /// Shows page `id`.
         pub fn navigate(&self, id: &str) -> Result<(), JsValue> {
             self.ensure_mounted()?;
-            self.inner.navigate(id).map_err(js)
+            self.inner.navigate(id).map_err(js_error)
         }
         /// Activates node `id` as a click would.
         pub fn activate(&self, id: &str) -> Result<(), JsValue> {
             self.ensure_mounted()?;
-            self.inner.activate(id).map_err(js)
+            self.inner.activate(id).map_err(js_error)
         }
         /// The page shown now.
         #[wasm_bindgen(js_name = currentPage)]
@@ -240,7 +244,7 @@ mod browser {
         #[wasm_bindgen(js_name = replaceScreen)]
         pub fn replace_screen(&self, json: &str) -> Result<String, JsValue> {
             self.ensure_mounted()?;
-            self.inner.replace_screen_json(json).map_err(js)
+            self.inner.replace_screen_json(json).map_err(js_error)
         }
         /// Stops the event handler and asks the host to exit. The page keeps
         /// its canvas; a new `mountScreen` needs a new page load. Afterwards
@@ -276,8 +280,13 @@ mod browser {
         iron_engine_ui::observe::record_fault("js_error", format!("onEvent threw: {message}"));
     }
 
-    fn js(message: String) -> JsValue {
-        JsValue::from_str(&message)
+    /// Every error reaches the page the same way: its [`Display`] text
+    /// ([`error_text`]). One function for all of them, so no method of
+    /// `MountedScreen` can hand the page another form.
+    ///
+    /// [`Display`]: std::fmt::Display
+    fn js_error(error: impl std::fmt::Display) -> JsValue {
+        JsValue::from_str(&error_text(error))
     }
 
     /// Loads `json`, draws it on `canvas` and reports events to `on_event`
@@ -291,7 +300,7 @@ mod browser {
     ) -> Result<MountedScreen, JsValue> {
         // Fonts and the page clock before any text is measured.
         iron_host_web::init();
-        let inner = ScreenSession::load_json(json).map_err(js)?;
+        let inner = ScreenSession::load_json(json).map_err(js_error)?;
         inner.set_handler(move |event| {
             let text = JsValue::from_str(&event_json(event));
             if let Err(error) = on_event.call1(&JsValue::NULL, &text) {
@@ -308,7 +317,7 @@ mod browser {
                 attributes.with_canvas(Some(canvas)).with_append(false)
             }));
         let handle = app.main_handle();
-        iron_host_web::try_run(app).map_err(|e| js(e.to_string()))?;
+        iron_host_web::try_run(app).map_err(js_error)?;
         Ok(MountedScreen {
             inner,
             handle: Some(handle),
@@ -346,13 +355,31 @@ mod tests {
         assert_eq!(s.current_page(), "home");
         s.navigate("outra").unwrap();
         assert_eq!(s.current_page(), "outra");
-        assert!(s.navigate("nada").is_err());
+        assert_eq!(
+            s.navigate("nada"),
+            Err(SessionError::UnknownPage("nada".into()))
+        );
+    }
+
+    /// Audit 84, finding 10: a refused state call reached JavaScript in
+    /// the debug form (`UnknownKey("x")`) while a load error used its text.
+    #[test]
+    fn load_and_session_errors_reach_javascript_as_their_display_text() {
+        let s = ScreenSession::load_json(SCREEN).unwrap();
+        let session = s.set_text("nao", "x").unwrap_err();
+        assert_eq!(error_text(&session), session.to_string());
+        assert_eq!(error_text(&session), "unknown state key `nao`");
+        assert_ne!(error_text(&session), format!("{session:?}"));
+        let load = ScreenSession::load_json("{\"version\": 1,").unwrap_err();
+        assert_eq!(error_text(&load), load.to_string());
+        assert_ne!(error_text(&load), format!("{load:?}"));
     }
 
     #[test]
     fn a_broken_screen_is_an_error_text() {
         let error = ScreenSession::load_json("{\"version\": 1,").unwrap_err();
-        assert!(!error.is_empty());
+        assert!(matches!(error, ScreenLoadError::Json(_)), "{error:?}");
+        assert!(!error.to_string().is_empty());
     }
 
     #[test]

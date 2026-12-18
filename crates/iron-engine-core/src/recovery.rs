@@ -62,21 +62,91 @@ impl Default for GpuRecoveryPolicy {
     }
 }
 impl GpuRecoveryPolicy {
-    /// Checks that the policy values are usable, returning the policy or an error message.
-    pub fn validate(self) -> Result<Self, &'static str> {
-        if self.max_attempts == 0
-            || self.max_attempts > 16
-            || self.retry_delay.is_zero()
-            || self.retry_delay > Duration::from_secs(60)
-            || self.initialization_timeout.is_zero()
+    /// Checks that the policy values are usable: `max_attempts` within
+    /// `1..=16`, `retry_delay` within `(0, 60 s]`, `initialization_timeout`
+    /// within `(0, 300 s]` and a non-zero `stable_period`. Returns the policy,
+    /// or the first field out of range.
+    pub fn validate(self) -> Result<Self, GpuRecoveryPolicyError> {
+        if self.max_attempts == 0 || self.max_attempts > 16 {
+            return Err(GpuRecoveryPolicyError::MaxAttempts {
+                max_attempts: self.max_attempts,
+            });
+        }
+        if self.retry_delay.is_zero() || self.retry_delay > Duration::from_secs(60) {
+            return Err(GpuRecoveryPolicyError::RetryDelay {
+                retry_delay: self.retry_delay,
+            });
+        }
+        if self.initialization_timeout.is_zero()
             || self.initialization_timeout > Duration::from_secs(300)
-            || self.stable_period.is_zero()
         {
-            return Err("Invalid GPU recovery policy");
+            return Err(GpuRecoveryPolicyError::InitializationTimeout {
+                initialization_timeout: self.initialization_timeout,
+            });
+        }
+        if self.stable_period.is_zero() {
+            return Err(GpuRecoveryPolicyError::StablePeriod);
         }
         Ok(self)
     }
 }
+
+/// A [`GpuRecoveryPolicy`] field out of its range; returned by
+/// [`GpuRecoveryPolicy::validate`] and [`GpuRecovery::new`].
+///
+/// ```
+/// use iron_engine_core::recovery::{GpuRecoveryPolicy, GpuRecoveryPolicyError};
+///
+/// let policy = GpuRecoveryPolicy { max_attempts: 0, ..Default::default() };
+/// assert_eq!(
+///     policy.validate(),
+///     Err(GpuRecoveryPolicyError::MaxAttempts { max_attempts: 0 })
+/// );
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum GpuRecoveryPolicyError {
+    /// `max_attempts` is zero or above 16.
+    MaxAttempts {
+        /// The rejected value.
+        max_attempts: u32,
+    },
+    /// `retry_delay` is zero or above 60 seconds.
+    RetryDelay {
+        /// The rejected value.
+        retry_delay: Duration,
+    },
+    /// `initialization_timeout` is zero or above five minutes.
+    InitializationTimeout {
+        /// The rejected value.
+        initialization_timeout: Duration,
+    },
+    /// `stable_period` is zero.
+    StablePeriod,
+}
+
+impl std::fmt::Display for GpuRecoveryPolicyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Invalid GPU recovery policy: ")?;
+        match self {
+            Self::MaxAttempts { max_attempts } => {
+                write!(f, "max_attempts {max_attempts} outside 1..=16")
+            }
+            Self::RetryDelay { retry_delay } => {
+                write!(f, "retry_delay {retry_delay:?} outside (0, 60 s]")
+            }
+            Self::InitializationTimeout {
+                initialization_timeout,
+            } => write!(
+                f,
+                "initialization_timeout {initialization_timeout:?} outside (0, 300 s]"
+            ),
+            Self::StablePeriod => f.write_str("stable_period is zero"),
+        }
+    }
+}
+
+impl std::error::Error for GpuRecoveryPolicyError {}
 #[derive(Debug, Clone, Copy)]
 /// Snapshot of the recovery state at one point in time.
 pub struct GpuRecoverySnapshot {
@@ -127,7 +197,7 @@ impl GpuRecovery {
         })))
     }
     /// Creates a recovery state machine with the given policy, or returns an error if the policy is invalid.
-    pub fn new(policy: GpuRecoveryPolicy) -> Result<Self, &'static str> {
+    pub fn new(policy: GpuRecoveryPolicy) -> Result<Self, GpuRecoveryPolicyError> {
         Ok(Self::from_valid_policy(policy.validate()?))
     }
     /// Returns a copy of the current recovery state.
@@ -286,7 +356,8 @@ fn bounded_detail(detail: &str) -> Option<String> {
 mod tests {
     use super::*;
     #[test]
-    fn generations_backoff_exhaustion_and_explicit_retry() -> Result<(), &'static str> {
+    fn generations_backoff_exhaustion_and_explicit_retry() -> Result<(), Box<dyn std::error::Error>>
+    {
         let r = GpuRecovery::default();
         let t = Instant::now();
         let first = r.begin_attempt(t).ok_or("startup")?;
@@ -319,7 +390,7 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn timeout_validation_and_stable_reset() -> Result<(), &'static str> {
+    fn timeout_validation_and_stable_reset() -> Result<(), Box<dyn std::error::Error>> {
         assert!(GpuRecovery::new(GpuRecoveryPolicy {
             initialization_timeout: Duration::MAX,
             ..Default::default()
@@ -348,6 +419,59 @@ mod tests {
         assert_eq!(r.snapshot().status, GpuRecoveryStatus::Faulted);
         Ok(())
     }
+    #[test]
+    fn each_policy_field_out_of_range_has_its_own_variant() {
+        let bad = |policy: GpuRecoveryPolicy| GpuRecovery::new(policy).err();
+        let err = bad(GpuRecoveryPolicy {
+            max_attempts: 17,
+            ..Default::default()
+        });
+        assert_eq!(
+            err,
+            Some(GpuRecoveryPolicyError::MaxAttempts { max_attempts: 17 })
+        );
+        assert_eq!(
+            err.map(|e| e.to_string()).as_deref(),
+            Some("Invalid GPU recovery policy: max_attempts 17 outside 1..=16")
+        );
+        let err = bad(GpuRecoveryPolicy {
+            retry_delay: Duration::ZERO,
+            ..Default::default()
+        });
+        assert_eq!(
+            err,
+            Some(GpuRecoveryPolicyError::RetryDelay {
+                retry_delay: Duration::ZERO
+            })
+        );
+        assert_eq!(
+            err.map(|e| e.to_string()).as_deref(),
+            Some("Invalid GPU recovery policy: retry_delay 0ns outside (0, 60 s]")
+        );
+        let err = bad(GpuRecoveryPolicy {
+            initialization_timeout: Duration::from_secs(301),
+            ..Default::default()
+        });
+        assert_eq!(
+            err,
+            Some(GpuRecoveryPolicyError::InitializationTimeout {
+                initialization_timeout: Duration::from_secs(301)
+            })
+        );
+        assert_eq!(
+            err.map(|e| e.to_string()).as_deref(),
+            Some("Invalid GPU recovery policy: initialization_timeout 301s outside (0, 300 s]")
+        );
+        let err = bad(GpuRecoveryPolicy {
+            stable_period: Duration::ZERO,
+            ..Default::default()
+        });
+        assert_eq!(err, Some(GpuRecoveryPolicyError::StablePeriod));
+        assert_eq!(
+            err.map(|e| e.to_string()).as_deref(),
+            Some("Invalid GPU recovery policy: stable_period is zero")
+        );
+    }
     /// Reports `fault` on each new generation, right after it is ready,
     /// until recovery gives up; returns how many generations ran.
     fn fault_every_generation(r: &GpuRecovery, fault: GpuFault, t: Instant) -> u32 {
@@ -363,7 +487,8 @@ mod tests {
     /// A validation fault (the F11 case: a surface reconfigured while
     /// another thread submits) gets a new generation, which draws again.
     #[test]
-    fn a_passing_validation_fault_recovers_in_a_new_generation() -> Result<(), &'static str> {
+    fn a_passing_validation_fault_recovers_in_a_new_generation(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let r = GpuRecovery::default();
         let t = Instant::now();
         let first = r.begin_attempt(t).ok_or("startup")?;
@@ -381,7 +506,7 @@ mod tests {
     /// frame) ends on the error screen after the policy's attempts, and
     /// does not loop.
     #[test]
-    fn a_validation_fault_on_every_generation_exhausts() -> Result<(), &'static str> {
+    fn a_validation_fault_on_every_generation_exhausts() -> Result<(), Box<dyn std::error::Error>> {
         let r = GpuRecovery::default();
         let t = Instant::now();
         let startup = r.begin_attempt(t).ok_or("startup")?;
@@ -410,7 +535,8 @@ mod tests {
     /// generation end recovery; the user's retry gives back the whole
     /// attempt budget, and the next `begin_attempt` starts a new generation.
     #[test]
-    fn user_retry_after_a_validation_fault_starts_a_fresh_generation() -> Result<(), &'static str> {
+    fn user_retry_after_a_validation_fault_starts_a_fresh_generation(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let r = GpuRecovery::default();
         let t = Instant::now();
         let startup = r.begin_attempt(t).ok_or("startup")?;
@@ -435,7 +561,7 @@ mod tests {
     /// A retry that fails again ends in Exhausted again (the error
     /// screen comes back), and retry is refused in every other state.
     #[test]
-    fn a_failed_user_retry_exhausts_again() -> Result<(), &'static str> {
+    fn a_failed_user_retry_exhausts_again() -> Result<(), Box<dyn std::error::Error>> {
         let r = GpuRecovery::default();
         let t = Instant::now();
         assert!(!r.retry(), "dormant");
@@ -458,7 +584,8 @@ mod tests {
     /// stale report does not replace it, a long one is cut on a character
     /// boundary, and a fault without a message clears the previous one.
     #[test]
-    fn the_fault_message_is_kept_with_the_fault_that_counted() -> Result<(), &'static str> {
+    fn the_fault_message_is_kept_with_the_fault_that_counted(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let r = GpuRecovery::default();
         let t = Instant::now();
         let g = r.begin_attempt(t).ok_or("startup")?;
@@ -486,7 +613,8 @@ Caused by:
     }
 
     #[test]
-    fn stale_ready_at_does_not_reset_attempts_of_new_generation() -> Result<(), &'static str> {
+    fn stale_ready_at_does_not_reset_attempts_of_new_generation(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let r = GpuRecovery::default();
         let t = Instant::now();
         let g = r.begin_attempt(t).ok_or("startup")?;

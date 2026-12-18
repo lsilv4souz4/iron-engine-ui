@@ -325,6 +325,13 @@ pub enum InputKind {
     AccessibilityAction,
     /// End of a hover span over a control (`value_ms` is the dwell).
     Hover,
+    /// A component asked the host for feedback (haptics or an interface
+    /// sound). Only the kind is kept. Not user input: it neither counts as
+    /// activity nor waits for a frame.
+    Feedback {
+        /// What happened in the interface.
+        kind: crate::core::feedback::FeedbackKind,
+    },
 }
 impl InputKind {
     /// Stable name, used in the JSON export.
@@ -338,6 +345,7 @@ impl InputKind {
             Self::FocusChange { .. } => "focus_change",
             Self::AccessibilityAction => "accessibility_action",
             Self::Hover => "hover",
+            Self::Feedback { .. } => "feedback",
         }
     }
     pub(super) fn is_pointer(self) -> bool {

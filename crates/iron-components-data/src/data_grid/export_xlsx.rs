@@ -36,11 +36,7 @@ impl Md3DataGrid {
 
     /// Suggested XLSX file name: the grid label or `dados.xlsx`.
     pub(super) fn xlsx_file_name(&self) -> String {
-        if self.label.is_empty() {
-            "dados.xlsx".to_string()
-        } else {
-            format!("{}.xlsx", self.label)
-        }
+        crate::grid_common::export_file_name(&self.label, "xlsx")
     }
 
     /// Asks for the file through the native save dialog (without blocking
@@ -50,31 +46,24 @@ impl Md3DataGrid {
         &self,
         dialogs: &iron_controls::widget_kit::services::FileDialogService,
         on_done: F,
-    ) -> Result<(), String>
+    ) -> Result<(), crate::grid_common::GridExportError>
     where
-        F: FnOnce(Result<Option<std::path::PathBuf>, String>) + Send + 'static,
+        F: FnOnce(Result<Option<std::path::PathBuf>, crate::grid_common::GridExportError>)
+            + Send
+            + 'static,
     {
-        let bytes = self.export_xlsx();
-        let name = self.xlsx_file_name();
-        let options = iron_controls::widget_kit::services::FileDialogOptions::new(
-            self.strings.grid_export_xlsx_dialog_title,
+        crate::grid_common::save_export(
+            dialogs,
+            crate::grid_common::ExportFile {
+                format: crate::grid_common::GridExportFormat::Xlsx,
+                title: self.strings.grid_export_xlsx_dialog_title,
+                filter_name: self.strings.grid_xlsx_filter_name,
+                extension: "xlsx",
+                file_name: self.xlsx_file_name(),
+                bytes: self.export_xlsx(),
+            },
+            on_done,
         )
-        .with_file_name(name)
-        .with_filter(iron_controls::widget_kit::services::FileFilter::new(
-            self.strings.grid_xlsx_filter_name,
-            ["xlsx"],
-        ));
-        dialogs
-            .save_file_async(options, move |result| {
-                on_done(match result {
-                    Ok(Some(path)) => std::fs::write(&path, &bytes)
-                        .map(|_| Some(path))
-                        .map_err(|e| e.to_string()),
-                    Ok(None) => Ok(None),
-                    Err(e) => Err(format!("{e:?}")),
-                });
-            })
-            .map_err(|e| format!("{e:?}"))
     }
 
     /// The "Export XLSX…" menu item: a browser download on the web, the
@@ -85,14 +74,14 @@ impl Md3DataGrid {
             && dialogs
                 .download_bytes(
                     &self.xlsx_file_name(),
-                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    crate::grid_common::XLSX_MIME,
                     &self.export_xlsx(),
                 )
                 .is_ok()
         {
             return;
         }
-        if let Err(e) = self.export_xlsx_to_file(&dialogs, |_| {}) {
+        if let Err(e) = self.export_xlsx_to_file(&dialogs, self.export_reporter()) {
             self.report_error(GridError::Export(e));
         }
     }

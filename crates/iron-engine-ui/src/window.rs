@@ -18,8 +18,9 @@
 //! ```
 
 pub use iron_host_winit::{
-    app, gestures, lifecycle, pacing, post_cursor_move, recovery, web_bridge, GpuCacheStorage,
-    GpuCompletionService, GpuFault, GpuRecovery, GpuRecoveryPolicy, GpuRecoverySnapshot,
-    GpuRecoveryStatus, HostError, InputRecorder, TouchGestureRouter, UserInput, UserTouch,
-    WinitApp,
+    app, gestures, lifecycle, pacing, post_cursor_move, recovery, web_bridge, FrameCaptureError,
+    FrameImage, GpuCacheStorage, GpuCompletionError, GpuCompletionService, GpuFault, GpuRecovery,
+    GpuRecoveryPolicy, GpuRecoveryPolicyError, GpuRecoverySnapshot, GpuRecoveryStatus, HostError,
+    InputRecorder, PanelDockingError, PresentedFrameReadError, PresentedFrameReader,
+    TouchGestureRouter, UserInput, UserTouch, WindowIconError, WinitApp,
 };

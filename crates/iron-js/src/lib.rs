@@ -45,9 +45,6 @@ pub fn validate_screen(text: &str, format: &str) -> String {
     };
     match load_str(text, format) {
         Ok(screen) => screen_summary_json(&screen),
-        Err(ScreenLoadError::Parse { line, message }) => {
-            errors_json(&[("$".to_owned(), format!("line {line}: {message}"))])
-        }
         Err(ScreenLoadError::Schema(errors)) => schema_errors_json(&errors),
         Err(other) => errors_json(&[("$".to_owned(), other.to_string())]),
     }
@@ -96,7 +93,7 @@ fn build_theme_colors(seed: &str, variant: &str, dark: bool) -> Result<String, S
         contrast: None,
     };
     let config: DesignConfig = theme_config(&spec, DesignConfig::default());
-    let theme = ThemeManager::from_config(config).map_err(|e| e.to_owned())?;
+    let theme = ThemeManager::from_config(config).map_err(|e| e.to_string())?;
     let s = theme.scheme();
     let roles = [
         ("primary", s.primary),

@@ -53,6 +53,7 @@ use std::sync::OnceLock;
 
 /// Why an image could not be decoded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ImageError {
     /// Not a known signature (PNG, BMP, JPEG or WebP).
     BadSignature,

@@ -15,6 +15,11 @@
 //! - Clicking the × of a chip, or the item's accessible action, removes the chip.
 //! - Accessibility: group with the label; each chip is a list item
 //!   "value, removable" with an activate action that removes; the text is a field.
+//! - Validators (`with_validator`, `with_async_validator`) judge the typed
+//!   entry (the trimmed text not yet a chip): an entry they reject stays
+//!   typed, with their message. Enter waits for the asynchronous answer and
+//!   makes the chip when it accepts; the pieces a separator or a paste
+//!   splits off are judged by the synchronous validators only.
 //! - Zero work at rest: with no chips animating, `tick()` is `false`.
 
 use iron_controls::widget_kit::expressive_support::{baseline_offset, styled_text_width};
@@ -55,7 +60,7 @@ const LABEL_SLOT: f32 = 20.0;
 /// Gap between chips, and between chips and the text, in dp.
 const CHIP_GAP: f32 = 8.0;
 
-type ChangeCallback = Rc<dyn Fn(&[String])>;
+type ChangeCallback = iron_controls::widget_kit::callback::Callback<dyn Fn(&[String])>;
 type HostWake = std::sync::Arc<dyn Fn() + Send + Sync>;
 
 /// Where the keyboard is inside the field.
@@ -160,6 +165,10 @@ impl Widget for InlineInput {
         self.field.ime_caret_area(rect)
     }
 
+    fn text_input_traits(&self) -> Option<iron_engine_core::core::text_input::TextInputTraits> {
+        self.field.text_input_traits()
+    }
+
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         // Everything the text field's layout reads changes through a marked
         // path; `recall` also compares `ctx`.
@@ -209,9 +218,14 @@ impl Widget for InlineInput {
     /// Typing can resize the input, so an answered event marks
     /// everything; an ignored one (a pointer move) marks nothing.
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        let hovered = self.field.is_hovered();
         let response = self.field.handle_event(event, rect);
         if response != EventResponse::Ignored {
             self.retained.mark(Dirty::ALL);
+        } else if self.field.is_hovered() != hovered && self.field.has_state_style() {
+            // A hover that starts a state style: the field ticks and the
+            // shape it paints for the chips field repaints.
+            self.retained.mark(Dirty::PAINT);
         }
         response
     }
@@ -350,12 +364,20 @@ pub struct Md3ChipsField {
     /// is right-aligned and the horizontal arrows swap.
     rtl: bool,
     retained: iron_engine_core::core::dirty::RetainedContainer,
-    on_change: Option<ChangeCallback>,
+    on_change: ChangeCallback,
     values_bind: Option<Bind<Vec<String>>>,
     /// Disabled: ignores keyboard, pointer and chip removal.
     disabled: bool,
     disabled_bind: Option<Bind<bool>>,
     strings: &'static UiStrings,
+    /// The error, the required flag and the supporting text (a line under
+    /// the field's shape).
+    status: iron_controls::widget_kit::field_status::FieldStatus,
+    /// The app's validators of the typed entry and their runs.
+    validation: iron_controls::widget_kit::field_validation::FieldValidation,
+    /// The initial focus ([`with_autofocus`](Self::with_autofocus)), given
+    /// to the inline input.
+    autofocus: iron_controls::widget_kit::autofocus::Autofocus,
 }
 
 impl std::fmt::Debug for Md3ChipsField {
@@ -391,11 +413,138 @@ impl Md3ChipsField {
             metrics: UiMetrics::default(),
             rtl: false,
             retained: iron_engine_core::core::dirty::RetainedContainer::new(),
-            on_change: None,
+            on_change: ChangeCallback::none(),
             values_bind: None,
             disabled: false,
             disabled_bind: None,
             strings: UiStrings::of(Locale::default()),
+            status: iron_controls::widget_kit::field_status::FieldStatus::new(),
+            validation: iron_controls::widget_kit::field_validation::FieldValidation::new(),
+            autofocus: iron_controls::widget_kit::autofocus::Autofocus::NONE,
+        }
+    }
+
+    // The inline input takes the initial focus. It lives among the chips as
+    // a `dyn Widget`, so the field keeps the request and names the input as
+    // its target.
+    iron_controls::autofocus!(builders field autofocus);
+
+    /// The id of the inline input, where the text is typed (the field's own
+    /// id if it is missing).
+    fn input_id(&self) -> WidgetId {
+        self.input_ref().map_or(self.id, |input| input.id)
+    }
+
+    iron_controls::field_status_builders!(field status, flags |this| this.retained.flags().clone());
+    // The validators judge the typed entry (see the module).
+    iron_controls::field_status_builders!(
+        validators field validation, flags |this| this.retained.flags().clone()
+    );
+    // The traits of the inline input, where the text is typed.
+    iron_controls::text_input_builders!(
+        get | this | this.inline_overrides(),
+        set | this,
+        value | this.set_inline_overrides(value)
+    );
+
+    fn inline_overrides(&self) -> iron_controls::widget_kit::text_input::TextInputOverrides {
+        self.input_ref()
+            .map(Md3TextField::text_input_overrides)
+            .unwrap_or_default()
+    }
+
+    fn set_inline_overrides(
+        &mut self,
+        overrides: iron_controls::widget_kit::text_input::TextInputOverrides,
+    ) {
+        if let Some(input) = self.input_mut() {
+            input.set_text_input_overrides(overrides);
+        }
+    }
+
+    /// Height of the line of the error or supporting text under the shape.
+    fn support_height(&self, width: f32) -> f32 {
+        if self.status.is_empty() {
+            return 0.0;
+        }
+        self.status.row_height(self.metrics, width)
+    }
+
+    /// The width the support line wraps at before the layout gives one: the
+    /// field's maximum width.
+    fn support_wrap_width(&self) -> f32 {
+        self.max_width.get().unwrap_or(480.0)
+    }
+
+    /// The inline input paints the one shape of the field: it shows the
+    /// error colors while the field is invalid (with no line of its own).
+    fn push_status(&mut self) {
+        let invalid = self.status.is_invalid();
+        // Read first: reaching the input to write marks it.
+        if self
+            .input_ref()
+            .is_some_and(|input| input.is_invalid() != invalid)
+        {
+            if let Some(input) = self.input_mut() {
+                input.set_error(invalid.then(String::new));
+            }
+        }
+    }
+
+    /// An edit (of the typed text or of the chips) re-checks an error that
+    /// is showing, and runs the validators again once they ran.
+    fn recheck(&mut self, text_before: &str, count_before: usize) {
+        if self.input_text() == text_before && self.values.len() == count_before {
+            return;
+        }
+        if self.status.validation_error().is_some() || self.validation.is_armed() {
+            self.validate(iron_controls::widget_kit::field_validation::ValidationTrigger::Edit);
+        }
+    }
+
+    /// The field's validation at the moment `trigger`: the required check,
+    /// then the app's validators over the typed entry.
+    fn validate(
+        &mut self,
+        trigger: iron_controls::widget_kit::field_validation::ValidationTrigger,
+    ) {
+        self.check_required();
+        if !self.validation.is_set() {
+            return;
+        }
+        let entry = self.input_text().trim().to_owned();
+        if self.validation.check(&entry, trigger, &mut self.status) {
+            self.retained.mark(
+                iron_controls::widget_kit::field_status::STATUS_DIRTY
+                    .union(iron_controls::widget_kit::field_validation::VALIDATION_DIRTY),
+            );
+        }
+    }
+
+    /// The spinner of an asynchronous validator: at the end of the typed
+    /// text (its start in RTL).
+    fn spinner_slot(&self) -> LayoutRect {
+        let input = self.rect_of(self.values.len());
+        let x = if self.rtl {
+            input.x
+        } else {
+            input.x + input.width - 48.0
+        };
+        iron_controls::widget_kit::field_validation::spinner_slot(LayoutRect::new(
+            x,
+            input.y + (input.height - 48.0) * 0.5,
+            48.0,
+            48.0,
+        ))
+    }
+
+    /// The required check: a required field with no value gets the
+    /// localized error; one with a value has it cleared.
+    fn check_required(&mut self) {
+        let filled = !self.values.is_empty() || !self.input_text().trim().is_empty();
+        if self.status.check_required(filled, self.strings) {
+            self.retained
+                .mark(iron_controls::widget_kit::field_status::STATUS_DIRTY);
         }
     }
 
@@ -496,9 +645,39 @@ impl Md3ChipsField {
         self
     }
 
+    /// Explicit changes over the theme's slot of the field shape
+    /// (`TextField` or `TextFieldFilled`), its interaction states included.
+    /// The inline text field paints the shape and keeps the style.
+    pub fn style(&self) -> &iron_controls::widget_kit::style::StyleOverride {
+        self.input_ref().map_or(
+            &iron_controls::widget_kit::style::StyleOverride::NONE,
+            Md3TextField::style,
+        )
+    }
+
+    /// Per-instance style of the field shape: what it sets replaces the
+    /// theme's value for this field only.
+    #[must_use]
+    pub fn with_style(mut self, style: iron_controls::widget_kit::style::StyleOverride) -> Self {
+        self.set_style(style);
+        self
+    }
+
+    /// Changes the per-instance style of the field shape and repaints, only
+    /// if it changed.
+    pub fn set_style(&mut self, style: iron_controls::widget_kit::style::StyleOverride) {
+        if *self.style() != style {
+            if let Some(input) = self.input_mut() {
+                input.set_style(style);
+            }
+            self.retained
+                .mark(iron_engine_core::core::dirty::Dirty::PAINT);
+        }
+    }
+
     /// Called with the whole list after each change made by the user.
     pub fn with_on_change(mut self, callback: impl Fn(&[String]) + 'static) -> Self {
-        self.on_change = Some(Rc::new(callback));
+        self.on_change.set(Rc::new(callback));
         self
     }
 
@@ -602,12 +781,12 @@ impl Md3ChipsField {
     }
 
     fn notify(&mut self) {
-        if let Some(callback) = &self.on_change {
-            callback(&self.values);
-        }
+        // The bound signal first, then the callback (the order of every
+        // `with_on_change`).
         if let Some(bind) = &self.values_bind {
             bind.write(self.values.clone());
         }
+        self.on_change.call(self.values.as_slice());
     }
 
     /// Creates a chip from `text` (trimmed) when it is allowed.
@@ -632,10 +811,26 @@ impl Md3ChipsField {
         true
     }
 
-    /// Enter: the typed text becomes a chip; a refused text stays typed.
+    /// Enter: the typed text becomes a chip; a refused text stays typed. With
+    /// validators the entry is judged first: one they reject stays typed
+    /// with their message, and an asynchronous answer is waited for (the
+    /// chip is made in `tick` when it accepts).
     fn commit_input(&mut self) {
         let text = self.input_text().trim().to_owned();
-        if !text.is_empty() && self.add_value(&text) {
+        if text.is_empty() {
+            return;
+        }
+        if self.validation.is_set() {
+            self.validate(iron_controls::widget_kit::field_validation::ValidationTrigger::Submit);
+            if self.status.is_rejected() {
+                return;
+            }
+            if self.validation.is_validating() {
+                self.validation.hold_submit();
+                return;
+            }
+        }
+        if self.add_value(&text) {
             self.set_input_text("");
         }
     }
@@ -652,16 +847,24 @@ impl Md3ChipsField {
             .collect();
         let last = parts.len().saturating_sub(1);
         let mut tail = String::new();
+        let mut rejected = false;
         for (index, part) in parts.iter().enumerate() {
             let trimmed = part.trim();
             if trimmed.is_empty() {
                 continue;
             }
-            if !self.add_value(trimmed) && index == last {
+            // A piece the synchronous validators reject is refused as a
+            // duplicate is; the last one stays typed with their message.
+            let judged = self.validation.first_error(trimmed).is_none();
+            if !(judged && self.add_value(trimmed)) && index == last {
                 tail = trimmed.to_owned();
+                rejected |= !judged;
             }
         }
         self.set_input_text(&tail);
+        if rejected {
+            self.validate(iron_controls::widget_kit::field_validation::ValidationTrigger::Submit);
+        }
     }
 
     fn remove_at(&mut self, index: usize) -> bool {
@@ -862,6 +1065,8 @@ impl Widget for Md3ChipsField {
         self.id
     }
 
+    iron_controls::autofocus!(widget field autofocus, target |this| this.input_id());
+
     fn is_hit_testable(&self) -> bool {
         false
     }
@@ -883,14 +1088,19 @@ impl Widget for Md3ChipsField {
     fn tick_idle(&self) -> bool {
         !self.values_bind.as_ref().is_some_and(Bind::has_pending)
             && !self.disabled_bind.as_ref().is_some_and(Bind::has_pending)
+            && self.validation.is_idle()
             && self.retained.idle(&self.children)
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         // The values bind is applied by `tick` (it marks the field),
         // not read here (a retired pattern).
+        self.autofocus.on_layout(self.input_id(), !self.disabled);
         self.strings = ctx.strings();
         self.metrics = ctx.ui_metrics;
+        self.validation.set_context(self.strings, &ctx.motion);
+        self.status.sync();
+        self.push_status();
         if self.rtl != ctx.is_rtl() {
             self.rtl = ctx.is_rtl();
             self.retained
@@ -904,7 +1114,12 @@ impl Widget for Md3ChipsField {
             .with_width(CssValue::Percent(100.0))
             .with_align_items(iron_engine_core::layout::AlignItems::Center)
             .with_gap(CHIP_GAP)
-            .with_padding(label_h + CHIP_GAP, 16.0, CHIP_GAP, 16.0);
+            .with_padding(
+                label_h + CHIP_GAP,
+                16.0,
+                CHIP_GAP + self.support_height(self.support_wrap_width()),
+                16.0,
+            );
         self.max_width.apply(&mut style);
         style.flex_shrink = 0.0;
         style.wrap = iron_engine_core::layout::FlexWrap::Wrap;
@@ -915,6 +1130,7 @@ impl Widget for Md3ChipsField {
             iron_engine_core::core::dirty::RetainedContainer::children_key(&self.children),
             self.values.len(),
             filled,
+            self.status.layout_key(),
         ));
         if self.retained.clean(&self.children) {
             if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
@@ -956,10 +1172,18 @@ impl Widget for Md3ChipsField {
             rect.x,
             rect.y + self.metrics.text_height(LABEL_SLOT),
             rect.width,
-            (rect.height - self.metrics.text_height(LABEL_SLOT)).max(0.0),
+            (rect.height
+                - self.metrics.text_height(LABEL_SLOT)
+                - self.support_height(self.support_wrap_width()))
+            .max(0.0),
         );
         if let Some(input) = self.input_ref() {
             input.paint_shape(body, None, clip, theme, instances);
+        }
+        // The spinner of an asynchronous validator that waits.
+        if self.validation.is_validating() {
+            self.validation
+                .paint(self.spinner_slot(), theme.scheme().primary, clip, instances);
         }
     }
 
@@ -971,22 +1195,39 @@ impl Widget for Md3ChipsField {
         text_commands: &mut Vec<TextDrawCommand>,
     ) {
         let s = theme.scheme();
-        let color = if self.focus.is_some() {
+        let color = if self.status.is_invalid() && !self.disabled {
+            s.error
+        } else if self.focus.is_some() {
             s.primary
         } else {
             s.on_surface_variant
         };
+        if !self.status.is_empty() {
+            let row = self.support_height(self.support_wrap_width());
+            self.status.paint_row(
+                self.metrics,
+                rect,
+                rect.y + rect.height - row,
+                clip,
+                theme,
+                self.disabled,
+                self.rtl,
+                text_commands,
+            );
+        }
+        // The label, with the required marker after it on a required field.
+        let label = self.status.label(&self.label);
         let style = self.metrics.type_style(TypeRole::BodySmall);
         let top = rect.y + self.metrics.text_height(4.0);
         let baseline = top + style.line_height * 0.5 + baseline_offset(style.size) - 0.55;
         // The label sits at the start edge (the right one in RTL).
         let x = if self.rtl {
-            rect.x + rect.width - 16.0 - styled_text_width(&self.label, &style)
+            rect.x + rect.width - 16.0 - styled_text_width(&label, &style)
         } else {
             rect.x + 16.0
         };
         text_commands.push(TextDrawCommand::styled(
-            self.label.clone(),
+            label.into_owned(),
             x,
             baseline,
             &style,
@@ -1004,6 +1245,8 @@ impl Widget for Md3ChipsField {
     fn set_wakeup_notifier(&mut self, wake: HostWake) {
         Bind::wake(self.values_bind.as_ref(), &wake);
         Bind::wake(self.disabled_bind.as_ref(), &wake);
+        self.status.set_wake(&wake);
+        self.validation.set_wake(&wake);
         for child in &mut self.children {
             child.set_wakeup_notifier(wake.clone());
         }
@@ -1012,6 +1255,32 @@ impl Widget for Md3ChipsField {
     fn tick(&mut self, dt: f32) -> bool {
         let mut active = self.sync_values();
         active |= self.sync_disabled();
+        if self.status.sync() {
+            self.retained
+                .mark(iron_controls::widget_kit::field_status::STATUS_DIRTY);
+            active = true;
+        }
+        // The asynchronous validator: its delay, its answer, and the chip an
+        // Enter held for the answer.
+        let polled = self.validation.poll(&mut self.status);
+        if polled.changed {
+            self.retained.mark(
+                iron_controls::widget_kit::field_status::STATUS_DIRTY
+                    .union(iron_controls::widget_kit::field_validation::VALIDATION_DIRTY),
+            );
+        }
+        if polled.submit && !self.status.is_rejected() {
+            let text = self.input_text().trim().to_owned();
+            if !text.is_empty() && self.add_value(&text) {
+                self.set_input_text("");
+            }
+        }
+        if self.validation.tick_spinner(dt) {
+            self.retained.mark(Dirty::PAINT);
+            active = true;
+        }
+        active |= polled.changed || polled.waiting;
+        self.push_status();
         for child in &mut self.children {
             active |= tick_child(child.as_mut(), dt);
         }
@@ -1081,16 +1350,29 @@ impl Widget for Md3ChipsField {
             DomEventKind::Blur => {
                 if let Some(slot) = self.focus.take() {
                     self.send_focus(slot, false);
+                    // Leaving a required field checks that it has a value,
+                    // and the validators judge the typed entry.
+                    if !self.disabled {
+                        self.validate(
+                            iron_controls::widget_kit::field_validation::ValidationTrigger::Blur,
+                        );
+                    }
                 }
                 EventResponse::Handled
             }
             DomEventKind::KeyDown { key_code, ctrl, .. } => {
                 let (code, ctrl) = (*key_code, *ctrl);
-                self.key(code, ctrl, event)
+                let (text_before, count_before) = (self.input_text().to_owned(), self.values.len());
+                let response = self.key(code, ctrl, event);
+                self.recheck(&text_before, count_before);
+                response
             }
             DomEventKind::TextInput(text) => {
                 let text = text.clone();
-                self.text_input(&text, event)
+                let (text_before, count_before) = (self.input_text().to_owned(), self.values.len());
+                let response = self.text_input(&text, event);
+                self.recheck(&text_before, count_before);
+                response
             }
             DomEventKind::AccessibilityItem {
                 target,
@@ -1111,10 +1393,15 @@ impl Widget for Md3ChipsField {
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
+        // Busy while an asynchronous validator waits.
         Some(
-            AccessibleNode::new(self.id, AccessibilityRole::Group, rect)
-                .with_label(self.label.clone())
-                .with_disabled(self.disabled),
+            self.validation.annotate(
+                self.status.annotate(
+                    AccessibleNode::new(self.id, AccessibilityRole::Group, rect)
+                        .with_label(self.label.clone())
+                        .with_disabled(self.disabled),
+                ),
+            ),
         )
     }
 

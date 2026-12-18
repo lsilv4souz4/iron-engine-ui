@@ -269,6 +269,27 @@ impl AccessibilityTreeBuild for AccessibilityTree {
     }
 }
 
+/// The node virtual node `id` nests in, among the virtual nodes of one
+/// widget (`parents`: each node's declared parent): its declared parent when
+/// that is one of them and the chain up from it ends; `None` (directly under
+/// the widget) otherwise, so a missing parent or a cycle cannot detach nodes
+/// from the tree.
+fn virtual_parent(
+    parents: &std::collections::HashMap<WidgetId, Option<WidgetId>>,
+    id: WidgetId,
+) -> Option<WidgetId> {
+    let parent = (*parents.get(&id)?).filter(|p| parents.contains_key(p))?;
+    let mut at = parent;
+    for _ in 0..parents.len() {
+        match parents.get(&at).copied().flatten() {
+            Some(next) if next == id || next == at => return None,
+            Some(next) if parents.contains_key(&next) => at = next,
+            _ => return Some(parent),
+        }
+    }
+    None
+}
+
 fn collect_recursive(
     widget: &dyn crate::core::widget::Widget,
     parent_id: WidgetId,
@@ -281,13 +302,17 @@ fn collect_recursive(
         .get(&widget.id())
         .copied()
         .unwrap_or((rect, iron_semantics::geometry::Affine2::IDENTITY));
-    for mut node in widget.virtual_accessibility_nodes(rect) {
+    let nodes = widget.virtual_accessibility_nodes(rect);
+    let parents: std::collections::HashMap<WidgetId, Option<WidgetId>> =
+        nodes.iter().map(|n| (n.id, n.virtual_parent)).collect();
+    for mut node in nodes {
         node.bounds = matrix.bounds(node.bounds);
         if let Some(text) = &mut node.text {
             text.transform_geometry(matrix);
         }
         tree.virtual_owners.insert(node.id, widget.id());
-        tree.insert_node(node, Some(parent_id));
+        let parent = virtual_parent(&parents, node.id).unwrap_or(parent_id);
+        tree.insert_node(node, Some(parent));
     }
     widget.visit_semantic_children(&mut |child| {
         let child_id = child.id();
@@ -309,4 +334,105 @@ fn collect_recursive(
         collect_recursive(child, next_parent, box_map, geometry, tree);
         std::ops::ControlFlow::Continue(())
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::widget::EventResponse;
+    use crate::core::widget::Widget;
+    use crate::css::values::CssContext;
+    use crate::js::events::DomEvent;
+    use crate::layout::engine::LayoutEngine;
+    use crate::layout::NodeId;
+
+    /// A composite that returns the given virtual nodes.
+    #[derive(Debug)]
+    struct Composite {
+        id: WidgetId,
+        nodes: Vec<AccessibleNode>,
+    }
+
+    impl Widget for Composite {
+        fn id(&self) -> WidgetId {
+            self.id
+        }
+        fn layout(&mut self, engine: &mut LayoutEngine, _: &CssContext) -> NodeId {
+            engine.fallback_leaf_node()
+        }
+        fn render(
+            &self,
+            _: LayoutRect,
+            _: LayoutRect,
+            _: &crate::core::theme::ThemeManager,
+            _: &mut Vec<crate::scene::instance::GpuPrimitiveInstance>,
+        ) {
+        }
+        fn handle_event(&mut self, _: &DomEvent, _: LayoutRect) -> EventResponse {
+            EventResponse::Ignored
+        }
+        fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
+            Some(AccessibleNode::new(
+                self.id,
+                AccessibilityRole::ComboBox,
+                rect,
+            ))
+        }
+        fn virtual_accessibility_nodes(&self, _: LayoutRect) -> Vec<AccessibleNode> {
+            self.nodes.clone()
+        }
+    }
+
+    fn node(role: AccessibilityRole) -> AccessibleNode {
+        AccessibleNode::new(WidgetId::next(), role, LayoutRect::default())
+    }
+
+    fn tree_of(widget: &Composite) -> AccessibilityTree {
+        AccessibilityTree::build_from_tree(widget, &std::collections::HashMap::new())
+    }
+
+    fn kids(tree: &AccessibilityTree, id: WidgetId) -> Vec<WidgetId> {
+        tree.children.get(&id).cloned().unwrap_or_default()
+    }
+
+    #[test]
+    fn virtual_nodes_nest_under_the_virtual_parent_they_name() {
+        let listbox = node(AccessibilityRole::ListBox);
+        let group = node(AccessibilityRole::Group).with_virtual_parent(listbox.id);
+        let first = node(AccessibilityRole::ListBoxOption).with_virtual_parent(group.id);
+        let second = node(AccessibilityRole::ListBoxOption).with_virtual_parent(group.id);
+        let loose = node(AccessibilityRole::ListBoxOption).with_virtual_parent(listbox.id);
+        let ids = (listbox.id, group.id, first.id, second.id, loose.id);
+        let widget = Composite {
+            id: WidgetId::next(),
+            // A child may come before its parent.
+            nodes: vec![first, listbox, group, second, loose],
+        };
+        let tree = tree_of(&widget);
+        assert_eq!(kids(&tree, widget.id), vec![ids.0]);
+        assert_eq!(kids(&tree, ids.0), vec![ids.1, ids.4]);
+        assert_eq!(kids(&tree, ids.1), vec![ids.2, ids.3]);
+        // Actions still route to the widget.
+        assert!([ids.0, ids.1, ids.2, ids.3, ids.4]
+            .iter()
+            .all(|id| tree.virtual_owners.get(id) == Some(&widget.id)));
+    }
+
+    #[test]
+    fn a_missing_parent_or_a_cycle_falls_back_to_the_widget() {
+        let a = node(AccessibilityRole::Group);
+        let b = node(AccessibilityRole::Group).with_virtual_parent(a.id);
+        let a = a.with_virtual_parent(b.id);
+        let selfish = node(AccessibilityRole::Group);
+        let selfish = selfish.clone().with_virtual_parent(selfish.id);
+        let stray = node(AccessibilityRole::ListBoxOption).with_virtual_parent(WidgetId::next());
+        let plain = node(AccessibilityRole::Button);
+        let ids = [a.id, b.id, selfish.id, stray.id, plain.id];
+        let widget = Composite {
+            id: WidgetId::next(),
+            nodes: vec![a, b, selfish, stray, plain],
+        };
+        let tree = tree_of(&widget);
+        assert_eq!(kids(&tree, widget.id), ids.to_vec());
+    }
 }

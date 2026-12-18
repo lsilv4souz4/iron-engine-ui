@@ -2,6 +2,7 @@ use crate::policy::{BlockReason, PermissionKind, WebViewPolicy};
 
 /// Why a WebView could not start or failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WebViewError {
     /// This build target has no WebView backend.
     Unsupported,

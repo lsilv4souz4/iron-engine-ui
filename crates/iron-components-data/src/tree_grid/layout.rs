@@ -28,6 +28,8 @@ impl Md3TreeGrid {
     /// Builds the header and the body again; the body keeps the scroll
     /// `offset` (exact, see `VirtualList::scroll_offset`).
     pub(super) fn rebuild(&mut self, offset: f64) {
+        // The editor's holder goes with the old children.
+        self.drop_edit();
         self.measure_columns();
         self.resolve_h_widths();
         self.sync_h_window(true);

@@ -16,6 +16,15 @@ impl Widget for ExpansionHeader {
         if self.state.set_levels(ctx.state_layers, disabled) {
             self.retained.mark(Dirty::PAINT);
         }
+        self.state.set_selected(self.expanded);
+        let own = crate::widget_kit::style::StyleOverride::NONE;
+        let restyled = match self.state_slot() {
+            Some(slot) => self.state.sync_styles(slot, &own, ctx, disabled),
+            None => self.state.sync_effects(ctx, &own),
+        };
+        if restyled {
+            self.retained.mark(Dirty::PAINT);
+        }
         let height = self
             .look
             .header_height(&self.metrics, self.supporting.is_some());
@@ -91,21 +100,28 @@ impl Widget for ExpansionHeader {
                 ));
             }
         }
-        if let Some(layer) = self.state.instance(
+        let radius = crate::widget_kit::style::resolve(
+            theme,
+            self.look.slot(),
+            &crate::widget_kit::style::StyleOverride::NONE,
+            rect.height,
+        )
+        .radii
+        .to_array()[0];
+        let mix = self.state_mix(theme, rect.height);
+        if !mix.is_empty() {
+            // The header paints no background of its own: the fill and the
+            // border of the state go under the layer.
+            out.extend(mix.part(rect, clip, [radius; 4], None, 1.0));
+        }
+        out.extend(self.state.styled_instance(
+            theme,
+            &mix,
             rect.to_array(),
-            crate::widget_kit::style::resolve(
-                theme,
-                self.look.slot(),
-                &crate::widget_kit::style::StyleOverride::NONE,
-                rect.height,
-            )
-            .radii
-            .to_array()[0],
+            radius,
             s.on_surface,
             clip,
-        ) {
-            out.push(layer);
-        }
+        ));
     }
 
     fn render_text(
@@ -124,6 +140,8 @@ impl Widget for ExpansionHeader {
         } else {
             (s.on_surface, s.on_surface_variant)
         };
+        let mix = self.state_mix(theme, rect.height);
+        let (content, variant) = (mix.content(content), mix.content(variant));
         let text_clip = clip.intersect(rect);
         if let Some(codepoint) = self
             .leading
@@ -204,6 +222,7 @@ impl Widget for ExpansionHeader {
         }
         let (response, activate) = self.state.control_event(!interactive, event, rect);
         if activate {
+            crate::widget_kit::feedback::tap();
             self.pending = Some(HeaderAction::Toggle);
         }
         if response != EventResponse::Ignored {
@@ -244,6 +263,7 @@ impl Widget for ExpansionHeader {
 
     fn tick(&mut self, dt: f32) -> bool {
         let disabled = !self.interactive();
+        self.state.set_selected(self.expanded);
         let mut active = self.state.tick(dt, disabled);
         if active {
             // The state layer moved: the retained paint must be redone, or

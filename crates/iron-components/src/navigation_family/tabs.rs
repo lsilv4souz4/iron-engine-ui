@@ -8,6 +8,7 @@ use iron_engine_core::core::keyboard::vk;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
+use md3_design::app_style::{InteractionState, StyleOverride, StyleSlot};
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
 
@@ -33,6 +34,9 @@ use iron_controls::widget_kit::expressive_support::{
     centered, disabled_content_with, is_activation_key, key_code, shape, state_layer,
     styled_label_command, styled_text_width, symbol_command, ExpressiveSpring, InteractionFlags,
 };
+
+use iron_controls::widget_kit::state_fade::{ItemFade, StateMix};
+use iron_controls::widget_kit::style::{OwnLook, VariantMode};
 
 const ICON: u32 = 24;
 // Keys that close the focused tab (Delete, from `iron-widget-kit`; W with Ctrl).
@@ -178,6 +182,11 @@ pub struct Md3Tabs {
     items: Option<Bind<Vec<TabItem>>>,
     /// Locale texts of the last layout (pt-BR until the first one).
     strings: &'static UiStrings,
+    /// Per-instance changes over the theme's `Tab` slot.
+    style: StyleOverride,
+    /// Style of the interaction state of each tab; the fade follows the tab
+    /// under the pointer or the keyboard.
+    fade: ItemFade<usize>,
 }
 
 /// Swaps Left and Right when the direction is RTL.
@@ -237,10 +246,69 @@ impl Md3Tabs {
             pressed_close: None,
             items: None,
             strings: UiStrings::of(Locale::default()),
+            style: StyleOverride::NONE,
+            fade: ItemFade::default(),
         }
     }
 
     with_id_builder!();
+    iron_controls::style_override_builders!();
+
+    /// Pointer and keyboard flags of tab `i`.
+    fn tab_flags(&self, i: usize) -> InteractionFlags {
+        InteractionFlags {
+            hovered: self.hovered == Some(i),
+            pressed: self.pressed == Some(i),
+            focused: self.focused && self.focus_index == i,
+        }
+    }
+
+    /// The interaction state of tab `i`.
+    fn tab_state(&self, i: usize) -> InteractionState {
+        self.tab_flags(i).interaction(
+            self.disabled,
+            InteractionState::REST.selected(i == self.selected),
+        )
+    }
+
+    /// The tab the pointer or the keyboard is on, with its state.
+    fn hot_tab(&self) -> Option<(usize, InteractionState)> {
+        if self.disabled {
+            return None;
+        }
+        let focus = (self.focused && iron_engine_core::core::interaction::focus_visible())
+            .then_some(self.focus_index);
+        let i = self.pressed.or(self.hovered).or(focus)?;
+        (i < self.tabs.len()).then(|| (i, self.tab_state(i)))
+    }
+
+    /// What tab `i` paints, `height` dp tall: no container and `content` by
+    /// itself, with the theme's `Tab` slot, the instance style and the style
+    /// of its interaction state on top.
+    fn tab_look(
+        &self,
+        theme: &ThemeManager,
+        i: usize,
+        height: f32,
+        content: Argb,
+    ) -> (OwnLook, StateMix) {
+        let slot = StyleSlot::Tab;
+        let mix = self
+            .fade
+            .mix(theme, slot, &self.style, height, i, || self.tab_state(i));
+        let own = OwnLook {
+            fill: Argb::TRANSPARENT,
+            border: None,
+            elevation: md3_design::tokens::Elevation::Level0,
+            radii: [0.0; 4],
+            content,
+        };
+        let mode = VariantMode::of(self.disabled, i == self.selected);
+        (
+            own.styled(theme, slot, &self.style, mode, height, &mix),
+            mix,
+        )
+    }
 
     /// Tab density (builder). [`TabsDensity::Compact`] gives 36 dp editor
     /// tabs; composes with both variants.
@@ -795,6 +863,7 @@ impl Md3Tabs {
         }
         self.focus_index = index;
         if index != self.selected {
+            iron_controls::widget_kit::feedback::selection();
             self.selected = index;
             if let Some(cb) = &self.on_selected {
                 cb(index);
@@ -883,6 +952,8 @@ impl Widget for Md3Tabs {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        self.indicator.set_motion(&ctx.motion);
         self.sync_public();
         if let Some(items) = self.items.as_ref().and_then(Bind::take) {
             self.set_tabs(items);
@@ -892,6 +963,9 @@ impl Widget for Md3Tabs {
             self.retained.mark(Dirty::ALL);
         }
         self.metrics = ctx.ui_metrics;
+        if self.fade.sync(StyleSlot::Tab, &self.style, ctx) {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
         self.rtl = ctx.is_rtl();
         self.touch = ctx.size_class() == iron_engine_core::css::WindowSizeClass::Compact;
         // The row's height (in the style) and the metrics (in
@@ -907,6 +981,7 @@ impl Widget for Md3Tabs {
         }
         if let Some(reduced) = engine.reduced_motion {
             self.indicator.set_reduced_motion(reduced);
+            self.fade.set_reduced_motion(reduced);
         }
         let start = engine.slot_cursor();
         let node = engine
@@ -941,18 +1016,25 @@ impl Widget for Md3Tabs {
         let inner = clip.intersect(rect);
         out.push(shape(rect, clip, [0.0; 4], s.surface, none, 0.0));
         for (i, r) in self.tab_rects(rect).into_iter().enumerate() {
-            let opacity = InteractionFlags {
-                hovered: self.hovered == Some(i),
-                pressed: self.pressed == Some(i),
-                focused: self.focused && self.focus_index == i,
+            let content = self.content_color(s, &theme.state_layers(), i == self.selected);
+            let (look, mix) = self.tab_look(theme, i, r.height, content);
+            // A tab has no container of its own: one is painted only when a
+            // style gives it a fill or a border.
+            let (border, border_width) = look.border.unwrap_or((none, 0.0));
+            if look.fill.a() > 0 || border_width > 0.0 {
+                let mut p = shape(r, inner, look.radii, look.fill, border, border_width);
+                if look.elevation != md3_design::tokens::Elevation::Level0 {
+                    p = p.with_elevation(look.elevation);
+                }
+                out.push(p);
             }
-            .opacity_with(self.disabled, &theme.state_layers());
+            let opacity = mix.layer_opacity(
+                self.tab_flags(i)
+                    .opacity_with(self.disabled, &theme.state_layers()),
+            );
             if opacity > 0.0 {
-                let mut p = shape(r, inner, [0.0; 4], none, none, 0.0);
-                p.state_color = state_layer(
-                    self.content_color(s, &theme.state_layers(), i == self.selected),
-                    opacity,
-                );
+                let mut p = shape(r, inner, look.radii, none, none, 0.0);
+                p.state_color = state_layer(mix.layer_color(look.content), opacity);
                 out.push(p);
             }
             // Background of the X under the pointer and the changes dot, as in docking.
@@ -1018,7 +1100,15 @@ impl Widget for Md3Tabs {
         let stacked = self.stacked_icons();
         let inner = clip.intersect(rect);
         for (i, (tab, full)) in self.tabs.iter().zip(self.tab_rects(rect)).enumerate() {
-            let color = self.content_color(s, &theme.state_layers(), i == self.selected);
+            let color = self
+                .tab_look(
+                    theme,
+                    i,
+                    full.height,
+                    self.content_color(s, &theme.state_layers(), i == self.selected),
+                )
+                .0
+                .content;
             let tab_clip = inner.intersect(full);
             // X of the closable tab, in place of the end of the tab.
             if self.shows_close(i) {
@@ -1271,12 +1361,22 @@ impl Widget for Md3Tabs {
 
     fn set_reduced_motion(&mut self, reduced: bool) {
         self.indicator.set_reduced_motion(reduced);
+        self.fade.set_reduced_motion(reduced);
         self.retained.mark(Dirty::PAINT);
     }
 
     fn tick(&mut self, dt: f32) -> bool {
         self.indicator.set_target(self.selected as f32);
-        self.indicator.tick(dt)
+        let hot = if self.fade.is_styled() {
+            self.hot_tab()
+        } else {
+            None
+        };
+        let fading = self.fade.tick(|| hot, dt);
+        if fading {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+        self.indicator.tick(dt) | fading
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
@@ -1395,6 +1495,8 @@ impl Widget for Md3TabPanel {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        self.enter.set_motion(&ctx.motion);
         if let Some(reduced) = engine.reduced_motion {
             self.enter.set_reduced_motion(reduced);
         }

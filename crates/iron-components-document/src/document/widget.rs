@@ -356,6 +356,17 @@ impl Widget for Md3DocumentEditor {
         self.ime_area.get()
     }
 
+    /// Prose over several lines.
+    fn text_input_traits(&self) -> Option<iron_engine_core::core::text_input::TextInputTraits> {
+        if self.readonly || !self.focused {
+            return None;
+        }
+        Some(
+            self.input_traits
+                .apply(iron_engine_core::core::text_input::TextInputTraits::prose()),
+        )
+    }
+
     fn handle_event(&mut self, event: &DomEvent, r: LayoutRect) -> EventResponse {
         // A rebuild may come before the next paint: the recreated editor
         // adopts the caret remembered after this event.

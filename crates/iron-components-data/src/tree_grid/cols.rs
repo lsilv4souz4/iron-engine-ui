@@ -15,6 +15,8 @@ pub(super) struct GridCols {
     pub(super) variable: Option<f32>,
     /// The page of visible rows the body shows (`None`: all of them).
     pub(super) page: Option<Range<usize>>,
+    /// The cell under the open editor (node, column): drawn empty.
+    pub(super) editing: Option<(NodeId, usize)>,
 }
 
 impl GridCols {

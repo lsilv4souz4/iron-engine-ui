@@ -11,6 +11,7 @@ pub enum MaterialSymbolStyle {
 }
 /// Error of [`MaterialSymbolStyle::register_font`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RegisterFontError {
     /// A font was already registered for this style (registration is once per process).
     AlreadyRegistered,

@@ -88,6 +88,13 @@ impl GpuPrimitiveInstance {
     pub const BORDER_DOTTED: u32 = 2;
     /// Style flag: a double border, two lines a third of the width each.
     pub const BORDER_DOUBLE: u32 = 3;
+    /// Classic-mode flag: the ripple in `ripple_data` is tinted with
+    /// `state_color.rgb` and composited over the fill with the alpha of
+    /// `ripple_data[3]` at its origin, so it also shows over a transparent
+    /// fill. Without it the ripple is the white wave of the first version.
+    /// Shares its bit with [`BAND_FROM_START`](Self::BAND_FROM_START), which
+    /// only the gradient band modes read.
+    pub const RIPPLE_TINTED: u32 = 4;
     /// Band flag: the band also owns gradient positions before its start.
     pub const BAND_FROM_START: u32 = 4;
     /// Band flag: the band also owns gradient positions after its end.
@@ -135,6 +142,34 @@ impl GpuPrimitiveInstance {
         let code = (mode.min(7) << 4) | (flags & 15);
         self.notch_data[3] = self.corner_geometry_flag() + 4.0 * code as f32;
         self
+    }
+
+    /// Gives the primitive a ripple wave centred at (`x`, `y`) in logical dp,
+    /// `radius` dp wide, in `tint` with `alpha` at its centre (falling to
+    /// zero at the radius), keeping the corner geometry and the border
+    /// style. The tint goes in `state_color.rgb`: a primitive whose state
+    /// layer has another color needs a second primitive for the wave. Only
+    /// [`MODE_CLASSIC`](Self::MODE_CLASSIC) primitives draw it.
+    pub fn with_ripple(mut self, x: f32, y: f32, radius: f32, alpha: f32, tint: [f32; 3]) -> Self {
+        self.set_ripple(x, y, radius, alpha, tint);
+        self
+    }
+
+    /// [`Self::with_ripple`] in place.
+    pub fn set_ripple(&mut self, x: f32, y: f32, radius: f32, alpha: f32, tint: [f32; 3]) {
+        if self.mode() != Self::MODE_CLASSIC {
+            return;
+        }
+        self.ripple_data = [x, y, radius, alpha];
+        self.state_color = [tint[0], tint[1], tint[2], self.state_color[3]];
+        let code = self.paint_code() | Self::RIPPLE_TINTED;
+        self.notch_data[3] = self.corner_geometry_flag() + 4.0 * code as f32;
+    }
+
+    /// Whether the ripple of this primitive is tinted
+    /// ([`RIPPLE_TINTED`](Self::RIPPLE_TINTED)).
+    pub fn ripple_tinted(&self) -> bool {
+        self.mode() == Self::MODE_CLASSIC && self.style_flags() & Self::RIPPLE_TINTED != 0
     }
 
     /// Gives the primitive the theme's corner geometry `flag` unless it

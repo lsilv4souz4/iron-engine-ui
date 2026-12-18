@@ -5,7 +5,9 @@
 //! driven by an Expressive spring.
 
 use iron_controls::widget_kit::expressive_support::baseline_offset;
+use iron_controls::widget_kit::interaction_events::InteractionEvents;
 use iron_engine_core::layout::NodeId;
+use md3_design::app_style::{InteractionState, StyleSlot};
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
 use md3_design::tokens::{CornerRadius4, Elevation};
@@ -14,6 +16,7 @@ use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 use iron_engine_core::core::animation::InteractiveTransition;
 use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
 use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::prop::{Bind, Prop};
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
 use iron_engine_core::css::flexbox::FlexDivStyle;
@@ -27,6 +30,8 @@ use super::expressive_support::{
     styled_text_width, ExpressiveSpring, InteractionFlags,
 };
 use super::icon_button::morph_corners;
+use iron_controls::widget_kit::state_fade::{StateFade, StateMix};
+use iron_controls::widget_kit::style::{OwnLook, StyleOverride, VariantMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 /// Visual variant of the toggle button.
@@ -42,7 +47,7 @@ pub enum ToggleButtonVariant {
     Elevated,
 }
 
-/// Labeled toggle button. `on_toggle` receives the new state once per activation.
+/// Labeled toggle button. `on_change` receives the new state once per user toggle.
 #[derive(Clone)]
 pub struct Md3ToggleButton {
     /// The motion policy last taken from the layout engine.
@@ -60,18 +65,36 @@ pub struct Md3ToggleButton {
     /// Icon after the label.
     trailing_icon: Option<&'static str>,
     selected: bool,
+    /// The selection's source when it is a signal (two-way: a user toggle
+    /// writes back to a writable signal).
+    selected_bind: Option<Bind<bool>>,
     disabled: bool,
-    /// Callback called with the new state when toggled.
-    pub on_toggle: Option<std::rc::Rc<dyn Fn(bool)>>,
+    /// Callback called with the new state after a user toggle
+    /// ([`with_on_change`](Self::with_on_change)).
+    on_change: iron_controls::widget_kit::callback::Callback<dyn Fn(bool)>,
+    /// The initial focus ([`with_autofocus`](Self::with_autofocus)).
+    autofocus: iron_controls::widget_kit::autofocus::Autofocus,
     flags: InteractionFlags,
     state_motion: InteractiveTransition,
     /// Central state-layer opacities, cached from the theme in `layout`.
     state_layers: md3_design::tokens::StateLayerOpacity,
     shape_motion: ExpressiveSpring,
+    /// MD3 press ripple.
+    ripple: iron_controls::widget_kit::ripple::Ripple,
     /// Shape changes on selection (M3 Expressive); off by default.
     expressive_selection: bool,
+    /// Per-instance changes over the theme's `ToggleButton` slot.
+    style: StyleOverride,
+    /// Style of the current interaction state, and the change between states.
+    fade: StateFade,
     /// Retained layout and scheduler.
     retained: Retained,
+    /// The interaction events reported to the app (hover, focus, press,
+    /// long press, double click) and the signals they are published to.
+    interaction: InteractionEvents,
+    /// The loading state: a spinner in the leading icon's place, no toggle.
+    loading: iron_controls::widget_kit::loading::Loading,
+    reduced_motion: bool,
 }
 
 impl std::fmt::Debug for Md3ToggleButton {
@@ -98,18 +121,60 @@ impl Md3ToggleButton {
             icon: None,
             trailing_icon: None,
             selected: false,
+            selected_bind: None,
             disabled: false,
-            on_toggle: None,
+            on_change: iron_controls::widget_kit::callback::Callback::none(),
+            autofocus: iron_controls::widget_kit::autofocus::Autofocus::NONE,
             flags: InteractionFlags::default(),
+            interaction: InteractionEvents::NONE,
+            loading: iron_controls::widget_kit::loading::Loading::new(),
+            reduced_motion: false,
             state_motion: InteractiveTransition::default(),
             state_layers: md3_design::tokens::StateLayerOpacity::DEFAULT,
             shape_motion: ExpressiveSpring::new(0.0, SpringPreset::FastSpatial, 0.001),
+            ripple: Default::default(),
             expressive_selection: false,
+            style: StyleOverride::NONE,
+            fade: StateFade::default(),
             retained: Retained::new(),
         }
     }
 
     with_id_builder!();
+    iron_controls::style_override_builders!();
+    iron_controls::autofocus!(builders field autofocus);
+
+    /// The interaction state the style follows.
+    fn interaction_state(&self) -> InteractionState {
+        self.flags.interaction(
+            self.disabled,
+            InteractionState::REST.selected(self.selected),
+        )
+    }
+
+    /// What the container paints: the variant's own look with the theme's
+    /// `ToggleButton` slot, the instance style and the state style on top.
+    fn look(&self, theme: &ThemeManager, bounds: LayoutRect) -> (OwnLook, StateMix) {
+        let (fill, content, outline, elevation) = self.resolve_colors(theme.scheme());
+        let slot = StyleSlot::ToggleButton;
+        let mix = self.fade.mix(theme, slot, &self.style, bounds.height, || {
+            self.interaction_state()
+        });
+        let own = OwnLook {
+            fill,
+            border: (outline.a() > 0).then_some((outline, 1.0)),
+            elevation,
+            radii: self
+                .corner_radii_for(&theme.tokens().shape, bounds.height)
+                .to_array(),
+            content,
+        };
+        let mode = VariantMode::of(self.disabled, self.selected);
+        (
+            own.styled(theme, slot, &self.style, mode, bounds.height, &mix),
+            mix,
+        )
+    }
 
     /// Turns on the official M3 expressive selection: on selection, the shape changes
     /// (round → square) and the outlined variant becomes an inverted fill. Off
@@ -120,11 +185,28 @@ impl Md3ToggleButton {
         self
     }
 
-    /// Sets whether the button starts selected (builder).
-    pub fn with_selected(mut self, selected: bool) -> Self {
+    /// Sets whether the button is selected (builder): a plain bool or a
+    /// graph `Signal<bool>`/`Computed`. A writable signal also receives the
+    /// user's toggles (two-way, like `Md3Switch::new`).
+    pub fn with_selected(mut self, selected: impl Into<Prop<bool>>) -> Self {
+        let (selected, bind) = selected.into().into_parts();
         self.selected = selected;
+        self.selected_bind =
+            bind.map(|b| b.marking(self.retained.handle(), Dirty::PAINT | Dirty::TEXT));
         self.shape_motion.snap_to(self.morph_target());
         self
+    }
+
+    /// Applies a pending change of a bound selection.
+    fn sync_selected(&mut self) -> bool {
+        match self.selected_bind.as_ref().and_then(Bind::take) {
+            Some(selected) if selected != self.selected => {
+                self.selected = selected;
+                self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Sets the button icon (builder).
@@ -156,11 +238,42 @@ impl Md3ToggleButton {
 
     /// Both icons, with the room and the drawing every button-like
     /// widget shares.
+    ///
+    /// A loading button keeps the room of its leading icon for the spinner;
+    /// without a leading icon it takes one icon slot before the label.
     fn icons(&self) -> iron_controls::widget_kit::label_icons::LabelIcons {
-        iron_controls::widget_kit::label_icons::LabelIcons {
+        let icons = iron_controls::widget_kit::label_icons::LabelIcons {
             leading: self.icon,
             trailing: self.trailing_icon,
+        };
+        if self.loading.is_loading() {
+            icons.with_spinner_room()
+        } else {
+            icons
         }
+    }
+
+    iron_controls::loading_builders!(field loading, retained retained);
+
+    /// The label's lines, the widest of them and where the content (the
+    /// leading icon, or the label without one) starts.
+    fn content_lines(&self, rect: LayoutRect) -> (Vec<String>, f32, f32) {
+        let label = self.metrics.type_style(TypeRole::LabelLarge);
+        let pad = self.padding();
+        let icon_space = self.icon_space();
+        let available = (rect.width - pad * 2.0 - icon_space).max(1.0);
+        let lines = iron_engine_core::text::layout::wrap_lines_weighted(
+            &self.label,
+            label.size,
+            label.weight,
+            available,
+        );
+        let text_w = lines
+            .iter()
+            .map(|line| styled_text_width(line, &label))
+            .fold(0.0, f32::max);
+        let start_x = (rect.x + (rect.width - text_w - icon_space) * 0.5).max(rect.x + pad);
+        (lines, text_w, start_x)
     }
 
     with_disabled_builder!(
@@ -168,22 +281,32 @@ impl Md3ToggleButton {
         field disabled
     );
 
-    /// Sets the callback called when the state toggles (builder).
-    pub fn with_on_toggle(mut self, callback: impl Fn(bool) + 'static) -> Self {
-        self.on_toggle = Some(std::rc::Rc::new(callback));
+    /// Called with the new state after the user toggles the button (a
+    /// click, Enter or Space, the accessibility action), once the state and
+    /// a bound signal are written. Not called by
+    /// [`set_selected`](Self::set_selected) or a change of a bound signal.
+    ///
+    /// The callback is kept private and set only here:
+    ///
+    /// ```compile_fail
+    /// use iron_components::widgets::{Md3ToggleButton, ToggleButtonVariant};
+    /// let button = Md3ToggleButton::new("Bold", ToggleButtonVariant::Filled);
+    /// let _ = &button.on_change;
+    /// ```
+    pub fn with_on_change(mut self, callback: impl Fn(bool) + 'static) -> Self {
+        self.on_change.set(std::rc::Rc::new(callback));
         self
     }
 
-    /// Alias of [`with_on_toggle`](Self::with_on_toggle) (naming convention).
-    pub fn with_on_change(self, callback: impl Fn(bool) + 'static) -> Self {
-        self.with_on_toggle(callback)
-    }
-
-    /// Programmatic change; does not invoke `on_toggle`.
+    /// Programmatic change; does not invoke `on_change` (a bound signal is
+    /// written).
     pub fn set_selected(&mut self, selected: bool) {
         if self.selected != selected {
             self.selected = selected;
             self.retained.mark(Dirty::PAINT);
+        }
+        if let Some(bind) = &self.selected_bind {
+            bind.write(selected);
         }
     }
 
@@ -398,9 +521,75 @@ impl Md3ToggleButton {
     }
 
     fn activate(&mut self) {
+        iron_controls::widget_kit::feedback::toggle();
         self.selected = !self.selected;
-        if let Some(cb) = &self.on_toggle {
-            cb(self.selected);
+        if let Some(bind) = &self.selected_bind {
+            bind.write(self.selected);
+        }
+        self.on_change.call(self.selected);
+    }
+}
+
+impl Md3ToggleButton {
+    iron_controls::interaction_event_builders!(field interaction);
+
+    /// The component's own tick, besides the hold of the interaction events.
+    fn tick_inner(&mut self, dt: f32) -> bool {
+        let selected = self.sync_selected();
+        let loading = self.loading.sync() || selected;
+        // The spinner asks for frames only while the button loads.
+        let spinning = self.loading.tick(dt, self.reduced_motion);
+        if loading || spinning {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+        if self.tick_motion(dt) {
+            return true;
+        }
+        loading || spinning
+    }
+
+    fn tick_motion(&mut self, dt: f32) -> bool {
+        self.state_motion
+            .set_target(self.flags.opacity_with(self.disabled, &self.state_layers));
+        self.shape_motion.set_target(self.morph_target());
+        let state = self.state_motion.tick(dt);
+        let shape = self.shape_motion.tick(dt);
+        let live = self.fade.is_styled().then(|| self.interaction_state());
+        let fading = self.fade.tick(|| live.unwrap_or_default(), dt);
+        let wave = self.ripple.tick(dt);
+        if fading || wave.repaint {
+            self.retained.mark(Dirty::PAINT);
+        }
+        state || shape || fading || wave.more
+    }
+
+    /// The component's own handling of an event, before the interaction
+    /// events are reported.
+    fn handle_event_inner(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        // Focus, hover and press change the spring targets and the paint.
+        self.retained.mark(Dirty::PAINT);
+        self.ripple.track(event, rect, self.disabled);
+        if let Some(response) = self.flags.handle(event, rect, self.disabled) {
+            return response;
+        }
+        if self.disabled {
+            return EventResponse::Ignored;
+        }
+        let inside = rect.contains_point(event.client_x, event.client_y);
+        match event.kind {
+            DomEventKind::PointerUp { .. } if self.flags.pressed => {
+                self.flags.pressed = false;
+                EventResponse::Consumed
+            }
+            DomEventKind::Click if inside => {
+                self.activate();
+                EventResponse::Consumed
+            }
+            _ if is_activation_key(event) => {
+                self.activate();
+                EventResponse::Consumed
+            }
+            _ => EventResponse::Ignored,
         }
     }
 }
@@ -423,7 +612,8 @@ impl Widget for Md3ToggleButton {
     /// (it does not depend only on marks), so a direct write also wakes the
     /// `tick`.
     fn tick_idle(&self) -> bool {
-        !self.retained.flags().needs_tick()
+        self.interaction.is_idle()
+            && !self.retained.flags().needs_tick()
             && !self.state_motion.is_active()
             && !self.shape_motion.is_active()
             && (self.state_motion.target()
@@ -431,6 +621,8 @@ impl Widget for Md3ToggleButton {
             .abs()
                 <= 1e-4
             && (self.shape_motion.target() - self.morph_target()).abs() <= f32::EPSILON
+            && self.fade.is_idle(|| self.interaction_state())
+            && self.ripple.is_idle()
     }
 
     fn id(&self) -> WidgetId {
@@ -438,13 +630,31 @@ impl Widget for Md3ToggleButton {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.autofocus.on_layout(self.id, !self.disabled);
+        self.sync_selected();
         self.metrics = ctx.ui_metrics;
+        self.loading.sync();
+        self.loading.set_strings(ctx.strings());
+        self.loading.set_motion(&ctx.motion);
+        // The motion and the ripple of the theme (and of a `ThemeScope`).
+        self.state_motion.set_motion(&ctx.motion);
+        self.shape_motion.set_motion(&ctx.motion);
+        if self.ripple.sync(ctx, &self.style) {
+            self.retained.mark(Dirty::PAINT);
+        }
         // The theme's central state-layer opacities.
         if self.state_layers != ctx.state_layers {
             self.state_layers = ctx.state_layers;
             self.state_motion
                 .set_target(self.flags.opacity_with(self.disabled, &self.state_layers));
             self.state_motion.finish();
+            self.retained.mark(Dirty::PAINT);
+        }
+        let state = self.interaction_state();
+        if self
+            .fade
+            .sync(StyleSlot::ToggleButton, &self.style, ctx, || state)
+        {
             self.retained.mark(Dirty::PAINT);
         }
         // Only a change of the engine's policy is applied here.
@@ -500,12 +710,19 @@ impl Widget for Md3ToggleButton {
         } else {
             md3_design::tokens::CornerRole::Full
         };
-        iron_engine_core::core::widget::FocusRing::role(
+        let ring = iron_engine_core::core::widget::FocusRing::role(
             theme,
             bounds,
             role,
             md3_design::shape::CornerSides::All,
-        )
+        );
+        // A selected toggle is painted in the focus color (filled, elevated)
+        // or in a container tint: its ring goes outside.
+        if self.selected {
+            ring.outside(theme)
+        } else {
+            ring
+        }
     }
 
     fn render(
@@ -515,20 +732,30 @@ impl Widget for Md3ToggleButton {
         theme: &ThemeManager,
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        let (container, content, outline, elevation) = self.resolve_colors(theme.scheme());
         let bounds = self.container_rect(rect);
-        let mut primitive = shape(
-            bounds,
-            clip,
-            self.corner_radii_for(&theme.tokens().shape, bounds.height)
-                .to_array(),
-            container,
-            outline,
-            1.0,
-        )
-        .with_elevation(elevation);
-        primitive.state_color = state_layer(content, self.state_motion.value());
+        let (look, mix) = self.look(theme, bounds);
+        let (outline, width) = look.border.unwrap_or((Argb::TRANSPARENT, 0.0));
+        let mut primitive = shape(bounds, clip, look.radii, look.fill, outline, width)
+            .with_elevation(look.elevation);
+        primitive.state_color = state_layer(
+            mix.layer_color(look.content),
+            mix.layer_opacity(self.state_motion.value()),
+        );
+        let wave = self
+            .ripple
+            .paint(theme, &mut primitive, rect, mix.layer_color(look.content));
         instances.push(primitive);
+        instances.extend(wave);
+        if self.loading.is_loading() {
+            // The spinner takes the leading icon's place, in the content color.
+            let (_, _, start_x) = self.content_lines(rect);
+            self.loading.paint(
+                iron_controls::widget_kit::label_icons::LabelIcons::leading_rect(start_x, rect),
+                look.content,
+                clip.intersect(rect),
+                instances,
+            );
+        }
     }
 
     fn render_text(
@@ -538,32 +765,30 @@ impl Widget for Md3ToggleButton {
         theme: &ThemeManager,
         out: &mut Vec<TextDrawCommand>,
     ) {
-        let (_, content, _, _) = self.resolve_colors(theme.scheme());
+        let content = self.look(theme, self.container_rect(rect)).0.content;
         let label = self.metrics.type_style(TypeRole::LabelLarge);
-        let pad = self.padding();
-        let icon_space = self.icon_space();
-        let available = (rect.width - pad * 2.0 - icon_space).max(1.0);
-        let lines = iron_engine_core::text::layout::wrap_lines_weighted(
-            &self.label,
-            label.size,
-            label.weight,
-            available,
-        );
-        let text_w = lines
-            .iter()
-            .map(|line| styled_text_width(line, &label))
-            .fold(0.0, f32::max);
-        let start_x = (rect.x + (rect.width - text_w - icon_space) * 0.5).max(rect.x + pad);
+        let (lines, text_w, start_x) = self.content_lines(rect);
         let clip = clip.intersect(rect).to_array();
         let icons = self.icons();
-        icons.paint(
-            start_x,
-            text_w,
-            rect,
-            content.to_linear_f32_rgba(),
-            clip,
-            out,
-        );
+        if self.loading.is_loading() {
+            icons.paint_beside_spinner(
+                start_x,
+                text_w,
+                rect,
+                content.to_linear_f32_rgba(),
+                clip,
+                out,
+            );
+        } else {
+            icons.paint(
+                start_x,
+                text_w,
+                rect,
+                content.to_linear_f32_rgba(),
+                clip,
+                out,
+            );
+        }
         let line_height = label.line_height;
         let top = rect.y + (rect.height - lines.len() as f32 * line_height) * 0.5;
         for (i, line) in lines.into_iter().enumerate() {
@@ -579,59 +804,60 @@ impl Widget for Md3ToggleButton {
     }
 
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
-        // Focus, hover and press change the spring targets and the paint.
-        self.retained.mark(Dirty::PAINT);
-        if let Some(response) = self.flags.handle(event, rect, self.disabled) {
-            return response;
+        if self.interaction.intercepts(event) {
+            return EventResponse::Consumed;
         }
-        if self.disabled {
-            return EventResponse::Ignored;
+        // A loading button takes the activation and does nothing with it.
+        if !self.disabled && self.loading.blocks(event) {
+            return EventResponse::Consumed;
         }
-        let inside = rect.contains_point(event.client_x, event.client_y);
-        match event.kind {
-            DomEventKind::PointerUp { .. } if self.flags.pressed => {
-                self.flags.pressed = false;
-                EventResponse::Consumed
-            }
-            DomEventKind::Click if inside => {
-                self.activate();
-                EventResponse::Consumed
-            }
-            _ if is_activation_key(event) => {
-                self.activate();
-                EventResponse::Consumed
-            }
-            _ => EventResponse::Ignored,
-        }
+        let response = self.handle_event_inner(event, rect);
+        self.interaction.observe(
+            event,
+            self.flags.snapshot(),
+            self.disabled,
+            Some(self.retained.flags()),
+        );
+        response
     }
 
     fn is_focusable(&self) -> bool {
         !self.disabled
     }
 
+    iron_controls::autofocus!(widget field autofocus);
+
     fn set_reduced_motion(&mut self, reduced: bool) {
+        self.reduced_motion = reduced;
         self.state_motion.set_reduced_motion(reduced);
         self.shape_motion.set_reduced_motion(reduced);
+        self.fade.set_reduced_motion(reduced);
+        self.ripple.set_reduced_motion(reduced);
     }
 
     fn tick(&mut self, dt: f32) -> bool {
-        self.state_motion
-            .set_target(self.flags.opacity_with(self.disabled, &self.state_layers));
-        self.shape_motion.set_target(self.morph_target());
-        let state = self.state_motion.tick(dt);
-        let shape = self.shape_motion.tick(dt);
-        state || shape
+        // The component's own tick applies a bound `disabled` first.
+        let active = self.tick_inner(dt);
+        let hold = self.interaction.tick(self.disabled);
+        active || hold.waiting
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
         // Button with a typed state: the screen reader announces it as a toggle button.
         Some(
-            AccessibleNode::new(self.id, AccessibilityRole::Button, rect)
-                .with_label(self.label.clone())
-                .with_toggled(self.selected)
-                .with_focusable(!self.disabled)
-                .with_focused(self.flags.focused && !self.disabled)
-                .with_disabled(self.disabled),
+            self.loading.annotate(
+                AccessibleNode::new(self.id, AccessibilityRole::Button, rect)
+                    .with_label(self.label.clone())
+                    .with_toggled(self.selected)
+                    .with_focusable(!self.disabled)
+                    .with_focused(self.flags.focused && !self.disabled)
+                    .with_disabled(self.disabled),
+            ),
         )
+    }
+    fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.interaction.set_wake(&wake);
+        self.loading.set_wake(&wake);
+        Bind::wake(self.selected_bind.as_ref(), &wake);
     }
 }

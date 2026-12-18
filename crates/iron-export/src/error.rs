@@ -4,6 +4,7 @@ use std::fmt;
 
 /// Why a package could not be made.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ExportError {
     /// A value breaks the rules of the format: which field and why.
     Invalid {

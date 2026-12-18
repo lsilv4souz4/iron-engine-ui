@@ -1229,3 +1229,31 @@ fn rest_frames_name_the_job_and_the_redraw_that_woke_them() {
     let json = t.to_json();
     assert!(json.contains("\"owner\": \"job:telemetry"), "{json}");
 }
+
+#[test]
+fn feedback_requests_are_recorded_by_kind_and_are_not_input() {
+    use crate::core::feedback::FeedbackKind;
+    let t = TelemetryRecorder::new("test", "0");
+    t.feedback(FeedbackKind::Tap);
+    t.feedback(FeedbackKind::Error);
+    let kinds: Vec<_> = t.events().iter().map(|e| e.kind).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            InputKind::Feedback {
+                kind: FeedbackKind::Tap
+            },
+            InputKind::Feedback {
+                kind: FeedbackKind::Error
+            },
+        ]
+    );
+    assert!(t.events().iter().all(|e| !e.handled && e.target.is_none()));
+    let json = t.to_json_compact(None);
+    assert!(validator::validate(&json).is_ok(), "{json}");
+    assert!(
+        json.contains("\"kind\":\"feedback\",\"feedback\":\"tap\""),
+        "{json}"
+    );
+    assert!(json.contains("\"feedback\":\"error\""), "{json}");
+}

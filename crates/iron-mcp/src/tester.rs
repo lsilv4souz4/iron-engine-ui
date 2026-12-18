@@ -426,6 +426,8 @@ impl McpServer {
             "record" => self.record(host, args),
             "type_keys" => self.type_keys(host, args),
             "read_notices" => self.read_notices(),
+            "read_text_input" => read_text_input(host),
+            "read_feedback" => read_feedback(host, args),
             _ => return None,
         })
     }
@@ -802,6 +804,84 @@ fn system_back(host: &mut dyn McpHost, args: &Json) -> Result<String, String> {
     } else {
         "back: nothing was open to close (the platform would leave the screen)".to_owned()
     })
+}
+
+/// `read_text_input`: the focused text field as the platform's keyboard
+/// receives it. Only where the caret is and what the field expects; never
+/// its text.
+fn read_text_input(host: &mut dyn McpHost) -> Result<String, String> {
+    let state = host
+        .text_input_state()
+        .ok_or("this host does not report text input")?;
+    let Some(state) = state else {
+        return Ok(Json::object([("focused", Json::Bool(false))]).to_text());
+    };
+    let traits = state.traits;
+    let number = |value: f32| Json::Number(f64::from(value));
+    Ok(Json::object([
+        ("focused", Json::Bool(true)),
+        ("id", Json::Number(state.widget.0 as f64)),
+        (
+            "caret",
+            Json::object([
+                ("x", number(state.caret.x)),
+                ("y", number(state.caret.y)),
+                ("width", number(state.caret.width)),
+                ("height", number(state.caret.height)),
+            ]),
+        ),
+        ("keyboard", Json::str(traits.keyboard.name())),
+        (
+            "autofill",
+            traits
+                .autofill
+                .map_or(Json::Null, |hint| Json::str(hint.name())),
+        ),
+        ("enter", Json::str(traits.resolved_enter().name())),
+        ("capitalization", Json::str(traits.capitalization.name())),
+        ("autocorrect", Json::Bool(traits.allows_autocorrect())),
+        ("multiline", Json::Bool(traits.multiline)),
+        ("secret", Json::Bool(traits.is_secret())),
+    ])
+    .to_text())
+}
+
+/// `read_feedback`: the feedback the app asked for and what became of it.
+fn read_feedback(host: &mut dyn McpHost, args: &Json) -> Result<String, String> {
+    let since = match args.get("since") {
+        None | Some(Json::Null) => 0,
+        Some(value) => value
+            .as_u64()
+            .ok_or("read_feedback: since must be a whole number (a seq)")?,
+    };
+    let report = host
+        .feedback_report(since)
+        .ok_or("this host has no feedback service")?;
+    let records = report
+        .records
+        .iter()
+        .map(|record| {
+            Json::object([
+                ("seq", Json::Number(record.seq as f64)),
+                ("kind", Json::str(record.kind.name())),
+                ("haptic", Json::str(record.haptic.name())),
+                ("sound", Json::str(record.sound.name())),
+            ])
+        })
+        .collect();
+    Ok(Json::object([
+        (
+            "settings",
+            Json::object([
+                ("enabled", Json::Bool(report.settings.enabled)),
+                ("haptics", Json::Bool(report.settings.haptics)),
+                ("sounds", Json::Bool(report.settings.sounds)),
+            ]),
+        ),
+        ("total", Json::Number(report.total as f64)),
+        ("records", Json::Array(records)),
+    ])
+    .to_text())
 }
 
 fn read_faults(args: &Json) -> Result<String, String> {

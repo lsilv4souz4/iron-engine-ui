@@ -14,6 +14,7 @@ use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibilityTree
 use iron_engine_core::core::widget::WidgetId;
 use iron_engine_core::layout::engine::LayoutRect;
 use iron_mcp::json::Json;
+use iron_mcp::server::McpCaptureError;
 use iron_mcp::{AppHooks, LifecycleEvent, McpConfig, McpError, McpHost, McpServer, SystemChange};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -69,8 +70,8 @@ impl McpHost for FakeHost {
     fn theme_json(&self) -> Json {
         Json::Null
     }
-    fn capture_rgba(&mut self) -> Result<(u32, u32, Vec<u8>), String> {
-        Err("no capture".to_owned())
+    fn capture_rgba(&mut self) -> Result<(u32, u32, Vec<u8>), McpCaptureError> {
+        Err(McpCaptureError::failed("no capture"))
     }
     fn telemetry_json(&self) -> Option<String> {
         None
@@ -133,7 +134,10 @@ impl McpHost for FakeHost {
     }
     /// The system's window capture of a desktop that is not composited:
     /// black.
-    fn capture_secondary_rgba(&mut self, _window: u64) -> Result<(u32, u32, Vec<u8>), String> {
+    fn capture_secondary_rgba(
+        &mut self,
+        _window: u64,
+    ) -> Result<(u32, u32, Vec<u8>), McpCaptureError> {
         Ok((2, 1, vec![0, 0, 0, 255, 0, 0, 0, 255]))
     }
     fn request_secondary_capture(&mut self, window: u64) -> bool {
@@ -146,7 +150,7 @@ impl McpHost for FakeHost {
     fn take_secondary_capture(
         &mut self,
         _window: u64,
-    ) -> Option<Result<iron_mcp::server::FrameImage, String>> {
+    ) -> Option<Result<iron_mcp::server::FrameImage, McpCaptureError>> {
         match self.secondary_in {
             Some(0) => {
                 self.secondary_in = None;
@@ -182,7 +186,9 @@ impl McpHost for FakeHost {
         self.capture_in = Some(3);
         true
     }
-    fn take_frame_capture(&mut self) -> Option<Result<iron_mcp::server::FrameImage, String>> {
+    fn take_frame_capture(
+        &mut self,
+    ) -> Option<Result<iron_mcp::server::FrameImage, McpCaptureError>> {
         match self.capture_in {
             Some(0) => {
                 self.capture_in = None;

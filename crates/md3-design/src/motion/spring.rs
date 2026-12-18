@@ -33,6 +33,16 @@ pub enum MotionScheme {
 }
 
 impl SpringPreset {
+    /// Every preset: the three spatial ones, then the three effects ones.
+    pub const ALL: [Self; 6] = [
+        Self::FastSpatial,
+        Self::DefaultSpatial,
+        Self::SlowSpatial,
+        Self::FastEffects,
+        Self::DefaultEffects,
+        Self::SlowEffects,
+    ];
+
     /// Stiffness (k) and damping ratio (zeta) of the Standard scheme.
     pub fn params(self) -> (f32, f32) {
         self.params_for(MotionScheme::Standard)
@@ -224,6 +234,33 @@ impl SpringSolver {
             mass: 1.0,
             rest_threshold: DEFAULT_REST_THRESHOLD,
         }
+    }
+
+    /// Creates a spring at rest at the initial position with an explicit
+    /// stiffness and damping ratio, such as the ones a theme resolves for a
+    /// preset. Values that are not valid keep the ones of
+    /// [`SpringPreset::DefaultSpatial`].
+    pub fn with_params(initial_position: f32, stiffness: f32, damping_ratio: f32) -> Self {
+        let mut solver = Self::new(initial_position, SpringPreset::DefaultSpatial);
+        solver.set_params(stiffness, damping_ratio);
+        solver
+    }
+
+    /// Changes the stiffness and the damping ratio, keeping position, target
+    /// and velocity: a spring in flight continues from where it is with the
+    /// new parameters. `true` when a value changed. A stiffness that is not
+    /// finite and positive, or a damping ratio that is not finite and at
+    /// least zero, is ignored.
+    pub fn set_params(&mut self, stiffness: f32, damping_ratio: f32) -> bool {
+        if !(stiffness.is_finite() && stiffness > 0.0)
+            || !(damping_ratio.is_finite() && damping_ratio >= 0.0)
+            || (self.stiffness == stiffness && self.damping_ratio == damping_ratio)
+        {
+            return false;
+        }
+        self.stiffness = stiffness;
+        self.damping_ratio = damping_ratio;
+        true
     }
 
     /// Sets the settle threshold in the animated unit (for example 0.1 for

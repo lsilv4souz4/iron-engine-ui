@@ -255,6 +255,9 @@ fn fixture(name: &str) -> Option<Box<dyn Widget>> {
         "Md3DateRangeField" => Box::new(iron_engine_ui::widgets::Md3DateRangeField::new("Period")),
         "Md3DateRangePicker" => Box::new(Md3DateRangePicker::new(2024, 2)),
         "Md3GestureArea" => Box::new(GestureObserver::new().view(Md3Text::new("Gestures"))),
+        "Md3Interaction" => Box::new(Md3Interaction::new(Md3Text::new("Interaction"))),
+        "Md3DragSource" => Box::new(Md3DragSource::new(Md3Text::new("Drag source"))),
+        "Md3DropTarget" => Box::new(Md3DropTarget::new(Md3Text::new("Drop target"))),
         "Md3Deferred" => Box::new(Md3Deferred::new(|| -> Box<dyn Widget> {
             Box::new(Md3Text::new("Deferred"))
         })),

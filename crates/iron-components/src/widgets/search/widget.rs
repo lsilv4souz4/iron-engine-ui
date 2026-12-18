@@ -12,6 +12,8 @@ impl Widget for Md3SearchBar {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        self.reveal.set_motion(&ctx.motion);
         self.metrics = ctx.ui_metrics;
         self.strings = ctx.strings();
         if self.list.name != self.strings.suggestions_list {
@@ -21,6 +23,13 @@ impl Widget for Md3SearchBar {
         // Only a change of the engine's policy is applied here.
         if let Some(reduced) = self.motion_seen.take_change(engine.reduced_motion) {
             self.set_reduced_motion(reduced);
+        }
+        let state = self.interaction_state();
+        if self
+            .fade
+            .sync(StyleSlot::SearchBar, &self.style, ctx, || state)
+        {
+            self.marks.mark(Dirty::PAINT);
         }
         self.viewport.set(LayoutRect::new(
             0.0,
@@ -233,6 +242,21 @@ impl Widget for Md3SearchBar {
         Some(self.caret_rect(anchor, self.viewport.get()))
     }
 
+    /// The search keyboard, with Enter labelled as search.
+    fn text_input_traits(&self) -> Option<iron_engine_core::core::text_input::TextInputTraits> {
+        use iron_engine_core::core::text_input::{EnterAction, KeyboardKind, TextInputTraits};
+        if self.disabled || !self.expanded || !self.focused {
+            return None;
+        }
+        Some(
+            self.input_traits.apply(
+                TextInputTraits::new()
+                    .with_keyboard(KeyboardKind::Search)
+                    .with_enter(EnterAction::Search),
+            ),
+        )
+    }
+
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
         let (open, painted) = (self.expanded, self.paint_key());
         let response = self.handle_event_inner(event, rect);
@@ -255,6 +279,7 @@ impl Widget for Md3SearchBar {
         self.reveal
             .set_target(if self.expanded { 1.0 } else { 0.0 });
         self.blink.set_reduced_motion(reduced);
+        self.fade.set_reduced_motion(reduced);
         self.note_tick_state();
     }
 
@@ -308,7 +333,12 @@ impl Widget for Md3SearchBar {
         let moving = self.reveal.tick(dt);
         let changed = self.expanded != self.was_expanded;
         self.was_expanded = self.expanded;
-        moving | changed | blinked | synced
+        let live = self.fade.is_styled().then(|| self.interaction_state());
+        let fading = self.fade.tick(|| live.unwrap_or_default(), dt);
+        if fading {
+            self.marks.mark(Dirty::PAINT);
+        }
+        moving | changed | blinked | synced | fading
     }
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
         let bounds = if self.expanded {
@@ -332,6 +362,10 @@ impl Widget for Md3SearchBar {
             .with_disabled(self.disabled);
         if self.in_list {
             node.active_descendant = self.list.item_ids().get(self.list.focus_index()).copied();
+        }
+        if self.expanded && self.suggestions > 0 {
+            // The combobox controls its list of suggestions (`aria-controls`).
+            node.controls = vec![self.list.id];
         }
         Some(node)
     }
@@ -390,9 +424,19 @@ impl Widget for Md3SearchBar {
         if self.expanded && self.suggestions > 0 {
             let area = self.list_area(anchor, viewport);
             let list_rect = self.list_rect(anchor, viewport);
+            // The list's own node holds its suggestions (the APG combobox
+            // and listbox); the keyboard focus and the active descendant
+            // stay on the combobox.
+            if let Some(mut list) = self.list.accessibility_node(list_rect) {
+                list.bounds = list.bounds.intersect(area);
+                list.is_focusable = false;
+                list.is_focused = false;
+                list.active_descendant = None;
+                nodes.push(list);
+            }
             for mut n in self.list.virtual_accessibility_nodes(list_rect) {
                 n.bounds = n.bounds.intersect(area);
-                nodes.push(n);
+                nodes.push(n.with_virtual_parent(self.list.id));
             }
         }
         nodes

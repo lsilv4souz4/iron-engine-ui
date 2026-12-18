@@ -54,15 +54,6 @@ use super::extras::Md3LinearProgress;
 use super::text::{Md3Text, TextOverflow};
 use crate::widget_kit::primitives::Md3Icon;
 
-/// Local overrides of the central state-layer opacities: the status
-/// bar buttons keep these values whatever `ThemeManager::state_layers` says.
-/// Remove them to follow the theme.
-///
-/// Pressed or keyboard-focused button.
-const BUTTON_PRESS_FOCUS_OPACITY: f32 = 0.10;
-/// Hovered button.
-const BUTTON_HOVER_OPACITY: f32 = 0.08;
-
 /// Default (compact) height of the bar, in dp.
 const DEFAULT_HEIGHT: f32 = 24.0;
 /// Tallest height `with_height` accepts, in dp.
@@ -718,6 +709,9 @@ struct StatusButton {
     hovered: bool,
     pressed: bool,
     focused: bool,
+    /// Animated change between the styles of two interaction states
+    /// (`StatusBar` slot).
+    fade: crate::widget_kit::state_fade::StateFade,
     retained: Retained,
 }
 
@@ -749,6 +743,7 @@ impl StatusButton {
             hovered: false,
             pressed: false,
             focused: false,
+            fade: Default::default(),
             retained,
         }
     }
@@ -757,11 +752,39 @@ impl StatusButton {
         self.metrics.type_style(TypeRole::LabelMedium)
     }
 
-    fn state_opacity(&self) -> f32 {
-        if self.pressed || self.focused {
-            BUTTON_PRESS_FOCUS_OPACITY
+    /// The interaction state for the style by state: hovered, pressed, and
+    /// focused while the focus shows.
+    fn interaction_state(&self) -> md3_design::app_style::InteractionState {
+        md3_design::app_style::InteractionState::REST
+            .hovered(self.hovered)
+            .pressed(self.pressed)
+            .focused(self.focused && iron_engine_core::core::interaction::focus_visible())
+    }
+
+    /// What the theme sets for the state the button is in.
+    fn state_mix(
+        &self,
+        theme: &ThemeManager,
+        height: f32,
+    ) -> crate::widget_kit::state_fade::StateMix {
+        self.fade.mix(
+            theme,
+            md3_design::app_style::StyleSlot::StatusBar,
+            &crate::widget_kit::style::StyleOverride::NONE,
+            height,
+            || self.interaction_state(),
+        )
+    }
+
+    /// The theme's state-layer opacity for the state the button is in:
+    /// press over focus over hover.
+    fn state_opacity(&self, levels: &md3_design::tokens::StateLayerOpacity) -> f32 {
+        if self.pressed {
+            levels.press
+        } else if self.focused {
+            levels.focus
         } else if self.hovered {
-            BUTTON_HOVER_OPACITY
+            levels.hover
         } else {
             0.0
         }
@@ -793,17 +816,38 @@ impl Widget for StatusButton {
         Bind::wake(self.label_bind.as_ref(), &wake);
     }
 
-    fn tick(&mut self, _dt: f32) -> bool {
+    fn tick(&mut self, dt: f32) -> bool {
         if Bind::sync(self.label_bind.as_ref(), &mut self.label) {
             self.retained
                 .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
         }
-        false
+        let live = self.fade.is_styled().then(|| self.interaction_state());
+        let fading = self.fade.tick(|| live.unwrap_or_default(), dt);
+        if fading {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+        fading
+    }
+
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.fade.set_reduced_motion(reduced);
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         Bind::sync(self.label_bind.as_ref(), &mut self.label);
         self.metrics = ctx.ui_metrics;
+        if let Some(reduced) = engine.reduced_motion {
+            self.fade.set_reduced_motion(reduced);
+        }
+        let state = self.interaction_state();
+        if self.fade.sync(
+            md3_design::app_style::StyleSlot::StatusBar,
+            &crate::widget_kit::style::StyleOverride::NONE,
+            ctx,
+            || state,
+        ) {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
         let text_width = TextLayout::shape_styled(&self.label, &self.type_style())
             .width
             .ceil();
@@ -842,23 +886,26 @@ impl Widget for StatusButton {
         theme: &ThemeManager,
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        let opacity = self.state_opacity();
+        let mix = self.state_mix(theme, rect.height);
+        let opacity = mix.layer_opacity(self.state_opacity(&theme.state_layers()));
+        if opacity <= 0.0 && mix.is_empty() {
+            return;
+        }
+        let radius = crate::widget_kit::style::resolve(
+            theme,
+            md3_design::app_style::StyleSlot::StatusBar,
+            &crate::widget_kit::style::StyleOverride::NONE,
+            rect.height,
+        )
+        .radii
+        .top_left;
+        // The button paints no background of its own: the fill and the
+        // border of the state go under the layer.
+        out.extend(mix.part(rect, clip, [radius; 4], None, 1.0));
         if opacity > 0.0 {
             let alpha = (opacity * 255.0).round() as u8;
-            let color = theme.scheme().on_surface.with_alpha(alpha);
-            out.push(rect_instance(
-                rect,
-                clip,
-                crate::widget_kit::style::resolve(
-                    theme,
-                    md3_design::app_style::StyleSlot::StatusBar,
-                    &crate::widget_kit::style::StyleOverride::NONE,
-                    rect.height,
-                )
-                .radii
-                .top_left,
-                color,
-            ));
+            let color = mix.layer_color(theme.scheme().on_surface).with_alpha(alpha);
+            out.push(rect_instance(rect, clip, radius, color));
         }
     }
 
@@ -881,7 +928,9 @@ impl Widget for StatusButton {
             x,
             baseline,
             &style,
-            theme.scheme().primary.to_linear_f32_rgba(),
+            self.state_mix(theme, rect.height)
+                .content(theme.scheme().primary)
+                .to_linear_f32_rgba(),
             clip.intersect(rect).to_array(),
         ));
     }
@@ -1093,10 +1142,11 @@ impl Widget for StatusProgress {
 mod tests {
     use super::*;
 
-    /// The status button declares a local override, so a different
-    /// central hover opacity does not change its layer (CSS-like cascade).
+    /// The status button reads the theme's central opacities: a different
+    /// hover opacity changes its layer, and the state layer turned off
+    /// paints none.
     #[test]
-    fn local_override_keeps_its_hover_opacity_when_the_central_value_changes() {
+    fn the_hover_layer_follows_the_central_opacity_and_the_switch() {
         let mut button = StatusButton::new(Prop::from("Ln 1".to_string()), Rc::new(|| {}));
         button.hovered = true;
         let rect = LayoutRect::new(0.0, 0.0, 80.0, 20.0);
@@ -1111,9 +1161,12 @@ mod tests {
             hover: 0.30,
             ..md3_design::tokens::StateLayerOpacity::DEFAULT
         });
-        assert_eq!(alpha(&theme), default);
-        let expected = f32::from((BUTTON_HOVER_OPACITY * 255.0).round() as u8) / 255.0;
+        let themed = f32::from((0.30_f32 * 255.0).round() as u8) / 255.0;
+        assert!(alpha(&theme).is_some_and(|a| (a - themed).abs() < 1e-3));
+        let expected = f32::from((0.08_f32 * 255.0).round() as u8) / 255.0;
         assert!(default.is_some_and(|a| (a - expected).abs() < 1e-3));
+        theme.set_state_layer(false);
+        assert_eq!(alpha(&theme), None);
     }
     use iron_engine_core::core::graph::Signal;
     use iron_engine_core::core::theme::TextDirection;

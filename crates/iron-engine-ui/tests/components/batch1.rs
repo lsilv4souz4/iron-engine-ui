@@ -63,9 +63,9 @@ fn icon_button_toggles_by_pointer_and_keyboard_with_one_callback_each() -> Resul
     let s = states.clone();
     let mut b = Md3IconButton::new(Md3IconPaths::FAVORITE_BORDER, "Favorite")
         .with_variant(IconButtonVariant::Filled)
-        .toggleable(Some(Md3IconPaths::FAVORITE), false)
+        .toggleable(Some(Md3IconPaths::FAVORITE))
         .with_on_click(move || c.set(c.get() + 1))
-        .with_on_toggle(move |v| s.borrow_mut().push(v));
+        .with_on_change(move |v| s.borrow_mut().push(v));
     let rect = std_layout(&mut b, 400.0)?;
     let (x, y) = center(rect);
     assert_eq!(click(&mut b, rect, x, y), EventResponse::Consumed);
@@ -99,7 +99,7 @@ fn icon_button_shape_morphs_round_to_square_and_settles() -> Result<(), String> 
         .with_variant(IconButtonVariant::Tonal)
         .with_size(IconButtonSize::Medium)
         .with_expressive_selection(true)
-        .toggleable(None, false);
+        .toggleable(None);
     let rect = std_layout(&mut b, 400.0)?;
     assert_eq!(
         b.corner_radii(&md3_design::ThemeManager::default())
@@ -159,7 +159,7 @@ fn toggle_button_morphs_on_selection_and_reports_state() -> Result<(), String> {
     let s = states.clone();
     let mut b = Md3ToggleButton::new("Bold", ToggleButtonVariant::Outlined)
         .with_expressive_selection(true)
-        .with_on_toggle(move |v| s.borrow_mut().push(v));
+        .with_on_change(move |v| s.borrow_mut().push(v));
     let rect = std_layout(&mut b, 400.0)?;
     assert_eq!(rect.height, MIN_TOUCH_TARGET_DP);
     assert!(rect.width >= MIN_TOUCH_TARGET_DP);
@@ -200,7 +200,7 @@ fn disabled_toggle_button_ignores_input() -> Result<(), String> {
     let (calls, c) = counter();
     let mut b = Md3ToggleButton::new("Italic", ToggleButtonVariant::Filled)
         .with_disabled(true)
-        .with_on_toggle(move |_| c.set(c.get() + 1));
+        .with_on_change(move |_| c.set(c.get() + 1));
     let rect = std_layout(&mut b, 400.0)?;
     let (x, y) = center(rect);
     click(&mut b, rect, x, y);
@@ -451,7 +451,11 @@ fn segmented_button_requires_two_to_five_segments() {
     for n in [0, 1, 6] {
         let labels: Vec<String> = (0..n).map(|i| format!("S{i}")).collect();
         let segs = labels.iter().map(SegmentedButtonSegment::new).collect();
-        assert!(Md3SegmentedButton::new("x", segs, SegmentedButtonMode::Single).is_err());
+        let err = Md3SegmentedButton::new("x", segs, SegmentedButtonMode::Single).err();
+        // A named error that says how many segments were given.
+        assert_eq!(err, Some(SegmentedButtonError { segments: n }));
+        let err: Box<dyn std::error::Error> = Box::new(SegmentedButtonError { segments: n });
+        assert!(err.to_string().contains("2 to 5 segments"));
     }
     for n in 2..=5 {
         let labels: Vec<String> = (0..n).map(|i| format!("S{i}")).collect();
@@ -469,8 +473,9 @@ fn single_select_segmented_button_selects_once_with_check_and_connected_shape() 
         "Period",
         segments(&["Day", "Week", "Month"]),
         SegmentedButtonMode::Single,
-    )?
-    .with_selected(&[0])
+    )
+    .map_err(|e| e.to_string())?
+    .with_selected_indices(vec![0])
     .with_on_change(move |s| ch.borrow_mut().push(s.to_vec()));
     let rect = std_layout(&mut b, 800.0)?;
     assert_eq!(rect.height, MIN_TOUCH_TARGET_DP);
@@ -500,7 +505,8 @@ fn multi_select_segmented_button_keyboard_and_accessibility() -> Result<(), Stri
         "Style",
         segments(&["N", "I", "S"]),
         SegmentedButtonMode::Multi,
-    )?
+    )
+    .map_err(|e| e.to_string())?
     .with_on_change(move |s| ch.borrow_mut().push(s.to_vec()));
     let rect = std_layout(&mut b, 800.0)?;
     b.handle_event(&DomEvent::new(DomEventKind::Focus), rect);
@@ -532,14 +538,20 @@ fn multi_select_segmented_button_keyboard_and_accessibility() -> Result<(), Stri
         rect,
     );
     assert_eq!(b.selected_indices(), vec![1, 2]);
-    assert!(!b.tick(FRAME));
+    // An activation leaves a ripple wave that grows and fades (about 375 ms
+    // with the theme's defaults); the control then rests by itself.
+    assert!(
+        (0..30).any(|_| !b.tick(FRAME)),
+        "rests once the wave is gone"
+    );
     Ok(())
 }
 
 #[test]
 fn disabled_segmented_button_ignores_input() -> Result<(), String> {
     let (calls, c) = counter();
-    let mut b = Md3SegmentedButton::new("x", segments(&["A", "B"]), SegmentedButtonMode::Single)?
+    let mut b = Md3SegmentedButton::new("x", segments(&["A", "B"]), SegmentedButtonMode::Single)
+        .map_err(|e| e.to_string())?
         .with_disabled(true)
         .with_on_change(move |_| c.set(c.get() + 1));
     let rect = std_layout(&mut b, 400.0)?;
@@ -781,7 +793,7 @@ fn snackbar_action_and_close_fire_once_and_indefinite_messages_are_idle() -> Res
 #[test]
 fn every_new_component_settles_under_reduced_motion() -> Result<(), String> {
     let mut widgets: Vec<Box<dyn Widget>> = vec![
-        Box::new(Md3IconButton::new(Md3IconPaths::ADD, "a").toggleable(None, false)),
+        Box::new(Md3IconButton::new(Md3IconPaths::ADD, "a").toggleable(None)),
         Box::new(Md3ToggleButton::new("b", ToggleButtonVariant::Tonal)),
         Box::new(Md3RadioButton::new("c")),
         Box::new(Md3Tabs::new("d", tab_items(2), TabsVariant::Primary)),

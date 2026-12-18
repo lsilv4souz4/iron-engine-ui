@@ -16,6 +16,49 @@ impl Md3SearchBar {
             && !self.blink.armed()
             && !self.reveal.is_active()
             && self.expanded == self.was_expanded
+            && self.fade.is_idle(|| self.interaction_state())
+    }
+
+    /// The interaction state the style follows: hovered with the pointer on
+    /// any part of the bar, pressed on the bar itself, focused while it has
+    /// the focus.
+    pub(super) fn interaction_state(&self) -> InteractionState {
+        if self.disabled {
+            return InteractionState::REST.disabled(true);
+        }
+        InteractionState::REST
+            .hovered(self.hovered.is_some())
+            .pressed(self.pressed == Some(Part::Bar))
+            .focused(self.focused)
+    }
+
+    /// What the container paints for a header `height` dp tall: its own
+    /// `fill`, `radius` and `content`, with the theme's `SearchBar` slot, the
+    /// instance style and the state style on top.
+    pub(super) fn look(
+        &self,
+        theme: &ThemeManager,
+        height: f32,
+        fill: Argb,
+        radius: f32,
+        content: Argb,
+    ) -> (OwnLook, StateMix) {
+        let slot = StyleSlot::SearchBar;
+        let mix = self.fade.mix(theme, slot, &self.style, height, || {
+            self.interaction_state()
+        });
+        let own = OwnLook {
+            fill,
+            border: None,
+            elevation: md3_design::tokens::Elevation::Level0,
+            radii: [radius; 4],
+            content,
+        };
+        let mode = VariantMode::of(self.disabled, false);
+        (
+            own.styled(theme, slot, &self.style, mode, height, &mix),
+            mix,
+        )
     }
 
     /// What the bar shows beyond its layout, to mark a repaint when

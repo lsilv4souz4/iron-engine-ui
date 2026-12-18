@@ -233,6 +233,15 @@ impl A11yQuery {
         self.tree.find_focused()
     }
 
+    /// The node `id` nests in.
+    pub fn parent_of(&self, id: WidgetId) -> Option<&AccessibleNode> {
+        self.tree
+            .children
+            .iter()
+            .find(|(_, kids)| kids.contains(&id))
+            .and_then(|(parent, _)| self.tree.nodes.get(parent))
+    }
+
     /// The active descendant announced by the `owner` node.
     pub fn active_descendant_of(&self, owner: WidgetId) -> Option<&AccessibleNode> {
         let target = self.tree.nodes.get(&owner)?.active_descendant?;
@@ -240,9 +249,30 @@ impl A11yQuery {
     }
 
     /// Tree invariants: children and active descendants exist, children are not
-    /// repeated and every focusable, enabled node has a name.
+    /// repeated and every focusable, enabled node has a name. Composites nest
+    /// (APG): an option sits inside a list box (directly or through a group),
+    /// and an active descendant lies inside its owner or inside a node the
+    /// owner controls.
     pub fn assert_tree_valid(&self) -> Result<(), String> {
         let mut problems = Vec::new();
+        let parent_of: HashMap<WidgetId, WidgetId> = self
+            .tree
+            .children
+            .iter()
+            .flat_map(|(parent, kids)| kids.iter().map(move |kid| (*kid, *parent)))
+            .collect();
+        let ancestors = |id: WidgetId| {
+            let mut out = Vec::new();
+            let mut at = id;
+            while let Some(parent) = parent_of.get(&at).copied() {
+                if out.contains(&parent) || parent == id {
+                    break;
+                }
+                out.push(parent);
+                at = parent;
+            }
+            out
+        };
         for (parent, children) in &self.tree.children {
             if !self.tree.nodes.contains_key(parent) {
                 problems.push(format!("parent {parent:?} without a node"));
@@ -264,7 +294,59 @@ impl A11yQuery {
                         "{:?} {:?}: active descendant {active:?} does not exist",
                         node.role, node.id
                     ));
+                } else {
+                    let up = ancestors(active);
+                    let inside = active == node.id
+                        || up.contains(&node.id)
+                        || node.controls.iter().any(|c| *c == active || up.contains(c));
+                    if !inside {
+                        problems.push(format!(
+                            "{:?} {:?}: active descendant {active:?} lies outside it",
+                            node.role, node.id
+                        ));
+                    }
                 }
+            }
+            // An item nests in its container, directly or through groups.
+            let containers: &[AccessibilityRole] = match node.role {
+                AccessibilityRole::ListBoxOption => &[AccessibilityRole::ListBox],
+                AccessibilityRole::MenuItem
+                | AccessibilityRole::MenuItemCheckBox
+                | AccessibilityRole::MenuItemRadio => {
+                    &[AccessibilityRole::Menu, AccessibilityRole::MenuBar]
+                }
+                AccessibilityRole::Tab => &[AccessibilityRole::TabList],
+                AccessibilityRole::TreeItem => &[AccessibilityRole::Tree],
+                _ => &[],
+            };
+            if !containers.is_empty() {
+                let mut container = None;
+                for a in ancestors(node.id) {
+                    match self.tree.nodes.get(&a).map(|n| n.role) {
+                        Some(AccessibilityRole::Group) => continue,
+                        role => {
+                            container = role;
+                            break;
+                        }
+                    }
+                }
+                if !container.is_some_and(|r| containers.contains(&r)) {
+                    problems.push(format!(
+                        "{:?} {:?}: not inside a {:?} (parent is {container:?})",
+                        node.role, node.id, containers
+                    ));
+                }
+            }
+            // A menu owns its items: a `Menu` with no children is a
+            // container its items were left beside.
+            if node.role == AccessibilityRole::Menu
+                && self
+                    .tree
+                    .children
+                    .get(&node.id)
+                    .is_none_or(|k| k.is_empty())
+            {
+                problems.push(format!("Menu {:?}: has no items inside it", node.id));
             }
             let named = node.label.as_deref().is_some_and(|l| !l.trim().is_empty())
                 || node.value.as_deref().is_some_and(|v| !v.trim().is_empty());

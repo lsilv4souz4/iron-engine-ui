@@ -132,7 +132,14 @@ fn restore_never_recreates_a_borrowed_panel_and_prefix_resolution_is_determinist
         )
     });
     let id = PanelId::new("doc:project:1");
-    assert_eq!(registry.create_missing_panel(&id)?.0.title, "Specific");
+    assert_eq!(
+        registry
+            .create_missing_panel(&id)
+            .map_err(|e| e.to_string())?
+            .0
+            .title,
+        "Specific"
+    );
     registry.register(
         PanelMetadata::new(id.clone(), "Borrowed"),
         Box::new(Md3Text::new("Live")),
@@ -337,7 +344,10 @@ fn pickers_fit_allocated_width_and_keyboard_crosses_leap_day_once_per_action() {
         Some(md3_design::motion::CalendarDate::new(2024, 3, 1))
     );
     assert_eq!(calls.get(), 1);
-    assert_eq!(Md3DatePicker::new(i32::MAX, 0).get_month_grid().month, 1);
+    // An out-of-range start is held to the year range (1900–2100 by default).
+    let far = Md3DatePicker::new(i32::MAX, 0);
+    assert_eq!((far.year, far.month), (2100, 12));
+    assert_eq!(far.get_month_grid().month, 12);
 }
 #[test]
 fn focus_pause_restores_only_the_same_eligible_widget_and_ring_respects_occlusion() {
@@ -508,8 +518,12 @@ fn font_fallback_keeps_grapheme_runs_and_rasterizes_the_same_face_in_another_atl
     let mut shaper = GlyphAtlas::new(1024);
     let (latin, index) = shaper.primary_font_bytes();
     let symbols: Arc<[u8]> = md3_icons::MaterialSymbolStyle::Outlined.font_data().into();
-    shaper.set_primary_font(symbols, 0)?;
-    shaper.add_fallback_font(latin, index)?;
+    shaper
+        .set_primary_font(symbols, 0)
+        .map_err(|e| e.to_string())?;
+    shaper
+        .add_fallback_font(latin, index)
+        .map_err(|e| e.to_string())?;
     let glyphs = shaper.shape_text("café e\u{301}", 18);
     assert!(!glyphs.is_empty());
     assert!(glyphs.iter().all(|g| g.glyph_id != 0));
@@ -906,7 +920,15 @@ fn tab_context_menu_follows_the_layout_locale() {
         .as_ref()
         .map(|(_, menu)| menu.items().iter().map(|i| i.label.clone()).collect())
         .unwrap_or_default();
-    assert_eq!(items, ["Close Tab", "Close Others", "Close to the Right"]);
+    assert_eq!(
+        items,
+        [
+            "Close Tab",
+            "Close Others",
+            "Close to the Right",
+            "Move Panel"
+        ]
+    );
 }
 
 #[test]

@@ -5,7 +5,7 @@
 //! Linear premultiplied intermediates (Rgba16Float in the ordered executor,
 //! Rgba8Unorm by default for custom hosts); not an OS acrylic/desktop capture.
 use super::memory::TrackedBuffer;
-use super::{GpuMemoryKind, GpuMemoryTracker};
+use super::{GpuMemoryKind, GpuMemoryTracker, RenderError};
 pub use iron_engine_core::scene::material::MaterialStyle;
 use std::cell::{Cell, OnceCell, RefCell};
 
@@ -33,14 +33,14 @@ pub(crate) fn bytes_per_pixel(format: wgpu::TextureFormat) -> u64 {
 /// Run `f` inside a validation error scope. wgpu-core validates synchronously,
 /// so the scope resolves on the first poll; a still-pending scope (browser
 /// WebGPU, where Rgba16Float rendering is core) counts as success.
-pub(crate) fn validated<T>(device: &wgpu::Device, f: impl FnOnce() -> T) -> Result<T, String> {
+pub(crate) fn validated<T>(device: &wgpu::Device, f: impl FnOnce() -> T) -> Result<T, RenderError> {
     use std::future::Future;
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let value = f();
     let mut future = Box::pin(scope.pop());
     let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
     match future.as_mut().poll(&mut cx) {
-        std::task::Poll::Ready(Some(error)) => Err(error.to_string()),
+        std::task::Poll::Ready(Some(error)) => Err(RenderError::Gpu(error)),
         _ => Ok(value),
     }
 }
@@ -245,7 +245,7 @@ impl MaterialComposer {
         output: wgpu::TextureFormat,
         size: [u32; 2],
         budget_bytes: u64,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, RenderError> {
         Self::new_with_memory(
             device,
             output,
@@ -262,7 +262,7 @@ impl MaterialComposer {
         size: [u32; 2],
         budget_bytes: u64,
         memory: GpuMemoryTracker,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, RenderError> {
         Self::new_with_format(
             device,
             output,
@@ -285,11 +285,11 @@ impl MaterialComposer {
         budget_bytes: u64,
         memory: GpuMemoryTracker,
         intermediate: wgpu::TextureFormat,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, RenderError> {
         if !INTERMEDIATE_FORMATS.contains(&intermediate) {
-            return Err(format!(
-                "Unsupported material intermediate format {intermediate:?}"
-            ));
+            return Err(RenderError::UnsupportedIntermediateFormat {
+                format: intermediate,
+            });
         }
         validated(device, || {
             Self::create(device, output, size, budget_bytes, memory, intermediate)
@@ -302,14 +302,14 @@ impl MaterialComposer {
         budget_bytes: u64,
         memory: GpuMemoryTracker,
         intermediate: wgpu::TextureFormat,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, RenderError> {
         if size.contains(&0)
             || size
                 .iter()
                 .any(|v| *v > device.limits().max_texture_dimension_2d)
             || Target::bytes(size, intermediate) > budget_bytes
         {
-            return Err("Material scene exceeds size/budget".into());
+            return Err(RenderError::SceneOverBudget { size, budget_bytes });
         }
         let started = crate::HostInstant::now();
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -531,9 +531,9 @@ impl MaterialComposer {
     }
     /// Exact-size scratch regions retained LRU, bounded by both count and the
     /// compositor texture budget. One entry restores the previous single-region policy.
-    pub fn set_blur_pool_capacity(&mut self, capacity: usize) -> Result<(), String> {
+    pub fn set_blur_pool_capacity(&mut self, capacity: usize) -> Result<(), RenderError> {
         if !(1..=16).contains(&capacity) {
-            return Err("Blur pool capacity must be 1..=16".into());
+            return Err(RenderError::BlurPoolCapacity { capacity });
         }
         self.blur_pool_capacity = capacity;
         while self.blur_pool.len() > capacity {
@@ -583,7 +583,7 @@ impl MaterialComposer {
         device: &wgpu::Device,
         size: [u32; 2],
         sizes: &[[u32; 2]],
-    ) -> Result<usize, String> {
+    ) -> Result<usize, RenderError> {
         if let Some(index) = self
             .blur_pool
             .iter()
@@ -602,7 +602,9 @@ impl MaterialComposer {
                 .map(|s| Target::bytes(*s, self.format))
                 .sum::<u64>();
         if !self.reserve_texture_bytes(0, requested) {
-            return Err("Material region exceeds texture budget".into());
+            return Err(RenderError::BlurRegionOverBudget {
+                requested_bytes: requested,
+            });
         }
         while self.blur_pool.len() >= self.blur_pool_capacity {
             self.evict_blur_region();
@@ -829,7 +831,7 @@ impl MaterialComposer {
         encoder: &mut wgpu::CommandEncoder,
         depth: usize,
         region: [u32; 4],
-    ) -> Result<(), String> {
+    ) -> Result<(), RenderError> {
         self.begin_opacity(device, encoder, depth, region)?;
         self.clear_transparent(device, encoder, region);
         Ok(())
@@ -938,7 +940,7 @@ impl MaterialComposer {
         encoder: &mut wgpu::CommandEncoder,
         depth: usize,
         region: [u32; 4],
-    ) -> Result<(), String> {
+    ) -> Result<(), RenderError> {
         let [x, y, w, h] = region;
         if w == 0
             || h == 0
@@ -946,7 +948,7 @@ impl MaterialComposer {
             || y.saturating_add(h) > self.scene.size[1]
             || depth > self.opacity_layers.len()
         {
-            return Err("Invalid opacity region".into());
+            return Err(RenderError::InvalidOpacityRegion { region, depth });
         }
         let old = self.opacity_layers.get(depth);
         let old_bytes = old.map_or(0, |l| Target::bytes(l.before.size, self.format) * 2);
@@ -958,7 +960,7 @@ impl MaterialComposer {
                 size = [w, h];
             }
             if !self.reserve_texture_bytes(old_bytes, Target::bytes(size, self.format) * 2) {
-                return Err("Opacity layer exceeds material budget".into());
+                return Err(RenderError::OpacityLayerOverBudget { size });
             }
             let layer = OpacityLayer {
                 before: Target::new(device, size, self.format, &self.memory),
@@ -1046,7 +1048,7 @@ impl MaterialComposer {
     }
     /// Replace viewport storage on resize; zero-size/suspended windows should
     /// defer allocation. Pipelines and sampler are retained.
-    pub fn resize(&mut self, device: &wgpu::Device, size: [u32; 2]) -> Result<(), String> {
+    pub fn resize(&mut self, device: &wgpu::Device, size: [u32; 2]) -> Result<(), RenderError> {
         if size == self.scene.size {
             return Ok(());
         }
@@ -1056,7 +1058,10 @@ impl MaterialComposer {
                 .any(|v| *v > device.limits().max_texture_dimension_2d)
             || Target::bytes(size, self.format) > self.budget
         {
-            return Err("Material resize exceeds size/budget".into());
+            return Err(RenderError::ResizeOverBudget {
+                size,
+                budget_bytes: self.budget,
+            });
         }
         self.release_scratch();
         self.present_bindings.replace(None);
@@ -1265,7 +1270,7 @@ impl MaterialComposer {
         rect: [f32; 4],
         scale: f32,
         style: MaterialStyle,
-    ) -> Result<(), String> {
+    ) -> Result<(), RenderError> {
         self.apply_clipped(
             device,
             encoder,
@@ -1289,7 +1294,7 @@ impl MaterialComposer {
         clip: [f32; 4],
         scale: f32,
         style: MaterialStyle,
-    ) -> Result<(), String> {
+    ) -> Result<(), RenderError> {
         self.apply_transformed(
             device,
             encoder,
@@ -1314,7 +1319,7 @@ impl MaterialComposer {
         style: MaterialStyle,
         matrix: super::Affine2,
         clips: &[super::TransformClip],
-    ) -> Result<(), String> {
+    ) -> Result<(), RenderError> {
         if !style.valid()
             || !scale.is_finite()
             || scale <= 0.0
@@ -1325,7 +1330,7 @@ impl MaterialComposer {
             || matrix.inverse().is_none()
             || clips.len() > 32
         {
-            return Err("Invalid material geometry/style".into());
+            return Err(RenderError::InvalidMaterial);
         }
         let [width, height] = self.scene.size;
         if clip[2] <= 0.0 || clip[3] <= 0.0 {
@@ -1372,9 +1377,10 @@ impl MaterialComposer {
             bottom.saturating_add(pad).min(height) - origin[1],
         ];
         let mut sizes = vec![size];
+        let mut previous = size;
         for _ in 0..count {
-            let previous = *sizes.last().ok_or("Missing level")?;
-            sizes.push([previous[0].div_ceil(2), previous[1].div_ceil(2)]);
+            previous = [previous[0].div_ceil(2), previous[1].div_ceil(2)];
+            sizes.push(previous);
         }
         if count == 0 {
             sizes.clear();
@@ -1407,7 +1413,7 @@ impl MaterialComposer {
                 depth_or_array_layers: 1,
             },
         );
-        let [a, b, c, d, x, y] = matrix.inverse().ok_or("Singular material transform")?.0;
+        let [a, b, c, d, x, y] = matrix.inverse().ok_or(RenderError::SingularTransform)?.0;
         let physical_clips: Vec<_> = clips
             .iter()
             .map(|c| super::TransformClip {
@@ -1523,9 +1529,9 @@ impl MaterialComposer {
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         output: &wgpu::TextureView,
-    ) -> Result<(), String> {
+    ) -> Result<(), RenderError> {
         if output.texture() == &self.scene.texture {
-            return Err("Material output aliases its source".into());
+            return Err(RenderError::OutputAliasesSource);
         }
         self.track_scene_usage(encoder);
         self.pass(

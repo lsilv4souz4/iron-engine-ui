@@ -2,18 +2,37 @@
 //! components read, plus their CSS custom property form.
 
 use crate::color::{Argb, ContrastLevel, DynamicScheme, Variant};
-use crate::motion::{MotionScheme, ReducedMotion, SpringPreset};
-use crate::tokens::{StateLayerOpacity, TypographyScale};
+use crate::motion::{
+    CubicBezier, DurationToken, Ease, EasingToken, MotionScheme, MotionSpec, ReducedMotion,
+    SpringPreset, SpringSolver,
+};
+use crate::tokens::{InteractionEffects, StateLayerOpacity, TypographyScale};
 
 use crate::app_style::ResolvedStyle;
+use crate::app_tokens::AppTokens;
 use crate::components::ComponentMetrics;
 use crate::config::DesignConfig;
 use crate::metrics::{UiDensity, UiMetrics};
 use crate::shape::ShapeTokens;
 use crate::tokens::ElevationConfig;
 
-/// Motion: the spring scheme and whether motion must be reduced.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// Motion: the spring scheme, the duration and easing tokens, and whether
+/// motion must be reduced.
+///
+/// ```
+/// use md3_design::motion::{DurationToken, EasingToken, SpringPreset};
+/// use md3_design::{DesignConfig, ThemeManager};
+///
+/// let theme = ThemeManager::from_config(
+///     DesignConfig::default().with_spring(SpringPreset::FastSpatial, 1000.0, 0.8),
+/// )?;
+/// let motion = theme.motion();
+/// assert_eq!(motion.duration(DurationToken::Medium2), 0.3);
+/// assert_eq!(motion.easing(EasingToken::Emphasized).x1, 0.2);
+/// assert_eq!(motion.spring(SpringPreset::FastSpatial), (1000.0, 0.8));
+/// # Ok::<(), md3_design::UiMetricsError>(())
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct MotionTokens {
     /// Spring scheme in use.
     pub scheme: MotionScheme,
@@ -23,12 +42,49 @@ pub struct MotionTokens {
     /// What an animation does while `reduced` is true: a short fade
     /// (default) or a jump to its end.
     pub reduced_policy: ReducedMotion,
+    /// Durations, easing curves and tuned springs of the theme.
+    pub spec: MotionSpec,
 }
 
 impl MotionTokens {
-    /// Stiffness and damping ratio of `preset` in this scheme.
+    /// Stiffness and damping ratio of `preset`: the ones the theme tuned, or
+    /// the ones of the scheme.
     pub fn spring(&self, preset: SpringPreset) -> (f32, f32) {
-        preset.params_for(self.scheme)
+        self.spec
+            .spring(preset)
+            .unwrap_or_else(|| preset.params_for(self.scheme))
+    }
+    /// Seconds `token` lasts, with the duration scale of the theme applied.
+    pub fn duration(&self, token: DurationToken) -> f32 {
+        self.spec.duration(token)
+    }
+    /// The curve of `token`.
+    pub fn easing(&self, token: EasingToken) -> CubicBezier {
+        self.spec.easing(token)
+    }
+    /// The curve of `token` as an [`Ease`], ready for a tween.
+    pub fn ease(&self, token: EasingToken) -> Ease {
+        Ease::from(self.spec.easing(token))
+    }
+    /// Factor the theme applies to every token duration.
+    pub fn duration_scale(&self) -> f32 {
+        self.spec.duration_scale()
+    }
+    /// Seconds the short fade of reduced motion lasts.
+    pub fn reduced_fade(&self) -> f32 {
+        self.spec.reduced_fade()
+    }
+    /// A spring at rest at `initial` with the parameters of `preset` in this
+    /// theme.
+    pub fn solver(&self, initial: f32, preset: SpringPreset) -> SpringSolver {
+        let (stiffness, damping_ratio) = self.spring(preset);
+        SpringSolver::with_params(initial, stiffness, damping_ratio)
+    }
+    /// The motion of the spring of `preset` in this theme going from 0 to 1,
+    /// as an easing curve.
+    pub fn spring_ease(&self, preset: SpringPreset) -> Ease {
+        let (stiffness, damping_ratio) = self.spring(preset);
+        Ease::spring_with(stiffness, damping_ratio)
     }
 }
 
@@ -85,7 +141,7 @@ impl Default for SpacingTokens {
 /// assert_eq!(tokens.components.menu.item_height, 48.0);
 /// let vars = tokens.to_css_vars();
 /// assert!(vars.iter().any(|(name, _)| name == "--md-sys-color-primary"));
-/// # Ok::<(), &'static str>(())
+/// # Ok::<(), md3_design::UiMetricsError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct DesignTokens {
@@ -101,8 +157,15 @@ pub struct DesignTokens {
     pub style: ResolvedStyle,
     /// Motion tokens.
     pub motion: MotionTokens,
-    /// State layer opacities (hover, focus, press, drag, disabled).
+    /// Tokens the application registered under its own names.
+    pub app: AppTokens,
+    /// State layer opacities (hover, focus, press, drag, disabled). With the
+    /// state layer off in [`Self::effects`], the first four are zero.
     pub state: StateLayerOpacity,
+    /// The state layer switch and the press ripple, as painted: under high
+    /// contrast (forced colors included) the ripple has no color of its own
+    /// and takes the content color.
+    pub effects: InteractionEffects,
     /// Spacing tokens.
     pub spacing: SpacingTokens,
     /// Component sizes at standard density.
@@ -182,13 +245,28 @@ pub fn color_scheme_solves() -> u64 {
     SCHEME_SOLVES.with(std::cell::Cell::get)
 }
 
-/// Dynamic scheme of `config`, with the text contrast floor of its level.
+/// Dynamic scheme of `config`: the scheme generated from its seed, with the
+/// colors the application pinned to single roles written over it.
+///
+/// The pins are applied after the generated scheme comes out of the memo, so
+/// pinning a role solves nothing. Under high contrast they are ignored: the
+/// scheme of that level is used as generated.
+pub(crate) fn color_scheme(config: &DesignConfig) -> DynamicScheme {
+    let mut scheme = generated_scheme(config);
+    if config.contrast != ContrastLevel::High {
+        config.colors.apply(&mut scheme);
+    }
+    scheme
+}
+
+/// Scheme generated from the seed of `config`, with the text contrast floor
+/// of its level.
 ///
 /// A scheme is a pure function of seed, variant, dark and contrast,
 /// and solving one costs about fifty HCT solves. The last few are kept per
 /// thread, so going back to a scheme seen before (dark and light, a preset
 /// applied again, a second scope with the same colours) solves nothing.
-pub(crate) fn color_scheme(config: &DesignConfig) -> DynamicScheme {
+fn generated_scheme(config: &DesignConfig) -> DynamicScheme {
     let key: SchemeKey = (config.seed, config.variant, config.dark, config.contrast);
     SCHEMES.with(|schemes| {
         let mut schemes = schemes.borrow_mut();
@@ -215,9 +293,20 @@ pub(crate) fn color_scheme(config: &DesignConfig) -> DynamicScheme {
     })
 }
 
+/// The interaction effects of `config` as they are painted: in their ranges,
+/// and under high contrast (which forced colors imply) without the ripple
+/// color of the application, since the wave then takes the content color.
+fn effects_in_force(config: &DesignConfig) -> InteractionEffects {
+    let mut effects = config.interaction.sanitized();
+    if config.contrast == ContrastLevel::High {
+        effects.ripple.color = None;
+    }
+    effects
+}
+
 impl DesignTokens {
     /// Resolves `config`; fails only when the text scale is out of range.
-    pub fn resolve(config: &DesignConfig) -> Result<Self, &'static str> {
+    pub fn resolve(config: &DesignConfig) -> Result<Self, crate::metrics::UiMetricsError> {
         let metrics = UiMetrics::new(config.text_scale, config.density)?;
         Ok(Self::resolve_valid(config, metrics, color_scheme(config)))
     }
@@ -238,8 +327,11 @@ impl DesignTokens {
                 scheme: config.motion,
                 reduced: config.resolves_reduced_motion(false),
                 reduced_policy: config.reduced_motion_policy,
+                spec: config.motion_spec.normalized(),
             },
-            state: config.state_layers,
+            app: config.tokens.clone(),
+            state: config.interaction.levels(config.state_layers),
+            effects: effects_in_force(config),
             spacing: SpacingTokens::material3(config.density),
             components: config.components,
             metrics: metrics
@@ -251,11 +343,12 @@ impl DesignTokens {
     }
 
     /// CSS custom properties (`--md-sys-*` for Material 3 system tokens,
-    /// `--iron-*` for library tokens), in a stable order. This is the source
+    /// `--iron-*` for library tokens, `--app-*` for the tokens the
+    /// application registered), in a stable order. This is the source
     /// of the CSS module's variable registry: the registry is generated from
     /// the tokens, never the other way around.
     pub fn to_css_vars(&self) -> Vec<(String, String)> {
-        let mut vars = Vec::with_capacity(160);
+        let mut vars = Vec::with_capacity(192 + self.app.len());
         let mut push = |name: String, value: String| vars.push((name, value));
         for (name, color) in scheme_color_roles(&self.color) {
             push(format!("--md-sys-color-{name}"), color.to_hex());
@@ -355,6 +448,36 @@ impl DesignTokens {
                 opacity.to_string(),
             );
         }
+        let ripple = &self.effects.ripple;
+        push(
+            "--iron-sys-state-layer".into(),
+            u8::from(self.effects.state_layer).to_string(),
+        );
+        push(
+            "--iron-sys-ripple".into(),
+            u8::from(ripple.enabled).to_string(),
+        );
+        push(
+            "--iron-sys-ripple-color".into(),
+            match ripple.color {
+                Some(color) => color.color(&self.color).to_hex(),
+                None => "currentColor".into(),
+            },
+        );
+        push("--iron-sys-press-effect".into(), ripple.effect.name());
+        push(
+            "--iron-sys-ripple-opacity".into(),
+            ripple.opacity.to_string(),
+        );
+        for (name, seconds) in [("expand", ripple.expand), ("fade", ripple.fade)] {
+            push(
+                format!("--iron-sys-ripple-{name}-duration"),
+                format!(
+                    "{}ms",
+                    (seconds * self.motion.duration_scale() * 1000.0).round()
+                ),
+            );
+        }
         push(
             "--iron-sys-motion-scheme".into(),
             match self.motion.scheme {
@@ -385,6 +508,23 @@ impl DesignTokens {
                 damping.to_string(),
             );
         }
+        for token in DurationToken::ALL {
+            push(
+                format!("--md-sys-motion-duration-{}", token.name()),
+                format!("{}ms", (self.motion.duration(token) * 1000.0).round()),
+            );
+        }
+        for token in EasingToken::ALL {
+            let c = self.motion.easing(token);
+            push(
+                format!("--md-sys-motion-easing-{}", token.name()),
+                format!("cubic-bezier({}, {}, {}, {})", c.x1, c.y1, c.x2, c.y2),
+            );
+        }
+        push(
+            "--iron-sys-motion-duration-scale".into(),
+            self.motion.duration_scale().to_string(),
+        );
         push(
             "--iron-sys-reduced-transparency".into(),
             u8::from(self.reduced_transparency).to_string(),
@@ -417,6 +557,7 @@ impl DesignTokens {
             .into_iter()
             .chain(self.components.r9_entries())
             .chain(self.components.menu_item_entries())
+            .chain(self.components.slider_entries())
         {
             push(format!("--iron-comp-{name}"), format!("{dp}dp"));
         }
@@ -424,6 +565,13 @@ impl DesignTokens {
             "--iron-sys-focus-indicator-width".into(),
             format!("{}dp", self.focus.width),
         );
+        for (name, value) in self.app.iter() {
+            let text = match value.color(&self.color) {
+                Some(color) => color.to_hex(),
+                None => value.number().unwrap_or_default().to_string(),
+            };
+            push(format!("--app-{name}"), text);
+        }
         vars
     }
 }

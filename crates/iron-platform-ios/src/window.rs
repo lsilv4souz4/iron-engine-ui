@@ -82,6 +82,22 @@ impl NativeWindowQueries for IosPlatform {
         post_screen_changed_now()
     }
 
+    /// `UITextInputTraits` of winit's view, then `reloadInputViews`; `0`
+    /// uses the registered main window.
+    fn set_text_input_hints(
+        &self,
+        window: NativeWindowHandle,
+        hints: Option<&iron_platform::TextInputHints>,
+    ) -> PlatformResult<()> {
+        // With no field left the keyboard is about to hide: the values are
+        // stored for the next focus without redrawing the one on screen.
+        write_text_input_hints(
+            window,
+            crate::text_input::keyboard_traits(hints),
+            hints.is_some(),
+        )
+    }
+
     /// `UIApplication.applicationState` and the
     /// `activationState` of the view's window scene.
     fn app_activity(&self, window: NativeWindowHandle) -> PlatformResult<AppActivity> {
@@ -153,6 +169,31 @@ fn post_screen_changed_now() -> PlatformResult<()> {
 #[cfg(target_os = "ios")]
 fn post_screen_changed_now() -> PlatformResult<()> {
     crate::native::uikit::post_screen_changed()
+}
+
+#[cfg(not(target_os = "ios"))]
+fn write_text_input_hints(
+    _window: NativeWindowHandle,
+    _traits: crate::text_input::KeyboardTraits,
+    _reload: bool,
+) -> PlatformResult<()> {
+    Err(crate::off_ios("text_input_hints"))
+}
+
+#[cfg(target_os = "ios")]
+fn write_text_input_hints(
+    window: NativeWindowHandle,
+    traits: crate::text_input::KeyboardTraits,
+    reload: bool,
+) -> PlatformResult<()> {
+    let view = if window != 0 {
+        window
+    } else {
+        iron_platform::main_window().ok_or_else(|| {
+            PlatformError::Failed("text_input_hints: no window registered".to_owned())
+        })?
+    };
+    crate::native::uikit::set_keyboard_traits(view, traits, reload)
 }
 
 #[cfg(not(target_os = "ios"))]

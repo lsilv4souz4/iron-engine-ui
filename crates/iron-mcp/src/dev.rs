@@ -745,11 +745,33 @@ impl McpServer {
                     let (x, y) = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
                     ok |= host.inject_pointer(PointerInput::Move, x, y);
                 }
+                // What the drag session held right before the release: the
+                // payload and the target that would take it.
+                let session = iron_engine_core::core::drag_drop::drag_snapshot().map(|drag| {
+                    let target = match (drag.target, drag.effect) {
+                        (Some(target), Some(effect)) => {
+                            format!("target #{} takes it as {effect:?}", target.0)
+                        }
+                        _ => "no target takes it".to_owned(),
+                    };
+                    let source = drag.source.map_or_else(
+                        || "none (host)".to_owned(),
+                        |source| format!("#{}", source.0),
+                    );
+                    format!(
+                        "; drag session: source {source}, payload {} \"{}\", {target}",
+                        drag.type_name, drag.label
+                    )
+                });
                 ok |= host.inject_pointer(PointerInput::Release, to.0, to.1);
                 if ok {
                     Ok(Out::Text(format!(
-                        "dragged from {},{} to {},{}",
-                        from.0, from.1, to.0, to.1
+                        "dragged from {},{} to {},{}{}",
+                        from.0,
+                        from.1,
+                        to.0,
+                        to.1,
+                        session.unwrap_or_default()
                     )))
                 } else {
                     Err("drag: nothing took the pointer".to_owned())
@@ -1485,7 +1507,7 @@ impl McpServer {
                 args,
                 "copied through the GPU",
             )),
-            Some(Err(why)) => Some(Err(why)),
+            Some(Err(why)) => Some(Err(why.to_string())),
             None if pending.waited >= CAPTURE_FRAMES => Some(Err(format!(
                 "window {window}: the frame capture did not arrive"
             ))),
@@ -1502,7 +1524,9 @@ impl McpServer {
                 "window {window}: a copy through the GPU waits for a frame, and this call cannot"
             ));
         }
-        let image = host.capture_secondary_rgba(window)?;
+        let image = host
+            .capture_secondary_rgba(window)
+            .map_err(|e| e.to_string())?;
         secondary_image(window, image, args, "by the window capture")
     }
 
@@ -1510,7 +1534,7 @@ impl McpServer {
     pub(super) fn grab(&mut self, host: &mut dyn McpHost) -> Result<(u32, u32, Vec<u8>), String> {
         match self.frame_image.take() {
             Some(image) => Ok(image),
-            None => host.capture_rgba(),
+            None => host.capture_rgba().map_err(|e| e.to_string()),
         }
     }
 
@@ -1538,7 +1562,7 @@ impl McpServer {
                 self.frame_image = None;
                 Some(result)
             }
-            Some(Err(why)) => Some(Err(why)),
+            Some(Err(why)) => Some(Err(why.to_string())),
             None if pending.waited >= CAPTURE_FRAMES => {
                 Some(Err("the frame capture did not arrive".to_owned()))
             }

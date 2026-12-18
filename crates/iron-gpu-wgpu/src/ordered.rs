@@ -210,6 +210,18 @@ fn half_float_scenes(size: [u32; 2]) -> u64 {
     (u64::from(size[0]) * u64::from(size[1]) * 8).saturating_mul(6)
 }
 
+/// A resize that rebuilds the composer refuses with the resize's own error:
+/// the creation check's `SceneOverBudget` becomes `ResizeOverBudget`, so
+/// every over-budget resize reports the same variant whatever path it took.
+fn resize_error(error: RenderError) -> RenderError {
+    match error {
+        RenderError::SceneOverBudget { size, budget_bytes } => {
+            RenderError::ResizeOverBudget { size, budget_bytes }
+        }
+        other => other,
+    }
+}
+
 /// The compact intermediate format.
 const COMPACT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
@@ -220,7 +232,7 @@ impl OrderedRenderer {
         format: wgpu::TextureFormat,
         size: [u32; 2],
         budget: u64,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, RenderError> {
         Self::new_with_memory(device, format, size, budget, GpuMemoryTracker::default())
     }
     /// Intermediates are `Rgba16Float` when the device renders/blends it and
@@ -232,7 +244,7 @@ impl OrderedRenderer {
         size: [u32; 2],
         budget: u64,
         memory: GpuMemoryTracker,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, RenderError> {
         Self::new_with_precision(
             device,
             format,
@@ -251,7 +263,7 @@ impl OrderedRenderer {
         budget: u64,
         memory: GpuMemoryTracker,
         precision: IntermediatePrecision,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, RenderError> {
         let (composer, primitives, text, textures) = Self::build_composed(
             device,
             format,
@@ -307,8 +319,8 @@ impl OrderedRenderer {
         budget: u64,
         memory: &GpuMemoryTracker,
         allow_high_precision: bool,
-    ) -> Result<Composed, String> {
-        let build = |intermediate| -> Result<_, String> {
+    ) -> Result<Composed, RenderError> {
+        let build = |intermediate| -> Result<_, RenderError> {
             let composer = MaterialComposer::new_with_format(
                 device,
                 output,
@@ -435,9 +447,9 @@ impl OrderedRenderer {
         self.invalidate_cache();
     }
     /// Configure scratch retention; never caches backdrop pixels or changes quality.
-    pub fn set_blur_pool_capacity(&mut self, capacity: usize) -> Result<(), String> {
+    pub fn set_blur_pool_capacity(&mut self, capacity: usize) -> Result<(), RenderError> {
         if !(1..=16).contains(&capacity) {
-            return Err("Blur pool capacity must be 1..=16".into());
+            return Err(RenderError::BlurPoolCapacity { capacity });
         }
         if let Some(composer) = &mut self.composer {
             composer.set_blur_pool_capacity(capacity)?;
@@ -475,10 +487,12 @@ impl OrderedRenderer {
     pub fn viewport_size(&self) -> [u32; 2] {
         self.size
     }
-    /// Resizes the viewport and its intermediate targets; a zero dimension is an error.
-    pub fn resize(&mut self, device: &wgpu::Device, size: [u32; 2]) -> Result<(), String> {
+    /// Resizes the viewport and its intermediate targets. A zero dimension is
+    /// `InvalidViewportSize`; a size past the device limit or the budget is
+    /// `ResizeOverBudget` and keeps the current size and targets.
+    pub fn resize(&mut self, device: &wgpu::Device, size: [u32; 2]) -> Result<(), RenderError> {
         if size.contains(&0) {
-            return Err("Invalid ordered viewport size".into());
+            return Err(RenderError::InvalidViewportSize { size });
         }
         if let Some(composer) = &mut self.composer {
             let high = composer.scene_format() == wgpu::TextureFormat::Rgba16Float;
@@ -492,7 +506,8 @@ impl OrderedRenderer {
                     budget,
                     &self.memory,
                     true,
-                )?;
+                )
+                .map_err(resize_error)?;
                 self.unreported_timings
                     .extend(composed_timings(Some(&c), &p, &t));
                 self.composer = Some(c);
@@ -511,7 +526,8 @@ impl OrderedRenderer {
                     composer.budget(),
                     &self.memory,
                     false,
-                )?;
+                )
+                .map_err(resize_error)?;
                 self.unreported_timings
                     .extend(composed_timings(Some(&c), &p, &t));
                 self.composer = Some(c);
@@ -586,7 +602,7 @@ impl OrderedRenderer {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         slots: usize,
-    ) -> Result<(), String> {
+    ) -> Result<(), RenderError> {
         self.profiler = Some(GpuProfiler::new_with_memory(
             device,
             queue,
@@ -614,7 +630,7 @@ impl OrderedRenderer {
         self.profiler.as_ref().map(GpuProfiler::counters)
     }
     /// Encodes `frame.commands` into the shared encoder; failures are returned as a message.
-    pub fn render(&mut self, frame: OrderedFrame<'_>) -> Result<(), String> {
+    pub fn render(&mut self, frame: OrderedFrame<'_>) -> Result<(), RenderError> {
         let OrderedFrame {
             device,
             queue,
@@ -648,7 +664,7 @@ impl OrderedRenderer {
         self.stats.gpu_memory = self.memory.snapshot();
         result
     }
-    fn render_scoped(&mut self, frame: OrderedFrame<'_>) -> Result<(), String> {
+    fn render_scoped(&mut self, frame: OrderedFrame<'_>) -> Result<(), RenderError> {
         let Some(profiler) = self.profiler.take() else {
             return self.render_inner(frame);
         };
@@ -689,9 +705,12 @@ impl OrderedRenderer {
         self.profiler = Some(profiler);
         result
     }
-    fn render_inner(&mut self, frame: OrderedFrame<'_>) -> Result<(), String> {
+    fn render_inner(&mut self, frame: OrderedFrame<'_>) -> Result<(), RenderError> {
         if frame.size.contains(&0) || !frame.scale.is_finite() || frame.scale <= 0.0 {
-            return Err("Invalid ordered viewport geometry".into());
+            return Err(RenderError::InvalidViewportGeometry {
+                size: frame.size,
+                scale: frame.scale,
+            });
         }
         if self.size != frame.size {
             self.resize(frame.device, frame.size)?;
@@ -700,7 +719,7 @@ impl OrderedRenderer {
             .iter()
             .all(|v| v.is_finite())
         {
-            return Err("Invalid ordered clear color".into());
+            return Err(RenderError::InvalidClearColor);
         }
         self.stats = CompositionStats {
             glyph_atlas_resets: self.text.atlas.stats().resets,
@@ -1057,7 +1076,7 @@ impl OrderedRenderer {
         if upload_bytes > frame.device.limits().max_buffer_size
             || uniform_slot.iter().any(|o| *o > u64::from(u32::MAX))
         {
-            return Err("Scene vertex uploads exceed device buffer limit".into());
+            return Err(RenderError::UploadOverLimit { upload_bytes });
         }
         self.stats.instance_upload_buffers =
             u64::from(primitive_bytes > 0) + u64::from(glyph_bytes > 0);
@@ -1097,10 +1116,10 @@ impl OrderedRenderer {
                 slot.primitive_bindings.clone(),
                 slot.text_bindings.as_ref().map(|(_, b)| b.clone()),
             );
-            let size = wgpu::BufferSize::new(upload_bytes)
-                .ok_or_else(|| String::from("Empty ordered upload"))?;
-            let Some(mut view) = frame.queue.write_buffer_with(&buffer, 0, size) else {
-                return Err("Ordered frame upload rejected by the queue".into());
+            let Some(mut view) = wgpu::BufferSize::new(upload_bytes)
+                .and_then(|size| frame.queue.write_buffer_with(&buffer, 0, size))
+            else {
+                return Err(RenderError::UploadRejected);
             };
             for (index, value) in uniforms.iter().enumerate() {
                 let start = index * uniform_stride as usize;
@@ -1568,7 +1587,7 @@ impl OrderedRenderer {
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         output: &wgpu::TextureView,
-    ) -> Result<(), String> {
+    ) -> Result<(), RenderError> {
         if let Some(composer) = &self.composer {
             composer.present(device, encoder, output)
         } else {

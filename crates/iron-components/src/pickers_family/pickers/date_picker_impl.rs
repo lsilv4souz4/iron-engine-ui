@@ -1,25 +1,29 @@
 //! Implementation of `Md3DatePicker`: construction, configuration and state.
 
 use super::*;
-use iron_engine_core::core::dirty::Retained;
+use crate::pickers_family::limits::{
+    calendar_view_builders, date_limits_builders, CalendarView, CalendarViewChange, DateLimits,
+};
+use iron_engine_core::core::dirty::{Dirty, Retained};
+use md3_design::motion::CalendarKind;
 
 /// Diameter of the day indicator of the MD3 date picker.
 const DAY_INDICATOR_DP: f32 = 40.0;
 
-/// Default range of the year grid.
-const DEFAULT_YEAR_RANGE: (i32, i32) = (1900, 2100);
-
 impl Md3DatePicker {
-    /// Creates a picker for month `month` of year `year`, with no selected date.
+    /// Creates a picker for month `month` of year `year` (Gregorian), with
+    /// no selected date.
     pub fn new(year: i32, month: u8) -> Self {
+        let rules = DateRules::default();
+        let first = rules.clamp(CalendarDate::new(year, month.clamp(1, 12), 1));
         Self {
             max_width: iron_engine_core::css::MaxWidth::dp(360.0),
             metrics: UiMetrics::default(),
             cell_ids: std::array::from_fn(|_| WidgetId::next()),
             id: WidgetId::next(),
             is_focused: false,
-            year: year.clamp(1, 9998),
-            month: month.clamp(1, 12),
+            year: first.year,
+            month: first.month,
             selected_date: None,
             on_date_selected: None,
             today: None,
@@ -28,41 +32,257 @@ impl Md3DatePicker {
             disabled: false,
             disabled_bind: None,
             view: DatePickerView::Days,
-            year_range: DEFAULT_YEAR_RANGE,
-            year_ids: (DEFAULT_YEAR_RANGE.0..=DEFAULT_YEAR_RANGE.1)
-                .map(|_| WidgetId::next())
-                .collect(),
-            month_ids: std::array::from_fn(|_| WidgetId::next()),
+            rules,
+            explicit_calendar: None,
+            explicit_first_weekday: None,
+            mode: DatePickerMode::Calendar,
+            mode_toggle: false,
+            typed: String::new(),
+            typed_error: None,
             title_id: WidgetId::next(),
-            pending_year: year.clamp(1, 9998),
-            focused_year: year.clamp(1, 9998),
-            focused_month: month.clamp(1, 12),
+            pending_year: first.year,
+            focused_year: first.year,
+            focused_month: first.month,
             year_first_row: 0,
             year_visible_rows: 5,
             retained: Retained::new(),
             keyed: std::cell::Cell::new(0),
             painted: Default::default(),
             rtl: false,
+            style: iron_controls::widget_kit::style::StyleOverride::NONE,
+            cells_fade: Default::default(),
+            hover_cell: None,
         }
     }
 
-    /// Year range of the year grid (inclusive, 1..=9998; default 1900..=2100).
-    /// Reversed values are swapped.
-    pub fn with_year_range(mut self, min: i32, max: i32) -> Self {
-        let (a, b) = (min.clamp(1, 9998), max.clamp(1, 9998));
-        self.year_range = (a.min(b), a.max(b));
-        self.year_ids = (self.year_range.0..=self.year_range.1)
-            .map(|_| WidgetId::next())
-            .collect();
-        self.focused_year = self
-            .focused_year
-            .clamp(self.year_range.0, self.year_range.1);
+    iron_controls::style_override_builders!();
+    date_limits_builders!();
+
+    fn update_date_limits(&mut self, change: impl FnOnce(&mut DateLimits)) {
+        change(&mut self.rules.limits);
+        self.rules_changed();
+    }
+
+    fn read_date_limits(&self) -> DateLimits {
+        self.rules.limits.clone()
+    }
+
+    /// The limits, the year range or the calendar changed: the displayed
+    /// month and the keyboard date are brought inside, and all is drawn again.
+    fn rules_changed(&mut self) {
+        if !self.rules.month_visible(self.year, self.month) {
+            let start = self.rules.calendar.month_start(self.year, self.month);
+            (self.year, self.month) = self.rules.month_of(self.rules.clamp(start));
+        }
+        self.pending_year = self.year;
+        let (first, last) = self.rules.years();
+        self.focused_year = self.focused_year.clamp(first, last);
+        self.focused_month = self
+            .focused_month
+            .clamp(1, self.rules.months_in_year(self.year));
+        self.retained
+            .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
+    }
+
+    calendar_view_builders!();
+
+    /// Applies one calendar setting. The year range brings the displayed
+    /// month inside; the year grid then offers the years of the calendar
+    /// system inside it, and the month arrows and the keyboard stop at it.
+    /// A calendar system or a first day of the week chosen here is kept
+    /// over the locale's.
+    fn change_calendar_view(&mut self, change: CalendarViewChange) {
+        match change {
+            CalendarViewChange::YearRange(range) => {
+                self.rules.year_range = range;
+                self.rules_changed();
+            }
+            CalendarViewChange::Calendar(calendar) => {
+                self.explicit_calendar = Some(calendar);
+                self.apply_calendar(calendar);
+            }
+            CalendarViewChange::FirstWeekday(first) => {
+                self.explicit_first_weekday = Some(first);
+                self.locale.first_weekday = first;
+                self.retained
+                    .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
+            }
+        }
+    }
+
+    fn read_calendar_view(&self) -> CalendarView {
+        CalendarView {
+            calendar: self.rules.calendar,
+            year_range: self.rules.year_range,
+            first_weekday: self.locale.first_weekday,
+        }
+    }
+
+    /// Switches the system, showing the month of the keyboard date.
+    fn apply_calendar(&mut self, calendar: CalendarKind) {
+        self.locale.set_calendar(calendar);
+        if calendar == self.rules.calendar {
+            return;
+        }
+        let shown = self.focused_date();
+        self.rules.calendar = calendar;
+        (self.year, self.month) = self.rules.month_of(shown);
+        self.rules_changed();
+    }
+
+    /// The pencil button in the header that switches between picking on
+    /// the calendar and typing the date ([`DatePickerMode`]), as in the MD3
+    /// modal date picker. Off by default.
+    ///
+    /// Leaving the typing mode with the button takes the typed text as
+    /// Enter does: a date the format reads and the limits allow is selected
+    /// and reported. A text that is not such a date is dropped: the
+    /// selected date stays and no error is shown.
+    #[must_use]
+    pub fn with_mode_toggle(mut self, toggle: bool) -> Self {
+        self.mode_toggle = toggle;
         self
     }
 
-    /// Year range of the year grid (inclusive).
-    pub fn year_range(&self) -> (i32, i32) {
-        self.year_range
+    /// Starts picking on the calendar or typing the date (see
+    /// [`set_mode`](Self::set_mode)), as `Md3TimePicker::with_mode` starts
+    /// on the hours or the minutes.
+    #[must_use]
+    pub fn with_mode(mut self, mode: DatePickerMode) -> Self {
+        self.set_mode(mode);
+        self
+    }
+
+    /// Picking or typing.
+    pub fn mode(&self) -> DatePickerMode {
+        self.mode
+    }
+
+    /// Changes between picking and typing. Typing starts from the selected
+    /// date in the locale's short format. A change made by the app drops
+    /// the typed text and reports nothing; the pencil button takes it first
+    /// (see [`with_mode_toggle`](Self::with_mode_toggle)).
+    pub fn set_mode(&mut self, mode: DatePickerMode) {
+        if mode == self.mode {
+            return;
+        }
+        self.mode = mode;
+        self.view = DatePickerView::Days;
+        self.typed = self
+            .selected_date
+            .map_or_else(String::new, |d| DateFormat::short(&self.locale).format(d));
+        self.typed_error = None;
+        self.hover_cell = None;
+        self.retained.mark(Dirty::ALL);
+    }
+
+    /// The text typed in the input mode.
+    pub fn typed_text(&self) -> &str {
+        &self.typed
+    }
+
+    /// Why the typed text was not taken.
+    pub fn typed_error(&self) -> Option<TypedDateError> {
+        self.typed_error
+    }
+
+    /// Reads the typed text: a date the format reads and the limits allow
+    /// is selected, and reported only when it is not the date already
+    /// selected (Enter then blur, or a blur with nothing typed, report
+    /// nothing); anything else is kept with its error.
+    pub(super) fn commit_typed(&mut self) {
+        let text = self.typed.trim();
+        if text.is_empty() {
+            self.typed_error = None;
+            return;
+        }
+        match DateFormat::short(&self.locale).parse(text) {
+            None => self.typed_error = Some(TypedDateError::Format),
+            Some(date) => match self.rules.reason(date) {
+                Some(reason) => self.typed_error = Some(TypedDateError::Limits(reason)),
+                None => {
+                    self.typed_error = None;
+                    self.set_focused_date(date);
+                    if self.selected_date != Some(date) {
+                        self.select(date);
+                    }
+                }
+            },
+        }
+    }
+
+    /// Index, in the 42-cell grid, of the day cell at a point.
+    pub(super) fn day_index_at(&self, rect: LayoutRect, x: f32, y: f32) -> Option<usize> {
+        let grid_y = self.grid_y(rect.width);
+        (0..42).find(|index| {
+            self.day_bounds_at(rect, grid_y, *index)
+                .is_some_and(|cell| cell.contains_point(x, y))
+        })
+    }
+
+    /// `date` may be chosen (inside the bounds, not unavailable).
+    pub fn is_date_allowed(&self, date: CalendarDate) -> bool {
+        self.rules.allows(date)
+    }
+
+    /// The interaction state of the day cell `index` showing `cell`:
+    /// selected (the chosen date), hovered, focused (the keyboard date,
+    /// while the focus shows) and disabled (the picker, or a day that
+    /// cannot be chosen).
+    pub(super) fn day_state(
+        &self,
+        index: usize,
+        cell: CalendarDate,
+    ) -> md3_design::app_style::InteractionState {
+        let live = !self.disabled;
+        md3_design::app_style::InteractionState::REST
+            .selected(self.selected_date == Some(cell))
+            .hovered(live && self.hover_cell == Some(index))
+            .focused(
+                live && self.is_focused
+                    && cell == self.focused_date()
+                    && iron_engine_core::core::interaction::focus_visible(),
+            )
+            .disabled(self.disabled || !self.rules.allows(cell))
+    }
+
+    /// The day cell whose style fades: the one under the pointer, else the
+    /// one with the keyboard focus.
+    pub(super) fn hot_day(&self) -> Option<(usize, md3_design::app_style::InteractionState)> {
+        if self.disabled
+            || self.view != DatePickerView::Days
+            || self.mode != DatePickerMode::Calendar
+        {
+            return None;
+        }
+        let grid = self.get_month_grid();
+        let index = self.hover_cell.or_else(|| {
+            let focused = self.focused_date();
+            (self.is_focused && iron_engine_core::core::interaction::focus_visible())
+                .then(|| grid.cells.iter().position(|c| *c == focused))
+                .flatten()
+        })?;
+        let cell = *grid.cells.get(index)?;
+        Some((index, self.day_state(index, cell)))
+    }
+
+    /// What the theme or the instance sets for the interaction state of the
+    /// day cell `index` showing `cell`; empty when nothing is set.
+    pub(super) fn day_mix(
+        &self,
+        theme: &ThemeManager,
+        index: usize,
+        cell: CalendarDate,
+        height: f32,
+    ) -> iron_controls::widget_kit::state_fade::StateMix {
+        self.cells_fade.mix(
+            theme,
+            md3_design::app_style::StyleSlot::DateCell,
+            &self.style,
+            height,
+            index,
+            || self.day_state(index, cell),
+        )
     }
 
     /// Visible grid.
@@ -75,8 +295,9 @@ impl Md3DatePicker {
         match view {
             DatePickerView::Days => {}
             DatePickerView::Years => {
+                let (first, last) = self.grid_years();
                 self.pending_year = self.year;
-                self.focused_year = self.year.clamp(self.year_range.0, self.year_range.1);
+                self.focused_year = self.year.clamp(first, last);
                 let rows = self.year_visible_rows.max(1);
                 self.year_first_row = self.year_row(self.focused_year).saturating_sub(rows / 2);
                 self.clamp_year_scroll();
@@ -89,14 +310,44 @@ impl Md3DatePicker {
             }
         }
         self.view = view;
+        // The pointer is over another grid now.
+        self.hover_cell = None;
+    }
+
+    /// The first and last years of the year grid, in the calendar system.
+    pub(super) fn grid_years(&self) -> (i32, i32) {
+        self.rules.years()
+    }
+
+    /// Id of the year at index `index` of the year grid.
+    pub(super) fn year_id(&self, index: usize) -> WidgetId {
+        WidgetId::from_key((self.id.0, "year", index))
+    }
+
+    /// Id of the month at index `index` (0 = first month) of the month grid.
+    pub(super) fn month_id(&self, index: usize) -> WidgetId {
+        WidgetId::from_key((self.id.0, "month", index))
+    }
+
+    /// How many months the month grid shows (the months of the chosen year).
+    pub(super) fn month_count(&self) -> usize {
+        usize::from(self.rules.months_in_year(self.pending_year))
+    }
+
+    /// The month may be chosen on the month grid (some day of it is inside
+    /// the bounds).
+    pub(super) fn month_enabled(&self, month: u8) -> bool {
+        self.rules.month_visible(self.pending_year, month)
     }
 
     /// How many years the range has.
     pub(super) fn year_count(&self) -> usize {
-        (self.year_range.1 - self.year_range.0 + 1).max(1) as usize
+        let (first, last) = self.grid_years();
+        (last - first + 1).max(1) as usize
     }
     pub(super) fn year_row(&self, year: i32) -> usize {
-        (year.clamp(self.year_range.0, self.year_range.1) - self.year_range.0) as usize / 3
+        let (first, last) = self.grid_years();
+        (year.clamp(first, last) - first) as usize / 3
     }
     pub(super) fn clamp_year_scroll(&mut self) {
         let total = self.year_count().div_ceil(3);
@@ -114,25 +365,44 @@ impl Md3DatePicker {
         }
         self.clamp_year_scroll();
     }
-    /// Chooses the year on the year grid and opens the month grid.
+    /// Chooses the year on the year grid and opens the month grid, with
+    /// the focus on the displayed month in that year (the same month by
+    /// name: Nisan stays Nisan across a Hebrew leap year), else the next
+    /// month that may be chosen.
     pub(super) fn choose_year(&mut self, year: i32) {
-        self.pending_year = year.clamp(self.year_range.0, self.year_range.1);
+        let (first, last) = self.grid_years();
+        self.pending_year = year.clamp(first, last);
         self.focused_year = self.pending_year;
-        self.focused_month = self.month;
+        let months = self.rules.months_in_year(self.pending_year);
+        let same = self
+            .rules
+            .calendar
+            .same_month_in(self.year, self.month, self.pending_year);
+        self.focused_month = (same..=months)
+            .chain(1..=months)
+            .find(|m| self.month_enabled(*m))
+            .unwrap_or(1);
         self.view = DatePickerView::Months;
+        self.hover_cell = None;
     }
-    /// Chooses the month: shows its days, without selecting a date.
+    /// Chooses the month: shows its days, without selecting a date. A month
+    /// with no day inside the bounds is not chosen.
     pub(super) fn choose_month(&mut self, month: u8) {
-        let day = self.focused_date().day;
-        let (year, month) = (self.pending_year.clamp(1, 9998), month.clamp(1, 12));
+        if !self.month_enabled(month) {
+            return;
+        }
+        let day = self.rules.day_of(self.focused_date());
+        let (year, month) = (self.pending_year, month);
         self.year = year;
         self.month = month;
-        self.focused_date = Some(CalendarDate::new(
-            year,
-            month,
-            day.min(CalendarDate::days_in_month(year, month)),
-        ));
+        self.focused_date = self.rules.day_in_month(year, month, day).or_else(|| {
+            Some(
+                self.rules
+                    .clamp(self.rules.calendar.month_start(year, month)),
+            )
+        });
         self.view = DatePickerView::Days;
+        self.hover_cell = None;
     }
     /// Area below the title, used by the year and month grids.
     pub(super) fn body_rect(&self, rect: LayoutRect) -> LayoutRect {
@@ -177,7 +447,8 @@ impl Md3DatePicker {
             )
         })
     }
-    /// Rectangle of the month at index `index` (0 = January) on the 3 × 4 grid.
+    /// Rectangle of the month at index `index` (0 = first month) on the
+    /// month grid: three columns, as many rows as the year has months for.
     pub fn month_bounds(&self, rect: LayoutRect, index: usize) -> Option<LayoutRect> {
         self.month_bounds_in(rect, self.body_rect(rect), index)
     }
@@ -188,9 +459,11 @@ impl Md3DatePicker {
         body: LayoutRect,
         index: usize,
     ) -> Option<LayoutRect> {
-        (index < 12).then(|| {
+        let count = self.month_count();
+        (index < count).then(|| {
+            let rows = count.div_ceil(3).max(1) as f32;
             let w = ((rect.width - 24.0) / 3.0).max(0.0);
-            let h = (body.height / 4.0).clamp(0.0, 64.0);
+            let h = (body.height / rows).clamp(0.0, 64.0);
             LayoutRect::new(
                 rect.x + 12.0 + (index % 3) as f32 * w,
                 body.y + (index / 3) as f32 * h,
@@ -202,12 +475,13 @@ impl Md3DatePicker {
     /// Tappable area of the title (opens/closes the year grid).
     pub(super) fn title_bounds(&self, rect: LayoutRect) -> LayoutRect {
         // In the day grid the title ends where the two 48 dp month
-        // arrows start.
-        let right = if self.view == DatePickerView::Days {
-            (2.0 * self.metrics.components().touch_target).max(92.0)
+        // arrows start, and before the mode button.
+        let touch = self.metrics.components().touch_target;
+        let right = if self.view == DatePickerView::Days && self.mode == DatePickerMode::Calendar {
+            (2.0 * touch).max(92.0)
         } else {
             12.0
-        };
+        } + if self.mode_toggle { touch } else { 0.0 };
         LayoutRect::new(
             rect.x + 12.0,
             rect.y,
@@ -242,29 +516,32 @@ impl Md3DatePicker {
     }
 
     /// Date with keyboard focus in the visible month: the last focused one, else
-    /// the selected one, else today, else day 1 (each only if it belongs to the month).
+    /// the selected one, else today, else the first allowed day of the month
+    /// (each only if it belongs to the month).
     pub fn focused_date(&self) -> CalendarDate {
-        let in_view = |d: &CalendarDate| d.year == self.year && d.month == self.month;
+        let shown = (self.year, self.month);
+        let in_view = |d: &CalendarDate| self.rules.month_of(*d) == shown;
         self.focused_date
             .filter(in_view)
             .or(self.selected_date.filter(in_view))
-            .or(self.today.filter(in_view))
-            .unwrap_or(CalendarDate::new(self.year, self.month, 1))
+            .or(self.today.filter(|d| in_view(d) && self.rules.allows(*d)))
+            .or_else(|| self.rules.day_in_month(self.year, self.month, 1))
+            .unwrap_or_else(|| self.rules.calendar.month_start(self.year, self.month))
     }
 
-    /// Moves focus to `date` and shows its month.
+    /// Moves focus to `date` (kept inside the bounds) and shows its month.
     pub fn set_focused_date(&mut self, date: CalendarDate) {
-        let mut d = date;
-        d.year = d.year.clamp(1, 9998);
-        d.month = d.month.clamp(1, 12);
-        d.day = d.day.clamp(1, CalendarDate::days_in_month(d.year, d.month));
-        self.year = d.year;
-        self.month = d.month;
+        let d = self.rules.clamp(date);
+        (self.year, self.month) = self.rules.month_of(d);
         self.focused_date = Some(d);
     }
 
-    /// Selects `date` (focus too) and calls `on_date_selected`.
+    /// Selects `date` (focus too) and calls `on_date_selected`; a date that
+    /// cannot be chosen is ignored.
     pub(super) fn select(&mut self, date: CalendarDate) {
+        if !self.rules.allows(date) {
+            return;
+        }
         self.focused_date = Some(date);
         self.selected_date = Some(date);
         if let Some(cb) = &self.on_date_selected {
@@ -282,9 +559,16 @@ impl Md3DatePicker {
         self.today = today;
     }
 
-    /// Changes the locale for dates and names.
+    /// Changes the locale for dates and names. A calendar chosen with
+    /// [`with_calendar`](Self::with_calendar) and a first day of the week
+    /// chosen with [`with_first_weekday`](Self::with_first_weekday) are kept.
     pub fn set_locale(&mut self, locale: CalendarLocale) {
+        let calendar = self.explicit_calendar.unwrap_or(locale.calendar);
         self.locale = locale;
+        if let Some(first) = self.explicit_first_weekday {
+            self.locale.first_weekday = first;
+        }
+        self.apply_calendar(calendar);
     }
 
     /// Sets the callback invoked when a date is selected.
@@ -300,7 +584,7 @@ impl Md3DatePicker {
 
     /// Sets the language and calendar rules used on the grid.
     pub fn with_locale(mut self, locale: CalendarLocale) -> Self {
-        self.locale = locale;
+        self.set_locale(locale);
         self
     }
 
@@ -326,7 +610,8 @@ impl Md3DatePicker {
         } else {
             self.year
         };
-        let date = CalendarDate::new(year, self.month, 1);
+        let month = self.month.min(self.rules.months_in_year(year));
+        let date = self.rules.calendar.month_start(year, month);
         if short {
             let pattern = self.locale.month_year_pattern.replace("MMMM", "MMM");
             DateFormat::pattern(&self.locale, &pattern).format(date)
@@ -399,28 +684,32 @@ impl Md3DatePicker {
             column
         }
     }
-    /// 42-cell grid starting at `locale.first_weekday`.
+    /// 42-cell grid starting at `locale.first_weekday`, in the calendar system.
     pub fn get_month_grid(&self) -> MonthGrid {
-        month_grid(self.year, self.month, self.locale.first_weekday)
+        self.rules
+            .grid(self.year, self.month, self.locale.first_weekday)
     }
 
-    /// Advances to the next month (changes the year in December).
+    /// The previous or next month may be shown.
+    pub fn can_step_month(&self, forward: bool) -> bool {
+        self.rules
+            .step_month(self.year, self.month, if forward { 1 } else { -1 })
+            .is_some()
+    }
+
+    /// Advances to the next month of the calendar system; stops at the
+    /// latest month that may be shown.
     pub fn next_month(&mut self) {
-        if self.month == 12 {
-            self.year = self.year.saturating_add(1).clamp(1, 9998);
-            self.month = 1;
-        } else {
-            self.month += 1;
+        if let Some((year, month)) = self.rules.step_month(self.year, self.month, 1) {
+            (self.year, self.month) = (year, month);
         }
     }
 
-    /// Goes back to the previous month (changes the year in January).
+    /// Goes back to the previous month; stops at the earliest month that
+    /// may be shown.
     pub fn prev_month(&mut self) {
-        if self.month == 1 {
-            self.year = self.year.saturating_sub(1).clamp(1, 9998);
-            self.month = 12;
-        } else {
-            self.month -= 1;
+        if let Some((year, month)) = self.rules.step_month(self.year, self.month, -1) {
+            (self.year, self.month) = (year, month);
         }
     }
 }

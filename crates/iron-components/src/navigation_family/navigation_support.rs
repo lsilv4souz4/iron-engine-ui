@@ -6,6 +6,7 @@
 use iron_controls::widget_kit::expressive_support::baseline_offset;
 use std::rc::Rc;
 
+use md3_design::app_style::{InteractionState, StyleOverride, StyleSlot};
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
 
@@ -13,6 +14,7 @@ use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 use iron_engine_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, WidgetId};
+use iron_engine_core::css::values::CssContext;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
 use iron_engine_core::layout::engine::LayoutRect;
 use iron_engine_core::locale::{Locale, UiStrings};
@@ -26,6 +28,8 @@ use iron_controls::widget_kit::expressive_support::{
     styled_label_command, styled_text_width, symbol_command, ExpressiveSpring, InteractionFlags,
     KEY_END, KEY_HOME,
 };
+use iron_controls::widget_kit::state_fade::{ItemFade, StateMix};
+use iron_controls::widget_kit::style::{OwnLook, VariantMode};
 
 /// A navigation destination: label, icon (and selected icon) and badge.
 #[derive(Debug, Clone, PartialEq)]
@@ -129,6 +133,13 @@ pub(crate) struct NavCore {
     pub max_badge: u32,
     reveal: Vec<ExpressiveSpring>,
     reduced: bool,
+    /// Per-instance changes over the theme's `NavigationItem` slot.
+    pub style: StyleOverride,
+    /// Style of the interaction state of each destination; the fade follows
+    /// the destination under the pointer or the keyboard.
+    fade: ItemFade<usize>,
+    /// Whether the last `tick` moved the state style (the owner repaints).
+    pub fading: bool,
     pub on_selected: Option<SelectCallback>,
     /// Fixed locale texts of the last layout (pt-BR until the first layout).
     pub strings: &'static UiStrings,
@@ -154,6 +165,9 @@ impl NavCore {
             disabled: false,
             max_badge: BADGE_DEFAULT_MAX,
             reduced: false,
+            style: StyleOverride::NONE,
+            fade: ItemFade::default(),
+            fading: false,
             on_selected: None,
             strings: UiStrings::of(Locale::default()),
         };
@@ -188,7 +202,68 @@ impl NavCore {
         for spring in &mut self.reveal {
             spring.set_reduced_motion(reduced);
         }
+        self.fade.set_reduced_motion(reduced);
         self.retarget();
+    }
+
+    /// Call from `layout`: records whether the `NavigationItem` slot has
+    /// state patches and takes the springs of the theme. Returns `true` when
+    /// the presence of patches changed (the owner repaints).
+    pub fn sync_style(&mut self, ctx: &CssContext) -> bool {
+        for spring in &mut self.reveal {
+            spring.set_motion(&ctx.motion);
+        }
+        self.fade.sync(StyleSlot::NavigationItem, &self.style, ctx)
+    }
+
+    /// The interaction state of destination `i`.
+    fn item_state(&self, i: usize) -> InteractionState {
+        self.flags(i).interaction(
+            !self.item_enabled(i),
+            InteractionState::REST.selected(i == self.selected),
+        )
+    }
+
+    /// The destination the pointer or the keyboard is on, with its state.
+    fn hot_item(&self) -> Option<(usize, InteractionState)> {
+        let focus = (self.focused && iron_engine_core::core::interaction::focus_visible())
+            .then_some(self.focus);
+        let i = self.pressed.or(self.hovered).or(focus)?;
+        self.item_enabled(i).then(|| (i, self.item_state(i)))
+    }
+
+    /// The look of destination `i` over what it paints by itself (`own`):
+    /// the theme's `NavigationItem` slot, the instance style and the style of
+    /// its interaction state. `height` is the indicator height.
+    fn item_look(
+        &self,
+        theme: &ThemeManager,
+        i: usize,
+        height: f32,
+        own: OwnLook,
+    ) -> (OwnLook, StateMix) {
+        let slot = StyleSlot::NavigationItem;
+        let mix = self
+            .fade
+            .mix(theme, slot, &self.style, height, i, || self.item_state(i));
+        let mode = VariantMode::of(!self.item_enabled(i), i == self.selected);
+        (
+            own.styled(theme, slot, &self.style, mode, height, &mix),
+            mix,
+        )
+    }
+
+    /// The content color of destination `i` over `base`, the one it paints
+    /// by itself.
+    fn item_content(&self, theme: &ThemeManager, i: usize, height: f32, base: Argb) -> Argb {
+        let own = OwnLook {
+            fill: Argb::TRANSPARENT,
+            border: None,
+            elevation: md3_design::tokens::Elevation::Level0,
+            radii: [height * 0.5; 4],
+            content: base,
+        };
+        self.item_look(theme, i, height, own).0.content
     }
 
     fn retarget(&mut self) {
@@ -203,7 +278,13 @@ impl NavCore {
         for spring in &mut self.reveal {
             active |= spring.tick(dt);
         }
-        active
+        let hot = if self.fade.is_styled() {
+            self.hot_item()
+        } else {
+            None
+        };
+        self.fading = self.fade.tick(|| hot, dt);
+        active | self.fading
     }
 
     /// Indicator progress of the item (0 to 1).
@@ -251,6 +332,7 @@ impl NavCore {
         }
         self.focus = index;
         if index != self.selected {
+            iron_controls::widget_kit::feedback::selection();
             self.selected = index;
             if let Some(cb) = &self.on_selected {
                 cb(index);
@@ -425,29 +507,63 @@ impl NavCore {
             let disabled = !self.item_enabled(i);
             let reveal = self.reveal(i);
             let ind = g.indicator;
-            if reveal > 0.001 {
+            let revealed = reveal > 0.001;
+            let own_fill = if !revealed {
+                none
+            } else if disabled {
+                iron_controls::widget_kit::expressive_support::disabled_container_with(
+                    s.on_surface,
+                    &theme.state_layers(),
+                )
+            } else {
+                s.secondary_container
+            };
+            let tint = if i == self.selected {
+                s.on_secondary_container
+            } else {
+                s.on_surface
+            };
+            let (look, mix) = self.item_look(
+                theme,
+                i,
+                ind.height,
+                OwnLook {
+                    fill: own_fill,
+                    border: None,
+                    elevation: md3_design::tokens::Elevation::Level0,
+                    radii: [ind.height * 0.5; 4],
+                    content: tint,
+                },
+            );
+            let (border, border_width) = look.border.unwrap_or((none, 0.0));
+            // The indicator grows with the selection; a destination with no
+            // indicator paints the whole pill when a style gives it a fill
+            // or a border.
+            let pill = if revealed {
                 let width = ind.width * reveal;
-                let rect =
-                    LayoutRect::new(ind.x + (ind.width - width) * 0.5, ind.y, width, ind.height);
-                let fill = if disabled {
-                    iron_controls::widget_kit::expressive_support::disabled_container_with(
-                        s.on_surface,
-                        &theme.state_layers(),
-                    )
-                } else {
-                    s.secondary_container
-                };
-                out.push(shape(rect, clip, [ind.height * 0.5; 4], fill, none, 0.0));
+                Some(LayoutRect::new(
+                    ind.x + (ind.width - width) * 0.5,
+                    ind.y,
+                    width,
+                    ind.height,
+                ))
+            } else if look.fill.a() > 0 || border_width > 0.0 {
+                Some(ind)
+            } else {
+                None
+            };
+            if let Some(rect) = pill {
+                let mut p = shape(rect, clip, look.radii, look.fill, border, border_width);
+                if look.elevation != md3_design::tokens::Elevation::Level0 {
+                    p = p.with_elevation(look.elevation);
+                }
+                out.push(p);
             }
-            let opacity = self.flags(i).opacity_with(disabled, &theme.state_layers());
+            let opacity =
+                mix.layer_opacity(self.flags(i).opacity_with(disabled, &theme.state_layers()));
             if opacity > 0.0 {
-                let mut p = shape(ind, clip, [ind.height * 0.5; 4], none, none, 0.0);
-                let tint = if i == self.selected {
-                    s.on_secondary_container
-                } else {
-                    s.on_surface
-                };
-                p.state_color = state_layer(tint, opacity);
+                let mut p = shape(ind, clip, look.radii, none, none, 0.0);
+                p.state_color = state_layer(mix.layer_color(tint), opacity);
                 out.push(p);
             }
             if let Some((rect, _)) = self.badge_geometry(i, g.icon, metrics) {
@@ -524,8 +640,14 @@ impl NavCore {
             } else {
                 d.symbol
             };
+            let height = g.indicator.height;
             let color = self
-                .icon_color(s, &theme.state_layers(), i)
+                .item_content(
+                    theme,
+                    i,
+                    height,
+                    self.icon_color(s, &theme.state_layers(), i),
+                )
                 .to_linear_f32_rgba();
             match symbol_command(
                 symbol,
@@ -559,7 +681,12 @@ impl NavCore {
                     x,
                     row,
                     &label,
-                    self.label_color(s, &theme.state_layers(), i, active_label),
+                    self.item_content(
+                        theme,
+                        i,
+                        height,
+                        self.label_color(s, &theme.state_layers(), i, active_label),
+                    ),
                     c,
                 ));
             }

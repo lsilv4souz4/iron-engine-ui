@@ -6,10 +6,15 @@
 
 use std::rc::Rc;
 
+use iron_controls::widget_kit::index_selection::{self, SelectIndexError};
+use iron_controls::widget_kit::ripple::RippleTarget;
+use iron_controls::widget_kit::state_fade::{ItemFade, StateMix};
+use iron_controls::widget_kit::style::{OwnLook, StyleOverride, VariantMode};
 use iron_engine_core::layout::NodeId;
-use md3_design::app_style::StyleSlot;
+use iron_engine_core::locale::{fill, Locale, UiStrings};
+use md3_design::app_style::{InteractionState, StyleSlot};
 use md3_design::color::{Argb, DynamicScheme};
-use md3_design::tokens::CornerRole;
+use md3_design::tokens::{CornerRole, Elevation};
 use md3_icons::Md3IconPaths;
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
@@ -93,6 +98,18 @@ pub struct Md3SegmentedButton {
     /// Focus, hover and press shared with `Md3ButtonGroup`.
     nav: GroupFocus,
     on_change: Option<SelectionCallback>,
+    /// The selection's source, written back on a user change.
+    selected_bind: Option<iron_engine_core::core::prop::Bind<Vec<usize>>>,
+    /// Per-instance state styles over the theme's `SegmentedButton` slot,
+    /// for every segment.
+    style: StyleOverride,
+    /// Style of each segment's interaction state; the fade follows the
+    /// segment that is hovered, pressed or focused.
+    items_fade: ItemFade<usize>,
+    /// MD3 press ripple, on the segment that was pressed.
+    ripple: iron_controls::widget_kit::ripple::ItemRipple<usize>,
+    /// The error and the required flag of the whole group.
+    status: iron_controls::widget_kit::field_status::FieldStatus,
     /// Retained layout and scheduler.
     retained: Retained,
 }
@@ -111,18 +128,62 @@ impl std::fmt::Debug for Md3SegmentedButton {
     }
 }
 
+/// [`Md3SegmentedButton::new`] with a segment count Material 3 does not
+/// allow (fewer than [`SEGMENTED_BUTTON_MIN_SEGMENTS`] or more than
+/// [`SEGMENTED_BUTTON_MAX_SEGMENTS`]): no button was made.
+/// ```
+/// use iron_components::widgets::{
+///     Md3SegmentedButton, SegmentedButtonError, SegmentedButtonMode, SegmentedButtonSegment,
+/// };
+///
+/// let one = vec![SegmentedButtonSegment::new("Day")];
+/// assert_eq!(
+///     Md3SegmentedButton::new("View", one, SegmentedButtonMode::Single).err(),
+///     Some(SegmentedButtonError { segments: 1 })
+/// );
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SegmentedButtonError {
+    /// How many segments were given.
+    pub segments: usize,
+}
+
+impl SegmentedButtonError {
+    /// The fault in the language of `locale` (`segmented_count_template`).
+    pub fn to_string_in(&self, locale: Locale) -> String {
+        fill(
+            UiStrings::of(locale).segmented_count_template,
+            &[
+                &SEGMENTED_BUTTON_MIN_SEGMENTS.to_string(),
+                &SEGMENTED_BUTTON_MAX_SEGMENTS.to_string(),
+                &self.segments.to_string(),
+            ],
+        )
+    }
+}
+
+impl std::fmt::Display for SegmentedButtonError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.to_string_in(Locale::default()))
+    }
+}
+
+impl std::error::Error for SegmentedButtonError {}
+
 impl Md3SegmentedButton {
     /// `name` is the accessible name of the whole group. Material 3 allows
-    /// 2 to 5 segments; other counts are rejected.
+    /// 2 to 5 segments; another count is a [`SegmentedButtonError`].
     pub fn new(
         name: impl Into<String>,
         segments: Vec<SegmentedButtonSegment>,
         mode: SegmentedButtonMode,
-    ) -> Result<Self, &'static str> {
+    ) -> Result<Self, SegmentedButtonError> {
         if !(SEGMENTED_BUTTON_MIN_SEGMENTS..=SEGMENTED_BUTTON_MAX_SEGMENTS)
             .contains(&segments.len())
         {
-            return Err("A segmented button needs between 2 and 5 segments");
+            return Err(SegmentedButtonError {
+                segments: segments.len(),
+            });
         }
         Ok(Self {
             metrics: Default::default(),
@@ -135,25 +196,97 @@ impl Md3SegmentedButton {
             segments,
             nav: GroupFocus::default(),
             on_change: None,
+            selected_bind: None,
+            style: StyleOverride::NONE,
+            items_fade: ItemFade::default(),
+            ripple: Default::default(),
+            status: iron_controls::widget_kit::field_status::FieldStatus::new(),
             retained: Retained::new(),
         })
     }
 
     with_id_builder!();
+    iron_controls::style_override_builders!();
+    // The group has no line under it: the message reaches assistive
+    // technology and the app's own text; the outline shows the error.
+    iron_controls::field_status_builders!(field status, retained retained, no_supporting);
 
-    /// Initial selection; single-select mode keeps only the first index.
-    pub fn with_selected(mut self, indices: &[usize]) -> Self {
-        self.selected.iter_mut().for_each(|s| *s = false);
-        for &i in indices {
-            if let Some(slot) = self.selected.get_mut(i) {
-                *slot = true;
-                if self.mode == SegmentedButtonMode::Single {
-                    break;
-                }
-            }
-        }
-        self.nav.focus_index = self.selected_indices().first().copied().unwrap_or(0);
+    /// The interaction state the style of segment `index` follows.
+    fn segment_state(&self, index: usize) -> InteractionState {
+        self.status.state(self.nav.item_state(
+            index,
+            self.disabled,
+            InteractionState::REST.selected(self.is_selected(index)),
+        ))
+    }
+
+    /// What the theme and the instance set for the state of segment `index`,
+    /// `height` dp tall.
+    fn segment_mix(&self, theme: &ThemeManager, index: usize, height: f32) -> StateMix {
+        self.items_fade.mix(
+            theme,
+            StyleSlot::SegmentedButton,
+            &self.style,
+            height,
+            index,
+            || self.segment_state(index),
+        )
+    }
+
+    /// The selected indices: fixed indices or a signal the segmented button follows
+    /// (the same builder as `Md3Select`, `Md3List`, `Md3ButtonGroup` and
+    /// `Md3SegmentedButton`). Each user change writes the new indices back
+    /// into a writable signal (two-way), before `on_change` runs.
+    /// Single-select mode keeps only the first index.
+    pub fn with_selected_indices(
+        mut self,
+        selected: impl Into<iron_engine_core::core::prop::Prop<Vec<usize>>>,
+    ) -> Self {
+        let (initial, bind) = selected.into().into_parts();
+        self.apply_bound_indices(&initial);
+        self.selected_bind = bind.map(|b| {
+            b.marking(
+                self.retained.handle(),
+                Dirty::PAINT | Dirty::TEXT | Dirty::TICK,
+            )
+        });
         self
+    }
+
+    /// Programmatic selection (empty clears it); single-select mode keeps
+    /// only the first index. The keyboard focus moves to the first selected
+    /// segment. Does not invoke `on_change` nor write a bound signal.
+    ///
+    /// One index with no segment refuses the whole call and leaves the
+    /// selection as it was, the same rule as `Md3Select`, `Md3List` and
+    /// `Md3ButtonGroup`.
+    pub fn set_selected_indices(&mut self, indices: &[usize]) -> Result<(), SelectIndexError> {
+        let limit = self.selection_limit();
+        index_selection::select_flags(&mut self.selected, indices, limit)?;
+        self.selection_changed();
+        Ok(())
+    }
+
+    /// Applies indices a bound signal brought; indices with no segment are
+    /// skipped.
+    fn apply_bound_indices(&mut self, indices: &[usize]) {
+        let limit = self.selection_limit();
+        index_selection::apply_flags(&mut self.selected, indices, limit);
+        self.selection_changed();
+    }
+
+    /// How many segments the mode keeps.
+    fn selection_limit(&self) -> usize {
+        match self.mode {
+            SegmentedButtonMode::Single => 1,
+            SegmentedButtonMode::Multi => usize::MAX,
+        }
+    }
+
+    /// After a new set of indices: focus on the first selected segment.
+    fn selection_changed(&mut self) {
+        self.nav.focus_index = self.selected_indices().first().copied().unwrap_or(0);
+        self.retained.mark(Dirty::PAINT | Dirty::TEXT);
     }
 
     with_disabled_builder!(
@@ -244,11 +377,40 @@ impl Md3SegmentedButton {
         self.nav.focus_index
     }
 
-    /// Programmatic change; does not invoke `on_change`.
-    pub fn set_selected(&mut self, index: usize, selected: bool) {
-        if index >= self.selected.len() {
-            return;
-        }
+    /// Selects or clears the one segment at `index`, leaving the others
+    /// (in single-select mode, selecting it clears the others). Does not
+    /// invoke `on_change` nor write a bound signal. An index with no segment
+    /// is a [`SelectIndexError`] and changes nothing. To set the whole
+    /// selection at once, use
+    /// [`set_selected_indices`](Self::set_selected_indices).
+    /// ```
+    /// use iron_components::widgets::{
+    ///     Md3SegmentedButton, SegmentedButtonMode, SegmentedButtonSegment, SelectIndexError,
+    /// };
+    ///
+    /// let segments = ["Day", "Week", "Month"].map(SegmentedButtonSegment::new).to_vec();
+    /// let mut b = Md3SegmentedButton::new("View", segments, SegmentedButtonMode::Multi)?;
+    /// b.set_segment_selected(0, true)?;
+    /// b.set_segment_selected(2, true)?;
+    /// assert_eq!(b.selected_indices(), vec![0, 2]);
+    /// assert_eq!(
+    ///     b.set_segment_selected(3, true),
+    ///     Err(SelectIndexError { index: 3, len: 3 })
+    /// );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn set_segment_selected(
+        &mut self,
+        index: usize,
+        selected: bool,
+    ) -> Result<(), SelectIndexError> {
+        index_selection::check_indices(&[index], self.selected.len())?;
+        self.toggle_segment(index, selected);
+        Ok(())
+    }
+
+    /// Sets segment `index` (already checked) without telling anyone.
+    fn toggle_segment(&mut self, index: usize, selected: bool) {
         if self.mode == SegmentedButtonMode::Single && selected {
             self.selected.iter_mut().for_each(|s| *s = false);
         }
@@ -341,7 +503,7 @@ impl Md3SegmentedButton {
         selected: bool,
     ) -> (Argb, Argb, Argb) {
         // (container, content, outline)
-        if self.disabled {
+        let colors = if self.disabled {
             (
                 if selected {
                     disabled_container_with(s.on_surface, levels)
@@ -357,7 +519,11 @@ impl Md3SegmentedButton {
         } else {
             // style-variant: segmented button variant colors
             (Argb::TRANSPARENT, s.on_surface, s.outline)
+        };
+        if self.status.is_invalid() && !self.disabled {
+            return (colors.0, colors.1, s.error);
         }
+        colors
     }
 
     fn activate(&mut self, index: usize) -> EventResponse {
@@ -370,7 +536,7 @@ impl Md3SegmentedButton {
                 false
             }
             SegmentedButtonMode::Single => {
-                self.set_selected(index, true);
+                self.toggle_segment(index, true);
                 true
             }
             SegmentedButtonMode::Multi => {
@@ -381,8 +547,13 @@ impl Md3SegmentedButton {
             }
         };
         if changed {
+            iron_controls::widget_kit::feedback::selection();
+            let selected = self.selected_indices();
+            if let Some(bind) = &self.selected_bind {
+                bind.write(selected.clone());
+            }
             if let Some(cb) = &self.on_change {
-                cb(&self.selected_indices());
+                cb(&selected);
             }
         }
         EventResponse::Consumed
@@ -404,9 +575,22 @@ impl Widget for Md3SegmentedButton {
         self.id
     }
 
+    fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.status.set_wake(&wake);
+        iron_engine_core::core::prop::Bind::wake(self.selected_bind.as_ref(), &wake);
+    }
+
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
         self.nav.rtl = ctx.is_rtl();
+        self.status.sync();
+        if self
+            .items_fade
+            .sync(StyleSlot::SegmentedButton, &self.style, ctx)
+            | self.ripple.sync(ctx, &self.style)
+        {
+            self.retained.mark(Dirty::PAINT);
+        }
         let width = self.natural_segment_width() * self.segments.len() as f32;
         let height = self
             .container_height()
@@ -458,22 +642,39 @@ impl Widget for Md3SegmentedButton {
             let bounds = self.segment_bounds(rect, i);
             let selected = self.selected.get(i).copied().unwrap_or(false);
             let (container, content, outline) = self.colors(s, &theme.state_layers(), selected);
-            let mut p = shape(
-                bounds,
-                clip,
-                self.corner_radii(i, seg.height, theme),
-                container,
-                outline,
-                1.0,
+            let mix = self.segment_mix(theme, i, seg.height);
+            let look = OwnLook {
+                fill: container,
+                border: Some((outline, 1.0)),
+                elevation: Elevation::Level0,
+                radii: self.corner_radii(i, seg.height, theme),
+                content,
+            }
+            .styled(
+                theme,
+                StyleSlot::SegmentedButton,
+                &self.style,
+                VariantMode::of(self.disabled, selected),
+                seg.height,
+                &mix,
             );
+            let (outline, width) = look.border.unwrap_or((Argb::TRANSPARENT, 0.0));
+            let mut p = shape(bounds, clip, look.radii, look.fill, outline, width);
+            if look.elevation != Elevation::Level0 {
+                p = p.with_elevation(look.elevation);
+            }
             let opacity = InteractionFlags {
                 hovered: self.nav.hovered == Some(i),
                 pressed: self.nav.pressed == Some(i),
                 focused: self.nav.focused && self.nav.focus_index == i,
             }
             .opacity_with(self.disabled, &theme.state_layers());
-            p.state_color = state_layer(content, opacity);
+            p.state_color = state_layer(mix.layer_color(look.content), mix.layer_opacity(opacity));
+            let wave = self
+                .ripple
+                .paint(theme, i, &mut p, seg, mix.layer_color(look.content));
             out.push(p);
+            out.extend(wave);
         }
     }
 
@@ -490,6 +691,7 @@ impl Widget for Md3SegmentedButton {
             let seg = self.segment_rect(rect, i);
             let selected = self.selected.get(i).copied().unwrap_or(false);
             let (_, content, _) = self.colors(s, &theme.state_layers(), selected);
+            let content = self.segment_mix(theme, i, seg.height).content(content);
             let icon = if selected {
                 Some(Md3IconPaths::CHECK)
             } else {
@@ -547,6 +749,17 @@ impl Widget for Md3SegmentedButton {
         // nothing.
         let response = {
             let hit = self.index_at(rect, event.client_x, event.client_y);
+            let item = match self.ripple.target(event, self.disabled) {
+                RippleTarget::None => None,
+                RippleTarget::Pointed => hit,
+                RippleTarget::Focused => {
+                    Some(self.nav.focus_index).filter(|i| *i < self.segments.len())
+                }
+            }
+            .map(|i| (i, self.segment_rect(rect, i)));
+            if self.ripple.track(event, item) {
+                self.retained.mark(Dirty::PAINT);
+            }
             match self.nav.handle(
                 event,
                 hit,
@@ -568,8 +781,37 @@ impl Widget for Md3SegmentedButton {
         !self.disabled
     }
 
-    fn tick(&mut self, _dt: f32) -> bool {
-        false
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.items_fade.set_reduced_motion(reduced);
+        self.ripple.set_reduced_motion(reduced);
+    }
+
+    fn tick(&mut self, dt: f32) -> bool {
+        let bound = self
+            .selected_bind
+            .as_ref()
+            .and_then(iron_engine_core::core::prop::Bind::take);
+        if let Some(indices) = &bound {
+            self.apply_bound_indices(indices);
+        }
+        let hot = if self.items_fade.is_styled() {
+            self.nav
+                .hot(self.disabled)
+                .map(|i| (i, self.segment_state(i)))
+        } else {
+            None
+        };
+        let fading = self.items_fade.tick(|| hot, dt);
+        let wave = self.ripple.tick(dt);
+        if fading || wave.repaint {
+            self.retained.mark(Dirty::PAINT);
+        }
+        let status = self.status.sync();
+        if status {
+            self.retained
+                .mark(iron_controls::widget_kit::field_status::STATUS_DIRTY);
+        }
+        bound.is_some() || fading || status || wave.more
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
@@ -590,7 +832,7 @@ impl Widget for Md3SegmentedButton {
                 &self.segment_ids,
             )
             .with_focusable(!self.disabled);
-        Some(node)
+        Some(self.status.annotate(node))
     }
 
     fn virtual_accessibility_nodes(&self, rect: LayoutRect) -> Vec<AccessibleNode> {

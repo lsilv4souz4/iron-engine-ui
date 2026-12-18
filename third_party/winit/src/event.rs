@@ -191,6 +191,18 @@ pub enum WindowEvent {
     /// hovered.
     HoveredFileCancelled,
 
+    /// Iron Engine patch (drag sessions): the files hovered over the window
+    /// are at this position, in physical pixels of the window's client area.
+    /// Sent after the `HoveredFile` events and whenever the files move over
+    /// the window, the drop point included (before the `DroppedFile`
+    /// events); a drag that does not move sends nothing. Windows, macOS and
+    /// X11 send it; other platforms do not report where files hover.
+    ///
+    /// On those three platforms a hover that began (`HoveredFile`) always
+    /// ends with exactly one of: the `DroppedFile` events of the drop, or
+    /// `HoveredFileCancelled` (the files left, or the drop delivered none).
+    HoveredFileMoved(PhysicalPosition<f64>),
+
     /// The window gained or lost focus.
     ///
     /// The parameter is true if the window has gained focus, and false if it has lost focus.
@@ -1046,6 +1058,7 @@ mod tests {
                 with_window_event(DroppedFile("x.txt".into()));
                 with_window_event(HoveredFile("x.txt".into()));
                 with_window_event(HoveredFileCancelled);
+                with_window_event(HoveredFileMoved((0, 0).into()));
                 with_window_event(Ime(Enabled));
                 with_window_event(CursorMoved { device_id: did, position: (0, 0).into() });
                 with_window_event(ModifiersChanged(event::Modifiers::default()));

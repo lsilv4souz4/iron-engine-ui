@@ -37,6 +37,8 @@ mod os_popup_windows;
 mod popup_a11y;
 #[path = "menus/r82_popup_surface.rs"]
 mod r82_popup_surface;
+#[path = "menus/rich_tooltip_actions.rs"]
+mod rich_tooltip_actions;
 #[path = "menus/rtl.rs"]
 mod rtl;
 #[path = "menus/scroll_thumb_and_reveal.rs"]

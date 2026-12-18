@@ -37,11 +37,144 @@ use iron_controls::virtual_list::{ItemExtent, VirtualItemProvider, VirtualList};
 use iron_controls::widget_kit::expressive_support::{
     state_layer, styled_label_command, styled_text_width,
 };
+use iron_controls::widget_kit::state_fade::{ItemFade, StateMix};
+use iron_controls::widget_kit::style::{OwnLook, StyleOverride, VariantMode};
+use md3_design::app_style::{InteractionState, StyleSlot};
+use md3_design::color::Argb;
 
-/// Local override of the central hover state-layer opacity: a hovered row or grid cell of the virtual list and grid
-/// keeps 8 % whatever `ThemeManager::state_layers` says. Remove it to follow
-/// the theme.
-const ITEM_HOVER_OPACITY: f32 = 0.08;
+/// What one item of a composite (a row, a cell, a page button) paints by
+/// itself, with no item style.
+pub(crate) struct ItemRest {
+    /// Corner radii in dp.
+    pub(crate) radii: [f32; 4],
+    /// Fill color (zero alpha when the item paints none).
+    pub(crate) fill: Argb,
+    /// State-layer color and opacity.
+    pub(crate) layer: (Argb, f32),
+    /// The fill carries the selection: a resting fill of the instance style
+    /// does not replace it.
+    pub(crate) selected: bool,
+}
+
+/// Whether an item has anything to take from its item style: a state style
+/// (`mix`) or a resting field of the instance style (`local`). When `false`
+/// the item paints what it paints by itself.
+#[inline]
+pub(crate) fn item_is_styled(mix: &StateMix, local: &StyleOverride) -> bool {
+    !mix.is_empty() || !local.rest_is_empty()
+}
+
+/// The look of one item `height` dp tall: `rest` with the resting fields of
+/// the instance style `local` and the state style `mix` on top. `content`
+/// is the color of the text the item paints.
+pub(crate) fn item_look(
+    theme: &ThemeManager,
+    slot: StyleSlot,
+    local: &StyleOverride,
+    mix: &StateMix,
+    height: f32,
+    rest: &ItemRest,
+    content: Argb,
+) -> OwnLook {
+    OwnLook {
+        fill: rest.fill,
+        border: None,
+        elevation: md3_design::tokens::Elevation::Level0,
+        radii: rest.radii,
+        content,
+    }
+    .styled(
+        theme,
+        slot,
+        local,
+        VariantMode::of(false, rest.selected),
+        height,
+        mix,
+    )
+}
+
+/// The background of one item of a composite under its item style: see
+/// [`item_look`]. Call it when [`item_is_styled`].
+pub(crate) fn styled_item(
+    theme: &ThemeManager,
+    slot: StyleSlot,
+    local: &StyleOverride,
+    mix: &StateMix,
+    bounds: LayoutRect,
+    clip: LayoutRect,
+    rest: ItemRest,
+) -> GpuPrimitiveInstance {
+    let own = item_look(theme, slot, local, mix, bounds.height, &rest, rest.layer.0);
+    let mut look = theme.slot(slot, bounds.height);
+    look.fill = own.fill;
+    look.border = own.border;
+    look.elevation = own.elevation;
+    let [top_left, top_right, bottom_right, bottom_left] = own.radii;
+    look.radii = md3_design::tokens::CornerRadius4 {
+        top_left,
+        top_right,
+        bottom_right,
+        bottom_left,
+    };
+    look.radii_pressed = None;
+    let mut item = iron_controls::widget_kit::style::paint_surface(theme, &look, bounds, clip, 1.0);
+    item.state_color = state_layer(
+        mix.layer_color(rest.layer.0),
+        mix.layer_opacity(rest.layer.1),
+    );
+    item
+}
+
+/// The interaction state of one item over `base` (selected and the like):
+/// a disabled item is only disabled; hover and focus do not reach it.
+pub(crate) fn item_state(
+    base: InteractionState,
+    disabled: bool,
+    hovered: bool,
+    focused: bool,
+) -> InteractionState {
+    if disabled {
+        return base.disabled(true);
+    }
+    base.hovered(hovered).focused(focused)
+}
+
+/// Declares, inside an `impl`, the per-instance style of the items of a
+/// composite kept in `$field` (getter `$field`, builder `$with`, setter
+/// `$set`). The component keeps a `retained` field.
+macro_rules! item_style_builders {
+    ($field:ident, $with:ident, $set:ident, $items:literal) => {
+        #[doc = concat!("Per-instance style of ", $items, ".")]
+        pub fn $field(&self) -> &iron_controls::widget_kit::style::StyleOverride {
+            &self.$field
+        }
+        #[doc = concat!(
+                    "Per-instance style of ", $items, ": what `style` sets at rest (fill, ",
+                    "border, corners, elevation) replaces what each one paints by itself, and ",
+                    "its state patches (hovered, focused, selected, ...) go over the theme's, ",
+                    "for this component only."
+                )]
+        #[must_use]
+        pub fn $with(mut self, style: iron_controls::widget_kit::style::StyleOverride) -> Self {
+            self.$field = style;
+            self
+        }
+        #[doc = concat!(
+                    "Changes the per-instance style of ", $items,
+                    " and repaints, only if it changed."
+                )]
+        pub fn $set(&mut self, style: iron_controls::widget_kit::style::StyleOverride) {
+            if self.$field != style {
+                self.$field = style;
+                self.retained.mark(
+                    iron_engine_core::core::dirty::Dirty::LAYOUT
+                        | iron_engine_core::core::dirty::Dirty::PAINT,
+                );
+            }
+        }
+    };
+}
+pub(crate) use item_style_builders;
 
 /// Row height of a virtual list.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -438,6 +571,12 @@ pub struct Md3VirtualList {
     on_change: OnChange,
     type_ahead: TypeAhead,
     hovered: Option<usize>,
+    /// The inner list has the focus (read by the style of the focused row).
+    list_focused: bool,
+    /// Style of the rows set on this list.
+    item_style: StyleOverride,
+    /// Style change of the hovered row.
+    rows_fade: ItemFade<usize>,
     retained: RetainedContainer,
 }
 
@@ -499,7 +638,38 @@ impl Md3VirtualList {
             on_change,
             type_ahead: TypeAhead::default(),
             hovered: None,
+            list_focused: false,
+            item_style: StyleOverride::NONE,
+            rows_fade: ItemFade::default(),
             retained: RetainedContainer::new(),
+        }
+    }
+
+    item_style_builders!(item_style, with_item_style, set_item_style, "the rows");
+
+    /// The interaction state the style of row `i` follows.
+    fn row_state(&self, i: usize) -> InteractionState {
+        item_state(
+            InteractionState::REST.selected(self.selection.borrow().contains(i)),
+            self.list().is_some_and(|list| list.item_disabled(i)),
+            self.hovered == Some(i),
+            self.current_row() == Some(i),
+        )
+    }
+
+    /// The row the keyboard is on while the focus shows.
+    fn current_row(&self) -> Option<usize> {
+        if !self.list_focused || !iron_engine_core::core::interaction::focus_visible() {
+            return None;
+        }
+        self.list().map(VirtualList::focus_index)
+    }
+
+    /// Schedules a tick when the rows have state patches, so the style
+    /// follows a change of hover or selection.
+    fn note_state_change(&mut self) {
+        if self.rows_fade.is_styled() {
+            self.retained.mark(Dirty::PAINT);
         }
     }
 
@@ -626,6 +796,11 @@ impl Md3VirtualList {
     }
 
     fn handle_list_event(&mut self, event: &DomEvent, rect: LayoutRect) -> Option<EventResponse> {
+        match event.kind {
+            DomEventKind::Focus => self.list_focused = true,
+            DomEventKind::Blur => self.list_focused = false,
+            _ => {}
+        }
         match &event.kind {
             DomEventKind::TextInput(text) => {
                 let mut chars = text.chars();
@@ -696,6 +871,7 @@ impl Md3VirtualList {
                     .then(|| list.index_at_screen_y(event.client_y));
                 if hovered != self.hovered {
                     self.hovered = hovered;
+                    self.note_state_change();
                     if let Some(list) = self.list_mut() {
                         list.mark_paint();
                     }
@@ -705,6 +881,7 @@ impl Md3VirtualList {
             }
             DomEventKind::PointerLeave if self.hovered.is_some() => {
                 self.hovered = None;
+                self.note_state_change();
                 Some(EventResponse::Handled)
             }
             _ => None,
@@ -738,6 +915,12 @@ impl Widget for Md3VirtualList {
         if pruned {
             notify(&self.selection, &self.on_change);
         }
+        if self
+            .rows_fade
+            .sync(StyleSlot::DataRow, &self.item_style, ctx)
+        {
+            self.retained.mark(Dirty::PAINT);
+        }
         wrapper_layout(
             &mut self.retained,
             &mut self.content,
@@ -752,6 +935,30 @@ impl Widget for Md3VirtualList {
     fn children_mut(&mut self) -> &mut [Box<dyn Widget>] {
         &mut self.content
     }
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.rows_fade.set_reduced_motion(reduced);
+        for child in self.children_mut() {
+            child.set_reduced_motion(reduced);
+        }
+    }
+    fn tick(&mut self, dt: f32) -> bool {
+        let mut active = false;
+        for child in self.children_mut() {
+            active |= iron_engine_core::core::widget::tick_child(child.as_mut(), dt);
+        }
+        let hot = if self.rows_fade.is_styled() {
+            self.hovered
+                .or_else(|| self.current_row())
+                .map(|i| (i, self.row_state(i)))
+        } else {
+            None
+        };
+        let fading = self.rows_fade.tick(|| hot, dt);
+        if fading {
+            self.retained.mark(Dirty::PAINT);
+        }
+        active || fading
+    }
     fn render(
         &self,
         _rect: LayoutRect,
@@ -763,15 +970,45 @@ impl Widget for Md3VirtualList {
             return;
         };
         let s = theme.scheme();
+        let item_hover = theme.state_layers().hover;
         let view = list.viewport().intersect(clip);
         let sel = self.selection.borrow();
         for i in list.mounted_range() {
             let selected = sel.contains(i);
             let hovered = self.hovered == Some(i);
+            let row = list.item_rect(i);
+            let mix = self.rows_fade.mix(
+                theme,
+                StyleSlot::DataRow,
+                &self.item_style,
+                row.height,
+                i,
+                || self.row_state(i),
+            );
+            if crate::virtual_widgets::item_is_styled(&mix, &self.item_style) {
+                out.push(styled_item(
+                    theme,
+                    StyleSlot::DataRow,
+                    &self.item_style,
+                    &mix,
+                    row,
+                    view.intersect(row),
+                    ItemRest {
+                        selected,
+                        radii: [0.0; 4],
+                        fill: if selected {
+                            s.secondary_container
+                        } else {
+                            s.secondary_container.with_alpha(0)
+                        },
+                        layer: (s.on_surface, if hovered { item_hover } else { 0.0 }),
+                    },
+                ));
+                continue;
+            }
             if !selected && !hovered {
                 continue;
             }
-            let row = list.item_rect(i);
             out.push(GpuPrimitiveInstance {
                 bounds: row.to_array(),
                 clip_bounds: view.intersect(row).to_array(),
@@ -781,7 +1018,7 @@ impl Widget for Md3VirtualList {
                     [0.0; 4]
                 },
                 state_color: if hovered {
-                    state_layer(s.on_surface, ITEM_HOVER_OPACITY)
+                    state_layer(s.on_surface, item_hover)
                 } else {
                     [0.0; 4]
                 },
@@ -896,6 +1133,10 @@ pub struct Md3VirtualGrid {
     /// The label's source when it is a signal or a computed value.
     label_bind: Option<Bind<String>>,
     hovered: Option<usize>,
+    /// State style of the cells set on this grid.
+    item_style: StyleOverride,
+    /// Style change of the hovered or keyboard-current cell.
+    items_fade: ItemFade<usize>,
     retained: RetainedContainer,
 }
 
@@ -948,11 +1189,36 @@ impl Md3VirtualGrid {
             label: String::new(),
             label_bind: None,
             hovered: None,
+            item_style: StyleOverride::NONE,
+            items_fade: ItemFade::default(),
             retained: RetainedContainer::new(),
         }
     }
 
     with_id_builder!();
+    item_style_builders!(item_style, with_item_style, set_item_style, "the cells");
+
+    /// The interaction state the style of item `i` follows.
+    fn item_state(&self, i: usize) -> InteractionState {
+        InteractionState::REST
+            .selected(self.selection.borrow().contains(i))
+            .hovered(self.hovered == Some(i))
+            .focused(
+                self.focused
+                    && self.focus == i
+                    && iron_engine_core::core::interaction::focus_visible(),
+            )
+    }
+
+    /// The item the style change follows: the hovered one, else the
+    /// keyboard-current one while the focus shows.
+    fn hot_item(&self) -> Option<(usize, InteractionState)> {
+        let i = self.hovered.or_else(|| {
+            (self.focused && iron_engine_core::core::interaction::focus_visible())
+                .then_some(self.focus)
+        })?;
+        Some((i, self.item_state(i)))
+    }
 
     /// Catalog of `len` text tiles.
     pub fn from_labels(
@@ -1205,7 +1471,23 @@ impl Widget for Md3VirtualGrid {
         for child in self.children_mut() {
             active |= iron_engine_core::core::widget::tick_child(child.as_mut(), dt);
         }
-        active
+        let hot = if self.items_fade.is_styled() {
+            self.hot_item()
+        } else {
+            None
+        };
+        let fading = self.items_fade.tick(|| hot, dt);
+        if fading {
+            self.retained.mark(Dirty::PAINT);
+        }
+        active || fading
+    }
+
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.items_fade.set_reduced_motion(reduced);
+        for child in self.children_mut() {
+            child.set_reduced_motion(reduced);
+        }
     }
 
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
@@ -1231,6 +1513,12 @@ impl Widget for Md3VirtualGrid {
         engine: &mut LayoutEngine,
         ctx: &CssContext,
     ) -> iron_engine_core::layout::NodeId {
+        if self
+            .items_fade
+            .sync(StyleSlot::DataRow, &self.item_style, ctx)
+        {
+            self.retained.mark(Dirty::PAINT);
+        }
         wrapper_layout(
             &mut self.retained,
             &mut self.content,
@@ -1290,15 +1578,49 @@ impl Widget for Md3VirtualGrid {
             return;
         };
         let s = theme.scheme();
+        let item_hover = theme.state_layers().hover;
         let view = list.viewport().intersect(clip);
         let sel = self.selection.borrow();
         for i in self.mounted_items() {
             let selected = sel.contains(i);
             let hovered = self.hovered == Some(i);
+            let cell = self.item_rect(list, i);
+            let mix = self.items_fade.mix(
+                theme,
+                StyleSlot::DataRow,
+                &self.item_style,
+                cell.height,
+                i,
+                || self.item_state(i),
+            );
+            if crate::virtual_widgets::item_is_styled(&mix, &self.item_style) {
+                out.push(styled_item(
+                    theme,
+                    StyleSlot::DataRow,
+                    &self.item_style,
+                    &mix,
+                    cell,
+                    view.intersect(cell),
+                    ItemRest {
+                        selected,
+                        radii: iron_controls::widget_kit::style::corners(
+                            theme,
+                            md3_design::tokens::CornerRole::Medium,
+                            0.0,
+                        ),
+                        fill: if selected {
+                            s.secondary_container
+                        } else {
+                            s.secondary_container.with_alpha(0)
+                        },
+                        layer: (s.on_surface, if hovered { item_hover } else { 0.0 }),
+                    },
+                ));
+                continue;
+            }
             if !selected && !hovered {
                 continue;
             }
-            let cell = self.item_rect(list, i);
             out.push(GpuPrimitiveInstance {
                 bounds: cell.to_array(),
                 clip_bounds: view.intersect(cell).to_array(),
@@ -1313,7 +1635,7 @@ impl Widget for Md3VirtualGrid {
                     [0.0; 4]
                 },
                 state_color: if hovered {
-                    state_layer(s.on_surface, ITEM_HOVER_OPACITY)
+                    state_layer(s.on_surface, item_hover)
                 } else {
                     [0.0; 4]
                 },
@@ -1354,6 +1676,10 @@ impl Widget for Md3VirtualGrid {
         }
     }
     fn handle_event(&mut self, event: &DomEvent, _rect: LayoutRect) -> EventResponse {
+        // Focus, keys and clicks move the state the cell style follows.
+        if self.items_fade.is_styled() && !matches!(event.kind, DomEventKind::PointerMove { .. }) {
+            self.retained.mark(Dirty::PAINT);
+        }
         match event.kind {
             DomEventKind::Focus => {
                 self.focused = true;
@@ -1381,6 +1707,9 @@ impl Widget for Md3VirtualGrid {
                 let hovered = self.index_at(event.client_x, event.client_y);
                 if hovered != self.hovered {
                     self.hovered = hovered;
+                    if self.items_fade.is_styled() {
+                        self.retained.mark(Dirty::PAINT);
+                    }
                     return EventResponse::Handled;
                 }
                 EventResponse::Ignored

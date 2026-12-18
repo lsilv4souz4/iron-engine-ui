@@ -159,6 +159,16 @@ impl<T: Clone + PartialEq + 'static> Prop<T> {
             other => Prop::derived(move || other.try_get()),
         }
     }
+    /// Whether the source still exists: `false` for a signal or a computed
+    /// disposed with its owner, which will never change again. A fixed value
+    /// is always alive, and so is a closure, whose reads are not known here.
+    pub fn is_alive(&self) -> bool {
+        match self {
+            Self::Fixed(_) | Self::Derived(_) => true,
+            Self::Signal(s) => s.is_alive(),
+            Self::Computed(c) => c.is_alive(),
+        }
+    }
     /// Current value without recording a dependency.
     pub fn get_untracked(&self) -> Option<T> {
         graph::untrack(|| self.try_get())
@@ -318,6 +328,12 @@ impl<T: Clone + PartialEq + 'static> Bind<T> {
     /// The tracked source.
     pub fn prop(&self) -> &Prop<T> {
         &self.prop
+    }
+    /// Whether the tracked source still exists ([`Prop::is_alive`]). A bind
+    /// whose source is gone reports no further change: a state that waits
+    /// for one (busy until the source says otherwise) has to end here.
+    pub fn source_alive(&self) -> bool {
+        self.prop.is_alive()
     }
     /// Nodes owned by this bind (0 after the source is gone).
     pub fn node_count(&self) -> usize {
@@ -599,6 +615,20 @@ mod tests {
         assert!(watch.take());
         assert!(!watch.take());
         assert_eq!(count.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_bind_tells_when_its_source_is_gone() {
+        let owner = graph::Owner::new();
+        let s = Signal::new_in(&owner, true);
+        let c = owner.run(|| Computed::new(move || s.get()));
+        let (of_signal, of_computed) = (Bind::new(Prop::Signal(s)), Bind::new(Prop::Computed(c)));
+        assert!(of_signal.source_alive() && of_computed.source_alive());
+        assert!(Prop::from(1).is_alive());
+        assert!(Prop::derived(|| 1).is_alive());
+        drop(owner);
+        assert!(!of_signal.source_alive() && !of_computed.source_alive());
+        assert!(of_signal.take().is_none());
     }
 
     #[test]

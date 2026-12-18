@@ -27,6 +27,9 @@ use iron_engine_core::text::edit::{
     grapheme_class, key_commands, CaretBlink, EditCommand, EditOutcome, GraphemeClass, ShapedLines,
     TextEditState, TextPos,
 };
+use iron_engine_core::text::layout::CaretAffinity;
+
+use crate::text_area::{VisualRow, WrapCache};
 
 /// Largest paste accepted by the text editors, in bytes (the same budget as
 /// the undo history, so one paste can never wipe the history).
@@ -118,7 +121,41 @@ struct EditorMemo {
     /// Test: calls to `text()`.
     #[cfg(test)]
     text_builds: std::cell::Cell<usize>,
+    /// Width of the code column in the last frame or event, in dp (the
+    /// soft-wrap width).
+    wrap_width: std::cell::Cell<f32>,
+    /// Visual rows of the soft wrap: the text area's cache, which re-wraps
+    /// only the lines an edit replaced.
+    rows: std::cell::RefCell<WrapCache>,
 }
+
+/// A callback that receives the editor's text.
+type ChangeCallback = std::rc::Rc<dyn Fn(&str)>;
+
+/// The editor's callbacks (never part of equality).
+#[derive(Clone, Default)]
+struct EditorHooks {
+    on_change: Option<ChangeCallback>,
+}
+
+impl std::fmt::Debug for EditorHooks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EditorHooks")
+            .field("on_change", &self.on_change.is_some())
+            .finish()
+    }
+}
+
+impl PartialEq for EditorHooks {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// Default tab width of the code editor, in spaces.
+pub const DEFAULT_TAB_SIZE: u8 = 4;
+/// Widest tab the code editor accepts, in spaces.
+pub const MAX_TAB_SIZE: u8 = 16;
 
 impl std::fmt::Debug for EditorMemo {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -225,7 +262,10 @@ pub struct Md3CodeEditor {
     pub cursor_affinity: iron_engine_core::text::layout::CaretAffinity,
     /// Whether the editor has focus.
     pub is_focused: bool,
-    /// First visible line (vertical scrolling).
+    /// What the app set over the derived text-input traits.
+    input_traits: iron_controls::widget_kit::text_input::TextInputOverrides,
+    /// First visible row (vertical scrolling): a line, or a visual row of
+    /// the soft wrap with [`Self::with_word_wrap`].
     pub scroll_line_offset: usize,
     /// Set when the last paste was refused as too large.
     paste_refused: bool,
@@ -256,6 +296,14 @@ pub struct Md3CodeEditor {
     /// Marks for the tick scheduler (see `tick_idle`);
     /// also the retained layout (see `layout_clean`).
     marks: Retained,
+    /// The pointer is over the editor; only the style of the hovered state
+    /// reads it.
+    hovered: bool,
+    /// State style of the container set on this editor.
+    style: iron_controls::widget_kit::style::StyleOverride,
+    /// Style of the current interaction state of the container, and the
+    /// change between states.
+    fade: iron_controls::widget_kit::state_fade::StateFade,
     /// The `height` the last layout used.
     laid_height: Option<CssValue>,
     strings: &'static UiStrings,
@@ -269,6 +317,12 @@ pub struct Md3CodeEditor {
     /// Sideways scroll of the code column, in dp; kept so the caret
     /// stays in view (see `reveal_caret_x`).
     scroll_x: f32,
+    /// Callbacks ([`Self::with_on_change`]).
+    hooks: EditorHooks,
+    /// Soft wrap of long lines ([`Self::with_word_wrap`]).
+    word_wrap: bool,
+    /// Tab width and indent width, in spaces ([`Self::with_tab_size`]).
+    tab_size: u8,
 }
 
 /// The word a double click selects, by the editing core's word motions and
@@ -351,6 +405,38 @@ impl Md3CodeEditor {
     }
 
     with_id_builder!();
+    iron_controls::text_input_builders!(field input_traits);
+
+    /// Per-instance style of the container.
+    pub fn style(&self) -> &iron_controls::widget_kit::style::StyleOverride {
+        &self.style
+    }
+
+    /// Per-instance style of the container: what `style` sets at rest (fill,
+    /// border, corners, elevation) replaces the editor's own, and its state
+    /// patches (hovered, focused) go over the theme's `CodeEditor` ones, for
+    /// this editor only.
+    #[must_use]
+    pub fn with_style(mut self, style: iron_controls::widget_kit::style::StyleOverride) -> Self {
+        self.style = style;
+        self
+    }
+
+    /// Changes the per-instance style of the container and repaints,
+    /// only if it changed.
+    pub fn set_style(&mut self, style: iron_controls::widget_kit::style::StyleOverride) {
+        if self.style != style {
+            self.style = style;
+            self.marks.mark(Dirty::LAYOUT | Dirty::PAINT);
+        }
+    }
+
+    /// The interaction state the style of the container follows.
+    fn interaction_state(&self) -> md3_design::app_style::InteractionState {
+        md3_design::app_style::InteractionState::REST
+            .hovered(self.hovered)
+            .focused(self.is_focused)
+    }
 
     fn resolved_font_size(&self) -> u32 {
         self.metrics.font_size(self.font_size_pt)
@@ -360,8 +446,15 @@ impl Md3CodeEditor {
             .text_height(self.line_height_dp)
             .max(self.resolved_font_size() as f32)
     }
+    /// The measure of the editing core: wrapped at the code column with
+    /// [`Self::with_word_wrap`], so Up and Down move by visual rows.
     fn shaped(&self) -> ShapedLines {
-        ShapedLines::new(self.resolved_font_size())
+        let width = self.memo.wrap_width.get();
+        if self.word_wrap && width > 0.0 {
+            ShapedLines::wrapped(self.resolved_font_size(), width)
+        } else {
+            ShapedLines::new(self.resolved_font_size())
+        }
     }
 
     /// Brings the editing core up to date with the public mirror fields.
@@ -417,7 +510,18 @@ impl Md3CodeEditor {
             } else {
                 self.memo.invalidate();
             }
-            self.memo.revision.set(self.memo.revision.get() + 1);
+            let before = self.memo.revision.get();
+            self.memo.revision.set(before + 1);
+            // The soft wrap follows the replaced lines only.
+            let size = self.resolved_font_size();
+            let width = self.memo.wrap_width.get();
+            self.memo.rows.get_mut().follow(
+                &self.lines,
+                size,
+                width,
+                patched.then_some(change),
+                (before, before + 1),
+            );
         }
         let cursor = self.edit.cursor();
         self.cursor_line = cursor.line;
@@ -466,8 +570,7 @@ impl Md3CodeEditor {
         self.store_edit();
         // Fewer lines than the scroll position: keep the view on content.
         let max_scroll = self
-            .lines
-            .len()
+            .row_count()
             .saturating_sub(self.memo.visible_lines.get().max(1));
         self.scroll_line_offset = self.scroll_line_offset.min(max_scroll);
         self.marks.flags().mark(Dirty::PAINT);
@@ -545,6 +648,7 @@ impl Md3CodeEditor {
             cursor_col: 0,
             cursor_affinity: Default::default(),
             is_focused: false,
+            input_traits: iron_controls::widget_kit::text_input::TextInputOverrides::NONE,
             scroll_line_offset: 0,
             paste_refused: false,
             line_height_dp: 22.0,
@@ -562,12 +666,18 @@ impl Md3CodeEditor {
             blink: CaretBlink::new(),
             wake: EditorWake::default(),
             marks: Retained::new(),
+            hovered: false,
+            style: iron_controls::widget_kit::style::StyleOverride::NONE,
+            fade: iron_controls::widget_kit::state_fade::StateFade::default(),
             laid_height: None,
             strings: UiStrings::of(Locale::PtBr),
             language: None,
             syntax: SyntaxSlot::default(),
             line_numbers: true,
             memo: EditorMemo::default(),
+            hooks: EditorHooks::default(),
+            word_wrap: false,
+            tab_size: DEFAULT_TAB_SIZE,
         }
     }
 
@@ -598,13 +708,15 @@ impl Md3CodeEditor {
         self.syntax.0.borrow().tokenized_lines()
     }
 
-    /// Draws a line in segments colored by tokens. Lines with
-    /// RTL script come out whole in a single color (the bidi order is left to the engine).
+    /// Draws one row (a line, or a visual row of the soft wrap) in
+    /// segments colored by the tokens of its line. Rows with RTL script
+    /// come out whole in a single color (the bidi order is left to the
+    /// engine). `cut` is the preedit split of the row (see `preedit_cut`).
     #[allow(clippy::too_many_arguments)]
-    fn push_highlighted_line(
+    fn push_highlighted_row(
         &self,
-        line_idx: usize,
-        line_text: &str,
+        row: &VisualRow,
+        cut: Option<(usize, f32)>,
         code_x: f32,
         baseline_y: f32,
         palette: &iron_text::syntax::SyntaxPalette,
@@ -613,13 +725,14 @@ impl Md3CodeEditor {
     ) {
         use iron_text::syntax::{has_rtl, segments, TokenKind};
         let size = self.resolved_font_size();
+        let line_text = self.lines.get(row.line).map_or("", String::as_str);
+        let row_text = self.row_text(row);
         let cache = self.syntax.0.borrow();
-        let tokens = cache.tokens(line_idx);
-        let cut = self.preedit_cut(line_idx, line_text);
-        if tokens.is_empty() || has_rtl(line_text) {
+        let tokens = cache.tokens(row.line);
+        if tokens.is_empty() || has_rtl(row_text) {
             self.push_plain_split(
-                line_idx,
-                line_text,
+                row_text,
+                cut,
                 code_x,
                 baseline_y,
                 size,
@@ -629,8 +742,9 @@ impl Md3CodeEditor {
             );
             return;
         }
-        let layout = iron_engine_core::text::layout::TextLayout::shape(line_text, size);
+        let layout = iron_engine_core::text::layout::TextLayout::shape(row_text, size);
         let bounds = layout.grapheme_boundaries();
+        // `byte` is relative to the row.
         let x_at = |byte: usize| {
             let index = bounds.partition_point(|b| *b < byte);
             // The text after the caret starts after the preedit.
@@ -646,7 +760,7 @@ impl Md3CodeEditor {
         // Merges adjacent spans of the same color into one command.
         let mut run: Option<(std::ops::Range<usize>, md3_design::color::Argb)> = None;
         let mut flush = |range: std::ops::Range<usize>, color: md3_design::color::Argb| {
-            if let Some(piece) = line_text.get(range.clone()) {
+            if let Some(piece) = row_text.get(range.clone()) {
                 if !piece.trim().is_empty() {
                     out.push(TextDrawCommand::text(
                         piece.to_owned(),
@@ -659,18 +773,23 @@ impl Md3CodeEditor {
                 }
             }
         };
-        // Segments are split at the caret, and a run never joins
-        // across it, so the text after the preedit is drawn after it.
+        // Segments are clipped to the row and split at the caret, and a run
+        // never joins across it, so the text after the preedit is drawn
+        // after it.
         let split = cut.map(|(at, _)| at);
-        let pieces =
-            segments(line_text, tokens)
-                .into_iter()
-                .flat_map(|(range, kind)| match split {
-                    Some(at) if range.start < at && at < range.end => {
-                        vec![(range.start..at, kind), (at..range.end, kind)]
-                    }
-                    _ => vec![(range, kind)],
-                });
+        let pieces = segments(line_text, tokens)
+            .into_iter()
+            .filter_map(|(range, kind)| {
+                let start = range.start.max(row.start);
+                let end = range.end.min(row.end);
+                (start < end).then(|| (start - row.start..end - row.start, kind))
+            })
+            .flat_map(|(range, kind)| match split {
+                Some(at) if range.start < at && at < range.end => {
+                    vec![(range.start..at, kind), (at..range.end, kind)]
+                }
+                _ => vec![(range, kind)],
+            });
         for (range, kind) in pieces {
             let color = palette.color(kind);
             run = match run {
@@ -689,18 +808,21 @@ impl Md3CodeEditor {
         }
     }
 
-    /// Byte offset of the caret in `line_text` and the width of the
-    /// preedit drawn there, when a preedit is on the cursor line.
-    fn preedit_cut(&self, line_idx: usize, line_text: &str) -> Option<(usize, f32)> {
-        if !self.is_focused || line_idx != self.cursor_line {
+    /// Byte offset of the caret in the row text and the width of the
+    /// preedit drawn there, when the caret's row (`caret_here`) has a
+    /// preedit.
+    fn preedit_cut(&self, caret_here: bool, row: &VisualRow) -> Option<(usize, f32)> {
+        if !self.is_focused || !caret_here {
             return None;
         }
         let preedit = self.preedit_text.as_deref().filter(|p| !p.is_empty())?;
         let size = self.resolved_font_size();
+        let row_text = self.row_text(row);
         let col = self
             .cursor_col
-            .min(iron_engine_core::text::grapheme_count(line_text));
-        let at: usize = iron_engine_core::text::grapheme_clusters(line_text)
+            .saturating_sub(row.col)
+            .min(iron_engine_core::text::grapheme_count(row_text));
+        let at: usize = iron_engine_core::text::grapheme_clusters(row_text)
             .iter()
             .take(col)
             .map(|g| g.len())
@@ -711,13 +833,13 @@ impl Md3CodeEditor {
         ))
     }
 
-    /// A plain line. With a preedit on the cursor line, the text after
-    /// the caret is drawn after the preedit, not under it.
+    /// A plain row. With a preedit (`cut`), the text after the caret is
+    /// drawn after the preedit, not under it.
     #[allow(clippy::too_many_arguments)]
     fn push_plain_split(
         &self,
-        line_idx: usize,
-        line_text: &str,
+        text: &str,
+        cut: Option<(usize, f32)>,
         x: f32,
         baseline_y: f32,
         size: u32,
@@ -725,9 +847,9 @@ impl Md3CodeEditor {
         eff: LayoutRect,
         out: &mut Vec<TextDrawCommand>,
     ) {
-        let Some((at, dx)) = self.preedit_cut(line_idx, line_text) else {
+        let Some((at, dx)) = cut else {
             out.push(TextDrawCommand::text(
-                line_text.to_owned(),
+                text.to_owned(),
                 x,
                 baseline_y,
                 size,
@@ -736,7 +858,7 @@ impl Md3CodeEditor {
             ));
             return;
         };
-        let (head, tail) = line_text.split_at(at);
+        let (head, tail) = text.split_at(at.min(text.len()));
         if !head.is_empty() {
             out.push(TextDrawCommand::text(
                 head.to_owned(),
@@ -760,35 +882,27 @@ impl Md3CodeEditor {
         }
     }
 
-    /// IME composition (preedit) on the cursor line.
+    /// IME composition (preedit) at the caret, on the caret's row.
     #[allow(clippy::too_many_arguments)]
     fn push_preedit(
         &self,
-        line_idx: usize,
-        line_text: &str,
+        caret_here: bool,
+        row: &VisualRow,
         code_x: f32,
         baseline_y: f32,
         s: &md3_design::color::DynamicScheme,
         eff: LayoutRect,
         out: &mut Vec<TextDrawCommand>,
     ) {
-        if !self.is_focused || line_idx != self.cursor_line {
+        if !self.is_focused || !caret_here {
             return;
         }
         let Some(preedit) = &self.preedit_text else {
             return;
         };
-        let line_clusters = iron_engine_core::text::grapheme_count(line_text);
-        let preedit_x = code_x
-            + iron_engine_core::text::layout::TextLayout::shape(
-                line_text,
-                self.resolved_font_size(),
-            )
-            .caret(self.cursor_col.min(line_clusters), self.cursor_affinity)
-            .x;
         out.push(TextDrawCommand::text(
             preedit.clone(),
-            preedit_x,
+            code_x + self.caret_x_in(row),
             baseline_y,
             self.resolved_font_size(),
             s.primary.to_linear_f32_rgba(),
@@ -812,6 +926,279 @@ impl Md3CodeEditor {
     pub fn with_readonly(mut self, readonly: bool) -> Self {
         self.is_readonly = readonly;
         self
+    }
+
+    /// Called with the whole text after each edit the user makes: typing,
+    /// IME commit, paste, cut, delete, undo and redo by key, Tab indent and
+    /// outdent, and a value set by assistive technology. Never after a
+    /// programmatic change ([`Self::set_text`], the line API,
+    /// [`Self::insert_text`], [`Self::undo`]...).
+    /// ```
+    /// use iron_components_document::editor::Md3CodeEditor;
+    ///
+    /// let editor = Md3CodeEditor::new().with_on_change(|text| println!("{text}"));
+    /// # let _ = editor;
+    /// ```
+    #[must_use]
+    pub fn with_on_change(mut self, callback: impl Fn(&str) + 'static) -> Self {
+        self.hooks.on_change = Some(std::rc::Rc::new(callback));
+        self
+    }
+
+    /// Soft wrap: a line wider than the code column breaks into visual
+    /// rows at word boundaries instead of scrolling sideways (default
+    /// `false`). The gutter numbers only the first row of each line; Up and
+    /// Down move by visual rows, and the vertical scroll counts them.
+    /// ```
+    /// use iron_components_document::editor::Md3CodeEditor;
+    ///
+    /// let editor = Md3CodeEditor::from_text("fn main() {}").with_word_wrap(true);
+    /// assert!(editor.word_wrap());
+    /// ```
+    #[must_use]
+    pub fn with_word_wrap(mut self, wrap: bool) -> Self {
+        self.set_word_wrap(wrap);
+        self
+    }
+
+    /// Turns the soft wrap on or off (repaints).
+    pub fn set_word_wrap(&mut self, wrap: bool) {
+        if self.word_wrap != wrap {
+            self.word_wrap = wrap;
+            self.scroll_x = 0.0;
+            self.scroll_line_offset = 0;
+            self.marks.flags().mark(Dirty::PAINT | Dirty::TEXT);
+        }
+    }
+
+    /// Whether long lines wrap ([`Self::with_word_wrap`]).
+    pub fn word_wrap(&self) -> bool {
+        self.word_wrap
+    }
+
+    /// Tab width in spaces, which is also the indent width (default
+    /// [`DEFAULT_TAB_SIZE`], clamped to `1..=`[`MAX_TAB_SIZE`]). Tab
+    /// without a selection inserts spaces up to the next tab stop; Tab and
+    /// Shift+Tab with a selection indent and outdent every selected line by
+    /// this many spaces (Shift+Tab also removes one tab character). A tab
+    /// character already in the text is drawn by the shaper as one
+    /// character, not widened to the tab stop.
+    /// ```
+    /// use iron_components_document::editor::Md3CodeEditor;
+    ///
+    /// assert_eq!(Md3CodeEditor::new().with_tab_size(2).tab_size(), 2);
+    /// ```
+    #[must_use]
+    pub fn with_tab_size(mut self, size: u8) -> Self {
+        self.set_tab_size(size);
+        self
+    }
+
+    /// Changes the tab and indent width (clamped as in
+    /// [`Self::with_tab_size`]).
+    pub fn set_tab_size(&mut self, size: u8) {
+        self.tab_size = size.clamp(1, MAX_TAB_SIZE);
+    }
+
+    /// Tab and indent width, in spaces.
+    pub fn tab_size(&self) -> u8 {
+        self.tab_size
+    }
+
+    /// Tab (indent) or Shift+Tab (outdent), as the keys do. Without a
+    /// selection, Tab inserts spaces up to the next tab stop and Shift+Tab
+    /// outdents the cursor line; with one, both act on every line the
+    /// selection touches (a selection ending at the start of a line leaves
+    /// that line out) and keep it selected. One undo step. Returns whether
+    /// the text changed.
+    pub fn indent(&mut self, outdent: bool) -> bool {
+        if self.is_readonly {
+            return false;
+        }
+        self.preedit_text = None;
+        self.load_edit();
+        let selection = self.edit.selection();
+        let tab = usize::from(self.tab_size.max(1));
+        if selection.start == selection.end && !outdent {
+            let col = selection.start.col;
+            let spaces = " ".repeat(tab - col % tab);
+            let before = self.revision();
+            self.insert_whole(spaces);
+            return self.revision() != before;
+        }
+        let first = selection.start.line;
+        let last = if selection.end.line > first && selection.end.col == 0 {
+            selection.end.line - 1
+        } else {
+            selection.end.line
+        };
+        // The new text of each line and the columns it gained (+) or lost (-).
+        let mut changed = false;
+        let mut shifts = Vec::with_capacity(last + 1 - first);
+        let mut block = Vec::with_capacity(last + 1 - first);
+        for line in self.lines.get(first..=last).unwrap_or_default() {
+            if outdent {
+                let removed = if line.starts_with('\t') {
+                    1
+                } else {
+                    line.chars().take(tab).take_while(|c| *c == ' ').count()
+                };
+                changed |= removed > 0;
+                shifts.push(-(removed as isize));
+                block.push(line.get(removed..).unwrap_or_default().to_owned());
+            } else {
+                changed = true;
+                shifts.push(tab as isize);
+                block.push(format!("{}{line}", " ".repeat(tab)));
+            }
+        }
+        if !changed {
+            return false;
+        }
+        let anchor = self.edit.anchor().unwrap_or(self.edit.cursor());
+        let focus = self.edit.cursor();
+        let shifted = |pos: TextPos| -> TextPos {
+            let Some(&shift) = pos.line.checked_sub(first).and_then(|i| shifts.get(i)) else {
+                return pos;
+            };
+            let col = if shift >= 0 {
+                // A selection that starts at the line start keeps it.
+                if pos.col == 0 {
+                    0
+                } else {
+                    pos.col + shift.unsigned_abs()
+                }
+            } else {
+                pos.col.saturating_sub(shift.unsigned_abs())
+            };
+            TextPos::new(pos.line, col)
+        };
+        let (anchor, focus) = (shifted(anchor), shifted(focus));
+        let last_len = self
+            .lines
+            .get(last)
+            .map_or(0, |l| iron_engine_core::text::grapheme_count(l));
+        let (from, to) = self.with_line_starts(|starts| {
+            (
+                starts.get(first).copied().unwrap_or(0),
+                starts.get(last).copied().unwrap_or(0) + last_len,
+            )
+        });
+        self.edit.clear_coalescing();
+        self.run(EditCommand::SetSelection {
+            anchor: from,
+            focus: to,
+        });
+        self.insert_whole(block.join("\n"));
+        let (anchor, focus) = self.with_line_starts(|starts| {
+            let flat = |p: TextPos| starts.get(p.line).copied().unwrap_or(0) + p.col;
+            (flat(anchor), flat(focus))
+        });
+        self.run(EditCommand::SetSelection { anchor, focus });
+        self.marks.flags().mark(Dirty::PAINT);
+        true
+    }
+
+    /// Records the width of the code column for `rect` (the soft-wrap
+    /// width).
+    fn note_width(&self, rect: LayoutRect) {
+        let gutter_w = self.gutter_width().min(rect.width.max(0.0));
+        let width = (rect.width - gutter_w - 24.0).max(1.0);
+        self.memo.wrap_width.set(width);
+    }
+
+    /// `f` with the visual rows of the soft wrap: wrapped whole only when the
+    /// font size or the width changed; an edit re-wraps its lines only
+    /// (`store_edit`).
+    fn with_rows<R>(&self, f: impl FnOnce(&[VisualRow]) -> R) -> R {
+        let size = self.resolved_font_size();
+        let width = self.memo.wrap_width.get();
+        let mut rows = self.memo.rows.borrow_mut();
+        f(rows.rows(&self.lines, size, width, self.revision()))
+    }
+
+    /// Rows of the view: lines, or the visual rows of the soft wrap.
+    fn row_count(&self) -> usize {
+        if self.word_wrap {
+            self.with_rows(<[VisualRow]>::len).max(1)
+        } else {
+            self.lines.len().max(1)
+        }
+    }
+
+    /// Up to `count` rows from row `first` (only what is on screen is
+    /// built without the wrap).
+    fn rows_from(&self, first: usize, count: usize) -> Vec<VisualRow> {
+        if self.word_wrap {
+            return self.with_rows(|rows| rows.iter().skip(first).take(count).copied().collect());
+        }
+        self.lines
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take(count)
+            .map(|(line, text)| VisualRow {
+                line,
+                start: 0,
+                end: text.len(),
+                col: 0,
+            })
+            .collect()
+    }
+
+    /// The row index of the first row of `line`.
+    fn first_row_of(&self, line: usize) -> usize {
+        if self.word_wrap {
+            self.with_rows(|rows| rows.partition_point(|row| row.line < line))
+        } else {
+            line
+        }
+    }
+
+    /// The row the caret is on (at a wrap point, the affinity picks the
+    /// end of the upper row or the start of the lower one).
+    fn caret_row(&self) -> usize {
+        if !self.word_wrap {
+            return self.cursor_line;
+        }
+        let (line, col) = (self.cursor_line, self.cursor_col);
+        let trailing = self.cursor_affinity == CaretAffinity::Trailing;
+        self.with_rows(|rows| {
+            let first = rows.partition_point(|row| row.line < line);
+            let mut found = first;
+            for (index, row) in rows.iter().enumerate().skip(first) {
+                if row.line != line || row.col > col {
+                    break;
+                }
+                found = if row.col == col && index > first && trailing {
+                    index - 1
+                } else {
+                    index
+                };
+            }
+            found.min(rows.len().saturating_sub(1))
+        })
+    }
+
+    /// The text of `row`.
+    fn row_text(&self, row: &VisualRow) -> &str {
+        self.lines
+            .get(row.line)
+            .and_then(|line| line.get(row.start..row.end))
+            .unwrap_or("")
+    }
+
+    /// The caret's x from the start of its row.
+    fn caret_x_in(&self, row: &VisualRow) -> f32 {
+        iron_engine_core::text::layout::TextLayout::shape(
+            self.row_text(row),
+            self.resolved_font_size(),
+        )
+        .caret(
+            self.cursor_col.saturating_sub(row.col),
+            self.cursor_affinity,
+        )
+        .x
     }
 
     /// Full text of the editor.
@@ -1104,15 +1491,17 @@ impl Md3CodeEditor {
         }
     }
 
-    /// Ensures the cursor's current line is visible in the scroll window.
+    /// Ensures the cursor's row is visible in the scroll window
+    /// (`max_visible` rows).
     pub fn scroll_to_cursor(&mut self, max_visible: usize) {
         if max_visible == 0 {
             return;
         }
-        if self.cursor_line < self.scroll_line_offset {
-            self.scroll_line_offset = self.cursor_line;
-        } else if self.cursor_line >= self.scroll_line_offset + max_visible {
-            self.scroll_line_offset = self.cursor_line.saturating_sub(max_visible - 1);
+        let row = self.caret_row();
+        if row < self.scroll_line_offset {
+            self.scroll_line_offset = row;
+        } else if row >= self.scroll_line_offset + max_visible {
+            self.scroll_line_offset = row.saturating_sub(max_visible - 1);
         }
     }
 
@@ -1148,11 +1537,17 @@ impl Md3CodeEditor {
         y: f32,
     ) -> (TextPos, iron_engine_core::text::layout::CaretAffinity) {
         let gutter_w = self.gutter_width().min(rect.width.max(0.0));
+        self.note_width(rect);
         let rel_y = (y - rect.y - 4.0).max(0.0);
-        let line = (self.scroll_line_offset + (rel_y / self.resolved_line_height()) as usize)
-            .min(self.lines.len().saturating_sub(1));
+        let row = (self.scroll_line_offset + (rel_y / self.resolved_line_height()) as usize)
+            .min(self.row_count().saturating_sub(1));
+        let line = self
+            .rows_from(row, 1)
+            .first()
+            .map_or(0, |visual| visual.line);
+        let visual_row = row.saturating_sub(self.first_row_of(line));
         let rel_x = (x - (rect.x + gutter_w + 12.0) + self.scroll_x).max(0.0);
-        self.edit.hit_test(line, 0, rel_x, &self.shaped())
+        self.edit.hit_test(line, visual_row, rel_x, &self.shaped())
     }
 
     /// Click or drag start: puts the cursor under the point, without a selection.
@@ -1173,7 +1568,12 @@ impl Md3CodeEditor {
         iron_engine_core::layout::layout_key(&(
             self.memo.revision.get(),
             (self.cursor_line, self.cursor_col, self.selection_anchor),
-            (self.is_focused, self.is_readonly, self.line_numbers),
+            (
+                self.is_focused,
+                self.is_readonly,
+                self.line_numbers,
+                self.word_wrap,
+            ),
             (self.scroll_line_offset, self.scroll_x.to_bits()),
             &self.preedit_text,
             self.blink.visible(),
@@ -1190,6 +1590,11 @@ impl Md3CodeEditor {
     /// Scrolls the code column sideways so the caret stays in view,
     /// and never past the end of its line. Runs after each event only.
     fn reveal_caret_x(&mut self, rect: LayoutRect) {
+        if self.word_wrap {
+            // Wrapped lines fit the column: no sideways scroll.
+            self.scroll_x = 0.0;
+            return;
+        }
         let gutter_w = self.gutter_width().min(rect.width.max(0.0));
         let view_w = (rect.width - gutter_w - 24.0).max(0.0);
         let line = self
@@ -1265,23 +1670,32 @@ impl Widget for Md3CodeEditor {
         )
     }
 
+    /// Code over several lines: nothing corrected, nothing capitalized.
+    fn text_input_traits(&self) -> Option<iron_engine_core::core::text_input::TextInputTraits> {
+        use iron_engine_core::core::text_input::{EnterAction, TextInputTraits};
+        if self.is_readonly || !self.is_focused {
+            return None;
+        }
+        Some(
+            self.input_traits.apply(
+                TextInputTraits::new()
+                    .with_multiline(true)
+                    .with_enter(EnterAction::NewLine),
+            ),
+        )
+    }
+
     fn ime_caret_area(&self, rect: LayoutRect) -> Option<LayoutRect> {
-        if self.is_readonly || !self.is_focused || self.cursor_line < self.scroll_line_offset {
+        let caret_row = self.caret_row();
+        if self.is_readonly || !self.is_focused || caret_row < self.scroll_line_offset {
             return None;
         }
         let gutter_w = self.gutter_width().min(rect.width.max(0.0));
-        let line = self
-            .lines
-            .get(self.cursor_line)
-            .map(String::as_str)
-            .unwrap_or("");
-        let x = rect.x + gutter_w + 12.0 - self.scroll_x
-            + iron_engine_core::text::layout::TextLayout::shape(line, self.resolved_font_size())
-                .caret(self.cursor_col, self.cursor_affinity)
-                .x;
+        let row = self.rows_from(caret_row, 1).first().copied()?;
+        let x = rect.x + gutter_w + 12.0 - self.scroll_x + self.caret_x_in(&row);
         let line_y = rect.y
             + 4.0
-            + (self.cursor_line - self.scroll_line_offset) as f32 * self.resolved_line_height();
+            + (caret_row - self.scroll_line_offset) as f32 * self.resolved_line_height();
         Some(LayoutRect::new(x, line_y, 2.0, self.resolved_line_height()))
     }
     fn accessibility_node(
@@ -1327,8 +1741,11 @@ impl Widget for Md3CodeEditor {
             let x = rect.x + self.gutter_width().min(rect.width.max(0.0)) + 12.0 - self.scroll_x;
             let line_h = self.resolved_line_height();
             let shown = (rect.height.max(0.0) / line_h.max(1.0)).ceil() as usize + 1;
-            let first = self.scroll_line_offset.min(count - 1);
-            let last = first.saturating_add(shown).min(count);
+            // The lines of the rows on screen; with the soft wrap, a line's
+            // geometry starts at its first row and runs unwrapped.
+            let rows = self.rows_from(self.scroll_line_offset, shown);
+            let first = rows.first().map_or(0, |row| row.line).min(count - 1);
+            let last = rows.last().map_or(first, |row| row.line + 1).min(count);
             let values: Vec<String> = (first..last)
                 .map(|line| {
                     let value = self.lines.get(line).map(String::as_str).unwrap_or("");
@@ -1346,7 +1763,10 @@ impl Widget for Md3CodeEditor {
                         let run = runs.get(line).copied()?;
                         let origin = LayoutRect::new(
                             x,
-                            rect.y + 4.0 + (line as f32 - self.scroll_line_offset as f32) * line_h,
+                            rect.y
+                                + 4.0
+                                + (self.first_row_of(line) as f32 - self.scroll_line_offset as f32)
+                                    * line_h,
                             rect.width,
                             line_h,
                         );
@@ -1371,6 +1791,14 @@ impl Widget for Md3CodeEditor {
         true
     }
 
+    /// While editing, Tab and Shift+Tab indent and outdent instead of
+    /// moving the focus. Escape leaves the editing (the caret stops), and
+    /// then Tab moves the focus on, as in the document editor; a read-only
+    /// editor never keeps Tab.
+    fn wants_tab(&self) -> bool {
+        self.is_focused && !self.is_readonly
+    }
+
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
         self.strings = ctx.strings();
@@ -1389,6 +1817,15 @@ impl Widget for Md3CodeEditor {
             }
             self.blink.restart(self.wake.0.as_ref());
             self.note_tick_state();
+            self.marks.mark(Dirty::PAINT);
+        }
+        let state = self.interaction_state();
+        if self.fade.sync(
+            md3_design::app_style::StyleSlot::CodeEditor,
+            &self.style,
+            ctx,
+            || state,
+        ) {
             self.marks.mark(Dirty::PAINT);
         }
         let mut style = FlexDivStyle::col()
@@ -1421,19 +1858,60 @@ impl Widget for Md3CodeEditor {
         let s = theme.scheme();
         let gutter_w = self.gutter_width().min(rect.width.max(0.0));
 
-        // 1. Editor background (Surface Container Lowest)
-        instances.push(GpuPrimitiveInstance {
-            bounds: rect.to_array(),
-            clip_bounds: eff.to_array(),
-            corner_radii: [0.0; 4],
-            bg_color: s.surface_container_lowest.to_linear_f32_rgba(),
-            state_color: [0.0; 4],
-            border_color: [0.0; 4],
-            ripple_data: [0.0; 4],
-            shadow_data: [0.0; 4],
-            shadow_key: [0.0; 4],
-            notch_data: [0.0; 4],
+        // 1. Editor background (Surface Container Lowest), with the style of
+        // the interaction state over it when the theme or the instance has one.
+        let slot = md3_design::app_style::StyleSlot::CodeEditor;
+        let mix = self.fade.mix(theme, slot, &self.style, rect.height, || {
+            self.interaction_state()
         });
+        if mix.is_empty() && self.style.rest_is_empty() {
+            instances.push(GpuPrimitiveInstance {
+                bounds: rect.to_array(),
+                clip_bounds: eff.to_array(),
+                corner_radii: [0.0; 4],
+                bg_color: s.surface_container_lowest.to_linear_f32_rgba(),
+                state_color: [0.0; 4],
+                border_color: [0.0; 4],
+                ripple_data: [0.0; 4],
+                shadow_data: [0.0; 4],
+                shadow_key: [0.0; 4],
+                notch_data: [0.0; 4],
+            });
+        } else {
+            let own = iron_controls::widget_kit::style::OwnLook {
+                fill: s.surface_container_lowest,
+                border: None,
+                elevation: md3_design::tokens::Elevation::Level0,
+                radii: [0.0; 4],
+                content: s.on_surface,
+            }
+            .styled(
+                theme,
+                slot,
+                &self.style,
+                iron_controls::widget_kit::style::VariantMode::Resting,
+                rect.height,
+                &mix,
+            );
+            let mut look = theme.slot(slot, rect.height);
+            look.fill = own.fill;
+            look.border = own.border;
+            look.elevation = own.elevation;
+            let [top_left, top_right, bottom_right, bottom_left] = own.radii;
+            look.radii = md3_design::tokens::CornerRadius4 {
+                top_left,
+                top_right,
+                bottom_right,
+                bottom_left,
+            };
+            look.radii_pressed = None;
+            let mut container =
+                iron_controls::widget_kit::style::paint_surface(theme, &look, rect, eff, 1.0);
+            let mut layer = mix.layer_color(s.on_surface).to_linear_f32_rgba();
+            layer[3] *= mix.layer_opacity(0.0).clamp(0.0, 1.0);
+            container.state_color = layer;
+            instances.push(container);
+        }
 
         // 2. Background of the line-number gutter
         if self.line_numbers {
@@ -1465,39 +1943,36 @@ impl Widget for Md3CodeEditor {
             });
         }
 
-        // 4. Highlight of the cursor's active line
+        // 4. Selection, highlight of the caret's row and the caret, by
+        // rows (lines, or the visual rows of the soft wrap).
+        self.note_width(rect);
+        let line_h = self.resolved_line_height();
+        let size = self.resolved_font_size();
+        let shown = ((rect.height - 4.0).max(0.0) / line_h.max(1.0)).ceil() as usize + 1;
+        let rows = self.rows_from(self.scroll_line_offset, shown);
+        let code_x = rect.x + gutter_w + 12.0 - self.scroll_x;
         let selected = self.selected_range();
         if !selected.is_empty() {
-            // The visible lines start from the stored start of each one,
-            // without counting the graphemes of the lines above the scroll.
+            // The rows start from the stored start of their line, without
+            // counting the graphemes of the lines above the scroll.
             self.with_line_starts(|starts| {
-                for (index, line) in self.lines.iter().enumerate().skip(self.scroll_line_offset) {
-                    let start = starts.get(index).copied().unwrap_or(0);
-                    let length = starts
-                        .get(index + 1)
-                        .map_or(0, |next| next.saturating_sub(start + 1));
-                    let line_y = rect.y
-                        + 4.0
-                        + (index - self.scroll_line_offset) as f32 * self.resolved_line_height();
+                for (index, row) in rows.iter().enumerate() {
+                    let line_y = rect.y + 4.0 + index as f32 * line_h;
                     if line_y >= rect.y + rect.height {
                         break;
                     }
+                    let text = self.row_text(row);
+                    let start = starts.get(row.line).copied().unwrap_or(0) + row.col;
+                    let length = iron_engine_core::text::grapheme_count(text);
                     let from = selected.start.saturating_sub(start).min(length);
                     let to = selected.end.saturating_sub(start).min(length);
                     if from < to {
-                        for (x, width) in iron_engine_core::text::layout::TextLayout::shape(
-                            line,
-                            self.resolved_font_size(),
-                        )
-                        .selection_spans(line, from..to)
+                        for (x, width) in
+                            iron_engine_core::text::layout::TextLayout::shape(text, size)
+                                .selection_spans(text, from..to)
                         {
                             instances.push(GpuPrimitiveInstance {
-                                bounds: [
-                                    rect.x + gutter_w + 12.0 - self.scroll_x + x,
-                                    line_y,
-                                    width,
-                                    self.resolved_line_height(),
-                                ],
+                                bounds: [code_x + x, line_y, width, line_h],
                                 clip_bounds: eff.to_array(),
                                 bg_color: s.primary.with_alpha(45).to_linear_f32_rgba(),
                                 ..Default::default()
@@ -1507,17 +1982,13 @@ impl Widget for Md3CodeEditor {
                 }
             });
         }
-        if self.cursor_line >= self.scroll_line_offset {
-            let vis_line = self.cursor_line - self.scroll_line_offset;
-            let line_y = rect.y + 4.0 + (vis_line as f32 * self.resolved_line_height());
-            if line_y + self.resolved_line_height() <= rect.y + rect.height {
+        let caret_row = self.caret_row();
+        if caret_row >= self.scroll_line_offset {
+            let vis_row = caret_row - self.scroll_line_offset;
+            let line_y = rect.y + 4.0 + (vis_row as f32 * line_h);
+            if line_y + line_h <= rect.y + rect.height {
                 instances.push(GpuPrimitiveInstance {
-                    bounds: [
-                        rect.x + gutter_w,
-                        line_y,
-                        rect.width - gutter_w,
-                        self.resolved_line_height(),
-                    ],
+                    bounds: [rect.x + gutter_w, line_y, rect.width - gutter_w, line_h],
                     clip_bounds: eff.to_array(),
                     corner_radii: [0.0; 4],
                     bg_color: if selected.is_empty() {
@@ -1533,27 +2004,11 @@ impl Widget for Md3CodeEditor {
                     notch_data: [0.0; 4],
                 });
 
-                // Cursor Vertical Piscante / Ativo
+                // Blinking caret, while focused
                 if self.is_focused && self.blink.visible() {
-                    let line = self
-                        .lines
-                        .get(self.cursor_line)
-                        .map(String::as_str)
-                        .unwrap_or("");
-                    let cursor_x = rect.x + gutter_w + 12.0 - self.scroll_x
-                        + iron_engine_core::text::layout::TextLayout::shape(
-                            line,
-                            self.resolved_font_size(),
-                        )
-                        .caret(self.cursor_col, self.cursor_affinity)
-                        .x;
+                    let caret_x = rows.get(vis_row).map_or(0.0, |row| self.caret_x_in(row));
                     instances.push(GpuPrimitiveInstance {
-                        bounds: [
-                            cursor_x,
-                            line_y + 2.0,
-                            2.0,
-                            self.resolved_line_height() - 4.0,
-                        ],
+                        bounds: [code_x + caret_x, line_y + 2.0, 2.0, line_h - 4.0],
                         clip_bounds: eff.to_array(),
                         corner_radii: [1.0, 1.0, 1.0, 1.0], // geometry: caret
                         bg_color: s.primary.to_linear_f32_rgba(),
@@ -1582,8 +2037,10 @@ impl Widget for Md3CodeEditor {
         let max_visible = ((rect.height - 8.0) / self.resolved_line_height()).floor() as usize;
         self.memo.visible_lines.set(max_visible);
 
-        let start_line = self.scroll_line_offset;
-        let end_line = (start_line + max_visible + 1).min(self.lines.len());
+        self.note_width(rect);
+        let rows = self.rows_from(self.scroll_line_offset, max_visible + 1);
+        let end_line = rows.last().map_or(0, |row| row.line + 1);
+        let caret_row = self.caret_row();
 
         // Incremental highlighting: syncs the cache only in the stretch the
         // edits replaced and tokenizes what is missing up to the last visible line.
@@ -1593,8 +2050,7 @@ impl Widget for Md3CodeEditor {
             iron_text::syntax::SyntaxPalette::from_scheme(s)
         });
 
-        for line_idx in start_line..end_line {
-            let vis_idx = line_idx - start_line;
+        for (vis_idx, row) in rows.iter().enumerate() {
             let baseline_y = rect.y
                 + 4.0
                 + (vis_idx as f32 * self.resolved_line_height())
@@ -1604,9 +2060,11 @@ impl Widget for Md3CodeEditor {
             if baseline_y > rect.y + rect.height {
                 break;
             }
+            let line_idx = row.line;
+            let caret_here = self.scroll_line_offset + vis_idx == caret_row;
 
-            // 1. Line number in the side gutter
-            if self.line_numbers {
+            // 1. Line number in the side gutter, on the first row of a line
+            if self.line_numbers && row.start == 0 {
                 let line_num_str = format!("{}", line_idx + 1);
                 let gutter = self.metrics.type_style(TypeRole::LabelSmall);
                 let num_x = rect.x + gutter_w
@@ -1634,31 +2092,24 @@ impl Widget for Md3CodeEditor {
                 ));
             }
 
-            // 2. Content of the code line with syntax highlighting
+            // 2. Content of the row with syntax highlighting
             let Some(line_text) = self.lines.get(line_idx) else {
                 continue;
             };
             let code_x = rect.x + gutter_w + 12.0 - self.scroll_x;
+            let cut = self.preedit_cut(caret_here, row);
 
             if let Some(palette) = &palette {
-                self.push_highlighted_line(
-                    line_idx,
-                    line_text,
+                self.push_highlighted_row(
+                    row,
+                    cut,
                     code_x,
                     baseline_y,
                     palette,
                     eff,
                     text_commands,
                 );
-                self.push_preedit(
-                    line_idx,
-                    line_text,
-                    code_x,
-                    baseline_y,
-                    s,
-                    eff,
-                    text_commands,
-                );
+                self.push_preedit(caret_here, row, code_x, baseline_y, s, eff, text_commands);
                 continue;
             }
 
@@ -1686,8 +2137,8 @@ impl Widget for Md3CodeEditor {
             };
 
             self.push_plain_split(
-                line_idx,
-                line_text,
+                self.row_text(row),
+                cut,
                 code_x,
                 baseline_y,
                 self.resolved_font_size(),
@@ -1696,15 +2147,7 @@ impl Widget for Md3CodeEditor {
                 text_commands,
             );
 
-            self.push_preedit(
-                line_idx,
-                line_text,
-                code_x,
-                baseline_y,
-                s,
-                eff,
-                text_commands,
-            );
+            self.push_preedit(caret_here, row, code_x, baseline_y, s, eff, text_commands);
         }
     }
 
@@ -1715,6 +2158,7 @@ impl Widget for Md3CodeEditor {
 
     fn set_reduced_motion(&mut self, reduced: bool) {
         self.blink.set_reduced_motion(reduced);
+        self.fade.set_reduced_motion(reduced);
         self.marks.flags().mark(Dirty::TICK);
     }
 
@@ -1742,24 +2186,49 @@ impl Widget for Md3CodeEditor {
     /// Idle unless the caret blink timer is armed (focused, under a
     /// host). Arming it marks [`Dirty::TICK`].
     fn tick_idle(&self) -> bool {
-        !self.blink.armed()
+        !self.blink.armed() && self.fade.is_idle(|| self.interaction_state())
     }
 
-    fn tick(&mut self, _: f32) -> bool {
-        if self.is_focused {
+    fn tick(&mut self, dt: f32) -> bool {
+        let blinked = if self.is_focused {
             self.blink.tick(self.wake.0.as_ref())
         } else {
             self.blink.stop();
             false
+        };
+        let live = self.fade.is_styled().then(|| self.interaction_state());
+        let fading = self.fade.tick(|| live.unwrap_or_default(), dt);
+        if fading {
+            self.marks.mark(Dirty::PAINT);
         }
+        blinked || fading
     }
 
     /// After the event, marks whether `lines` stayed equal to the core
     /// (the event went through `store_edit`), so the parent does not need to compare.
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
         let painted = self.paint_key();
+        // The hover is read only by the style of the hovered state.
+        let hovered = match event.kind {
+            DomEventKind::PointerMove { .. } => rect.contains_point(event.client_x, event.client_y),
+            DomEventKind::PointerLeave | DomEventKind::PointerCancel => false,
+            _ => self.hovered,
+        };
+        if hovered != self.hovered {
+            self.hovered = hovered;
+            if self.fade.is_styled() {
+                self.marks.mark(Dirty::PAINT);
+            }
+        }
+        let revision = self.memo.revision.get();
         let response = self.editor_event(event, rect);
         self.reveal_caret_x(rect);
+        // A user edit (the event changed the text) reaches `on_change`.
+        if self.memo.revision.get() != revision {
+            if let Some(callback) = self.hooks.on_change.clone() {
+                callback(&self.text());
+            }
+        }
         // Retained paint sees every change the event made.
         if self.paint_key() != painted {
             self.marks.mark(Dirty::PAINT);
@@ -1787,6 +2256,7 @@ impl Md3CodeEditor {
     /// Event handling (see `Widget::handle_event`).
     fn editor_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
         self.clamp_cursor();
+        self.note_width(rect);
         let max_visible = ((rect.height - 8.0) / self.resolved_line_height()).floor() as usize;
         self.memo.visible_lines.set(max_visible);
 
@@ -1857,7 +2327,7 @@ impl Md3CodeEditor {
                 if inside {
                     if *delta_y > 0.0 {
                         let lines_to_scroll = (*delta_y / 20.0).round().max(1.0) as usize;
-                        let max_scroll = self.lines.len().saturating_sub(max_visible);
+                        let max_scroll = self.row_count().saturating_sub(max_visible);
                         self.scroll_line_offset =
                             (self.scroll_line_offset + lines_to_scroll).min(max_scroll);
                     } else if *delta_y < 0.0 {
@@ -1916,9 +2386,19 @@ impl Md3CodeEditor {
                     return response;
                 }
                 if *key_code == iron_controls::widget_kit::expressive_support::KEY_ESCAPE {
-                    // Escape
+                    // Escape leaves the editing: the next Tab moves the
+                    // focus on (see `wants_tab`).
                     self.is_focused = false;
                     self.blink.stop();
+                    return EventResponse::Consumed;
+                }
+                if *key_code == vk::Tab && !*ctrl && !*alt {
+                    if self.is_readonly {
+                        return EventResponse::Ignored;
+                    }
+                    let shift = matches!(event.kind, DomEventKind::KeyDown { shift: true, .. });
+                    self.indent(shift);
+                    self.scroll_to_cursor(max_visible);
                     return EventResponse::Consumed;
                 }
                 // The default bindings of the editing core.
@@ -2778,5 +3258,243 @@ mod r79_contrast {
             assert_eq!(numbers, 4, "one number per line");
             assert_eq!(comments, 1, "the comment line");
         }
+    }
+
+    // ------------------------------------------------- stage 9: extras
+
+    fn keydown(code: u32, shift: bool) -> DomEvent {
+        DomEvent::new(DomEventKind::KeyDown {
+            key_code: code,
+            shift,
+            ctrl: false,
+            alt: false,
+        })
+    }
+
+    fn focused(text: &str) -> (Md3CodeEditor, LayoutRect) {
+        let rect = LayoutRect::new(0.0, 0.0, 600.0, 200.0);
+        let mut editor = Md3CodeEditor::from_text(text);
+        editor.handle_event(&DomEvent::new(DomEventKind::Focus), rect);
+        (editor, rect)
+    }
+
+    /// `with_on_change` hears user edits (typing, Tab, paste-like input,
+    /// undo by key) and never programmatic ones.
+    #[test]
+    fn on_change_follows_user_edits_only() {
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let rect = LayoutRect::new(0.0, 0.0, 600.0, 200.0);
+        let log = seen.clone();
+        let mut editor = Md3CodeEditor::from_text("ab")
+            .with_on_change(move |text| log.borrow_mut().push(text.to_owned()));
+        editor.set_text("xy");
+        editor.insert_text("!");
+        editor.set_line(0, "a");
+        editor.undo();
+        assert!(seen.borrow().is_empty(), "programmatic changes stay silent");
+        editor.handle_event(&DomEvent::new(DomEventKind::Focus), rect);
+        editor.handle_event(&DomEvent::new(DomEventKind::TextInput("z".into())), rect);
+        editor.handle_event(&keydown(vk::Tab, false), rect);
+        // A caret move changes no text.
+        editor.handle_event(&keydown(vk::ArrowLeft, false), rect);
+        let z = DomEvent::new(DomEventKind::KeyDown {
+            key_code: vk::Z,
+            shift: false,
+            ctrl: true,
+            alt: false,
+        });
+        editor.handle_event(&z, rect);
+        let seen = seen.borrow();
+        assert_eq!(seen.len(), 3, "typing, Tab and undo: {seen:?}");
+        let text = editor.text();
+        assert_eq!(seen.last(), Some(&text), "the callback gets the new text");
+        assert_eq!(
+            seen.first(),
+            Some(&text),
+            "undo by key returned to the typed text"
+        );
+        assert_ne!(seen.get(1), Some(&text), "Tab changed it in between");
+    }
+
+    /// Tab without a selection pads to the next tab stop; Shift+Tab
+    /// outdents the line; the tab size sets both.
+    #[test]
+    fn tab_pads_to_the_next_stop_and_shift_tab_outdents() {
+        let (mut editor, rect) = focused("ab");
+        editor.set_tab_size(4);
+        editor.cursor_col = 1;
+        editor.handle_event(&keydown(vk::Tab, false), rect);
+        assert_eq!(editor.text(), "a   b", "three spaces reach column 4");
+        assert_eq!(editor.cursor_col, 4);
+        editor.handle_event(&keydown(vk::Tab, false), rect);
+        assert_eq!(editor.text(), "a       b");
+        editor.handle_event(&keydown(vk::Tab, true), rect);
+        assert_eq!(editor.text(), "a       b", "no leading spaces: nothing");
+        let (mut editor, rect) = focused("      x");
+        editor.set_tab_size(2);
+        editor.cursor_col = 7;
+        editor.handle_event(&keydown(vk::Tab, true), rect);
+        assert_eq!(editor.text(), "    x", "outdents by the tab size");
+        assert_eq!(editor.cursor_col, 5, "the caret follows its text");
+        assert_eq!(Md3CodeEditor::new().with_tab_size(0).tab_size(), 1);
+        assert_eq!(
+            Md3CodeEditor::new().with_tab_size(200).tab_size(),
+            MAX_TAB_SIZE
+        );
+    }
+
+    /// With a selection, Tab and Shift+Tab act on every selected line, keep
+    /// the selection, and undo in one step.
+    #[test]
+    fn tab_with_a_selection_indents_every_line_in_one_step() {
+        let (mut editor, rect) = focused("a\nb\n\tc\nd");
+        editor.set_tab_size(2);
+        // Select from the middle of line 0 to the start of line 3.
+        editor.run(EditCommand::SetSelection {
+            anchor: 1,
+            focus: 7,
+        });
+        editor.handle_event(&keydown(vk::Tab, false), rect);
+        assert_eq!(
+            editor.text(),
+            "  a\n  b\n  \tc\nd",
+            "line 3 starts the end: left out"
+        );
+        assert_eq!(
+            editor.selected_text().as_deref(),
+            Some("\n  b\n  \tc\n"),
+            "the same lines stay selected"
+        );
+        editor.handle_event(&keydown(vk::Tab, true), rect);
+        editor.handle_event(&keydown(vk::Tab, true), rect);
+        assert_eq!(
+            editor.text(),
+            "a\nb\nc\nd",
+            "spaces, then the tab character"
+        );
+        assert!(editor.undo());
+        assert!(editor.undo());
+        assert_eq!(editor.text(), "  a\n  b\n  \tc\nd", "each Tab is one step");
+        assert!(editor.undo());
+        assert_eq!(editor.text(), "a\nb\n\tc\nd");
+    }
+
+    /// Tab stays in the editor while editing; Escape leaves the editing
+    /// and Tab moves on; a read-only editor never keeps Tab.
+    #[test]
+    fn escape_then_tab_leaves_the_editor() {
+        let (mut editor, rect) = focused("x");
+        assert!(editor.wants_tab(), "editing keeps Tab");
+        editor.handle_event(&keydown(27, false), rect);
+        assert!(!editor.wants_tab(), "after Escape, Tab moves the focus");
+        let (mut readonly, rect) = focused("x");
+        readonly.is_readonly = true;
+        assert!(!readonly.wants_tab());
+        assert_eq!(
+            readonly.handle_event(&keydown(vk::Tab, false), rect),
+            EventResponse::Ignored
+        );
+        assert_eq!(readonly.text(), "x");
+    }
+
+    /// Soft wrap: a long line paints in several rows, numbered once, and
+    /// each row draws its own piece of the line.
+    #[test]
+    fn word_wrap_numbers_only_the_first_row() {
+        let long = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda";
+        let editor = Md3CodeEditor::from_text(&format!("{long}\nshort"))
+            .with_word_wrap(true)
+            .with_language(iron_text::syntax::Language::Rust);
+        let theme = ThemeManager::default();
+        let rect = LayoutRect::new(0.0, 0.0, 220.0, 300.0);
+        let mut prims = Vec::new();
+        editor.render(rect, rect, &theme, &mut prims);
+        let mut texts = Vec::new();
+        editor.render_text(rect, rect, &theme, &mut texts);
+        let rows = editor.row_count();
+        assert!(rows > 2, "the long line wraps: {rows} rows");
+        let numbers: Vec<&str> = texts
+            .iter()
+            .map(|t| t.text.as_str())
+            .filter(|t| t.parse::<usize>().is_ok())
+            .collect();
+        assert_eq!(numbers, ["1", "2"], "one number per logical line");
+        let code_x = editor.gutter_width() + 12.0;
+        let line_h = editor.resolved_line_height();
+        let ys: std::collections::BTreeSet<i32> = texts
+            .iter()
+            .filter(|t| t.text.contains("alpha") || t.text.contains("lambda"))
+            .map(|t| (t.baseline_y / line_h) as i32)
+            .collect();
+        assert_eq!(
+            ys.len(),
+            2,
+            "the first and last words are on different rows"
+        );
+        assert!(
+            texts.iter().all(|t| t.text.parse::<usize>().is_ok()
+                || t.x >= code_x - 0.5 && t.x < rect.width),
+            "no row is drawn past the column"
+        );
+        let off = Md3CodeEditor::from_text(long);
+        assert_eq!(off.row_count(), 1, "without the wrap, one row per line");
+    }
+
+    /// With the soft wrap, Down moves to the next visual row of the same
+    /// line, and a click on a lower row lands in it.
+    #[test]
+    fn word_wrap_moves_and_hits_by_visual_rows() {
+        let long = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda";
+        let rect = LayoutRect::new(0.0, 0.0, 220.0, 300.0);
+        let mut editor = Md3CodeEditor::from_text(long).with_word_wrap(true);
+        editor.handle_event(&DomEvent::new(DomEventKind::Focus), rect);
+        editor.handle_event(&keydown(vk::ArrowDown, false), rect);
+        assert_eq!(editor.cursor_line, 0, "still the same logical line");
+        assert!(editor.cursor_col > 0, "on the second row");
+        assert_eq!(editor.caret_row(), 1);
+        let line_h = editor.resolved_line_height();
+        let y = rect.y + 4.0 + 2.5 * line_h;
+        editor.handle_event(
+            &DomEvent::pointer_down(editor.gutter_width() + 14.0, y, 0),
+            rect,
+        );
+        assert_eq!(editor.caret_row(), 2, "the click lands on the third row");
+        assert!(editor
+            .ime_caret_area(rect)
+            .is_some_and(|r| (r.y - (4.0 + 2.0 * line_h)).abs() < 0.5));
+    }
+
+    /// With the soft wrap, a keystroke re-wraps the line it changed, not the
+    /// whole document.
+    #[test]
+    fn word_wrap_rewraps_only_the_edited_lines() {
+        let text: Vec<String> = (0..200)
+            .map(|i| format!("line {i} alpha beta gamma delta epsilon zeta eta theta"))
+            .collect();
+        let rect = LayoutRect::new(0.0, 0.0, 220.0, 300.0);
+        let mut editor = Md3CodeEditor::from_text(&text.join("\n")).with_word_wrap(true);
+        editor.handle_event(&DomEvent::new(DomEventKind::Focus), rect);
+        let rows = editor.row_count();
+        assert!(rows > 200, "the lines wrap: {rows} rows");
+        editor.memo.rows.borrow_mut().wrapped_lines = 0;
+        editor.insert_text("x");
+        let after = editor.row_count();
+        assert_eq!(editor.memo.rows.borrow().wrapped_lines, 1, "one line");
+        assert!(after >= rows);
+        // A line break replaces one line with two.
+        editor.memo.rows.borrow_mut().wrapped_lines = 0;
+        editor.insert_text("\n");
+        let _ = editor.row_count();
+        assert_eq!(editor.memo.rows.borrow().wrapped_lines, 2);
+        // The rows match a full wrap of the new text.
+        let mut full = Vec::new();
+        crate::text_area::build_rows(
+            &editor.lines,
+            editor.resolved_font_size(),
+            editor.memo.wrap_width.get(),
+            &mut full,
+        );
+        let cached = editor.with_rows(<[VisualRow]>::to_vec);
+        assert_eq!(cached, full);
     }
 }

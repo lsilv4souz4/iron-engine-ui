@@ -38,6 +38,9 @@ impl VirtualItemProvider for TreeGridRows {
         let mut line = cols.line(CssValue::Percent(100.0), &mut |c, style| {
             if c == cols.tree {
                 Box::new(TreeRowWidget::grid_cell(node, shared.clone(), style))
+            } else if cols.editing == Some((node, c)) {
+                // The editor floats over this cell.
+                Box::new(GridTextCell::new(String::new(), CellAlign::Start, style))
             } else if let Some(build) = cols.columns.get(c).and_then(|col| col.cell.as_ref()) {
                 // `Column::with_cell` in the treegrid receives the
                 // node id (the row index changes with every expansion).

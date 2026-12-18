@@ -153,9 +153,10 @@ fn registered_embedded_fonts_reach_new_atlases() -> Result<(), String> {
         return Ok(());
     }
     assert!(iron_engine_ui::text::register_embedded_font(Arc::from([1u8, 2, 3]), 0).is_err());
-    iron_engine_ui::text::register_embedded_font(bytes.clone(), index)?;
+    iron_engine_ui::text::register_embedded_font(bytes.clone(), index)
+        .map_err(|e| e.to_string())?;
     // Idempotent for the same bytes.
-    iron_engine_ui::text::register_embedded_font(bytes, index)?;
+    iron_engine_ui::text::register_embedded_font(bytes, index).map_err(|e| e.to_string())?;
     assert_eq!(iron_engine_ui::text::font_system::embedded_fonts().len(), 1);
     let atlas = GlyphAtlas::with_font_config(
         64,

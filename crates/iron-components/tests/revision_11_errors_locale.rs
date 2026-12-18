@@ -14,11 +14,20 @@ extern crate iron_wasm_test;
 #[cfg(feature = "docking")]
 use iron_components::docking::persistence::{PersistenceAction, PersistenceStatus};
 #[cfg(feature = "docking")]
-use iron_components::docking::RestoreLayoutError;
+use iron_components::docking::{
+    DockHistoryError, DockMoveError, DockPersistenceError, PanelFactoryError, RestoreLayoutError,
+};
 use iron_components::services::ServiceError;
 use iron_components::widgets::command_palette::CommandError;
 #[cfg(feature = "components-data")]
-use iron_components::widgets::data_grid_model::{ColumnState, ColumnStateCodecError};
+use iron_components::widgets::data_grid_model::{
+    CellValueParseError, ColumnState, ColumnStateCodecError,
+};
+use iron_components::widgets::{
+    DateLimitError, SegmentedButtonError, SelectIndexError, TimeLimitError, TypedDateError,
+};
+#[cfg(feature = "components-data")]
+use iron_components::widgets::{GridError, GridExportError, GridExportFormat, GridWriteError};
 use iron_engine_core::core::keyboard::KeyChord;
 #[cfg(feature = "docking")]
 use iron_engine_core::docking::{InvariantError, PanelId};
@@ -53,11 +62,32 @@ macro_rules! localized {
         }
     )*};
 }
-localized!(ServiceError, CommandError);
+localized!(
+    ServiceError,
+    CommandError,
+    DateLimitError,
+    TimeLimitError,
+    TypedDateError,
+    SegmentedButtonError,
+    SelectIndexError
+);
 #[cfg(feature = "components-data")]
-localized!(ColumnStateCodecError);
+localized!(
+    ColumnStateCodecError,
+    CellValueParseError,
+    GridError,
+    GridExportError,
+    GridWriteError
+);
 #[cfg(feature = "docking")]
-localized!(PersistenceStatus, RestoreLayoutError);
+localized!(
+    PersistenceStatus,
+    RestoreLayoutError,
+    DockMoveError,
+    DockPersistenceError,
+    DockHistoryError,
+    PanelFactoryError
+);
 
 #[test]
 fn service_error_variants() -> Result<(), String> {
@@ -221,7 +251,7 @@ fn persistence_status_variants() -> Result<(), String> {
 #[cfg(feature = "docking")]
 fn restore_layout_error_variants() -> Result<(), String> {
     let cases = [
-        RestoreLayoutError::Factory("x".into()),
+        RestoreLayoutError::Factory(PanelFactoryError::FactoryMissing(PanelId::new("x"))),
         RestoreLayoutError::RemovesLivePanel(PanelId::new("panel-a")),
         RestoreLayoutError::InteractionInProgress,
         RestoreLayoutError::InvalidModel(InvariantError::EmptyWorkspace),
@@ -231,8 +261,9 @@ fn restore_layout_error_variants() -> Result<(), String> {
         check(case)?;
     }
     assert_eq!(
-        RestoreLayoutError::Factory("x".into()).to_string_in(Locale::PtBr),
-        "Restauração por factory: x"
+        RestoreLayoutError::Factory(PanelFactoryError::FactoryMissing(PanelId::new("x")))
+            .to_string_in(Locale::PtBr),
+        "Restauração por factory: Factory ausente: x"
     );
     assert_eq!(
         RestoreLayoutError::RemovesLivePanel(PanelId::new("panel-a")).to_string_in(Locale::PtBr),
@@ -281,4 +312,130 @@ fn row_provider_errors_are_localized() {
         localize_provider_error("own error", Locale::PtBr),
         "own error"
     );
+}
+
+#[test]
+#[cfg(feature = "docking")]
+fn docking_error_variants() -> Result<(), String> {
+    let panel = || PanelId::new("p");
+    let moves = [
+        DockMoveError::TargetInsideSource,
+        DockMoveError::AlreadyInTarget(panel()),
+        DockMoveError::MetadataMissing(panel()),
+        DockMoveError::NotInSource(panel()),
+        DockMoveError::Source(InvariantError::EmptyWorkspace),
+        DockMoveError::Destination(InvariantError::EmptyWorkspace),
+    ];
+    for case in &moves {
+        check(case)?;
+    }
+    for case in &[
+        DockPersistenceError::InvalidName {
+            application: "a".into(),
+            filename: "f".into(),
+        },
+        DockPersistenceError::AlreadyAttached,
+        DockPersistenceError::ControllerInUse,
+        DockPersistenceError::WorkerShuttingDown,
+    ] {
+        check(case)?;
+    }
+    for case in &[
+        DockHistoryError::AlreadyAttached,
+        DockHistoryError::ControllerInUse,
+    ] {
+        check(case)?;
+    }
+    for case in &[
+        PanelFactoryError::AlreadyRegistered(panel()),
+        PanelFactoryError::FactoryMissing(panel()),
+        PanelFactoryError::IdentityMismatch {
+            requested: panel(),
+            returned: PanelId::new("q"),
+        },
+    ] {
+        check(case)?;
+    }
+    assert_eq!(
+        DockMoveError::NotInSource(panel()).to_string_in(Locale::PtBr),
+        "O conteúdo não pertence à origem: p"
+    );
+    assert_eq!(
+        DockHistoryError::AlreadyAttached.to_string_in(Locale::PtBr),
+        "A área de trabalho já tem um histórico de layout"
+    );
+    Ok(())
+}
+
+#[test]
+#[cfg(feature = "components-data")]
+fn grid_error_variants() -> Result<(), String> {
+    for case in &[
+        CellValueParseError::UnknownColumn { column: "c".into() },
+        CellValueParseError::InvalidNumber,
+        CellValueParseError::InvalidInteger,
+        CellValueParseError::OutsideList,
+        CellValueParseError::InvalidDate,
+        CellValueParseError::NotYesOrNo,
+    ] {
+        check(case)?;
+    }
+    let export = GridExportError::Io {
+        format: GridExportFormat::Csv,
+        path: "out.csv".into(),
+        source: std::sync::Arc::new(std::io::Error::other("disk")),
+    };
+    check(&export)?;
+    check(&GridError::Export(export))?;
+    check(&GridError::Clipboard(std::sync::Arc::new(
+        ServiceError::Clipboard("x".into()),
+    )))?;
+    check(&GridWriteError::RowMissing)?;
+    check(&GridError::Write(GridWriteError::RowMissing))?;
+    assert_eq!(
+        CellValueParseError::InvalidNumber.to_string_in(Locale::PtBr),
+        "Número inválido"
+    );
+    Ok(())
+}
+
+/// The errors of the date and time limits, the typed date, the segment
+/// count and the selection index (revision 84 debt, now localized).
+#[test]
+fn picker_and_selection_errors_are_localized() -> Result<(), String> {
+    for case in [
+        DateLimitError::BeforeMin,
+        DateLimitError::AfterMax,
+        DateLimitError::Unavailable,
+    ] {
+        check(&case)?;
+        check(&TypedDateError::Limits(case))?;
+    }
+    for case in [
+        TimeLimitError::BeforeMin,
+        TimeLimitError::AfterMax,
+        TimeLimitError::OffStep,
+    ] {
+        check(&case)?;
+    }
+    check(&TypedDateError::Format)?;
+    check(&SegmentedButtonError { segments: 7 })?;
+    check(&SelectIndexError { index: 5, len: 2 })?;
+    assert_eq!(
+        TypedDateError::Format.to_string_in(Locale::PtBr),
+        "Data fora do formato esperado"
+    );
+    assert_eq!(
+        SegmentedButtonError { segments: 7 }.to_string_in(Locale::PtBr),
+        "Um botão segmentado precisa de 2 a 5 segmentos, não 7"
+    );
+    assert_eq!(
+        SelectIndexError { index: 5, len: 2 }.to_string(),
+        "Index 5 is outside the 2 items"
+    );
+    assert_eq!(
+        DateLimitError::Unavailable.to_string_in(Locale::PtBr),
+        "Data indisponível"
+    );
+    Ok(())
 }

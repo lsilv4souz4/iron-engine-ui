@@ -79,9 +79,9 @@ pub(super) fn mouse_button_code(button: MouseButton) -> u8 {
     }
 }
 
-/// Keyboard focus of a text widget as the page host needs it. `full` adds what
-/// only a page host reads (password flag and Tab neighbours); the desktop
-/// path skips that work.
+/// Keyboard focus of a text widget as the hosts need it: the caret and the
+/// field's text input traits on every path. `full` adds what only a page
+/// host reads (the Tab neighbours); the other paths skip that work.
 pub(super) fn ime_state(
     root: &dyn Widget,
     focused: Option<WidgetId>,
@@ -93,30 +93,115 @@ pub(super) fn ime_state(
     let widget = iron_engine_core::core::widget::find_widget(root, id)?;
     let rect = *boxes.get(&id)?;
     let caret = widget.ime_caret_area(rect)?;
-    if !full {
-        return Some(crate::web_bridge::ImeState {
-            widget: id,
-            caret,
-            password: false,
-            tab_next: false,
-            tab_prev: false,
-        });
-    }
-    let (tab_next, tab_prev) = InteractionManager::tab_targets(root, hits, boxes, focused);
+    let traits = crate::web_bridge::text_input_traits_of(widget, rect);
+    let (tab_next, tab_prev) = if full {
+        InteractionManager::tab_targets(root, hits, boxes, focused)
+    } else {
+        (false, false)
+    };
     Some(crate::web_bridge::ImeState {
         widget: id,
         caret,
-        password: widget
-            .accessible_node(rect)
-            .is_some_and(|node| node.is_password),
+        traits,
         tab_next,
         tab_prev,
     })
 }
 
-/// Enables the input method only while a text widget has focus and keeps the
-/// candidate window at its caret. Talks to the OS only on change.
-/// Without a window (headless) only the page bridge hears of it.
+/// What the input method is told about the focused field through winit: a
+/// secret field asks for no learning and no suggestions. winit's vocabulary
+/// has nothing finer; the rest of the traits reach the platform through
+/// [`platform_text_hints`] and the
+/// [`ImeObserver`](crate::web_bridge::ImeObserver).
+pub(super) fn ime_purpose(
+    traits: &iron_engine_core::core::text_input::TextInputTraits,
+) -> winit::window::ImePurpose {
+    if traits.is_secret() {
+        winit::window::ImePurpose::Password
+    } else {
+        winit::window::ImePurpose::Normal
+    }
+}
+
+/// The platform's words for the traits of the focused text field, for
+/// [`NativeWindowQueries::set_text_input_hints`](crate::platform::NativeWindowQueries::set_text_input_hints).
+/// `None` only when no text field has the focus: the system keyboard keeps
+/// its own defaults. A focused field always sends what it declares, the
+/// plain traits included, so the same field behaves the same on every host.
+/// The two vocabularies say the same on
+/// each side of the platform boundary; the matches are exhaustive, so a
+/// variant added to one side does not compile without a counterpart.
+pub(crate) fn platform_text_hints(
+    traits: Option<&iron_engine_core::core::text_input::TextInputTraits>,
+) -> Option<crate::platform::TextInputHints> {
+    use crate::platform::{TextAutofill, TextCapitalization, TextEnterKey, TextKeyboard};
+    use iron_engine_core::core::text_input::{
+        AutofillHint, Capitalization, EnterAction, KeyboardKind,
+    };
+    let traits = traits?;
+    let keyboard = match traits.keyboard {
+        KeyboardKind::Text => TextKeyboard::Text,
+        KeyboardKind::Number => TextKeyboard::Number,
+        KeyboardKind::Decimal => TextKeyboard::Decimal,
+        KeyboardKind::Phone => TextKeyboard::Phone,
+        KeyboardKind::Email => TextKeyboard::Email,
+        KeyboardKind::Url => TextKeyboard::Url,
+        KeyboardKind::Search => TextKeyboard::Search,
+        KeyboardKind::Password => TextKeyboard::Password,
+    };
+    let autofill = traits.autofill.map(|hint| match hint {
+        AutofillHint::Username => TextAutofill::Username,
+        AutofillHint::Password => TextAutofill::Password,
+        AutofillHint::NewPassword => TextAutofill::NewPassword,
+        AutofillHint::OneTimeCode => TextAutofill::OneTimeCode,
+        AutofillHint::Email => TextAutofill::Email,
+        AutofillHint::Name => TextAutofill::Name,
+        AutofillHint::GivenName => TextAutofill::GivenName,
+        AutofillHint::FamilyName => TextAutofill::FamilyName,
+        AutofillHint::Phone => TextAutofill::Phone,
+        AutofillHint::StreetAddress => TextAutofill::StreetAddress,
+        AutofillHint::City => TextAutofill::City,
+        AutofillHint::Region => TextAutofill::Region,
+        AutofillHint::PostalCode => TextAutofill::PostalCode,
+        AutofillHint::Country => TextAutofill::Country,
+        AutofillHint::Organization => TextAutofill::Organization,
+        AutofillHint::CreditCardNumber => TextAutofill::CreditCardNumber,
+        AutofillHint::CreditCardExpiry => TextAutofill::CreditCardExpiry,
+        AutofillHint::CreditCardSecurityCode => TextAutofill::CreditCardSecurityCode,
+        AutofillHint::CreditCardName => TextAutofill::CreditCardName,
+        AutofillHint::Birthday => TextAutofill::Birthday,
+        AutofillHint::Url => TextAutofill::Url,
+    });
+    let enter = match traits.resolved_enter() {
+        EnterAction::Default => TextEnterKey::Default,
+        EnterAction::Done => TextEnterKey::Done,
+        EnterAction::Go => TextEnterKey::Go,
+        EnterAction::Next => TextEnterKey::Next,
+        EnterAction::Previous => TextEnterKey::Previous,
+        EnterAction::Search => TextEnterKey::Search,
+        EnterAction::Send => TextEnterKey::Send,
+        EnterAction::NewLine => TextEnterKey::NewLine,
+    };
+    let capitalization = match traits.capitalization {
+        Capitalization::None => TextCapitalization::None,
+        Capitalization::Words => TextCapitalization::Words,
+        Capitalization::Sentences => TextCapitalization::Sentences,
+        Capitalization::Characters => TextCapitalization::Characters,
+    };
+    Some(crate::platform::TextInputHints {
+        keyboard,
+        autofill,
+        enter,
+        capitalization,
+        autocorrect: traits.allows_autocorrect(),
+        secret: traits.is_secret(),
+    })
+}
+
+/// Enables the input method only while a text widget has focus, keeps the
+/// candidate window at its caret and tells it when the field is secret.
+/// Talks to the OS only on change. Without a window (headless) only the page
+/// bridge hears of it.
 pub(super) fn sync_ime(
     window: Option<&Window>,
     root: &dyn Widget,
@@ -132,14 +217,41 @@ pub(super) fn sync_ime(
     }
     let area = state.map(|s| s.caret);
     let area_changed = last.as_ref().map(|s| s.map(|s| s.caret)) != Some(area);
+    // With no field the purpose is back to normal, which is also what the
+    // system starts with: the system's purpose is always the last state's.
+    let purpose_of = |state: Option<crate::web_bridge::ImeState>| {
+        state.map_or(winit::window::ImePurpose::Normal, |s| {
+            ime_purpose(&s.traits)
+        })
+    };
+    let purpose = purpose_of(state);
+    let purpose_changed = purpose_of(last.flatten()) != purpose;
+    let hints = platform_text_hints(state.as_ref().map(|s| &s.traits));
+    let hints_changed = platform_text_hints(last.flatten().as_ref().map(|s| &s.traits)) != hints;
     *last = Some(state);
     // The page host moves its hidden text input to the caret.
     if let Some(bridge) = bridge {
         bridge.notify_ime(state);
     }
-    let Some(window) = window.filter(|_| area_changed) else {
+    let Some(window) = window else {
         return;
     };
+    // Before the input method is allowed, so it starts with the right purpose.
+    if purpose_changed {
+        window.set_ime_purpose(purpose);
+    }
+    // Where native code configures the system keyboard (the others answer
+    // "unsupported", which changes nothing).
+    if hints_changed {
+        if let Some(handle) = crate::native_queries::window_handle(window) {
+            let _ = crate::platform::shared()
+                .window
+                .set_text_input_hints(handle, hints.as_ref());
+        }
+    }
+    if !area_changed {
+        return;
+    }
     match area {
         Some(caret) => {
             window.set_ime_allowed(true);
@@ -401,7 +513,13 @@ impl WinitApp {
                 let Some(mut pan) = self.touch_pan.filter(|p| p.id() == t.id) else {
                     return false;
                 };
-                let step = pan.moved(pos);
+                // A finger that carries a drag does not scroll.
+                let step = if iron_engine_core::core::drag_drop::drag_active() {
+                    pan.decline();
+                    Step::Pass
+                } else {
+                    pan.moved(pos)
+                };
                 let consumed = match step {
                     Step::Pass => false,
                     Step::Probe(dy) => {

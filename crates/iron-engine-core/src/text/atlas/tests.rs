@@ -557,8 +557,43 @@ fn scene_larger_than_max_atlas_drops_then_recovers_without_reset() {
 /// An atlas with only `bytes` as its face.
 fn atlas_with(bytes: &'static [u8]) -> Result<GlyphAtlas, String> {
     let mut atlas = bare_atlas(512);
-    atlas.set_primary_font(Arc::from(bytes), 0)?;
+    atlas
+        .set_primary_font(Arc::from(bytes), 0)
+        .map_err(|e| e.to_string())?;
     Ok(atlas)
+}
+
+#[test]
+fn font_load_errors_name_the_failure() {
+    use crate::text::font_system::{register_embedded_font, FontLoadError};
+    let junk: Arc<[u8]> = Arc::from(&b"not a font"[..]);
+    let mut atlas = bare_atlas(512);
+    let err = atlas.set_primary_font(junk.clone(), 3);
+    assert_eq!(err, Err(FontLoadError::InvalidFont { index: 3 }));
+    assert_eq!(err.map_err(|e| e.to_string()), Err("Invalid font".into()));
+    let err = atlas.add_fallback_font(junk.clone(), 1);
+    assert_eq!(err, Err(FontLoadError::InvalidFallbackFont { index: 1 }));
+    assert_eq!(
+        err.map_err(|e| e.to_string()),
+        Err("Invalid fallback font".into())
+    );
+    let err = register_embedded_font(junk, 2);
+    assert_eq!(err, Err(FontLoadError::InvalidEmbeddedFont { index: 2 }));
+    assert_eq!(
+        err.map_err(|e| e.to_string()),
+        Err("Invalid embedded font".into())
+    );
+    let fallback = FontLoadError::FallbackBudgetExceeded {
+        fonts: 16,
+        bytes: 1,
+    };
+    assert_eq!(fallback.to_string(), "Fallback budget exceeded");
+    let embedded = FontLoadError::EmbeddedBudgetExceeded {
+        fonts: 16,
+        bytes: 1,
+    };
+    assert_eq!(embedded.to_string(), "Embedded font budget exceeded");
+    let _: &dyn std::error::Error = &embedded;
 }
 const GEIST: &[u8] = include_bytes!("../../../../md3-fonts/assets/geist/Geist-Variable.ttf");
 const ROBOTO: &[u8] = include_bytes!("../../../../md3-fonts/assets/roboto/Roboto-Variable.ttf");

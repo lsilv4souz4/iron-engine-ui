@@ -270,7 +270,7 @@ fn a_button_group_retains_its_paint_and_every_setter_shows() {
         vec![
             ("selection", |g| {
                 g.set_selection(ButtonGroupSelection::Single);
-                g.set_selected_indices(&[1]);
+                assert_eq!(g.set_selected_indices(&[1]), Ok(()));
             }),
             ("variant", |g| g.set_variant(ButtonGroupVariant::Connected)),
             ("size", |g| g.set_size(IconButtonSize::Medium)),
@@ -315,11 +315,13 @@ fn a_segmented_button_retains_its_paint_and_every_setter_shows() {
         || {
             Md3SegmentedButton::new("R52 period", segments(), SegmentedButtonMode::Multi)
                 .expect("three segments")
-                .with_selected(&[0, 2])
+                .with_selected_indices(vec![0, 2])
         },
         vec![
             ("mode", |s| s.set_mode(SegmentedButtonMode::Single)),
-            ("selected", |s| s.set_selected(1, true)),
+            ("selected", |s| {
+                assert_eq!(s.set_segment_selected(1, true), Ok(()))
+            }),
             ("disabled", |s| s.set_disabled(true)),
             ("name", |s| s.set_name("R52 other period")),
             ("enabled", |s| s.set_disabled(false)),

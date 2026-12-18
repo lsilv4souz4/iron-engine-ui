@@ -1,4 +1,4 @@
-//! `with_on_change` alias and setters for public fields.
+//! `with_on_change` and setters for public fields.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -7,16 +7,25 @@ use iron_engine_ui::prelude::*;
 use iron_engine_ui::widgets::ToggleButtonVariant;
 
 #[test]
-fn chip_with_on_change_alias_forwards_to_selected_change() {
+fn chip_with_on_change_installs_the_selection_callback() {
     let seen = Rc::new(Cell::new(None::<bool>));
     let sink = Rc::clone(&seen);
-    let chip = Md3Chip::filter("Vegan").with_on_change(move |v| sink.set(Some(v)));
-    let cb = chip.on_selected_change.as_ref();
-    assert!(cb.is_some(), "alias must install the selection callback");
-    if let Some(cb) = cb {
-        cb(true);
-    }
-    assert_eq!(seen.get(), Some(true));
+    let mut chip = Md3Chip::filter("Vegan").with_on_change(move |v| sink.set(Some(v)));
+    user_click(&mut chip);
+    assert_eq!(
+        seen.get(),
+        Some(true),
+        "with_on_change installs the selection callback"
+    );
+}
+
+/// A click of the user in the middle of `widget`.
+fn user_click(widget: &mut dyn Widget) {
+    use iron_engine_ui::js::events::DomEvent;
+    let rect = LayoutRect::new(0.0, 0.0, 120.0, 40.0);
+    widget.handle_event(&DomEvent::pointer_down(60.0, 20.0, 0), rect);
+    widget.handle_event(&DomEvent::pointer_up(60.0, 20.0, 0), rect);
+    widget.handle_event(&DomEvent::click(60.0, 20.0), rect);
 }
 
 #[test]
@@ -32,14 +41,12 @@ fn time_picker_with_on_change_alias_forwards_to_time_selected() {
 }
 
 #[test]
-fn toggle_button_with_on_change_alias_is_callable() {
+fn toggle_button_with_on_change_is_callable() {
     let seen = Rc::new(Cell::new(false));
     let sink = Rc::clone(&seen);
-    let button = Md3ToggleButton::new("Bold", ToggleButtonVariant::Filled)
+    let mut button = Md3ToggleButton::new("Bold", ToggleButtonVariant::Filled)
         .with_on_change(move |on| sink.set(on));
-    if let Some(cb) = button.on_toggle.as_ref() {
-        cb(true);
-    }
+    user_click(&mut button);
     assert!(seen.get());
 }
 
@@ -53,7 +60,8 @@ fn select_setters_update_public_configuration() {
 
     assert!(select.set_selected_index(Some(1)).is_ok());
     select.set_options(["Braga"]);
-    assert_eq!(select.options(), vec!["Braga".to_string()]);
+    let labels: Vec<&str> = select.options().iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(labels, ["Braga"]);
     assert_eq!(
         select.selected_index(),
         None,

@@ -62,4 +62,14 @@ pub trait TreeProvider {
         let _ = (node, target, position);
         false
     }
+    /// Writes the value of column `column` of the node (treegrid cell
+    /// editing). The default is read-only, like `RowProvider::set_cell`.
+    fn set_cell(&mut self, node: NodeId, column: &str, value: CellValue) -> Result<(), String> {
+        let _ = (node, column, value);
+        Err(UiStrings::of(Locale::default()).grid_read_only.into())
+    }
+    /// Accepts [`TreeProvider::set_cell`]; without this the treegrid does not edit.
+    fn is_editable(&self) -> bool {
+        false
+    }
 }

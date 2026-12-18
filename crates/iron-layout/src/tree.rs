@@ -29,6 +29,7 @@ impl NodeId {
 
 /// Errors of tree operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum LayoutError {
     /// The id does not name a live node of this tree.
     InvalidNode,

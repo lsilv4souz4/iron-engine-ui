@@ -345,7 +345,7 @@ fn controller_notifications_are_equal_write_silent_reentrant_and_disposed() {
 
 #[test]
 fn shaped_text_cache_respects_byte_budget_without_invalidating_font_revision(
-) -> Result<(), &'static str> {
+) -> Result<(), Box<dyn std::error::Error>> {
     use iron_engine_ui::text::layout::TextLayout;
     let revision = TextLayout::font_revision();
     TextLayout::clear_cache();

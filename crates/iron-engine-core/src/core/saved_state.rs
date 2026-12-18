@@ -158,6 +158,7 @@ pub enum SaveOutcome {
 
 /// Why [`register`] refused an entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SavedStateError {
     /// Empty, longer than [`MAX_KEY_BYTES`], or with control characters.
     InvalidKey,

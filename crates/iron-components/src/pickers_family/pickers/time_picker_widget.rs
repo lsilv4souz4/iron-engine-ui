@@ -364,9 +364,10 @@ impl Widget for Md3TimePicker {
                                     .rem_euclid(12)
                                     + 1) as u32
                             }
+                            // One minute step at a time, on the grid of the
+                            // hour that the limits, the wheel and `clamp` share.
                             DialMode::Minutes => {
-                                self.minutes =
-                                    (self.minutes as i64 + step as i64).rem_euclid(60) as u32
+                                self.minutes = self.limits.step_minutes(self.minutes, step > 0);
                             }
                         }
                         self.notify_selected();
@@ -488,5 +489,90 @@ mod tests {
         let mut twelve = Md3TimePicker::new(9, 0, false);
         twelve.handle_event(&space(), rect);
         assert_eq!(twelve.hours_24(), 21);
+    }
+
+    fn arrow(up: bool) -> DomEvent {
+        DomEvent::new(DomEventKind::KeyDown {
+            key_code: if up { 38 } else { 40 },
+            shift: false,
+            ctrl: false,
+            alt: false,
+        })
+    }
+
+    /// The dial keeps the time between the earliest and latest times and
+    /// on the minute step, by keyboard and by builder, with the same rule
+    /// as `Md3TimeWheel`.
+    #[test]
+    fn time_limits_keep_the_dial_inside() {
+        let rect = LayoutRect::new(0.0, 0.0, 328.0, 520.0);
+        let mut picker = Md3TimePicker::new(7, 10, false)
+            .with_24h(true)
+            .with_min_time((8, 30))
+            .with_max_time((17, 0))
+            .with_minute_step(15);
+        assert_eq!(
+            (picker.hours_24(), picker.minutes),
+            (8, 30),
+            "moved up to the earliest"
+        );
+        assert_eq!(picker.time_limits().minute_step, 15);
+        picker.set_mode(DialMode::Minutes);
+        picker.handle_event(&arrow(true), rect);
+        assert_eq!(picker.minutes, 45, "one step of 15");
+        picker.handle_event(&arrow(false), rect);
+        picker.handle_event(&arrow(false), rect);
+        assert_eq!(
+            (picker.hours_24(), picker.minutes),
+            (8, 30),
+            "not before the earliest time"
+        );
+        picker.set_mode(DialMode::Hours);
+        for _ in 0..12 {
+            picker.handle_event(&arrow(true), rect);
+        }
+        assert_eq!(
+            (picker.hours_24(), picker.minutes),
+            (17, 0),
+            "not after the latest time"
+        );
+    }
+
+    /// The dial walks the same grid of the hour as the limits and the
+    /// wheel, also for steps that do not divide 60, and its time is one
+    /// the limits allow (step 25 from 8:30: 8:50, not 8:45).
+    #[test]
+    fn dial_uses_the_step_grid_of_the_limits() {
+        let rect = LayoutRect::new(0.0, 0.0, 328.0, 520.0);
+        let office = Md3TimePicker::new(7, 10, false)
+            .with_24h(true)
+            .with_min_time((8, 30))
+            .with_minute_step(25);
+        assert_eq!((office.hours_24(), office.minutes), (8, 50));
+        assert!(office.time_limits().allows(8, 50));
+        assert_eq!(office.min_time(), Some((8, 30)));
+        assert_eq!(office.max_time(), None);
+        assert_eq!(office.minute_step(), 25);
+        for step in [7, 25, 45] {
+            let mut picker = Md3TimePicker::new(3, 0, false)
+                .with_24h(true)
+                .with_minute_step(step);
+            picker.set_mode(DialMode::Minutes);
+            let grid: Vec<u32> = picker.time_limits().minutes_of_hour(3).collect();
+            let mut seen = vec![picker.minutes];
+            for _ in 1..grid.len() {
+                picker.handle_event(&arrow(true), rect);
+                seen.push(picker.minutes);
+            }
+            assert_eq!(seen, grid, "step {step}");
+            picker.handle_event(&arrow(true), rect);
+            assert_eq!(
+                (picker.hours_24(), picker.minutes),
+                (3, 0),
+                "wraps in the hour"
+            );
+            picker.handle_event(&arrow(false), rect);
+            assert_eq!(picker.minutes, grid.last().copied().unwrap_or(0));
+        }
     }
 }

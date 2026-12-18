@@ -2,7 +2,7 @@
 //! (`image-png` feature) and base64 for the MCP blob resource.
 
 /// PNG bytes of an RGBA8 image, or a message.
-pub fn encode_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
     iron_engine_core::image::encode_png_rgba(width, height, rgba).map_err(|e| format!("{e:?}"))
 }
 

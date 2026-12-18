@@ -68,5 +68,8 @@ mod workspace_probes_r5;
 mod zone_layout;
 
 #[cfg(feature = "docking")]
+#[path = "docking/panel_drag_session.rs"]
+mod panel_drag_session;
+#[cfg(feature = "docking")]
 #[path = "docking/workspace_pending_undock.rs"]
 mod workspace_pending_undock;

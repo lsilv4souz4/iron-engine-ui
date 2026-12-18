@@ -1,25 +1,42 @@
 //! App-F2: `FileDropTarget`, a window-wide (or region-wide) file drop target.
 //!
-//! Wrap the root of the window (or any region) with it. It watches the file
-//! drag events the host delivers to anything inside it (it is on the path of
-//! every event, whatever widget is under the pointer), batches the files of
-//! one gesture (native hosts deliver one `FileDrop` per file) and calls
-//! [`FileDropTarget::with_on_drop`] once per gesture with a
-//! [`FileDropBatch`]: accepted
-//! files, files the extension filter turned down and the drop position. In
-//! the browser the files carry their bytes instead of a real path.
+//! Wrap the root of the window (or any region) with it. Files dragged in
+//! from the operating system are a drag session with a [`FileDropBatch`]
+//! payload (see `iron_engine_core::core::file_drop`): the target answers
+//! the `DragOver` of anything inside it (it is on the path of every event,
+//! whatever widget is under the pointer), so it takes the files wherever
+//! they hover, unless a target inside takes them first (`Md3FileDropZone`,
+//! an `Md3DropTarget` of files). It takes every batch, even one none of
+//! whose files passes its filter, so that it can say so: on the drop it
+//! calls [`FileDropTarget::with_on_drop`] once per gesture, at its next
+//! tick, with the accepted files, the files the extension filter
+//! ([`FileDropTarget::with_file_extensions`]) turned down and the drop
+//! position, and a drop of refused files only shows the "not accepted"
+//! notice. In the browser the files carry their bytes instead of a real
+//! path. The callbacks have the shape of every target of files
+//! (`Md3DropTarget`, `Md3FileDropZone`): `with_on_drop(Fn(&FileDropBatch,
+//! DropInfo))`, `with_on_hover(Fn(bool))` and `is_over()`.
+//!
+//! The highlight lasts while the files hover: it goes at `DragLeave`, at
+//! the drop, and at the next tick after the session ended without telling
+//! the target.
 //!
 //! While files are dragged over it, an optional highlight ("drop here", from
 //! `UiStrings::file_drop_here`) covers the region in the overlay layer using
-//! the theme's primary-container tokens. Per-file events still reach the
-//! widgets inside (`Md3FileDropZone`).
+//! the theme's primary-container tokens.
 use crate::prelude::*;
+use iron_controls::drag_drop::DropInfo;
+use iron_controls::widget_kit::callback::Callback;
 use iron_controls::widget_kit::expressive_support::baseline_offset;
+use iron_engine_core::core::coords::LogicalPoint;
 use iron_engine_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
-use iron_engine_core::core::file_drop::{ExtensionFilter, FileDropBatch, FileDropBatcher};
+use iron_engine_core::core::drag_drop::{
+    accept_drag, drag_active, drag_data, drag_effect, drag_source, DragEffect,
+};
+use iron_engine_core::core::file_drop::{ExtensionFilter, FileDropBatch};
 use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
-use iron_engine_core::core::widget::TextDrawCommand;
 use iron_engine_core::core::widget::tick_child;
+use iron_engine_core::core::widget::TextDrawCommand;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
 use iron_engine_core::layout::LayoutEngine;
 use iron_engine_core::locale::UiStrings;
@@ -27,13 +44,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 /// Callback of [`FileDropTarget::with_on_drop`].
-#[derive(Clone)]
-struct DropHook(Rc<dyn Fn(FileDropBatch)>);
-impl std::fmt::Debug for DropHook {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("DropHook")
-    }
-}
+type DropHook = Callback<dyn Fn(&FileDropBatch, DropInfo)>;
 
 /// Window-wide file drop target wrapping one child.
 #[derive(Debug)]
@@ -41,11 +52,14 @@ pub struct FileDropTarget {
     id: WidgetId,
     child: Box<dyn Widget>,
     style: FlexDivStyle,
-    batcher: FileDropBatcher,
-    on_drop: Option<DropHook>,
+    filter: ExtensionFilter,
+    /// The files of the last drop, handed to `on_drop` at the next tick.
+    pending: Option<(FileDropBatch, DropInfo)>,
+    on_drop: DropHook,
+    on_hover: Callback<dyn Fn(bool)>,
     highlight: bool,
     /// Files are being dragged over the region.
-    hovering: bool,
+    over: bool,
     /// The last drop had only files the filter turned down.
     rejected_notice: bool,
     reveal: InteractiveTransition,
@@ -71,10 +85,12 @@ impl FileDropTarget {
             style: FlexDivStyle::col()
                 .with_width(CssValue::Percent(100.0))
                 .with_height(CssValue::Percent(100.0)),
-            batcher: FileDropBatcher::default(),
-            on_drop: None,
+            filter: ExtensionFilter::any(),
+            pending: None,
+            on_drop: Callback::none(),
+            on_hover: Callback::none(),
             highlight: true,
-            hovering: false,
+            over: false,
             rejected_notice: false,
             reveal: InteractiveTransition::new(0.0, SpringPreset::FastEffects),
             rect: Cell::new(LayoutRect::default()),
@@ -91,12 +107,12 @@ impl FileDropTarget {
         self
     }
     /// Accepts only these extensions (`["mp4", "mov"]`); others go to
-    /// `batch.rejected`.
-    pub fn with_extensions<S: AsRef<str>>(
+    /// [`FileDropBatch::rejected`].
+    pub fn with_file_extensions<S: AsRef<str>>(
         mut self,
         extensions: impl IntoIterator<Item = S>,
     ) -> Self {
-        self.batcher.set_filter(ExtensionFilter::of(extensions));
+        self.filter = ExtensionFilter::of(extensions);
         self
     }
     /// Shows (default) or hides the "drop here" highlight.
@@ -104,52 +120,94 @@ impl FileDropTarget {
         self.highlight = enabled;
         self
     }
-    /// Called once per drop gesture with all its files.
-    pub fn with_on_drop(mut self, callback: impl Fn(FileDropBatch) + 'static) -> Self {
-        self.on_drop = Some(DropHook(Rc::new(callback)));
+    /// Called once per drop gesture with all its files (sorted by
+    /// [`with_file_extensions`](Self::with_file_extensions)) and where they
+    /// were dropped, at the next tick: the shape of
+    /// `Md3DropTarget::with_on_drop::<FileDropBatch>`.
+    pub fn with_on_drop(mut self, callback: impl Fn(&FileDropBatch, DropInfo) + 'static) -> Self {
+        self.on_drop.set(Rc::new(callback));
         self
     }
-    /// Old name of [`with_on_drop`](Self::with_on_drop).
-    #[deprecated(since = "0.2.1", note = "use `with_on_drop`")]
-    pub fn on_drop(self, callback: impl Fn(FileDropBatch) + 'static) -> Self {
-        self.with_on_drop(callback)
+    /// Called with `true` when files come over the region and with `false`
+    /// when they leave or are dropped.
+    pub fn with_on_hover(mut self, callback: impl Fn(bool) + 'static) -> Self {
+        self.on_hover.set(Rc::new(callback));
+        self
     }
     /// Files are being dragged over the region.
-    pub fn is_hovering(&self) -> bool {
-        self.hovering
+    pub fn is_over(&self) -> bool {
+        self.over
+    }
+    /// Files come over the region (`true`) or leave it; `true` when it
+    /// changed.
+    fn set_over(&mut self, over: bool) -> bool {
+        if self.over == over {
+            return false;
+        }
+        self.over = over;
+        self.on_hover.call(over);
+        true
     }
     /// The last batch handed to `on_drop` (or collected without a callback).
     pub fn last_batch(&self) -> Option<&FileDropBatch> {
         self.last_batch.as_ref()
     }
-    /// Batch waiting for the next `tick` (files of a gesture in progress).
+    /// Batch waiting for the next `tick` (the files of the last drop).
     pub fn has_pending_drop(&self) -> bool {
-        self.batcher.has_pending()
+        self.pending.is_some()
     }
     fn owns(&self, id: WidgetId) -> bool {
         id == self.id
             || iron_engine_core::core::widget::find_widget(self.child.as_ref(), id).is_some()
     }
-    /// Reacts to a file event; `true` if something visible changed.
-    fn observe(&mut self, event: &DomEvent) -> bool {
+    /// The files of the drag in progress. Every batch: the refused files
+    /// are reported at the drop.
+    fn offered(&self) -> Option<FileDropBatch> {
+        drag_data()?.get::<FileDropBatch>().cloned()
+    }
+    /// Hovered by a session that ended without a `DragLeave` (its host or
+    /// the app ended it): the highlight must not outlive it.
+    fn stale_hover(&self) -> bool {
+        self.over && !drag_active()
+    }
+    /// A session event aimed at the target itself; `Some(changed)` when it
+    /// is one, with whether something visible changed.
+    fn told(&mut self, event: &DomEvent) -> Option<bool> {
         match &event.kind {
-            DomEventKind::FileDragEnter => {
-                let changed = !self.hovering || self.rejected_notice;
-                self.hovering = true;
+            DomEventKind::DragEnter => {
+                self.offered()?;
+                let changed = self.set_over(true) | self.rejected_notice;
                 self.rejected_notice = false;
-                changed
+                Some(changed)
             }
-            DomEventKind::FileDragLeave => std::mem::replace(&mut self.hovering, false),
-            DomEventKind::FileDrop(path) => {
-                self.batcher.push(path, (event.client_x, event.client_y));
-                self.hovering = false;
-                true
+            DomEventKind::DragLeave => Some(self.set_over(false)),
+            DomEventKind::Drop => {
+                let position = LogicalPoint::new(event.client_x, event.client_y);
+                let mut batch = self.offered()?.filtered(&self.filter);
+                batch.position = position;
+                let info = DropInfo {
+                    position,
+                    effect: drag_effect().unwrap_or(DragEffect::Copy),
+                    source: drag_source(),
+                    keyboard: false,
+                };
+                self.pending = Some((batch, info));
+                self.set_over(false);
+                Some(true)
             }
-            _ => false,
+            _ => None,
+        }
+    }
+    /// `DragOver` from anywhere inside: the target takes files (a target
+    /// inside that took them first wins).
+    fn asked(&self) -> bool {
+        self.offered().is_some() && {
+            accept_drag(self.id, DragEffect::Copy);
+            true
         }
     }
     fn showing(&self) -> bool {
-        self.highlight && (self.hovering || self.rejected_notice)
+        self.highlight && (self.over || self.rejected_notice)
     }
     fn text(&self, strings: &UiStrings) -> &'static str {
         if self.rejected_notice {
@@ -171,9 +229,12 @@ impl Widget for FileDropTarget {
         self.retained.clean(std::slice::from_ref(&self.child))
     }
     /// Idle with no drop waiting for `tick` (the batch of a gesture is
-    /// handed over there) and the child idle.
+    /// handed over there), no highlight left over from an ended session,
+    /// and the child idle.
     fn tick_idle(&self) -> bool {
-        !self.batcher.has_pending() && self.retained.idle(std::slice::from_ref(&self.child))
+        self.pending.is_none()
+            && !self.stale_hover()
+            && self.retained.idle(std::slice::from_ref(&self.child))
     }
     fn id(&self) -> WidgetId {
         self.id
@@ -183,6 +244,8 @@ impl Widget for FileDropTarget {
         engine: &mut LayoutEngine,
         ctx: &CssContext,
     ) -> iron_engine_core::layout::NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        self.reveal.set_motion(&ctx.motion);
         self.metrics = ctx.ui_metrics;
         if let Some(reduced) = engine.reduced_motion {
             if self.reduced_motion != Some(reduced) {
@@ -224,12 +287,26 @@ impl Widget for FileDropTarget {
     ) {
     }
     fn handle_event(&mut self, event: &DomEvent, _: LayoutRect) -> EventResponse {
-        // The host's per-event reset reaches every widget through here.
-        if matches!(event.kind, DomEventKind::FileDragLeave) && self.observe(event) {
-            self.retained.mark(Dirty::PAINT);
-            return EventResponse::Handled;
+        if matches!(event.kind, DomEventKind::DragOver) {
+            return if self.asked() {
+                EventResponse::Handled
+            } else {
+                EventResponse::Ignored
+            };
         }
-        EventResponse::Ignored
+        match self.told(event) {
+            Some(changed) => {
+                if changed {
+                    self.retained.mark(Dirty::PAINT);
+                }
+                if matches!(event.kind, DomEventKind::Drop) {
+                    EventResponse::Consumed
+                } else {
+                    EventResponse::Handled
+                }
+            }
+            None => EventResponse::Ignored,
+        }
     }
     fn dispatch_event_to_target(
         &mut self,
@@ -240,13 +317,21 @@ impl Widget for FileDropTarget {
         if !self.owns(target) {
             return EventResponse::Ignored;
         }
-        let file_event = matches!(
-            event.kind,
-            DomEventKind::FileDragEnter | DomEventKind::FileDragLeave | DomEventKind::FileDrop(_)
-        );
-        let changed = if file_event {
-            self.observe(event)
-        } else if self.rejected_notice && !overlay_core_is_hover(event) {
+        if target == self.id
+            && matches!(
+                event.kind,
+                DomEventKind::DragOver
+                    | DomEventKind::DragEnter
+                    | DomEventKind::DragLeave
+                    | DomEventKind::Drop
+            )
+        {
+            return self.handle_event(event, r);
+        }
+        let changed = if self.rejected_notice
+            && !overlay_core_is_hover(event)
+            && !matches!(event.kind, DomEventKind::DragOver)
+        {
             self.rejected_notice = false;
             true
         } else {
@@ -255,12 +340,14 @@ impl Widget for FileDropTarget {
         if changed {
             self.retained.mark(Dirty::PAINT);
         }
+        // A target inside answers first: the innermost one wins.
         let response = if target == self.id {
             EventResponse::Ignored
         } else {
             self.child.dispatch_event_to_target(target, event, r)
         };
-        if response == EventResponse::Ignored && changed {
+        let asked = matches!(event.kind, DomEventKind::DragOver) && self.asked();
+        if response == EventResponse::Ignored && (changed || asked) {
             EventResponse::Handled
         } else {
             response
@@ -327,10 +414,14 @@ impl Widget for FileDropTarget {
     }
     fn tick(&mut self, dt: f32) -> bool {
         let mut changed = false;
-        if let Some(batch) = self.batcher.take() {
+        if self.stale_hover() {
+            self.set_over(false);
+            changed = true;
+        }
+        if let Some((batch, info)) = self.pending.take() {
             self.rejected_notice = batch.files.is_empty() && !batch.rejected.is_empty();
-            if let Some(hook) = self.on_drop.clone() {
-                (hook.0)(batch.clone());
+            if let Some(callback) = self.on_drop.get().cloned() {
+                callback(&batch, info);
             }
             self.last_batch = Some(batch);
             changed = true;
@@ -351,23 +442,4 @@ impl Widget for FileDropTarget {
 
 fn overlay_core_is_hover(event: &DomEvent) -> bool {
     super::overlay_core::is_hover(event)
-}
-
-#[cfg(test)]
-mod deprecated_names {
-    use super::*;
-
-    #[test]
-    #[allow(deprecated)]
-    fn on_drop_is_with_on_drop() {
-        let seen = Rc::new(Cell::new(0));
-        let s = seen.clone();
-        let target = FileDropTarget::new(FlexContainer::col()).on_drop(move |_| s.set(s.get() + 1));
-        let hook = target.on_drop.as_ref().map(|h| h.0.clone());
-        assert!(hook.is_some(), "the old name installs the callback");
-        if let Some(hook) = hook {
-            hook(FileDropBatch::default());
-        }
-        assert_eq!(seen.get(), 1);
-    }
 }

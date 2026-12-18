@@ -16,6 +16,7 @@ use iron_engine_core::core::accessibility::{
 use iron_engine_core::core::widget::WidgetId;
 use iron_engine_core::layout::engine::LayoutRect;
 use iron_mcp::json::Json;
+use iron_mcp::server::McpCaptureError;
 use iron_mcp::{AppHooks, McpConfig, McpHost, McpServer, RequestHeaders};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -48,8 +49,8 @@ impl McpHost for FakeHost {
     fn theme_json(&self) -> Json {
         Json::object([("dark", Json::Bool(false))])
     }
-    fn capture_rgba(&mut self) -> Result<(u32, u32, Vec<u8>), String> {
-        Err("no capture".to_owned())
+    fn capture_rgba(&mut self) -> Result<(u32, u32, Vec<u8>), McpCaptureError> {
+        Err(McpCaptureError::failed("no capture"))
     }
     fn telemetry_json(&self) -> Option<String> {
         None

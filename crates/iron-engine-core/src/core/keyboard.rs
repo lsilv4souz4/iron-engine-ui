@@ -354,15 +354,21 @@ pub fn key_platform() -> KeyPlatform {
     PLATFORM.with(std::cell::Cell::get)
 }
 
-/// Error of [`KeyChord::parse`].
+/// Why a key chord such as `Ctrl+Shift+K` could not be read: the one
+/// error of every chord reader of the library ([`KeyChord::parse`], the
+/// command palette, the MCP `press_keys` tool).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum KeyChordError {
     /// No key besides modifiers.
     MissingKey,
     /// More than one non-modifier key.
     TwoKeys,
-    /// Unrecognized name.
+    /// Unrecognized name, as written.
     UnknownKey(String),
+    /// A real key that automation may not press
+    /// ([`KeyChord::parse_scriptable`]; see [`KeyCode::is_scriptable`]).
+    NotScriptable(KeyCode),
 }
 
 impl std::fmt::Display for KeyChordError {
@@ -371,6 +377,7 @@ impl std::fmt::Display for KeyChordError {
             Self::MissingKey => write!(f, "chord without a key"),
             Self::TwoKeys => write!(f, "chord with two keys"),
             Self::UnknownKey(k) => write!(f, "unknown key: {k}"),
+            Self::NotScriptable(k) => write!(f, "key {} cannot be pressed by a script", k.name()),
         }
     }
 }
@@ -418,6 +425,8 @@ impl KeyChord {
     }
 
     /// `"Ctrl+Shift+P"`, `"Alt+F4"`, `"Cmd+K"` (Cmd is a synonym of Ctrl).
+    /// Names are case-insensitive; a zero-padded function key (`F01`) is
+    /// `F1`. Exactly one key: `Ctrl+A+B` is [`KeyChordError::TwoKeys`].
     pub fn parse(text: &str) -> Result<Self, KeyChordError> {
         let (mut ctrl, mut shift, mut alt) = (false, false, false);
         let mut key = None;
@@ -432,7 +441,7 @@ impl KeyChord {
                         return Err(KeyChordError::TwoKeys);
                     }
                     key = Some(
-                        KeyCode::from_name(part)
+                        chord_key(part)
                             .ok_or_else(|| KeyChordError::UnknownKey(part.to_owned()))?,
                     );
                 }
@@ -445,6 +454,18 @@ impl KeyChord {
             shift,
             alt,
         })
+    }
+
+    /// [`parse`](Self::parse), refusing a key automation may not press
+    /// ([`KeyCode::is_scriptable`]) with [`KeyChordError::NotScriptable`]:
+    /// the reader of the MCP `press_keys` tool.
+    pub fn parse_scriptable(text: &str) -> Result<Self, KeyChordError> {
+        let chord = Self::parse(text)?;
+        if chord.key.is_scriptable() {
+            Ok(chord)
+        } else {
+            Err(KeyChordError::NotScriptable(chord.key))
+        }
     }
 
     /// Chord of a `KeyDown`.
@@ -507,6 +528,18 @@ impl std::fmt::Display for KeyChord {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.display(KeyPlatform::Other))
     }
+}
+
+/// The key of one chord part: a name [`KeyCode::from_name`] knows, or a
+/// zero-padded function key (`F01` to `F09`, as automation scripts write it).
+fn chord_key(part: &str) -> Option<KeyCode> {
+    KeyCode::from_name(part).or_else(|| {
+        let digit = part.strip_prefix(['f', 'F'])?.strip_prefix('0')?;
+        if digit.len() != 1 || !digit.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        KeyCode::from_name(&format!("F{digit}")).filter(|k| k.is_function_key())
+    })
 }
 
 impl std::str::FromStr for KeyChord {
@@ -918,11 +951,185 @@ impl FocusTrap {
             return inner;
         }
         let mut members = Vec::new();
-        crate::core::widget::walk_semantic(content, &mut |w| members.push(w.id()));
+        visit_focus_members(content, &mut |id| members.push(id));
         KeyboardFocusScope {
             owner: self.owner,
             members,
         }
+    }
+}
+
+/// Visits every id a focus trap around `content` holds: the semantic
+/// widgets of `content` (itself included) and, with each one, the parts
+/// that focus without being widgets ([`Widget::visit_focus_parts`], such as
+/// a range slider's thumbs). [`FocusTrap::scope`] reads this walk.
+pub fn visit_focus_members(content: &dyn Widget, visit: &mut dyn FnMut(WidgetId)) {
+    crate::core::widget::walk_semantic(content, &mut |w| {
+        visit(w.id());
+        w.visit_focus_parts(&mut *visit);
+    });
+}
+
+/// Ids of the focusable hit boxes in `pushed` that belong to no widget
+/// under `owner` (itself included, reached through its children or its
+/// semantic children) and to no part one of them declares in
+/// [`Widget::visit_focus_parts`]. A widget that pushes focusable hit boxes
+/// under ids of its own must declare them, or a focus trap around it (a
+/// modal dialog) never holds them and Tab cannot reach them. Empty when
+/// every box is known. Walks `owner` only when a focusable box carries an
+/// id other than its own.
+pub fn unknown_focus_parts(
+    owner: &dyn Widget,
+    pushed: &[crate::core::interaction::WidgetHitBox],
+) -> Vec<WidgetId> {
+    unknown_focus_parts_with(owner, pushed, &[])
+}
+
+/// [`unknown_focus_parts`], with `also_known` ids accepted as well.
+fn unknown_focus_parts_with(
+    owner: &dyn Widget,
+    pushed: &[crate::core::interaction::WidgetHitBox],
+    also_known: &[WidgetId],
+) -> Vec<WidgetId> {
+    fn known_ids(w: &dyn Widget, known: &mut std::collections::HashSet<WidgetId>) {
+        if !known.insert(w.id()) {
+            return;
+        }
+        w.visit_focus_parts(&mut |part| {
+            known.insert(part);
+        });
+        for child in w.children() {
+            known_ids(child.as_ref(), known);
+        }
+        w.visit_semantic_children(&mut |child| {
+            known_ids(child, known);
+            std::ops::ControlFlow::Continue(())
+        });
+    }
+    let own = owner.id();
+    let mut foreign: Vec<WidgetId> = pushed
+        .iter()
+        .filter(|hit| hit.is_focusable && hit.id != own && !also_known.contains(&hit.id))
+        .map(|hit| hit.id)
+        .collect();
+    if foreign.is_empty() {
+        return foreign;
+    }
+    let mut known = std::collections::HashSet::new();
+    known_ids(owner, &mut known);
+    foreign.retain(|id| !known.contains(id));
+    foreign.sort_by_key(|id| id.0);
+    foreign.dedup();
+    foreign
+}
+
+#[cfg(debug_assertions)]
+thread_local! {
+    /// Ids (and declared focus parts) of the widgets an embedded layout
+    /// ([`crate::core::subtree`]) walked for hit boxes while an overlay
+    /// collect is checked: the content a widget lays out on its own (a
+    /// sheet's panel, a dialog's body) is a widget even where the semantic
+    /// tree hides it. Emptied when the outermost collect ends.
+    static COLLECTED: std::cell::RefCell<Vec<WidgetId>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    /// How many overlay collects are being checked (nested ones included).
+    static CHECKING: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Notes a widget an embedded layout walks for its hit boxes, while an
+/// overlay collect is checked (debug builds; see
+/// [`begin_focus_parts_check`]).
+#[cfg(debug_assertions)]
+pub(crate) fn note_collected_widget(w: &dyn Widget) {
+    if CHECKING.with(std::cell::Cell::get) == 0 {
+        return;
+    }
+    COLLECTED.with(|c| {
+        let mut c = c.borrow_mut();
+        c.push(w.id());
+        w.visit_focus_parts(&mut |part| c.push(part));
+    });
+}
+
+/// One overlay collect being checked (debug builds). Made by
+/// [`begin_focus_parts_check`]; [`FocusPartsCheck::finish`] runs the check.
+/// Dropping it, by `finish` or by a panic a failure boundary catches in the
+/// middle of the collect, always ends the check: the depth goes back down
+/// and the walked list is emptied with the outermost check, so a caught
+/// panic cannot leave the list growing every frame.
+#[cfg(debug_assertions)]
+pub(crate) struct FocusPartsCheck {
+    mark: usize,
+}
+
+#[cfg(debug_assertions)]
+impl Drop for FocusPartsCheck {
+    fn drop(&mut self) {
+        let depth = CHECKING.with(|c| {
+            c.set(c.get().saturating_sub(1));
+            c.get()
+        });
+        if depth == 0 {
+            COLLECTED.with(|c| c.borrow_mut().clear());
+        }
+    }
+}
+
+/// Starts checking the overlay collect of a widget; the walked widgets are
+/// read from this point by [`FocusPartsCheck::finish`].
+#[cfg(debug_assertions)]
+pub(crate) fn begin_focus_parts_check() -> FocusPartsCheck {
+    CHECKING.with(|c| c.set(c.get() + 1));
+    FocusPartsCheck {
+        mark: COLLECTED.with(|c| c.borrow().len()),
+    }
+}
+
+#[cfg(debug_assertions)]
+impl FocusPartsCheck {
+    /// Debug builds check, for each widget whose overlay hit boxes the frame
+    /// collects, that every focusable box it pushed belongs to a widget
+    /// (under it, or walked by its collect since the check began) or to a
+    /// declared focus part (see [`unknown_focus_parts`]). It runs in every
+    /// test that draws a frame, so a widget with virtual focusable parts and
+    /// no `visit_focus_parts` fails its own tests instead of losing Tab in a
+    /// modal.
+    pub(crate) fn finish(
+        self,
+        owner: &dyn Widget,
+        pushed: &[crate::core::interaction::WidgetHitBox],
+    ) {
+        let unknown = COLLECTED.with(|c| {
+            let c = c.borrow();
+            unknown_focus_parts_with(owner, pushed, c.get(self.mark..).unwrap_or_default())
+        });
+        drop(self);
+        debug_assert!(
+            unknown.is_empty(),
+            "{} {:?} pushed focusable hit boxes {:?} that belong to no widget: \
+             declare them in `Widget::visit_focus_parts` (or forward it from a wrapper)",
+            owner.widget_type_name(),
+            owner.id(),
+            unknown
+        );
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+mod focus_parts_check_tests {
+    use super::*;
+
+    #[test]
+    fn a_panic_inside_a_checked_collect_still_ends_the_check() {
+        let caught = std::panic::catch_unwind(|| {
+            let _outer = begin_focus_parts_check();
+            let _inner = begin_focus_parts_check();
+            COLLECTED.with(|c| c.borrow_mut().push(WidgetId::next()));
+            std::panic::resume_unwind(Box::new("a widget failed while collecting its overlay"));
+        });
+        assert!(caught.is_err());
+        assert_eq!(CHECKING.with(std::cell::Cell::get), 0);
+        assert!(COLLECTED.with(|c| c.borrow().is_empty()));
     }
 }
 
@@ -1067,6 +1274,7 @@ mod tests {
         assert_eq!(KeyChord::parse("Alt+F4")?.display(KeyPlatform::Mac), "⌥F4");
         assert_eq!(KeyChord::parse("Ctrl"), Err(KeyChordError::MissingKey));
         assert_eq!(KeyChord::parse("A+B"), Err(KeyChordError::TwoKeys));
+        assert_eq!(KeyChord::parse("Ctrl+A+B"), Err(KeyChordError::TwoKeys));
         assert!(matches!(
             KeyChord::parse("Ctrl+Nada"),
             Err(KeyChordError::UnknownKey(_))
@@ -1079,6 +1287,41 @@ mod tests {
         });
         assert!(c.matches(&event));
         assert!(!KeyChord::new(KeyCode::P).matches(&event));
+        Ok(())
+    }
+
+    /// Audit 84, finding 1: the MCP server had its own chord reader and
+    /// error, which took `Ctrl+A+B` as `Ctrl+B`. It now reads through
+    /// [`KeyChord::parse_scriptable`], so what it needs lives here.
+    #[test]
+    fn scriptable_chords_and_padded_function_keys() -> Result<(), KeyChordError> {
+        assert_eq!(KeyChord::parse("F01")?, KeyChord::parse("F1")?);
+        assert_eq!(
+            KeyChord::parse("Alt+f04")?,
+            KeyChord::new(KeyCode::F4).alt()
+        );
+        for bad in ["F00", "F013", "F0", "F0a"] {
+            assert!(
+                matches!(KeyChord::parse(bad), Err(KeyChordError::UnknownKey(_))),
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            KeyChord::parse_scriptable("Ctrl+Shift+Z")?,
+            KeyChord::new(KeyCode::Z).ctrl().shift()
+        );
+        assert_eq!(
+            KeyChord::parse_scriptable("CapsLock"),
+            Err(KeyChordError::NotScriptable(KeyCode::CapsLock))
+        );
+        assert_eq!(
+            KeyChord::parse_scriptable("Ctrl+A+B"),
+            Err(KeyChordError::TwoKeys)
+        );
+        assert_eq!(
+            KeyChordError::NotScriptable(KeyCode::NumLock).to_string(),
+            "key NumLock cannot be pressed by a script"
+        );
         Ok(())
     }
 
@@ -1161,5 +1404,160 @@ mod tests {
         assert_eq!(r.take(|_| true), None);
         r.save(Some(b));
         assert_eq!(r.take(|_| false), None);
+    }
+
+    /// A widget whose parts take the focus under ids of their own (one hit
+    /// box each, focusable), declared in `visit_focus_parts` or not.
+    #[derive(Debug)]
+    struct Parted {
+        id: WidgetId,
+        parts: Vec<WidgetId>,
+        declared: bool,
+        focusable: bool,
+    }
+
+    impl Parted {
+        fn new(declared: bool) -> Self {
+            Self {
+                id: WidgetId::next(),
+                parts: vec![WidgetId::next(), WidgetId::next()],
+                declared,
+                focusable: true,
+            }
+        }
+        fn boxes(&self) -> Vec<crate::core::interaction::WidgetHitBox> {
+            let mut hits = Vec::new();
+            self.collect_overlay_hit_boxes(
+                LayoutRect::new(0.0, 0.0, 100.0, 20.0),
+                LayoutRect::new(0.0, 0.0, 800.0, 600.0),
+                &mut hits,
+                &mut std::collections::HashMap::new(),
+            );
+            hits
+        }
+    }
+
+    use crate::layout::engine::LayoutRect;
+
+    impl Widget for Parted {
+        fn id(&self) -> WidgetId {
+            self.id
+        }
+        fn layout(
+            &mut self,
+            engine: &mut crate::layout::engine::LayoutEngine,
+            _: &crate::css::values::CssContext,
+        ) -> crate::layout::NodeId {
+            engine.fallback_leaf_node()
+        }
+        fn render(
+            &self,
+            _: LayoutRect,
+            _: LayoutRect,
+            _: &crate::core::theme::ThemeManager,
+            _: &mut Vec<crate::scene::instance::GpuPrimitiveInstance>,
+        ) {
+        }
+        fn is_hit_testable(&self) -> bool {
+            false
+        }
+        fn visit_focus_parts(&self, visit: &mut dyn FnMut(WidgetId)) {
+            if self.declared {
+                for id in &self.parts {
+                    visit(*id);
+                }
+            }
+        }
+        fn collect_overlay_hit_boxes(
+            &self,
+            rect: LayoutRect,
+            clip: LayoutRect,
+            hits: &mut Vec<crate::core::interaction::WidgetHitBox>,
+            _: &mut std::collections::HashMap<WidgetId, LayoutRect>,
+        ) {
+            for id in &self.parts {
+                hits.push(crate::core::interaction::WidgetHitBox {
+                    geometry: None,
+                    id: *id,
+                    rect,
+                    clip,
+                    z_layer: 0,
+                    is_focusable: self.focusable,
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn undeclared_focusable_parts_are_reported_and_declared_ones_are_not() {
+        let forgot = Parted::new(false);
+        assert_eq!(unknown_focus_parts(&forgot, &forgot.boxes()), forgot.parts);
+        let declared = Parted::new(true);
+        assert!(unknown_focus_parts(&declared, &declared.boxes()).is_empty());
+        // Parts that do not take the focus need no declaration.
+        let inert = Parted {
+            focusable: false,
+            ..Parted::new(false)
+        };
+        assert!(unknown_focus_parts(&inert, &inert.boxes()).is_empty());
+        // The trap holds what the check accepts.
+        let scope = FocusTrap::new(WidgetId::next()).scope(&declared);
+        for part in &declared.parts {
+            assert!(scope.members.contains(part));
+        }
+        // A semantic child's parts are known to the parent that forwards
+        // their boxes (a wrapper painting its child's overlay).
+        let parent = crate::core::widget::FlexContainer::row().with_child(Parted::new(true));
+        let child = parent.children().first().map(|c| c.as_ref());
+        let boxes = child
+            .and_then(|c| c.as_any().downcast_ref::<Parted>())
+            .map(Parted::boxes)
+            .unwrap_or_default();
+        assert_eq!(boxes.len(), 2);
+        assert!(unknown_focus_parts(&parent, &boxes).is_empty());
+    }
+
+    /// The frame itself checks: a widget that forgets `visit_focus_parts`
+    /// fails the first test that draws it (debug builds).
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "belong to no widget")]
+    fn a_frame_with_undeclared_focus_parts_fails_in_debug() {
+        let mut root: Box<dyn Widget> =
+            Box::new(crate::core::widget::FlexContainer::col().with_child(Parted::new(false)));
+        let _ = draw(&mut root);
+    }
+
+    #[test]
+    fn a_frame_with_declared_focus_parts_draws() {
+        let mut root: Box<dyn Widget> =
+            Box::new(crate::core::widget::FlexContainer::col().with_child(Parted::new(true)));
+        let hits = draw(&mut root);
+        assert_eq!(hits.iter().filter(|h| h.is_focusable).count(), 2);
+    }
+
+    /// One frame of `root` in an 800 x 600 window; its hit boxes.
+    fn draw(root: &mut Box<dyn Widget>) -> Vec<crate::core::interaction::WidgetHitBox> {
+        let mut engine = crate::layout::engine::LayoutEngine::new();
+        let (mut main, mut text, mut overlay, mut overlay_text) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut hits, mut boxes) = (Vec::new(), std::collections::HashMap::new());
+        crate::core::widget::render_widget_tree(
+            root,
+            &mut engine,
+            &crate::css::values::CssContext::new(800.0, 600.0),
+            &crate::core::theme::ThemeManager::default(),
+            800.0,
+            600.0,
+            &mut crate::core::widget::RenderOutput::new(
+                &mut main,
+                &mut text,
+                &mut overlay,
+                &mut overlay_text,
+                &mut hits,
+                &mut boxes,
+            ),
+        );
+        hits
     }
 }

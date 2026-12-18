@@ -228,6 +228,49 @@ impl MainContext for WinitApp {
         self.theme_changed_by_job();
         true
     }
+    fn set_motion_spec(&mut self, spec: md3_design::motion::MotionSpec) -> bool {
+        let before = self.theme_manager.revision();
+        self.theme_manager.set_motion_spec(spec);
+        if self.theme_manager.revision() == before {
+            return false;
+        }
+        self.theme_changed_by_job();
+        true
+    }
+    fn set_color(
+        &mut self,
+        role: md3_design::ColorRole,
+        color: Option<md3_design::color::Argb>,
+    ) -> bool {
+        let (pins, revision) = (self.theme_manager.colors(), self.theme_manager.revision());
+        self.theme_manager.set_color(role, color);
+        if self.theme_manager.colors() == pins {
+            return false;
+        }
+        // A pin that is not applied (high contrast) changes no pixel.
+        if self.theme_manager.revision() != revision {
+            self.theme_changed_by_job();
+        }
+        true
+    }
+    fn set_token(&mut self, name: &'static str, value: Option<md3_design::TokenValue>) -> bool {
+        let before = self.theme_manager.revision();
+        self.theme_manager.set_token(name, value);
+        if self.theme_manager.revision() == before {
+            return false;
+        }
+        self.theme_changed_by_job();
+        true
+    }
+    fn set_interaction_effects(&mut self, effects: md3_design::InteractionEffects) -> bool {
+        let before = self.theme_manager.revision();
+        self.theme_manager.set_interaction_effects(effects);
+        if self.theme_manager.revision() == before {
+            return false;
+        }
+        self.theme_changed_by_job();
+        true
+    }
     fn set_reduced_motion_policy(&mut self, policy: md3_design::motion::ReducedMotion) -> bool {
         if self.theme_manager.reduced_motion_policy() == policy {
             return false;

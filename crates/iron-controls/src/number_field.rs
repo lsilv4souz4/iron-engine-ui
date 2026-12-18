@@ -176,11 +176,34 @@ impl Md3NumberField {
         self
     }
 
-    /// Help text under the field.
-    pub fn with_supporting_text(mut self, text: impl Into<String>) -> Self {
-        self.field = self.field.with_supporting_text(text);
+    /// Explicit changes over the theme's slot of the inner text field
+    /// (`TextField` or `TextFieldFilled`), its interaction states included.
+    pub fn style(&self) -> &crate::widget_kit::style::StyleOverride {
+        self.field.style()
+    }
+
+    /// Per-instance style of the inner text field: what it sets replaces the
+    /// theme's value for this field only.
+    #[must_use]
+    pub fn with_style(mut self, style: crate::widget_kit::style::StyleOverride) -> Self {
+        self.field.set_style(style);
         self
     }
+
+    /// Changes the per-instance style of the inner text field and repaints,
+    /// only if it changed.
+    pub fn set_style(&mut self, style: crate::widget_kit::style::StyleOverride) {
+        self.field.set_style(style);
+    }
+
+    crate::field_status_builders!(delegate | this | this.field);
+    // The validators judge the text as typed (formatted, before parsing).
+    crate::field_status_builders!(validators delegate | this | this.field);
+    crate::text_input_builders!(delegate | this | this.field);
+    crate::interaction_event_builders!(delegate | this | this.field);
+    // The initial focus is the field's (`delegate_widget!` forwards its
+    // `autofocus_target`).
+    crate::autofocus!(builders delegate |this| this.field);
 
     /// Initial value, or a value source (a reactive signal replaces the
     /// value). No `on_change`; the value is adjusted to the limits and the step.
@@ -225,10 +248,6 @@ impl Md3NumberField {
     /// The format.
     pub fn format(&self) -> &NumberFormat {
         &self.format
-    }
-    /// The text is not a number (the field shows the error).
-    pub fn is_invalid(&self) -> bool {
-        self.field.error_text().is_some()
     }
     /// The inner text field.
     pub fn field(&self) -> &Md3TextField {
@@ -343,7 +362,7 @@ impl Md3NumberField {
             self.field.set_selection_anchor(None);
             self.field.set_value(text);
         }
-        self.field.set_error_text(None);
+        self.field.set_validation_error(None);
     }
 
     fn parsed(&self) -> Option<f64> {
@@ -404,7 +423,7 @@ impl Md3NumberField {
             Some(v) => self.commit(v),
             None => {
                 self.field
-                    .set_error_text(Some(self.strings.cell_invalid_number.to_owned()));
+                    .set_validation_error(Some(self.strings.cell_invalid_number.to_owned()));
                 false
             }
         }
@@ -414,7 +433,7 @@ impl Md3NumberField {
         let text = self.field.value().trim();
         let invalid = self.strings.cell_invalid_number;
         let error = (!text.is_empty() && self.parsed().is_none()).then(|| invalid.to_owned());
-        self.field.set_error_text(error);
+        self.field.set_validation_error(error);
     }
 
     fn sync_props(&mut self) -> bool {
@@ -429,6 +448,33 @@ impl Md3NumberField {
             }
         }
         false
+    }
+
+    /// A step asked by the user (arrow keys, the − and + buttons, assistive
+    /// technology): announces the new value, or the end it was already at.
+    fn user_step(&mut self, steps: f64) -> bool {
+        let at_limit = if steps > 0.0 {
+            self.at_max()
+        } else {
+            self.at_min()
+        };
+        let changed = self.step_by(steps);
+        crate::widget_kit::feedback::stepped(changed, at_limit);
+        changed
+    }
+
+    /// A value the user jumped to (Home, End).
+    fn user_commit(&mut self, value: f64) -> bool {
+        let changed = self.commit(value);
+        crate::widget_kit::feedback::stepped(changed, true);
+        changed
+    }
+
+    /// Decimal places a committed value can have: the step's, counted from
+    /// the minimum when it is finite (the same rule as the snapping).
+    fn decimals(&self) -> u32 {
+        let origin = if self.min.is_finite() { self.min } else { 0.0 };
+        decimals_of(self.step).max(decimals_of(origin)).max(0) as u32
     }
 
     fn at_min(&self) -> bool {
@@ -472,6 +518,15 @@ impl Widget for Md3NumberField {
         fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
             Bind::wake(self.value_bind.as_ref(), &wake);
             self.field.set_wakeup_notifier(wake);
+        }
+
+        // The number or the decimal keyboard, by the step.
+        fn text_input_traits(
+            &self,
+        ) -> Option<iron_engine_core::core::text_input::TextInputTraits> {
+            let keyboard = crate::widget_kit::text_input::number_keyboard(self.decimals());
+            self.field
+                .text_input_traits_with(|traits| traits.with_keyboard(keyboard))
         }
 
         fn retained_layout(&self) -> bool {
@@ -552,11 +607,11 @@ impl Md3NumberField {
             match &event.kind {
                 DomEventKind::AccessibilityItem { target, activate } if *activate => {
                     if *target == self.increment_id {
-                        self.step_by(1.0);
+                        self.user_step(1.0);
                         return EventResponse::Consumed;
                     }
                     if *target == self.decrement_id {
-                        self.step_by(-1.0);
+                        self.user_step(-1.0);
                         return EventResponse::Consumed;
                     }
                 }
@@ -585,7 +640,7 @@ impl Md3NumberField {
                                 .handle_event(&DomEvent::new(DomEventKind::Focus), rect);
                         }
                         if matches!(event.kind, DomEventKind::Click) {
-                            self.step_by(if up { 1.0 } else { -1.0 });
+                            self.user_step(if up { 1.0 } else { -1.0 });
                         }
                         return EventResponse::Consumed;
                     }
@@ -596,13 +651,26 @@ impl Md3NumberField {
                     ..
                 } if self.field.is_focused() => {
                     let handled = match key_code(event) {
-                        Some(KEY_UP) => Some(self.step_by(1.0)),
-                        Some(KEY_DOWN) => Some(self.step_by(-1.0)),
-                        Some(KEY_PAGE_UP) => Some(self.step_by(10.0)),
-                        Some(KEY_PAGE_DOWN) => Some(self.step_by(-10.0)),
-                        Some(KEY_HOME) if self.min.is_finite() => Some(self.commit(self.min)),
-                        Some(KEY_END) if self.max.is_finite() => Some(self.commit(self.max)),
-                        Some(KEY_ENTER) => Some(self.commit_text()),
+                        Some(KEY_UP) => Some(self.user_step(1.0)),
+                        Some(KEY_DOWN) => Some(self.user_step(-1.0)),
+                        Some(KEY_PAGE_UP) => Some(self.user_step(10.0)),
+                        Some(KEY_PAGE_DOWN) => Some(self.user_step(-10.0)),
+                        Some(KEY_HOME) if self.min.is_finite() => Some(self.user_commit(self.min)),
+                        Some(KEY_END) if self.max.is_finite() => Some(self.user_commit(self.max)),
+                        Some(KEY_ENTER) => {
+                            let was_invalid = self.field.validation_error().is_some();
+                            let changed = self.commit_text();
+                            // Enter is the field's submit: its validators run.
+                            use crate::widget_kit::field_validation::ValidatedField as _;
+                            self.field.run_validation(
+                                crate::widget_kit::field_validation::ValidationTrigger::Submit,
+                            );
+                            crate::widget_kit::feedback::validated(
+                                was_invalid,
+                                self.field.validation_error().is_some(),
+                            );
+                            Some(changed)
+                        }
                         _ => None,
                     };
                     if handled.is_some() {
@@ -618,7 +686,12 @@ impl Md3NumberField {
         let response = self.field.handle_event(event, rect);
         if was_focused && !self.field.is_focused() && !disabled {
             // Blur (or a click outside): commit and round to the step.
+            let was_invalid = self.field.validation_error().is_some();
             self.commit_text();
+            crate::widget_kit::feedback::validated(
+                was_invalid,
+                self.field.validation_error().is_some(),
+            );
         } else if iron_engine_core::layout::layout_key(&self.field.value()) != before {
             self.revalidate_text();
         }

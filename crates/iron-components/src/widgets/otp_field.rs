@@ -38,7 +38,7 @@ const KEY_V: u32 = vk::V;
 /// Character shown in place of the digit with `with_mask`.
 const MASK_CHAR: &str = "•";
 
-type TextCallback = std::rc::Rc<dyn Fn(&str)>;
+type TextCallback = iron_controls::widget_kit::callback::Callback<dyn Fn(&str)>;
 
 /// MD3 OTP field (verification code).
 ///
@@ -67,6 +67,19 @@ pub struct Md3OtpField {
     cells: Vec<Option<char>>,
     focus: usize,
     focused: bool,
+    /// The box under the pointer.
+    hover: Option<usize>,
+    /// The pointer is over the field (reported to the app).
+    hovered: bool,
+    /// The interaction events reported to the app (hover and focus).
+    interaction: iron_controls::widget_kit::interaction_events::InteractionEvents,
+    /// What the app set over the derived text-input traits.
+    input_traits: iron_controls::widget_kit::text_input::TextInputOverrides,
+    /// Explicit changes over the theme's `TextField` slot, which the boxes
+    /// follow.
+    style: iron_controls::widget_kit::style::StyleOverride,
+    /// Change between the styles of two interaction states, per box.
+    fade: iron_controls::widget_kit::state_fade::ItemFade<usize>,
     mask: bool,
     integer_only: bool,
     /// `None` uses the localized default group name.
@@ -75,8 +88,8 @@ pub struct Md3OtpField {
     label_bind: Option<Bind<String>>,
     strings: &'static UiStrings,
     metrics: UiMetrics,
-    on_change: Option<TextCallback>,
-    on_complete: Option<TextCallback>,
+    on_change: TextCallback,
+    on_complete: TextCallback,
     /// Marks for the tick scheduler (see `tick_idle`) and
     /// the retained layout (see `layout_clean`).
     marks: Retained,
@@ -84,6 +97,13 @@ pub struct Md3OtpField {
     disabled: bool,
     disabled_bind: Option<Bind<bool>>,
     value_bind: Option<Bind<String>>,
+    /// The error, the required flag and the supporting text (a line under
+    /// the boxes).
+    status: iron_controls::widget_kit::field_status::FieldStatus,
+    /// The app's validators of the code and their runs.
+    validation: iron_controls::widget_kit::field_validation::FieldValidation,
+    /// The initial focus ([`with_autofocus`](Self::with_autofocus)).
+    autofocus: iron_controls::widget_kit::autofocus::Autofocus,
     /// Brute-force protection (`with_attempt_policy`).
     #[cfg(feature = "security")]
     attempt: Option<crate::security::AttemptBinding>,
@@ -111,24 +131,172 @@ impl Md3OtpField {
             cells: vec![None; length],
             focus: 0,
             focused: false,
+            hover: None,
+            hovered: false,
+            interaction: iron_controls::widget_kit::interaction_events::InteractionEvents::NONE,
+            input_traits: iron_controls::widget_kit::text_input::TextInputOverrides::NONE,
+            style: iron_controls::widget_kit::style::StyleOverride::NONE,
+            fade: Default::default(),
             mask: false,
             integer_only: true,
             label: None,
             label_bind: None,
             strings: UiStrings::of(Locale::default()),
             metrics: UiMetrics::default(),
-            on_change: None,
-            on_complete: None,
+            on_change: TextCallback::none(),
+            on_complete: TextCallback::none(),
             marks: Retained::new(),
             disabled: false,
             disabled_bind: None,
             value_bind: None,
+            status: iron_controls::widget_kit::field_status::FieldStatus::new(),
+            validation: iron_controls::widget_kit::field_validation::FieldValidation::new(),
+            autofocus: iron_controls::widget_kit::autofocus::Autofocus::NONE,
             #[cfg(feature = "security")]
             attempt: None,
         }
     }
 
     with_id_builder!();
+    iron_controls::autofocus!(builders field autofocus);
+    iron_controls::style_override_builders!(marks);
+    iron_controls::field_status_builders!(field status, retained marks);
+    // The validators judge the code: the characters typed, in order. A code
+    // that becomes complete runs them at once, as a submit does.
+    iron_controls::field_status_builders!(
+        validators field validation, flags |this| this.marks.handle()
+    );
+    iron_controls::text_input_builders!(field input_traits);
+    iron_controls::interaction_event_builders!(field interaction, hover_focus);
+
+    /// The boxes' area: `rect` without the line of the error or supporting
+    /// text under them.
+    fn body_rect(&self, rect: LayoutRect) -> LayoutRect {
+        if self.status.is_empty() && !self.validation.has_async() {
+            return rect;
+        }
+        let row = self.row_height(rect.width);
+        LayoutRect::new(rect.x, rect.y, rect.width, (rect.height - row).max(0.0))
+    }
+
+    /// Height of the line under the boxes: the error or supporting text,
+    /// and at least one line while an asynchronous validator is set (its
+    /// spinner shows at the end of that line).
+    fn row_height(&self, width: f32) -> f32 {
+        let row = self.status.row_height(self.metrics, width);
+        if self.validation.has_async() {
+            row.max(self.metrics.text_height(20.0))
+        } else {
+            row
+        }
+    }
+
+    /// The spinner of an asynchronous validator: 16 dp at the end of the
+    /// line under the boxes.
+    fn spinner_slot(&self, rect: LayoutRect) -> LayoutRect {
+        let body = self.body_rect(rect);
+        let row = (rect.height - body.height).max(0.0);
+        LayoutRect::new(
+            rect.x + rect.width - 16.0,
+            body.y + body.height + (row - 16.0) * 0.5,
+            16.0,
+            16.0,
+        )
+    }
+
+    /// The code's validation at the moment `trigger`: the required check,
+    /// then the app's validators over the code.
+    fn validate(
+        &mut self,
+        trigger: iron_controls::widget_kit::field_validation::ValidationTrigger,
+    ) {
+        self.check_required();
+        if !self.validation.is_set() {
+            return;
+        }
+        let mut code = self.value();
+        let changed = self.validation.check(&code, trigger, &mut self.status);
+        iron_controls::inputs::zeroize_string(&mut code);
+        if changed {
+            self.marks.mark(
+                iron_controls::widget_kit::field_status::STATUS_DIRTY
+                    .union(iron_controls::widget_kit::field_validation::VALIDATION_DIRTY),
+            );
+        }
+    }
+
+    /// The required check: a required code left empty gets the localized
+    /// error; a typed one has it cleared.
+    fn check_required(&mut self) {
+        let filled = self.cells.iter().any(Option::is_some);
+        if self.status.check_required(filled, self.strings) {
+            self.marks
+                .mark(iron_controls::widget_kit::field_status::STATUS_DIRTY);
+        }
+    }
+
+    /// The interaction state of the box `index`: hovered, focused (the box
+    /// the keyboard types into) and disabled.
+    fn cell_state(&self, index: usize) -> md3_design::app_style::InteractionState {
+        let live = !self.disabled;
+        self.status.state(
+            md3_design::app_style::InteractionState::REST
+                .hovered(live && self.hover == Some(index))
+                .focused(live && self.focused && index == self.focus)
+                .disabled(self.disabled),
+        )
+    }
+
+    /// The box whose style fades: the one under the pointer, else the one
+    /// with the keyboard.
+    fn hot_cell(&self) -> Option<(usize, md3_design::app_style::InteractionState)> {
+        if self.disabled {
+            return None;
+        }
+        let index = self.hover.or(self.focused.then_some(self.focus))?;
+        Some((index, self.cell_state(index)))
+    }
+
+    /// What the box `index` paints: its own look, with the theme's and the
+    /// instance's `TextField` style and the style of its state over it.
+    fn cell_look(
+        &self,
+        theme: &ThemeManager,
+        index: usize,
+        height: f32,
+    ) -> iron_controls::widget_kit::style::OwnLook {
+        use md3_design::app_style::StyleSlot;
+        let s = theme.scheme();
+        let active = self.focused && index == self.focus;
+        // style-variant: the boxes of a code field are filled, whatever the text field variant
+        let fill = s.surface_container_highest;
+        let mut look = iron_controls::widget_kit::style::OwnLook::flat(
+            fill,
+            [theme.tokens().shape.large; 4],
+            s.on_surface,
+        );
+        look.border = active.then_some((s.primary, ACTIVE_OUTLINE));
+        if self.status.is_invalid() && !self.disabled {
+            // An invalid code outlines every box in the error color.
+            look.border = Some((s.error, if active { ACTIVE_OUTLINE } else { 1.0 }));
+        }
+        let mix = self.fade.mix(
+            theme,
+            StyleSlot::TextField,
+            &self.style,
+            height,
+            index,
+            || self.cell_state(index),
+        );
+        look.styled(
+            theme,
+            StyleSlot::TextField,
+            &self.style,
+            iron_controls::widget_kit::style::VariantMode::of(self.disabled, false),
+            height,
+            &mix,
+        )
+    }
 
     /// Initial code, or a code source (a reactive signal replaces the
     /// boxes). Invalid characters are dropped; no callbacks.
@@ -184,14 +352,14 @@ impl Md3OtpField {
 
     /// Called on every change made by the user, with the current code.
     pub fn with_on_change(mut self, callback: impl Fn(&str) + 'static) -> Self {
-        self.on_change = Some(std::rc::Rc::new(callback));
+        self.on_change.set(std::rc::Rc::new(callback));
         self
     }
 
     /// Called when a change leaves all boxes filled, with the
     /// complete code. Does not fire without a change.
     pub fn with_on_complete(mut self, callback: impl Fn(&str) + 'static) -> Self {
-        self.on_complete = Some(std::rc::Rc::new(callback));
+        self.on_complete.set(std::rc::Rc::new(callback));
         self
     }
 
@@ -228,6 +396,10 @@ impl Md3OtpField {
             *cell = chars.get(i).copied();
         }
         self.marks.flags().mark(Dirty::PAINT);
+        // Validators that already ran judge the new code too.
+        if self.validation.is_armed() {
+            self.validate(iron_controls::widget_kit::field_validation::ValidationTrigger::Value);
+        }
     }
 
     /// Empties all boxes and returns to the first. Does not call the callbacks.
@@ -244,6 +416,7 @@ impl Md3OtpField {
 
     /// Rectangle of box `index` within the widget rectangle.
     pub fn cell_rect(&self, rect: LayoutRect, index: usize) -> LayoutRect {
+        let rect = self.body_rect(rect);
         let height = self.cell_height();
         let y = rect.y + (rect.height - height).max(0.0) * 0.5;
         LayoutRect::new(
@@ -330,13 +503,9 @@ impl Md3OtpField {
         if after == before {
             return;
         }
-        if let Some(callback) = &self.on_change {
-            callback(&after);
-        }
+        self.on_change.call(after.as_str());
         if self.is_complete() {
-            if let Some(callback) = &self.on_complete {
-                callback(&after);
-            }
+            self.on_complete.call(after.as_str());
         }
     }
 
@@ -435,21 +604,59 @@ impl Widget for Md3OtpField {
         self.id
     }
 
+    iron_controls::autofocus!(widget field autofocus);
+
     fn is_focusable(&self) -> bool {
         true
     }
 
+    /// The box being typed, so the system keyboard opens for the code.
+    fn ime_caret_area(&self, rect: LayoutRect) -> Option<LayoutRect> {
+        (self.focused && !self.disabled).then(|| self.cell_rect(rect, self.focus))
+    }
+
+    /// A one-time code: the number keyboard for digits, capitals for a code
+    /// with letters, the code received by message offered by the system; a
+    /// masked code is secret.
+    fn text_input_traits(&self) -> Option<iron_engine_core::core::text_input::TextInputTraits> {
+        use iron_engine_core::core::text_input::{
+            AutofillHint, Capitalization, KeyboardKind, TextInputTraits,
+        };
+        if !self.focused || self.disabled {
+            return None;
+        }
+        let derived = TextInputTraits::new()
+            .with_autofill(AutofillHint::OneTimeCode)
+            .with_secret(self.mask);
+        let derived = if self.integer_only {
+            derived.with_keyboard(KeyboardKind::Number)
+        } else {
+            derived.with_capitalization(Capitalization::Characters)
+        };
+        Some(self.input_traits.apply(derived))
+    }
+
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.autofocus.on_layout(self.id, !self.disabled);
         self.metrics = ctx.ui_metrics;
         self.strings = ctx.strings();
+        self.validation.set_context(self.strings, &ctx.motion);
+        self.status.sync();
         let count = self.cells.len() as f32;
         let width = count * CELL_WIDTH + (count - 1.0) * CELL_GAP;
-        let height = self.cell_height();
+        let height = self.cell_height() + self.row_height(width);
         let mut style = FlexDivStyle::row()
             .with_width(CssValue::Dp(width))
             .with_height(CssValue::Dp(height));
         style.min_height = CssValue::Dp(height);
         style.flex_shrink = 0.0;
+        if self.fade.sync(
+            md3_design::app_style::StyleSlot::TextField,
+            &self.style,
+            ctx,
+        ) {
+            self.marks.mark(Dirty::PAINT);
+        }
         // The boxes' size is the whole layout (the metrics are in
         // the context the record compares).
         if let Some(node) = self.marks.recall(engine, ctx, &style, 0) {
@@ -470,23 +677,16 @@ impl Widget for Md3OtpField {
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
         let s = theme.scheme();
-        let radius = theme.tokens().shape.large;
         for i in 0..self.cells.len() {
             let cell = self.cell_rect(rect, i);
-            let active = self.focused && i == self.focus;
-            let (border, width) = if active {
-                (s.primary, ACTIVE_OUTLINE)
-            } else {
-                (s.primary.with_alpha(0), 0.0)
-            };
-            instances.push(shape(
-                cell,
-                clip,
-                [radius; 4],
-                s.surface_container_highest,
-                border,
-                width,
-            ));
+            let look = self.cell_look(theme, i, cell.height);
+            let (border, width) = look.border.unwrap_or((s.primary.with_alpha(0), 0.0));
+            instances.push(shape(cell, clip, look.radii, look.fill, border, width));
+        }
+        // The spinner of an asynchronous validator that waits.
+        if self.validation.is_validating() {
+            self.validation
+                .paint(self.spinner_slot(rect), s.primary, clip, instances);
         }
     }
 
@@ -497,15 +697,30 @@ impl Widget for Md3OtpField {
         theme: &ThemeManager,
         text_commands: &mut Vec<TextDrawCommand>,
     ) {
-        let s = theme.scheme();
+        if !self.status.is_empty() {
+            let body = self.body_rect(rect);
+            self.status.paint_row(
+                self.metrics,
+                rect,
+                body.y + body.height,
+                clip,
+                theme,
+                self.disabled,
+                false,
+                text_commands,
+            );
+        }
         let style = self.metrics.type_style(TypeRole::TitleLarge);
-        let color = s.on_surface.to_linear_f32_rgba();
         for (i, cell_char) in self.cells.iter().enumerate() {
             if cell_char.is_none() {
                 continue;
             }
             let text = self.cell_value(i);
             let cell = self.cell_rect(rect, i);
+            let color = self
+                .cell_look(theme, i, cell.height)
+                .content
+                .to_linear_f32_rgba();
             let width = TextLayout::shape_styled(&text, &style).width;
             let x = cell.x + (cell.width - width) * 0.5;
             let baseline = style.centered_baseline(cell.y, cell.height);
@@ -540,44 +755,82 @@ impl Widget for Md3OtpField {
     /// `handle_event`), per the contract.
     fn tick_idle(&self) -> bool {
         !self.marks.flags().needs_tick()
+            && self.validation.is_idle()
             && !self.disabled_bind.as_ref().is_some_and(Bind::has_pending)
             && !self.value_bind.as_ref().is_some_and(Bind::has_pending)
     }
 
-    fn tick(&mut self, _dt: f32) -> bool {
+    fn tick(&mut self, dt: f32) -> bool {
         if let Some(label) = self.label_bind.as_ref().and_then(Bind::take) {
             self.label = Some(label);
         }
         let mut changed = Bind::sync(self.disabled_bind.as_ref(), &mut self.disabled);
+        // A field disabled by its setter or its source reports no hover
+        // and no focus.
+        self.interaction.tick(self.disabled);
+        if self.status.sync() {
+            self.marks
+                .mark(iron_controls::widget_kit::field_status::STATUS_DIRTY);
+            changed = true;
+        }
         if let Some(text) = self.value_bind.as_ref().and_then(Bind::take) {
             self.set_code(&text);
             changed = true;
         }
-        changed
+        let hot = if self.fade.is_styled() {
+            self.hot_cell()
+        } else {
+            None
+        };
+        if self.fade.tick(|| hot, dt) {
+            self.marks.mark(Dirty::PAINT);
+            changed = true;
+        }
+        // The asynchronous validator: its delay and its answer.
+        let polled = self.validation.poll(&mut self.status);
+        if polled.changed {
+            self.marks.mark(
+                iron_controls::widget_kit::field_status::STATUS_DIRTY
+                    .union(iron_controls::widget_kit::field_validation::VALIDATION_DIRTY),
+            );
+        }
+        if self.validation.tick_spinner(dt) {
+            self.marks.mark(Dirty::PAINT);
+            changed = true;
+        }
+        changed || polled.changed || polled.waiting
+    }
+
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.fade.set_reduced_motion(reduced);
+        self.validation.set_reduced_motion(reduced);
     }
 
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
         Bind::wake(self.disabled_bind.as_ref(), &wake);
         Bind::wake(self.value_bind.as_ref(), &wake);
         Bind::wake(self.label_bind.as_ref(), &wake);
+        self.status.set_wake(&wake);
+        self.validation.set_wake(&wake);
     }
 
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
-        // Brute-force protection around the original handler.
-        #[cfg(feature = "security")]
-        {
-            if !self.disabled && self.attempt_blocks(event) {
-                return EventResponse::Consumed;
+        let response = self.handle_event_checked(event, rect);
+        match event.kind {
+            DomEventKind::PointerMove { .. } => {
+                self.hovered =
+                    !self.disabled && rect.contains_point(event.client_x, event.client_y);
             }
-            let before = self.value();
-            let response = self.handle_event_inner(event, rect);
-            if self.value() != before {
-                self.run_attempt();
-            }
-            response
+            DomEventKind::PointerLeave | DomEventKind::PointerCancel => self.hovered = false,
+            _ => {}
         }
-        #[cfg(not(feature = "security"))]
-        self.handle_event_inner(event, rect)
+        let state = iron_controls::widget_kit::interaction_events::InteractionSnapshot::new(
+            self.hovered,
+            false,
+            self.focused,
+        );
+        self.interaction.observe(event, state, self.disabled, None);
+        response
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
@@ -590,6 +843,7 @@ impl Widget for Md3OtpField {
             .with_focusable(!self.disabled)
             .with_focused(self.focused)
             .with_disabled(self.disabled);
+        node = self.validation.annotate(self.status.annotate(node));
         if self.focused {
             node.active_descendant = self.cell_ids.get(self.focus).copied();
         }
@@ -619,9 +873,77 @@ impl Widget for Md3OtpField {
 }
 
 impl Md3OtpField {
+    /// The event with the required check around the handler.
+    fn handle_event_checked(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        use iron_controls::widget_kit::field_validation::ValidationTrigger;
+        // Leaving a required code checks that it was typed (and runs the
+        // validators); typing re-checks an error that is showing, and runs
+        // the validators again once they ran. A code that becomes complete
+        // runs them at once.
+        if matches!(event.kind, DomEventKind::Blur) && self.focused && !self.disabled {
+            let was_invalid = self.status.validation_error().is_some();
+            self.validate(ValidationTrigger::Blur);
+            iron_controls::widget_kit::feedback::validated(
+                was_invalid,
+                self.status.validation_error().is_some(),
+            );
+            return self.handle_event_guarded(event, rect);
+        }
+        let showing = self.status.validation_error().is_some();
+        if !showing && !self.validation.is_set() {
+            return self.handle_event_guarded(event, rect);
+        }
+        let before = self.value();
+        let response = self.handle_event_guarded(event, rect);
+        if self.value() != before {
+            if self.validation.is_set() && self.is_complete() {
+                self.validate(ValidationTrigger::Submit);
+            } else if showing || self.validation.is_armed() {
+                self.validate(ValidationTrigger::Edit);
+            }
+        }
+        response
+    }
+
+    /// The event with the brute-force protection around the handler.
+    fn handle_event_guarded(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        // Brute-force protection around the original handler.
+        #[cfg(feature = "security")]
+        {
+            if !self.disabled && self.attempt_blocks(event) {
+                return EventResponse::Consumed;
+            }
+            let before = self.value();
+            let response = self.handle_event_inner(event, rect);
+            if self.value() != before {
+                self.run_attempt();
+            }
+            response
+        }
+        #[cfg(not(feature = "security"))]
+        self.handle_event_inner(event, rect)
+    }
+
     fn handle_event_inner(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
         if !matches!(event.kind, DomEventKind::PointerMove { .. }) {
             self.marks.flags().mark(Dirty::PAINT);
+        }
+        // The box under the pointer, read only by the style of the hovered
+        // state.
+        let hover = match event.kind {
+            DomEventKind::PointerMove { .. } if !self.disabled && self.fade.is_styled() => {
+                self.cell_at(rect, event.client_x, event.client_y)
+            }
+            DomEventKind::PointerMove { .. }
+            | DomEventKind::PointerLeave
+            | DomEventKind::PointerCancel => None,
+            _ => self.hover,
+        };
+        if hover != self.hover {
+            self.hover = hover;
+            if self.fade.is_styled() {
+                self.marks.mark(Dirty::PAINT);
+            }
         }
         if self.disabled {
             if matches!(event.kind, DomEventKind::Blur) {

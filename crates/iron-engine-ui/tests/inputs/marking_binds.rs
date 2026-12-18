@@ -70,6 +70,6 @@ fn range_slider_disabled_bind_marks_the_widget_dirty() -> Result<(), String> {
     let flags = slider.dirty_flags().ok_or("widget without marks")?;
     assert!(flags.needs_tick(), "a disabled change must mark the widget");
     slider.tick(FRAME);
-    assert!(slider.disabled);
+    assert!(slider.is_disabled());
     Ok(())
 }

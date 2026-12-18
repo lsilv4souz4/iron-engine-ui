@@ -14,7 +14,7 @@ struct Readback {
     height: u32,
     padded_row: u32,
     format: wgpu::TextureFormat,
-    mapped: Arc<Mutex<Option<Result<(), String>>>>,
+    mapped: Arc<Mutex<Option<Result<(), wgpu::BufferAsyncError>>>>,
 }
 
 /// A captured frame: `(width, height, RGBA8)` in device pixels.
@@ -22,7 +22,83 @@ pub type FrameImage = (u32, u32, Vec<u8>);
 
 /// Reads the frame just presented (`(width, height, RGBA8)`), for surfaces
 /// that cannot be copied (WebGL): the web host reads its canvas.
-pub type PresentedFrameReader = Box<dyn FnMut() -> Result<FrameImage, String>>;
+pub type PresentedFrameReader = Box<dyn FnMut() -> Result<FrameImage, PresentedFrameReadError>>;
+
+/// Why a [`PresentedFrameReader`] could not read the presented frame. The
+/// messages come from the platform (on the web, the browser's exception).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PresentedFrameReadError {
+    /// The surface the frame was presented to was not found (the engine
+    /// canvas is missing, or is not a canvas).
+    SurfaceMissing,
+    /// The scratch surface the frame is copied into could not be made.
+    Scratch(String),
+    /// Copying the frame or reading its pixels failed.
+    Read(String),
+}
+
+impl std::fmt::Display for PresentedFrameReadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::SurfaceMissing => f.write_str("frame read: the presented surface was not found"),
+            Self::Scratch(message) => write!(f, "frame read: no scratch surface: {message}"),
+            Self::Read(message) => write!(f, "frame read: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for PresentedFrameReadError {}
+
+/// Why a frame asked for by [`WinitApp::request_frame_capture`] or
+/// [`WinitApp::request_secondary_capture`] could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FrameCaptureError {
+    /// The surface texture cannot be copied (no `COPY_SRC`, or not an 8-bit
+    /// RGBA/BGRA format) and no [`PresentedFrameReader`] is set.
+    NotCopyable {
+        /// The surface format.
+        format: wgpu::TextureFormat,
+        /// The surface usages.
+        usage: wgpu::TextureUsages,
+    },
+    /// The GPU refused to map the copy.
+    Map(wgpu::BufferAsyncError),
+    /// The mapped copy could not be viewed.
+    NotReadable,
+    /// The secondary window closed before its frame arrived.
+    WindowClosed {
+        /// Id of the secondary window.
+        window: u64,
+    },
+    /// The [`PresentedFrameReader`] failed.
+    Reader(PresentedFrameReadError),
+}
+
+impl std::fmt::Display for FrameCaptureError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotCopyable { format, usage } => {
+                write!(f, "the frame cannot be copied ({format:?}, {usage:?})")
+            }
+            Self::Map(error) => write!(f, "frame capture: {error}"),
+            Self::NotReadable => f.write_str("frame capture: the copy is not readable"),
+            Self::WindowClosed { window } => write!(f, "secondary window {window} closed"),
+            Self::Reader(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for FrameCaptureError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Map(error) => Some(error),
+            Self::Reader(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 /// State of [`WinitApp::request_frame_capture`].
 #[derive(Default)]
@@ -36,7 +112,7 @@ pub(super) struct FrameCapture {
     /// The next presented frame is copied.
     requested: bool,
     readback: Option<Readback>,
-    result: Option<Result<FrameImage, String>>,
+    result: Option<Result<FrameImage, FrameCaptureError>>,
 }
 
 /// Bytes per row of a copy: a multiple of 256.
@@ -69,10 +145,10 @@ impl FrameCapture {
                 self.read_after_present = true;
                 return;
             }
-            self.result = Some(Err(format!(
-                "the frame cannot be copied ({format:?}, {:?})",
-                texture.usage()
-            )));
+            self.result = Some(Err(FrameCaptureError::NotCopyable {
+                format,
+                usage: texture.usage(),
+            }));
             return;
         }
         let (width, height) = (texture.width(), texture.height());
@@ -117,7 +193,7 @@ impl FrameCapture {
             return;
         }
         if let Some(reader) = &mut self.reader {
-            self.result = Some(reader());
+            self.result = Some(reader().map_err(FrameCaptureError::Reader));
         }
     }
 
@@ -139,7 +215,7 @@ impl FrameCapture {
             .slice(..)
             .map_async(wgpu::MapMode::Read, move |result| {
                 if let Ok(mut slot) = slot.lock() {
-                    *slot = Some(result.map_err(|e| e.to_string()));
+                    *slot = Some(result);
                 }
             });
     }
@@ -160,7 +236,7 @@ impl FrameCapture {
     }
 
     /// The capture once the GPU has it, as tightly packed RGBA8.
-    pub(super) fn poll(&mut self) -> Option<Result<FrameImage, String>> {
+    pub(super) fn poll(&mut self) -> Option<Result<FrameImage, FrameCaptureError>> {
         if let Some(result) = self.result.take() {
             return Some(result);
         }
@@ -170,7 +246,7 @@ impl FrameCapture {
         let state = readback.mapped.lock().ok()?.take()?;
         let readback = self.readback.take()?;
         if let Err(e) = state {
-            return Some(Err(format!("frame capture: {e}")));
+            return Some(Err(FrameCaptureError::Map(e)));
         }
         let bgra = matches!(
             readback.format,
@@ -180,7 +256,7 @@ impl FrameCapture {
         let mut rgba = Vec::with_capacity(row * readback.height as usize);
         {
             let Ok(mapped) = readback.buffer.slice(..).get_mapped_range() else {
-                return Some(Err("frame capture: the copy is not readable".to_owned()));
+                return Some(Err(FrameCaptureError::NotReadable));
             };
             for line in mapped.chunks(readback.padded_row as usize) {
                 let Some(line) = line.get(..row) else {
@@ -232,7 +308,7 @@ impl WinitApp {
 
     /// The frame asked for by [`request_frame_capture`](Self::request_frame_capture),
     /// as `(width, height, RGBA8)` in device pixels, once the GPU has it.
-    pub fn take_frame_capture(&mut self) -> Option<Result<FrameImage, String>> {
+    pub fn take_frame_capture(&mut self) -> Option<Result<FrameImage, FrameCaptureError>> {
         self.frame_capture.poll()
     }
 }
@@ -263,12 +339,15 @@ impl WinitApp {
     /// the GPU has it; an error when the window closed meanwhile.
     /// A window that draws no frame (minimized or hidden) has the
     /// frame drawn offscreen.
-    pub fn take_secondary_capture(&mut self, window: u64) -> Option<Result<FrameImage, String>> {
+    pub fn take_secondary_capture(
+        &mut self,
+        window: u64,
+    ) -> Option<Result<FrameImage, FrameCaptureError>> {
         let Some(sec) = self
             .secondary_windows
             .get_mut(&winit::window::WindowId::from(window))
         else {
-            return Some(Err(format!("secondary window {window} closed")));
+            return Some(Err(FrameCaptureError::WindowClosed { window }));
         };
         let idle = sec.window.is_minimized() == Some(true)
             || sec.window.is_visible() == Some(false)
@@ -284,5 +363,59 @@ impl WinitApp {
             }
         }
         sec.capture.poll()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frame_capture_errors_keep_their_data_and_text() {
+        let err = FrameCaptureError::NotCopyable {
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        };
+        assert!(matches!(
+            err,
+            FrameCaptureError::NotCopyable {
+                format: wgpu::TextureFormat::Rgba16Float,
+                ..
+            }
+        ));
+        assert_eq!(
+            err.to_string(),
+            "the frame cannot be copied (Rgba16Float, TextureUsages(RENDER_ATTACHMENT))"
+        );
+        let mut app = WinitApp::new("capture", 64, 64);
+        let closed = app.take_secondary_capture(42);
+        assert!(matches!(
+            closed,
+            Some(Err(FrameCaptureError::WindowClosed { window: 42 }))
+        ));
+        assert_eq!(
+            FrameCaptureError::WindowClosed { window: 42 }.to_string(),
+            "secondary window 42 closed"
+        );
+        let map = FrameCaptureError::Map(wgpu::BufferAsyncError);
+        assert_eq!(
+            map.to_string(),
+            format!("frame capture: {}", wgpu::BufferAsyncError)
+        );
+        assert!(std::error::Error::source(&map).is_some());
+        let reader =
+            FrameCaptureError::Reader(PresentedFrameReadError::Scratch("no 2d context".into()));
+        assert_eq!(
+            reader.to_string(),
+            "frame read: no scratch surface: no 2d context"
+        );
+        assert!(std::error::Error::source(&reader).is_some());
+        assert_eq!(
+            PresentedFrameReadError::SurfaceMissing.to_string(),
+            "frame read: the presented surface was not found"
+        );
+        let read = PresentedFrameReadError::Read("tainted".into());
+        assert!(matches!(read, PresentedFrameReadError::Read(_)));
+        assert_eq!(read.to_string(), "frame read: tainted");
     }
 }

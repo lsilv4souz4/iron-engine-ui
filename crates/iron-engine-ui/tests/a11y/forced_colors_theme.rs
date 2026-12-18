@@ -114,7 +114,7 @@ fn outlined_text_field_passes_the_matrix_at_200_percent() -> Result<(), String> 
 
 #[test]
 fn ui_metrics_accept_double_text_scale() -> Result<(), String> {
-    let m = UiMetrics::new(2.0, UiDensity::Standard).map_err(str::to_owned)?;
+    let m = UiMetrics::new(2.0, UiDensity::Standard).map_err(|e| e.to_string())?;
     assert_eq!(m.text_scale(), 2.0);
     assert_eq!(m.font_size(16), 32);
     Ok(())

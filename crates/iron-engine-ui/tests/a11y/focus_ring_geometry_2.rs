@@ -39,10 +39,21 @@ fn assert_ring_follows_shape(name: &str, widget: Box<dyn Widget>, keys: &[u32]) 
     assert_eq!(m.focused_widget, Some(id), "{name}: Tab focuses the widget");
     let ring = f.ring(&mut root, &mut m, keys);
     assert!(!ring.is_empty(), "{name}: a focus ring is painted");
+    // A ring is the painted shape itself, or the shape grown by the focus gap
+    // and the stroke width with concentric corners (FocusRing::outside).
+    let out = iron_engine_ui::core::widget::FOCUS_GAP_DP
+        + ThemeManager::default().focus_indicator().width;
     for r in &ring {
-        let matched =
-            f.p.iter()
-                .any(|p| p.bounds == r.bounds && p.corner_radii == r.corner_radii);
+        let matched = f.p.iter().any(|p| {
+            let grown = [
+                p.bounds[0] - out,
+                p.bounds[1] - out,
+                p.bounds[2] + 2.0 * out,
+                p.bounds[3] + 2.0 * out,
+            ];
+            (p.bounds == r.bounds && p.corner_radii == r.corner_radii)
+                || (r.bounds == grown && r.corner_radii == p.corner_radii.map(|c| c + out))
+        });
         assert!(
             matched,
             "{name}: ring {:?} radii {:?} matches no painted shape: {:?}",
@@ -345,5 +356,88 @@ fn modal_overlay_with_the_default_ring_never_outlines_the_window() {
             &mut ring,
         );
         assert_eq!(ring.is_empty(), modal, "modal overlay {modal}: {ring:?}");
+    }
+}
+
+/// A container that clips its children and hugs a filled button (a bar
+/// slot, a row in a fading or sliding transition) has the button's own box
+/// as its clip. The ring drawn outside the shape must stay whole: cut at the
+/// box it kept only the rounded corners.
+#[test]
+fn a_ring_outside_the_shape_is_not_cut_by_a_parent_that_hugs_the_widget() {
+    let button = Md3Button::new("Export", ButtonVariant::Filled);
+    let id = button.id();
+    let mut row = FlexContainer::row();
+    row.style.overflow = iron_engine_ui::layout::Overflow::Hidden;
+    row.children.push(Box::new(button));
+    let mut col = FlexContainer::new(FlexDivStyle::col().with_width(CssValue::Dp(600.0)));
+    col.style.align_items = Some(iron_engine_ui::layout::AlignItems::FlexStart);
+    col.style = col.style.with_padding(24.0, 24.0, 24.0, 24.0);
+    col.children.push(Box::new(row));
+    let mut root: Box<dyn Widget> = Box::new(col);
+    let mut f = Frame::default();
+    let mut m = InteractionManager::new();
+    f.draw(&mut root);
+    f.key(&mut root, &mut m, TAB);
+    assert_eq!(m.focused_widget, Some(id));
+    let ring = f.ring(&mut root, &mut m, &[]);
+    assert!(!ring.is_empty(), "a focus ring is painted");
+    let hit = f.hits.iter().find(|h| h.id == id).map(|h| (h.rect, h.clip));
+    let (rect, clip) = hit.unwrap_or_default();
+    assert_eq!(clip, rect, "the setup clips the button at its own box");
+    let bounds = ring[0].bounds;
+    assert!(
+        bounds[2] > rect.width && bounds[3] > rect.height,
+        "the ring is drawn outside the filled shape: {bounds:?} vs {rect:?}"
+    );
+    // One region, holding the whole ring.
+    assert_eq!(ring.len(), 1, "{ring:?}");
+    let c = ring[0].clip_bounds;
+    assert!(
+        c[0] <= bounds[0]
+            && c[1] <= bounds[1]
+            && c[0] + c[2] >= bounds[0] + bounds[2]
+            && c[1] + c[3] >= bounds[1] + bounds[3],
+        "the ring is whole: clip {c:?}, ring {bounds:?}"
+    );
+}
+
+/// A clip that cuts into the widget (a row scrolled half out of its list)
+/// still cuts the ring there.
+#[test]
+fn a_clip_that_cuts_into_the_widget_still_cuts_the_ring() {
+    let button = Md3Button::new("Export", ButtonVariant::Filled);
+    let id = button.id();
+    let mut row = FlexContainer::new(FlexDivStyle::row().with_height(CssValue::Dp(20.0)));
+    row.style.overflow = iron_engine_ui::layout::Overflow::Hidden;
+    row.style.align_items = Some(iron_engine_ui::layout::AlignItems::FlexStart);
+    row.children.push(Box::new(button));
+    let mut col = FlexContainer::new(FlexDivStyle::col().with_width(CssValue::Dp(600.0)));
+    col.style.align_items = Some(iron_engine_ui::layout::AlignItems::FlexStart);
+    col.style = col.style.with_padding(24.0, 24.0, 24.0, 24.0);
+    col.children.push(Box::new(row));
+    let mut root: Box<dyn Widget> = Box::new(col);
+    let mut f = Frame::default();
+    let mut m = InteractionManager::new();
+    f.draw(&mut root);
+    f.key(&mut root, &mut m, TAB);
+    assert_eq!(m.focused_widget, Some(id));
+    let ring = f.ring(&mut root, &mut m, &[]);
+    let (rect, clip) = f
+        .hits
+        .iter()
+        .find(|h| h.id == id)
+        .map(|h| (h.rect, h.clip))
+        .unwrap_or_default();
+    assert!(
+        clip.height < rect.height,
+        "the row cuts the button: {clip:?} {rect:?}"
+    );
+    for r in &ring {
+        let c = r.clip_bounds;
+        assert!(
+            c[1] + c[3] <= clip.y + clip.height + 0.01,
+            "the ring stops at the cut: {c:?} vs {clip:?}"
+        );
     }
 }

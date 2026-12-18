@@ -30,6 +30,7 @@ macro_rules! popover_field_widget {
         fn id(&self) -> ::iron_engine_core::core::widget::WidgetId {
             self.popover.id()
         }
+        iron_controls::autofocus!(widget delegate |this| this.popover);
         fn paint_effects(
             &self,
         ) -> Option<&std::sync::Arc<::iron_engine_core::scene::GroupEffects>> {
@@ -91,6 +92,11 @@ macro_rules! popover_field_widget {
             rect: ::iron_engine_core::layout::engine::LayoutRect,
         ) -> Option<::iron_engine_core::layout::engine::LayoutRect> {
             self.popover.ime_caret_area(rect)
+        }
+        fn text_input_traits(
+            &self,
+        ) -> Option<::iron_engine_core::core::text_input::TextInputTraits> {
+            self.popover.text_input_traits()
         }
         fn prepare_layout(
             &mut self,
@@ -261,5 +267,6 @@ pub mod color_field;
 pub mod color_picker;
 pub mod date_field;
 pub mod date_range_picker;
+pub mod limits;
 pub mod pickers;
 pub mod spectrum_picker;

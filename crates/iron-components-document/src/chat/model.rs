@@ -504,36 +504,18 @@ impl GroupPosition {
     }
 }
 
-/// Civil days since 1970-01-01 (Howard Hinnant's algorithm).
-pub(crate) fn days_from_civil(d: CalendarDate) -> i64 {
-    let y = i64::from(d.year) - i64::from(d.month <= 2);
-    let era = y.div_euclid(400);
-    let yoe = y.rem_euclid(400);
-    let m = i64::from(d.month);
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(d.day) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
 /// UTC date from the system clock: only the default of "today"; apps in
 /// another time zone pass their local day (`with_today`).
 pub(crate) fn utc_today() -> CalendarDate {
-    let days = (iron_engine_core::time::unix_time().as_secs() / 86_400) as i64 + 719_468;
-    let era = days.div_euclid(146_097);
-    let doe = days.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u8;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u8;
-    let year = (yoe + era * 400 + i64::from(month <= 2)) as i32;
-    CalendarDate::new(year.clamp(1, 9998), month, day)
+    let days = (iron_engine_core::time::unix_time().as_secs() / 86_400) as i64;
+    let date = CalendarDate::from_days(days);
+    CalendarDate::new(date.year.clamp(1, 9998), date.month, date.day)
 }
 
 /// "Today", "Yesterday" or the long local date of `date`, seen from `today`.
 pub fn chat_date_label(date: CalendarDate, today: CalendarDate, locale: Locale) -> String {
     let strings = UiStrings::of(locale);
-    match days_from_civil(today) - days_from_civil(date) {
+    match today.to_days() - date.to_days() {
         0 => strings.chat_today.to_owned(),
         1 => strings.chat_yesterday.to_owned(),
         _ => DateFormat::long(&locale.calendar()).format(date),

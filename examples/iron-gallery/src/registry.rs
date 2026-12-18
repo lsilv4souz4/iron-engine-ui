@@ -98,6 +98,7 @@ pub const PAGES: &[Page] = &[
     crate::demos::data::chat::PAGE,
     crate::demos::inputs::dictation::PAGE,
     crate::demos::media::scene3d::PAGE,
+    crate::demos::inputs::date_limits::PAGE,
 ];
 
 #[cfg(test)]
@@ -201,6 +202,7 @@ mod tests {
                 "chat",
                 "dictation",
                 "scene3d",
+                "date_limits",
             ]
         );
         let with_notes = super::PAGES.iter().filter(|p| p.a11y.is_some()).count();

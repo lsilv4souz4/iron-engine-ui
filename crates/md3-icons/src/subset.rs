@@ -25,6 +25,7 @@ use std::fmt;
 
 /// Error while reading or subsetting a font.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SubsetError {
     /// The font data is truncated or inconsistent.
     Malformed(&'static str),

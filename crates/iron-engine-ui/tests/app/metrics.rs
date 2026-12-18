@@ -36,7 +36,8 @@ impl Frame {
     }
 }
 #[test]
-fn metrics_are_validated_and_font_relative_css_is_not_scaled_twice() -> Result<(), &'static str> {
+fn metrics_are_validated_and_font_relative_css_is_not_scaled_twice(
+) -> Result<(), Box<dyn std::error::Error>> {
     for invalid in [f32::NAN, f32::INFINITY, 0., 0.49, 3.01] {
         assert!(UiMetrics::new(invalid, UiDensity::Standard).is_err());
     }
@@ -63,7 +64,7 @@ fn metrics_are_validated_and_font_relative_css_is_not_scaled_twice() -> Result<(
 }
 #[test]
 fn runtime_text_zoom_reflows_labels_and_keeps_widget_identity_icons_and_targets(
-) -> Result<(), &'static str> {
+) -> Result<(), Box<dyn std::error::Error>> {
     let button = Md3Button::new("Salvar todas as alterações", ButtonVariant::Filled)
         .with_icon(md3_icons::Md3IconPaths::CHECK);
     let id = button.id();
@@ -99,7 +100,7 @@ fn runtime_text_zoom_reflows_labels_and_keeps_widget_identity_icons_and_targets(
 }
 #[test]
 fn density_changes_row_allocation_without_shrinking_text_and_dynamic_children_inherit(
-) -> Result<(), &'static str> {
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut root: Box<dyn Widget> = Box::new(DynamicView::new(
         || 0,
         |_| {
@@ -144,11 +145,12 @@ fn density_changes_row_allocation_without_shrinking_text_and_dynamic_children_in
 }
 
 #[test]
-fn two_hundred_percent_fields_reserve_label_error_and_caret_geometry() -> Result<(), &'static str> {
+fn two_hundred_percent_fields_reserve_label_error_and_caret_geometry(
+) -> Result<(), Box<dyn std::error::Error>> {
     use iron_engine_ui::js::events::DomEvent;
     let mut field =
         Md3TextField::new("Nome completo com rótulo suficientemente longo").with_value("Hamburg");
-    field.set_error_text(Some(
+    field.set_error(Some(
         "Mensagem de validação extensa que precisa continuar legível".into(),
     ));
     let id = field.id();
@@ -200,7 +202,8 @@ fn two_hundred_percent_fields_reserve_label_error_and_caret_geometry() -> Result
 }
 
 #[test]
-fn expanded_select_rows_and_editor_hit_testing_follow_scaled_glyphs() -> Result<(), &'static str> {
+fn expanded_select_rows_and_editor_hit_testing_follow_scaled_glyphs(
+) -> Result<(), Box<dyn std::error::Error>> {
     use iron_engine_ui::js::events::DomEvent;
     let mut theme = ThemeManager::default();
     theme.set_text_scale(2.)?;
@@ -253,7 +256,8 @@ fn expanded_select_rows_and_editor_hit_testing_follow_scaled_glyphs() -> Result<
 }
 
 #[test]
-fn modal_and_mdi_subtrees_inherit_metrics_on_first_layout() -> Result<(), &'static str> {
+fn modal_and_mdi_subtrees_inherit_metrics_on_first_layout() -> Result<(), Box<dyn std::error::Error>>
+{
     let mut theme = ThemeManager::default();
     theme.set_text_scale(2.)?;
     theme.set_density(UiDensity::Comfortable);
@@ -284,7 +288,7 @@ fn modal_and_mdi_subtrees_inherit_metrics_on_first_layout() -> Result<(), &'stat
 
 #[test]
 fn scaled_calendar_cells_keep_pointer_and_virtual_accessibility_in_agreement(
-) -> Result<(), &'static str> {
+) -> Result<(), Box<dyn std::error::Error>> {
     use iron_engine_ui::js::events::DomEvent;
     let mut theme = ThemeManager::default();
     theme.set_text_scale(2.)?;
@@ -331,7 +335,8 @@ fn scaled_calendar_cells_keep_pointer_and_virtual_accessibility_in_agreement(
 }
 
 #[test]
-fn scaled_picker_text_reflows_and_tonal_cells_remain_selectable() -> Result<(), &'static str> {
+fn scaled_picker_text_reflows_and_tonal_cells_remain_selectable(
+) -> Result<(), Box<dyn std::error::Error>> {
     use iron_engine_ui::js::events::DomEvent;
     let mut theme = ThemeManager::default();
     theme.set_text_scale(2.)?;
@@ -364,7 +369,7 @@ fn scaled_picker_text_reflows_and_tonal_cells_remain_selectable() -> Result<(), 
 
 #[test]
 fn menus_and_tooltips_wrap_at_two_hundred_percent_without_changing_shortcut_columns(
-) -> Result<(), &'static str> {
+) -> Result<(), Box<dyn std::error::Error>> {
     use iron_engine_ui::js::events::DomEvent;
     let metrics = UiMetrics::new(2., UiDensity::Standard)?;
     let mut menu = Md3ContextMenu::new(vec![
@@ -403,8 +408,8 @@ fn menus_and_tooltips_wrap_at_two_hundred_percent_without_changing_shortcut_colu
 }
 
 #[test]
-fn scaled_navigation_and_chrome_keep_content_out_of_interactive_headers() -> Result<(), &'static str>
-{
+fn scaled_navigation_and_chrome_keep_content_out_of_interactive_headers(
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut theme = ThemeManager::default();
     theme.set_text_scale(2.)?;
     for width in [320., 700., 1000.] {
@@ -444,8 +449,8 @@ fn scaled_navigation_and_chrome_keep_content_out_of_interactive_headers() -> Res
 }
 
 #[test]
-fn host_metrics_updates_are_idempotent_queued_and_preserve_root_state() -> Result<(), &'static str>
-{
+fn host_metrics_updates_are_idempotent_queued_and_preserve_root_state(
+) -> Result<(), Box<dyn std::error::Error>> {
     use iron_engine_ui::window::app::host_job;
     use iron_engine_ui::window::WinitApp;
     let widget = Md3TextField::new("Nome").with_value("preservado");
@@ -478,7 +483,7 @@ fn host_metrics_updates_are_idempotent_queued_and_preserve_root_state() -> Resul
 
 #[test]
 fn docking_tabs_scale_chrome_and_close_the_visible_tab_with_shared_geometry(
-) -> Result<(), &'static str> {
+) -> Result<(), Box<dyn std::error::Error>> {
     use iron_engine_core::docking::{NodeIndex, PanelId};
     use iron_engine_ui::{
         docking::{DockTabGroup, TabAction},
@@ -514,7 +519,7 @@ fn docking_tabs_scale_chrome_and_close_the_visible_tab_with_shared_geometry(
 
 #[test]
 fn modal_at_two_hundred_percent_reveals_offscreen_content_without_rebuilding_it(
-) -> Result<(), &'static str> {
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut content = FlexContainer::col();
     content.style.gap_row = CssValue::Dp(12.);
     let mut last = WidgetId::next();
@@ -545,7 +550,7 @@ fn modal_at_two_hundred_percent_reveals_offscreen_content_without_rebuilding_it(
 
 #[test]
 fn fractional_natural_width_does_not_wrap_a_button_or_chip_unnecessarily(
-) -> Result<(), &'static str> {
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut theme = ThemeManager::default();
     for scale in [1., 1.25, 1.5, 2.] {
         theme.set_text_scale(scale)?;
@@ -567,7 +572,7 @@ fn fractional_natural_width_does_not_wrap_a_button_or_chip_unnecessarily(
 
 #[test]
 fn minimized_mdi_chrome_in_workspace_updates_text_metrics_before_first_paint(
-) -> Result<(), &'static str> {
+) -> Result<(), Box<dyn std::error::Error>> {
     use iron_engine_core::docking::WorkspaceModel;
     use iron_engine_ui::docking::{DockWorkspaceView, PanelRegistry};
     let mut window = Md3InternalWindow::new("Janela minimizada", 10., 20., 380., 260.);
@@ -597,7 +602,8 @@ fn minimized_mdi_chrome_in_workspace_updates_text_metrics_before_first_paint(
 }
 
 #[test]
-fn wrapped_time_period_has_its_own_hit_region_at_two_hundred_percent() -> Result<(), &'static str> {
+fn wrapped_time_period_has_its_own_hit_region_at_two_hundred_percent(
+) -> Result<(), Box<dyn std::error::Error>> {
     use iron_engine_ui::js::events::DomEvent;
     let mut picker = Md3TimePicker::default();
     picker.layout(
@@ -620,8 +626,8 @@ fn wrapped_time_period_has_its_own_hit_region_at_two_hundred_percent() -> Result
 }
 
 #[test]
-fn wrapping_cache_matches_greedy_shaping_and_shares_the_payload_budget() -> Result<(), &'static str>
-{
+fn wrapping_cache_matches_greedy_shaping_and_shares_the_payload_budget(
+) -> Result<(), Box<dyn std::error::Error>> {
     use iron_engine_ui::text::layout::{wrap_lines, TextLayout};
     // Independent oracle of word wrapping properties instead of
     // the old greedy per-grapheme result (which split words mid-word).

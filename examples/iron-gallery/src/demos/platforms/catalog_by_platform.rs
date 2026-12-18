@@ -59,7 +59,7 @@ pub fn build_page(selected: usize, on_filter: impl Fn(usize) + 'static) -> Box<d
             tr("Platform filter"),
             "",
             group
-                .with_selected(&[index])
+                .with_selected_indices(vec![index])
                 .with_on_change(move |indices| {
                     if let Some(index) = indices.first() {
                         on_filter(*index);

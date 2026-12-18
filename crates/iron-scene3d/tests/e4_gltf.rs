@@ -9,7 +9,7 @@
 extern crate iron_wasm_test;
 
 use iron_gpu_wgpu::read_texture_rgba_async;
-use iron_scene3d::gltf::{parse_json, Json};
+use iron_scene3d::gltf::{parse_json, JsonValue};
 use iron_scene3d::{
     load_glb, load_gltf, Camera, GltfError, LightKind, Mat4, Quat, Ray, RenderSettings,
     RenderTarget, Scene, SceneRenderer, ToneMapping, Vec3,
@@ -277,12 +277,10 @@ fn malformed_files_error_and_never_panic() {
 #[test]
 fn json_reader_handles_escapes_and_limits_depth() {
     let v = parse_json(r#"{"a":"xé😀\n","b":[1,-2.5e3,true,null]}"#).unwrap();
-    assert_eq!(v.get("a").and_then(Json::as_str), Some("xé😀\n"));
-    assert_eq!(v.get("b").map(|b| b.items().len()), Some(4));
-    assert_eq!(
-        v.get("b").and_then(|b| b.items()[1].as_f64()),
-        Some(-2500.0)
-    );
+    assert_eq!(v.get("a").and_then(JsonValue::as_str), Some("xé😀\n"));
+    let b = v.get("b").and_then(JsonValue::as_array).unwrap_or(&[]);
+    assert_eq!(b.len(), 4);
+    assert_eq!(b.get(1).and_then(JsonValue::as_f64), Some(-2500.0));
     let deep = "[".repeat(1000) + &"]".repeat(1000);
     assert!(parse_json(&deep).is_err());
     assert!(parse_json(r#"{"a":1,}"#).is_err());

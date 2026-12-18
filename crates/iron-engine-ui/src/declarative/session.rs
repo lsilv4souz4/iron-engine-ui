@@ -47,6 +47,7 @@ pub struct Event {
 
 /// Errors of the run-time API.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SessionError {
     /// Undeclared state key.
     UnknownKey(String),

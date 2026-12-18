@@ -73,7 +73,7 @@ fn single_selection_keeps_one_pressed_button() -> Result<(), String> {
 fn accessibility_publishes_group_and_positions() -> Result<(), String> {
     let mut g = Md3ButtonGroup::new("Actions", items(), ButtonGroupVariant::Standard)
         .with_selection(ButtonGroupSelection::Single)
-        .with_selected(&[2]);
+        .with_selected_indices(vec![2]);
     let rect = std_layout(&mut g, 360.0)?;
     let q = A11yQuery::of_widget(&g, rect);
     let radios = q.by_role(AccessibilityRole::RadioButton);
@@ -84,6 +84,24 @@ fn accessibility_publishes_group_and_positions() -> Result<(), String> {
         .and_then(|n| n.label.clone());
     assert_eq!(picked.as_deref(), Some("Three"));
     q.assert_tree_valid()
+}
+
+#[test]
+fn bound_indices_follow_the_signal_and_a_user_change_writes_them() -> Result<(), String> {
+    let chosen = Signal::new(vec![0_usize, 2]);
+    let mut g = Md3ButtonGroup::new("Actions", items(), ButtonGroupVariant::Standard)
+        .with_selection(ButtonGroupSelection::Multi)
+        .with_selected_indices(chosen);
+    assert_eq!(g.selected_indices(), vec![0, 2], "the initial value");
+    let rect = std_layout(&mut g, 360.0)?;
+    chosen.set(vec![1]);
+    g.tick(0.016);
+    assert_eq!(g.selected_indices(), vec![1], "the signal moves the group");
+    g.handle_event(&DomEvent::new(DomEventKind::Focus), rect);
+    g.handle_event(&key(SPACE), rect);
+    assert_eq!(g.selected_indices(), vec![0, 1]);
+    assert_eq!(chosen.get(), vec![0, 1], "two-way");
+    Ok(())
 }
 
 #[test]

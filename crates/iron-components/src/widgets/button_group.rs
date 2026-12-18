@@ -16,11 +16,15 @@
 
 use std::rc::Rc;
 
+use iron_controls::widget_kit::index_selection::{self, SelectIndexError};
+use iron_controls::widget_kit::ripple::RippleTarget;
+use iron_controls::widget_kit::state_fade::{ItemFade, StateMix};
+use iron_controls::widget_kit::style::{OwnLook, StyleOverride, VariantMode};
 use iron_engine_core::layout::NodeId;
-use md3_design::app_style::StyleSlot;
+use md3_design::app_style::{InteractionState, StyleSlot};
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
-use md3_design::tokens::CornerRole;
+use md3_design::tokens::{CornerRole, Elevation};
 use md3_icons::Md3IconPaths;
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
@@ -196,12 +200,22 @@ pub struct Md3ButtonGroup {
     nav: GroupFocus,
     on_click: Option<IndexCallback>,
     on_change: Option<SelectionCallback>,
+    /// The selection's source, written back on a user change.
+    selected_bind: Option<iron_engine_core::core::prop::Bind<Vec<usize>>>,
     metrics: UiMetrics,
     /// Shape changes on selection (M3 Expressive); default off.
     expressive_selection: bool,
+    /// Per-instance state styles over the theme's `ButtonGroup` slot, for
+    /// every button.
+    style: StyleOverride,
+    /// Style of each button's interaction state; the fade follows the button
+    /// that is hovered, pressed or focused.
+    items_fade: ItemFade<usize>,
+    /// MD3 press ripple, on the button that was pressed.
+    ripple: iron_controls::widget_kit::ripple::ItemRipple<usize>,
     /// Retained layout (a single node; selection and interaction are paint).
     retained: Retained,
-    /// The last `tick` reported a spring still moving.
+    /// The last `tick` reported a spring or a state style still moving.
     animating: bool,
     /// The natural widths of the buttons for a size and the metrics
     /// (the items never change after construction). Every pointer move,
@@ -249,8 +263,12 @@ impl Md3ButtonGroup {
             nav: GroupFocus::default(),
             on_click: None,
             on_change: None,
+            selected_bind: None,
             metrics: UiMetrics::default(),
             expressive_selection: false,
+            style: StyleOverride::NONE,
+            items_fade: ItemFade::default(),
+            ripple: Default::default(),
             retained: Retained::new(),
             animating: false,
             natural_memo: Default::default(),
@@ -258,6 +276,29 @@ impl Md3ButtonGroup {
     }
 
     with_id_builder!();
+    iron_controls::style_override_builders!();
+
+    /// The interaction state the style of button `index` follows.
+    fn item_state(&self, index: usize) -> InteractionState {
+        self.nav.item_state(
+            index,
+            self.disabled,
+            InteractionState::REST.selected(self.is_selected(index)),
+        )
+    }
+
+    /// What the theme and the instance set for the state of button `index`,
+    /// `height` dp tall.
+    fn item_mix(&self, theme: &ThemeManager, index: usize, height: f32) -> StateMix {
+        self.items_fade.mix(
+            theme,
+            StyleSlot::ButtonGroup,
+            &self.style,
+            height,
+            index,
+            || self.item_state(index),
+        )
+    }
 
     /// What the layout reads (the key of the retained node).
     fn layout_sig(&self) -> u64 {
@@ -302,7 +343,7 @@ impl Md3ButtonGroup {
         if self.selection != selection {
             let kept = self.selected_indices();
             self.selection = selection;
-            self.set_selected_indices(&kept);
+            self.apply_bound_indices(&kept);
         }
     }
 
@@ -363,9 +404,23 @@ impl Md3ButtonGroup {
         field disabled, mark Dirty::PAINT | Dirty::TEXT
     );
 
-    /// Initial selection (ignored without a selection mode).
-    pub fn with_selected(mut self, indices: &[usize]) -> Self {
-        self.set_selected_indices(indices);
+    /// The selected indices: fixed indices or a signal the group follows
+    /// (the same builder as `Md3Select`, `Md3List`, `Md3ButtonGroup` and
+    /// `Md3SegmentedButton`). Each user change writes the new indices back
+    /// into a writable signal (two-way), before `on_change` runs.
+    /// Ignored without a selection mode; set the mode first.
+    pub fn with_selected_indices(
+        mut self,
+        selected: impl Into<iron_engine_core::core::prop::Prop<Vec<usize>>>,
+    ) -> Self {
+        let (initial, bind) = selected.into().into_parts();
+        self.apply_bound_indices(&initial);
+        self.selected_bind = bind.map(|b| {
+            b.marking(
+                self.retained.handle(),
+                Dirty::PAINT | Dirty::TEXT | Dirty::TICK,
+            )
+        });
         self
     }
 
@@ -381,23 +436,34 @@ impl Md3ButtonGroup {
         self
     }
 
-    /// Programmatic selection; does not invoke callbacks.
-    pub fn set_selected_indices(&mut self, indices: &[usize]) {
+    /// Programmatic selection (empty clears it); single selection keeps
+    /// the first index and `ButtonGroupSelection::None` selects nothing.
+    /// Does not invoke callbacks nor write a bound signal.
+    ///
+    /// One index with no item refuses the whole call and leaves the
+    /// selection as it was, the same rule as `Md3Select`, `Md3List` and
+    /// `Md3SegmentedButton`.
+    pub fn set_selected_indices(&mut self, indices: &[usize]) -> Result<(), SelectIndexError> {
+        let limit = self.selection_limit();
+        index_selection::select_flags(&mut self.selected, indices, limit)?;
         self.retained.mark(Dirty::PAINT | Dirty::TEXT);
-        self.selected.iter_mut().for_each(|s| *s = false);
-        let limit = match self.selection {
+        Ok(())
+    }
+
+    /// Applies indices a bound signal brought (or the mode kept); indices
+    /// with no item are skipped.
+    fn apply_bound_indices(&mut self, indices: &[usize]) {
+        let limit = self.selection_limit();
+        index_selection::apply_flags(&mut self.selected, indices, limit);
+        self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+    }
+
+    /// How many items the selection mode keeps.
+    fn selection_limit(&self) -> usize {
+        match self.selection {
             ButtonGroupSelection::None => 0,
             ButtonGroupSelection::Single => 1,
             ButtonGroupSelection::Multi => usize::MAX,
-        };
-        for &i in indices
-            .iter()
-            .filter(|i| **i < self.items.len())
-            .take(limit)
-        {
-            if let Some(s) = self.selected.get_mut(i) {
-                *s = true;
-            }
         }
     }
 
@@ -642,12 +708,22 @@ impl Md3ButtonGroup {
                 true
             }
         };
+        // A group that selects moved its choice; one of plain actions was tapped.
+        if changed {
+            iron_controls::widget_kit::feedback::selection();
+        } else {
+            iron_controls::widget_kit::feedback::tap();
+        }
         if let Some(cb) = &self.on_click {
             cb(index);
         }
         if changed {
+            let selected = self.selected_indices();
+            if let Some(bind) = &self.selected_bind {
+                bind.write(selected.clone());
+            }
             if let Some(cb) = &self.on_change {
-                cb(&self.selected_indices());
+                cb(&selected);
             }
         }
         EventResponse::Consumed
@@ -676,6 +752,17 @@ impl Widget for Md3ButtonGroup {
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
         self.nav.rtl = ctx.is_rtl();
+        // The motion and the ripple of the theme (and of a `ThemeScope`).
+        for spring in &mut self.expansion {
+            spring.set_motion(&ctx.motion);
+        }
+        if self
+            .items_fade
+            .sync(StyleSlot::ButtonGroup, &self.style, ctx)
+            | self.ripple.sync(ctx, &self.style)
+        {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
         // Only a change of the engine's policy is applied here.
         if let Some(reduced) = self.motion_seen.take_change(engine.reduced_motion) {
             self.set_reduced_motion(reduced);
@@ -731,22 +818,39 @@ impl Widget for Md3ButtonGroup {
         let s = theme.scheme();
         for (i, r) in self.button_rects(rect).into_iter().enumerate() {
             let (container, content) = self.colors(s, &theme.state_layers(), self.is_selected(i));
-            let mut p = shape(
-                r,
-                clip,
-                self.corner_radii(i, r.height, theme),
-                container,
-                Argb::TRANSPARENT,
-                0.0,
+            let mix = self.item_mix(theme, i, r.height);
+            let look = OwnLook {
+                fill: container,
+                border: None,
+                elevation: Elevation::Level0,
+                radii: self.corner_radii(i, r.height, theme),
+                content,
+            }
+            .styled(
+                theme,
+                StyleSlot::ButtonGroup,
+                &self.style,
+                VariantMode::of(self.disabled, self.is_selected(i)),
+                r.height,
+                &mix,
             );
+            let (outline, width) = look.border.unwrap_or((Argb::TRANSPARENT, 0.0));
+            let mut p = shape(r, clip, look.radii, look.fill, outline, width);
+            if look.elevation != Elevation::Level0 {
+                p = p.with_elevation(look.elevation);
+            }
             let opacity = InteractionFlags {
                 hovered: self.nav.hovered == Some(i),
                 pressed: self.nav.pressed == Some(i),
                 focused: self.nav.focused && self.nav.focus_index == i,
             }
             .opacity_with(self.disabled, &theme.state_layers());
-            p.state_color = state_layer(content, opacity);
+            p.state_color = state_layer(mix.layer_color(look.content), mix.layer_opacity(opacity));
+            let wave = self
+                .ripple
+                .paint(theme, i, &mut p, r, mix.layer_color(look.content));
             out.push(p);
+            out.extend(wave);
         }
     }
 
@@ -765,6 +869,7 @@ impl Widget for Md3ButtonGroup {
                 continue;
             };
             let (_, content) = self.colors(s, &theme.state_layers(), self.is_selected(i));
+            let content = self.item_mix(theme, i, r.height).content(content);
             let icon_w = item.icon.map_or(0.0, |_| m.icon as f32);
             let label = item.label.as_ref().map(|l| {
                 // The gap exists only next to an icon, as in `natural_widths`.
@@ -812,6 +917,15 @@ impl Widget for Md3ButtonGroup {
 
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
         let hit = self.index_at(rect, event.client_x, event.client_y);
+        let item = match self.ripple.target(event, self.disabled) {
+            RippleTarget::None => None,
+            RippleTarget::Pointed => hit,
+            RippleTarget::Focused => Some(self.nav.focus_index),
+        }
+        .and_then(|i| Some((i, *self.button_rects(rect).get(i)?)));
+        if self.ripple.track(event, item) {
+            self.retained.mark(Dirty::PAINT);
+        }
         let response =
             match self
                 .nav
@@ -836,9 +950,22 @@ impl Widget for Md3ButtonGroup {
         for spring in &mut self.expansion {
             spring.set_reduced_motion(reduced);
         }
+        self.items_fade.set_reduced_motion(reduced);
+        self.ripple.set_reduced_motion(reduced);
+    }
+
+    fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        iron_engine_core::core::prop::Bind::wake(self.selected_bind.as_ref(), &wake);
     }
 
     fn tick(&mut self, dt: f32) -> bool {
+        let bound = self
+            .selected_bind
+            .as_ref()
+            .and_then(iron_engine_core::core::prop::Bind::take);
+        if let Some(indices) = &bound {
+            self.apply_bound_indices(indices);
+        }
         let standard = self.variant == ButtonGroupVariant::Standard;
         let mut active = false;
         for (i, spring) in self.expansion.iter_mut().enumerate() {
@@ -850,8 +977,22 @@ impl Widget for Md3ButtonGroup {
             spring.set_target(target);
             active |= spring.tick(dt);
         }
+        let hot = if self.items_fade.is_styled() {
+            self.nav.hot(self.disabled).map(|i| (i, self.item_state(i)))
+        } else {
+            None
+        };
+        if self.items_fade.tick(|| hot, dt) {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+            active = true;
+        }
+        let wave = self.ripple.tick(dt);
+        if wave.repaint {
+            self.retained.mark(Dirty::PAINT);
+        }
+        active |= wave.more;
         self.animating = active;
-        active
+        active || bound.is_some()
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
@@ -951,8 +1092,20 @@ pub struct Md3SplitButton {
     rtl: bool,
     /// Shape changes on press and when the menu opens (M3 Expressive); default off.
     expressive_selection: bool,
+    /// Per-instance state styles over the theme's `SplitButton` slot, for
+    /// both parts.
+    style: StyleOverride,
+    /// Style of each part's interaction state; the fade follows the part
+    /// that is hovered, pressed or focused.
+    parts_fade: ItemFade<SplitButtonPart>,
+    /// MD3 press ripple, on the part that was pressed.
+    ripple: iron_controls::widget_kit::ripple::ItemRipple<SplitButtonPart>,
     /// Retained layout (a single node; state is paint).
     retained: Retained,
+    /// The loading state of the primary button: a spinner in its icon's
+    /// place, no activation. The menu button keeps working.
+    loading: iron_controls::widget_kit::loading::Loading,
+    reduced_motion: bool,
 }
 
 impl std::fmt::Debug for Md3SplitButton {
@@ -989,11 +1142,66 @@ impl Md3SplitButton {
             metrics: UiMetrics::default(),
             rtl: false,
             expressive_selection: false,
+            style: StyleOverride::NONE,
+            parts_fade: ItemFade::default(),
+            ripple: Default::default(),
             retained: Retained::new(),
+            loading: iron_controls::widget_kit::loading::Loading::new(),
+            reduced_motion: false,
         }
     }
 
     with_id_builder!();
+    iron_controls::style_override_builders!();
+    iron_controls::loading_builders!(field loading, retained retained);
+
+    /// The primary button has an icon slot: its icon, or the spinner of the
+    /// loading state (which takes the icon's place, or one slot before the
+    /// label when there is no icon).
+    fn has_icon_slot(&self) -> bool {
+        self.icon.is_some() || self.loading.is_loading()
+    }
+
+    /// The interaction state the style of `part` follows; the menu button is
+    /// `selected` while the menu is open.
+    fn part_state(&self, part: SplitButtonPart) -> InteractionState {
+        InteractionFlags {
+            hovered: self.hovered == Some(part),
+            pressed: self.pressed == Some(part),
+            focused: self.focused && self.focus == part,
+        }
+        .interaction(
+            self.disabled,
+            InteractionState::REST.selected(part == SplitButtonPart::Trailing && self.expanded),
+        )
+    }
+
+    /// The part that is pressed, hovered or shows the focus.
+    fn hot_part(&self) -> Option<SplitButtonPart> {
+        if self.disabled {
+            return None;
+        }
+        let focus = InteractionFlags {
+            focused: self.focused,
+            ..InteractionFlags::default()
+        }
+        .focus_shown();
+        self.pressed
+            .or(self.hovered)
+            .or(focus.then_some(self.focus))
+    }
+
+    /// What the theme and the instance set for the state of `part`.
+    fn part_mix(&self, theme: &ThemeManager, part: SplitButtonPart) -> StateMix {
+        self.parts_fade.mix(
+            theme,
+            StyleSlot::SplitButton,
+            &self.style,
+            self.m().height,
+            part,
+            || self.part_state(part),
+        )
+    }
 
     /// Label of the primary button.
     pub fn label(&self) -> &str {
@@ -1080,7 +1288,7 @@ impl Md3SplitButton {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         self.label.hash(&mut hasher);
-        self.icon.is_some().hash(&mut hasher);
+        self.has_icon_slot().hash(&mut hasher);
         (self.size as u8).hash(&mut hasher);
         hasher.finish()
     }
@@ -1176,7 +1384,11 @@ impl Md3SplitButton {
     fn leading_width(&self) -> f32 {
         let m = self.m();
         let (start, end, _, _, _, _) = self.split_tokens();
-        let icon = self.icon.map_or(0.0, |_| m.icon as f32 + m.icon_gap);
+        let icon = if self.has_icon_slot() {
+            m.icon as f32 + m.icon_gap
+        } else {
+            0.0
+        };
         (start + end + icon + styled_text_width(&self.label, &self.metrics.type_style(m.role)))
             .max(self.metrics.components().touch_target)
     }
@@ -1284,12 +1496,16 @@ impl Md3SplitButton {
         }
         self.focus = part;
         match part {
+            // A loading primary button takes the activation and does nothing.
+            SplitButtonPart::Leading if self.loading.is_loading() => {}
             SplitButtonPart::Leading => {
+                iron_controls::widget_kit::feedback::tap();
                 if let Some(cb) = &self.on_click {
                     cb();
                 }
             }
             SplitButtonPart::Trailing => {
+                iron_controls::widget_kit::feedback::tap();
                 self.expanded = !self.expanded;
                 if let Some(cb) = &self.on_menu {
                     cb(self.expanded);
@@ -1418,10 +1634,27 @@ impl Widget for Md3SplitButton {
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
+        self.loading.sync();
+        self.loading.set_strings(ctx.strings());
+        self.loading.set_motion(&ctx.motion);
+        // The ripple of the theme (and of a `ThemeScope`).
+        if self.ripple.sync(ctx, &self.style) {
+            self.retained.mark(Dirty::PAINT);
+        }
+        if let Some(reduced) = engine.reduced_motion {
+            self.reduced_motion = reduced;
+            self.ripple.set_reduced_motion(reduced);
+        }
         // The segments are mirrored in paint, so a direction change
         // repaints.
         if self.rtl != ctx.is_rtl() {
             self.rtl = ctx.is_rtl();
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+        if self
+            .parts_fade
+            .sync(StyleSlot::SplitButton, &self.style, ctx)
+        {
             self.retained.mark(Dirty::PAINT | Dirty::TEXT);
         }
         let width = self.leading_width() + CONNECTED_GAP_DP + self.trailing_width();
@@ -1456,17 +1689,31 @@ impl Widget for Md3SplitButton {
             (SplitButtonPart::Leading, l),
             (SplitButtonPart::Trailing, t),
         ] {
-            let mut p = shape(
-                r,
-                clip,
-                self.corner_radii(part, theme),
-                container,
-                outline,
-                1.0,
+            let mix = self.part_mix(theme, part);
+            let look = OwnLook {
+                fill: container,
+                border: Some((outline, 1.0)),
+                elevation: if self.variant == SplitButtonVariant::Elevated && !self.disabled {
+                    // style-variant: button group variant colors
+                    Elevation::Level1
+                } else {
+                    Elevation::Level0
+                },
+                radii: self.corner_radii(part, theme),
+                content,
+            }
+            .styled(
+                theme,
+                StyleSlot::SplitButton,
+                &self.style,
+                VariantMode::of(self.disabled, false),
+                r.height,
+                &mix,
             );
-            if self.variant == SplitButtonVariant::Elevated && !self.disabled {
-                // style-variant: button group variant colors
-                p = p.with_elevation(md3_design::tokens::Elevation::Level1);
+            let (outline, width) = look.border.unwrap_or((Argb::TRANSPARENT, 0.0));
+            let mut p = shape(r, clip, look.radii, look.fill, outline, width);
+            if look.elevation != Elevation::Level0 {
+                p = p.with_elevation(look.elevation);
             }
             let opacity = InteractionFlags {
                 hovered: self.hovered == Some(part),
@@ -1474,8 +1721,26 @@ impl Widget for Md3SplitButton {
                 focused: self.focused && self.focus == part,
             }
             .opacity_with(self.disabled, &theme.state_layers());
-            p.state_color = state_layer(content, opacity);
+            p.state_color = state_layer(mix.layer_color(look.content), mix.layer_opacity(opacity));
+            let wave = self
+                .ripple
+                .paint(theme, part, &mut p, r, mix.layer_color(look.content));
             out.push(p);
+            out.extend(wave);
+            if part == SplitButtonPart::Leading && self.loading.is_loading() {
+                // The spinner takes the icon's place, in the content color.
+                let m = self.m();
+                let (start, _, _, _, _, _) = self.split_tokens();
+                let side = m.icon as f32;
+                let x = if self.rtl {
+                    mirror_x(r.x + start, r, true) - side
+                } else {
+                    r.x + start
+                };
+                let icon = LayoutRect::new(x, r.y + (r.height - side) * 0.5, side, side);
+                self.loading
+                    .paint(icon, look.content, clip.intersect(r), out);
+            }
         }
     }
 
@@ -1487,6 +1752,13 @@ impl Widget for Md3SplitButton {
         out: &mut Vec<TextDrawCommand>,
     ) {
         let (_, content, _) = self.colors(theme.scheme(), &theme.state_layers());
+        // Each part takes the content color of its own state style.
+        let chevron_content = self
+            .part_mix(theme, SplitButtonPart::Trailing)
+            .content(content);
+        let content = self
+            .part_mix(theme, SplitButtonPart::Leading)
+            .content(content);
         let m = self.m();
         let (start, end, trailing_icon, _, _, _) = self.split_tokens();
         let (l, t) = self.part_rects(rect);
@@ -1494,7 +1766,10 @@ impl Widget for Md3SplitButton {
         // Laid out from the left of the leading segment; in RTL the
         // icon and the label are reflected inside it (the icon on the right).
         let mut x = l.x + start;
-        if let Some(icon) = self.icon {
+        if self.loading.is_loading() {
+            // The spinner is painted in the icon slot.
+            x += m.icon as f32 + m.icon_gap;
+        } else if let Some(icon) = self.icon {
             let icon_x = if self.rtl {
                 mirror_x(x, l, true) - m.icon as f32
             } else {
@@ -1540,12 +1815,29 @@ impl Widget for Md3SplitButton {
             t.x + (t.width - trailing_icon as f32) * 0.5,
             t.y + (t.height - trailing_icon as f32) * 0.5,
             trailing_icon,
-            content.to_linear_f32_rgba(),
+            chevron_content.to_linear_f32_rgba(),
             clip.intersect(t).to_array(),
         ));
     }
 
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        // A loading primary button takes the press and shows no wave.
+        let item = match self.ripple.target(event, self.disabled) {
+            RippleTarget::None => None,
+            RippleTarget::Pointed => self.part_at(rect, event.client_x, event.client_y),
+            RippleTarget::Focused => Some(self.focus),
+        }
+        .filter(|part| *part != SplitButtonPart::Leading || !self.loading.is_loading())
+        .map(|part| {
+            let (leading, trailing) = self.part_rects(rect);
+            match part {
+                SplitButtonPart::Leading => (part, leading),
+                SplitButtonPart::Trailing => (part, trailing),
+            }
+        });
+        if self.ripple.track(event, item) {
+            self.retained.mark(Dirty::PAINT);
+        }
         let response = self.handle_split_event(event, rect);
         // Hover, press, focus and expansion changes all answer something other than Ignored.
         if !matches!(response, EventResponse::Ignored) {
@@ -1577,8 +1869,37 @@ impl Widget for Md3SplitButton {
         )
     }
 
-    fn tick(&mut self, _dt: f32) -> bool {
-        false
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.reduced_motion = reduced;
+        self.parts_fade.set_reduced_motion(reduced);
+        self.ripple.set_reduced_motion(reduced);
+    }
+
+    fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.loading.set_wake(&wake);
+    }
+
+    fn tick(&mut self, dt: f32) -> bool {
+        let hot = if self.parts_fade.is_styled() {
+            self.hot_part().map(|part| (part, self.part_state(part)))
+        } else {
+            None
+        };
+        let fading = self.parts_fade.tick(|| hot, dt);
+        if self.loading.sync() {
+            self.retained
+                .mark(iron_controls::widget_kit::loading::LOADING_DIRTY);
+        }
+        // The spinner asks for frames only while the primary button loads.
+        let spinning = self.loading.tick(dt, self.reduced_motion);
+        if fading || spinning {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+        let wave = self.ripple.tick(dt);
+        if wave.repaint {
+            self.retained.mark(Dirty::PAINT);
+        }
+        fading || spinning || wave.more
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
@@ -1597,10 +1918,12 @@ impl Widget for Md3SplitButton {
     fn virtual_accessibility_nodes(&self, rect: LayoutRect) -> Vec<AccessibleNode> {
         let (l, t) = self.part_rects(rect);
         vec![
-            AccessibleNode::new(self.leading_id, AccessibilityRole::Button, l)
-                .with_label(self.label.clone())
-                .with_focusable(!self.disabled)
-                .with_disabled(self.disabled),
+            self.loading.annotate(
+                AccessibleNode::new(self.leading_id, AccessibilityRole::Button, l)
+                    .with_label(self.label.clone())
+                    .with_focusable(!self.disabled)
+                    .with_disabled(self.disabled),
+            ),
             AccessibleNode::new(self.trailing_id, AccessibilityRole::Button, t)
                 .with_label(self.menu_name.clone())
                 .with_expanded(self.expanded)

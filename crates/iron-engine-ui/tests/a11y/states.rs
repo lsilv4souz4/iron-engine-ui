@@ -94,7 +94,7 @@ fn chip_kinds_have_md3_behaviour_semantics_and_disabled_state() -> Result<(), &'
     // Filter: toggles and exposes CheckBox with a typed state.
     let changes = Rc::new(Cell::new(None));
     let seen = changes.clone();
-    let mut filter = Md3Chip::filter("Rust").with_on_selected_change(move |s| seen.set(Some(s)));
+    let mut filter = Md3Chip::filter("Rust").with_on_change(move |s| seen.set(Some(s)));
     filter.handle_event(&DomEvent::click(10.0, 10.0), r);
     assert!(filter.is_selected());
     assert_eq!(changes.get(), Some(true));
@@ -376,7 +376,7 @@ fn select_is_a_combobox_whose_arrows_highlight_and_enter_commits() -> Result<(),
     let changes = Rc::new(Cell::new(None));
     let seen = changes.clone();
     let mut select = Md3Select::new("Edition", ["2024", "2021", "2018"])
-        .with_on_change(move |i| seen.set(Some(i)));
+        .with_on_change(move |selected| seen.set(selected.first().copied()));
     // Materializes the option IDs.
     select.layout(
         &mut iron_engine_ui::layout::LayoutEngine::default(),
@@ -397,8 +397,12 @@ fn select_is_a_combobox_whose_arrows_highlight_and_enter_commits() -> Result<(),
     let n = node(&select, r)?;
     assert_eq!(n.expanded, Some(true));
     assert_eq!(n.active_descendant, select.option_id(1));
-    let options = select.virtual_accessibility_nodes(r);
-    assert_eq!(options.len(), 3);
+    // The `ListBox` container the combobox controls, then its options.
+    let nodes = select.virtual_accessibility_nodes(r);
+    assert_eq!(nodes.len(), 4);
+    assert_eq!(nodes[0].role, AccessibilityRole::ListBox);
+    assert_eq!(n.controls, vec![nodes[0].id]);
+    let options = &nodes[1..];
     assert!(options
         .iter()
         .all(|o| o.role == AccessibilityRole::ListBoxOption));
@@ -920,7 +924,7 @@ fn native_click_on_an_open_select_closes_it_without_choosing() {
     let changes = Rc::new(std::cell::RefCell::new(Vec::new()));
     let log = changes.clone();
     let select = Md3Select::new("Animation", ["None", "Fade", "Slide", "Zoom", "Typewriter"])
-        .with_on_change(move |i| log.borrow_mut().push(i));
+        .with_on_change(move |selected| log.borrow_mut().extend_from_slice(selected));
     let id = select.id();
     let mut root: Box<dyn Widget> = Box::new(select);
     let mut manager = InteractionManager::default();

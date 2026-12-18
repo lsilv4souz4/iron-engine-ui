@@ -70,11 +70,11 @@
 //!   the view keeps its mode, its expanded runs (same input), its scroll
 //!   (both axes) and its focused line.
 
+use iron_controls::widget_kit::interaction_events::{HoldPoll, HoldTimer, HoldTiming};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
 
 use iron_engine_core::layout::NodeId;
 use md3_design::color::{contrast_ratio, Argb, DynamicScheme, Hct};
@@ -82,7 +82,6 @@ use md3_design::color::{contrast_ratio, Argb, DynamicScheme, Hct};
 use iron_engine_core::core::accessibility::{
     announce, AccessibilityRole, AccessibleLive, AccessibleNode,
 };
-use iron_engine_core::core::conductor::{current_main_handle, Clock, TaskHandle};
 use iron_engine_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
 use iron_engine_core::core::interaction::WidgetHitBox;
 use iron_engine_core::core::keyboard::KeyCode;
@@ -130,10 +129,10 @@ const ADDED_HUE: f64 = 145.0;
 const ADDED_MIN_CHROMA: f64 = 36.0;
 /// Contrast every text on a change row keeps.
 const MIN_CONTRAST: f64 = 4.5;
-/// How long a finger stays still on the code before it selects.
-const LONG_PRESS: Duration = Duration::from_millis(500);
-/// How far a finger moves before a touch is a pan or a scroll, not a press.
-const TOUCH_SLOP_DP: f32 = 10.0;
+/// How long a finger stays still on the code before it selects, and how
+/// far it moves before the touch is a pan or a scroll, not a press: the
+/// values every long press of the components uses.
+const HOLD: HoldTiming = HoldTiming::DEFAULT;
 /// Id of the context menu's Copy item.
 const MENU_COPY: &str = "copy";
 const MENU_SELECT_ALL: &str = "select_all";
@@ -173,17 +172,6 @@ enum Drag {
     Thumb { start_x: f32, start_scroll: f32 },
     /// A finger down on the code, not yet a pan, a scroll or a long press.
     TouchPending { pane: Pane, x: f32, y: f32 },
-}
-
-/// A long press waiting for its delay (as `Md3TooltipBox` waits).
-#[derive(Debug)]
-struct LongPress {
-    /// Clock reading at the press.
-    since: Duration,
-    /// Conductor timer that wakes the view at the deadline; `None` without
-    /// a host (then `tick` reads the clock).
-    _timer: Option<TaskHandle>,
-    armed: bool,
 }
 
 /// A comparison running on the compute executor.
@@ -265,7 +253,7 @@ pub struct Md3DiffView {
     /// This view's box at the last layout (the list's box is relative to it).
     own_box: LayoutRect,
     drag: Option<Drag>,
-    long_press: Option<LongPress>,
+    long_press: HoldTimer,
     /// A long press made the selection: the menu opens when the finger lifts.
     touch_menu: bool,
     toolbar_ids: [WidgetId; 4],
@@ -338,7 +326,7 @@ impl Md3DiffView {
             pending_x: None,
             own_box: LayoutRect::default(),
             drag: None,
-            long_press: None,
+            long_press: HoldTimer::new(),
             touch_menu: false,
             toolbar_ids: [
                 WidgetId::next(),

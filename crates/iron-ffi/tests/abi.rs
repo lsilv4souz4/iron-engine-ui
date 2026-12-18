@@ -570,10 +570,18 @@ fn use_after_free_and_double_free_are_reported_not_undefined() {
     // The following calls break the contract on purpose: the library must
     // answer with a status instead of touching freed memory.
     assert_eq!(load_json(p, SCREEN), IRON_ERR_INVALID, "use after free");
-    assert!(last_error().contains("not a live"), "{}", last_error());
+    assert!(stale_refusal(&last_error()), "{}", last_error());
     // SAFETY: deliberate contract violation under test (second free).
     unsafe { iron_app_free(p) };
-    assert!(last_error().contains("not a live"), "{}", last_error());
+    assert!(stale_refusal(&last_error()), "{}", last_error());
+}
+
+/// The tests run in parallel, so the allocator may hand the freed address to
+/// an app another test thread creates meanwhile. The stale pointer then names
+/// a live app of another thread, and the library refuses it for that reason:
+/// still a reported error, never a touch of someone else's app.
+fn stale_refusal(message: &str) -> bool {
+    message.contains("not a live") || message.contains("other than the one that created it")
 }
 
 /// `cap == 0` writes nothing and reports the length, also for empty text.

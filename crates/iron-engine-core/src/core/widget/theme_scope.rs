@@ -322,7 +322,10 @@ impl Widget for ThemeScope {
             Some(theme) => ctx
                 .with_ui_metrics(theme.ui_metrics())
                 .with_glass_slots(theme.glass_slots())
-                .with_state_layers(theme.state_layers()),
+                .with_state_layers(theme.state_layers())
+                .with_motion(theme.motion())
+                .with_effects(theme.interaction_effects())
+                .with_styled_states(theme.styled_state_slots()),
             None => *ctx,
         };
         let key = RetainedContainer::children_key(&self.child);
@@ -457,10 +460,9 @@ mod style_scope_tests {
                 .with_elevation(ElevationConfig::default().with_shadow_strength(0.0)),
             FlexContainer::col(),
         );
-        assert!(
-            flat.scoped_theme(&app)
-                .is_some_and(|t| t.tokens().elevation.shadow_strength == 0.0)
-        );
+        assert!(flat
+            .scoped_theme(&app)
+            .is_some_and(|t| t.tokens().elevation.shadow_strength == 0.0));
         assert_eq!(app.tokens().elevation.shadow_strength, 1.0);
     }
 }

@@ -46,6 +46,8 @@ pub mod data_grid_model;
 /// panel registry, native drag and workspace persistence.
 #[cfg(feature = "docking-ui")]
 pub mod docking_ui;
+#[cfg(feature = "components-data")]
+pub(crate) mod grid_common;
 pub mod keyed_list;
 #[cfg(feature = "components-data")]
 pub mod paginator;

@@ -1,6 +1,7 @@
 use super::*;
 #[test]
-fn closed_or_hidden_waiters_cannot_block_other_native_windows() -> Result<(), &'static str> {
+fn closed_or_hidden_waiters_cannot_block_other_native_windows(
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut app = WinitApp::new("Admission test", 800, 600).with_gpu_frame_policy(
         iron_gpu_wgpu::GpuFramePolicy {
             max_frames_in_flight: 1,
@@ -29,7 +30,8 @@ fn admission_default_is_global_two_frames_and_memory_tracking_enabled() {
     assert!(estimate_frame_bytes(u32::MAX, u32::MAX) > 0);
 }
 #[test]
-fn deferred_redraw_does_not_start_or_duplicate_diagnostic_frames() -> Result<(), &'static str> {
+fn deferred_redraw_does_not_start_or_duplicate_diagnostic_frames(
+) -> Result<(), Box<dyn std::error::Error>> {
     let governor = iron_gpu_wgpu::GpuFrameGovernor::new(iron_gpu_wgpu::GpuFramePolicy {
         max_frames_in_flight: 1,
         ..Default::default()
@@ -54,7 +56,8 @@ fn deferred_redraw_does_not_start_or_duplicate_diagnostic_frames() -> Result<(),
     Ok(())
 }
 #[test]
-fn os_memory_policy_is_configurable_independently_of_frame_limits() -> Result<(), &'static str> {
+fn os_memory_policy_is_configurable_independently_of_frame_limits(
+) -> Result<(), Box<dyn std::error::Error>> {
     let app = WinitApp::new("Budget", 800, 600);
     assert_eq!(
         app.os_memory_policy.is_some(),

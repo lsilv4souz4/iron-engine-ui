@@ -140,11 +140,63 @@ impl InteractionFlags {
         )
     }
 
+    /// The interaction state for the style by state
+    /// ([`StateFade`](crate::widget_kit::state_fade::StateFade)): hovered,
+    /// pressed and focus that shows, or `disabled` in their place, over
+    /// `base` (the selected, error and dragged states of the component).
+    pub fn interaction(
+        self,
+        disabled: bool,
+        base: md3_design::app_style::InteractionState,
+    ) -> md3_design::app_style::InteractionState {
+        if disabled {
+            return base.disabled(true);
+        }
+        base.hovered(self.hovered)
+            .pressed(self.pressed)
+            .focused(self.focus_shown())
+    }
+
     /// The focus ring or focus state layer this widget should paint
     /// now: focused, and the focus is visible (keyboard input; see
     /// [`iron_engine_core::core::interaction::focus_visible`]).
     pub fn focus_shown(self) -> bool {
         self.focused && iron_engine_core::core::interaction::focus_visible()
+    }
+
+    /// Hovered, pressed and focused now, for the
+    /// [interaction events](crate::widget_kit::interaction_events::InteractionEvents).
+    pub fn snapshot(self) -> crate::widget_kit::interaction_events::InteractionSnapshot {
+        crate::widget_kit::interaction_events::InteractionSnapshot::new(
+            self.hovered,
+            self.pressed,
+            self.focused,
+        )
+    }
+
+    /// Follows the pointer and the focus without answering the event, for a
+    /// component that paints none of these states and only reports them
+    /// (its own handling of the event stays as it is). A release ends the
+    /// press here, unlike [`Self::handle`].
+    pub fn track(&mut self, event: &DomEvent, rect: LayoutRect, disabled: bool) {
+        if disabled {
+            *self = Self::default();
+            return;
+        }
+        let inside = rect.contains_point(event.client_x, event.client_y);
+        match event.kind {
+            DomEventKind::Blur => *self = Self::default(),
+            DomEventKind::Focus => self.focused = true,
+            DomEventKind::PointerEnter | DomEventKind::PointerMove { .. } => self.hovered = inside,
+            DomEventKind::PointerLeave => self.hovered = false,
+            DomEventKind::PointerDown { .. } if inside => self.pressed = true,
+            DomEventKind::PointerUp { .. } => self.pressed = false,
+            DomEventKind::PointerCancel => {
+                self.pressed = false;
+                self.hovered = false;
+            }
+            _ => {}
+        }
     }
 
     /// Handles focus, hover and press bookkeeping. Returns `None` for events
@@ -345,15 +397,36 @@ pub fn styled_text_width(text: &str, style: &iron_engine_core::core::metrics::Ty
 /// Spring with Material 3 Expressive parameters. It reports activity only
 /// while moving, so a settled component returns to idle (`tick` false).
 ///
+/// The spring of its preset is the one of the Expressive scheme, whatever
+/// scheme the theme uses, until the theme tunes that preset
+/// (`MotionSpec::with_spring`): [`Self::set_motion`], called from `layout`
+/// with `ctx.motion`, then takes the tuned stiffness and damping ratio.
+///
 /// The classic widgets animate their state layer with `InteractiveTransition`
-/// (`state_layer::StateLayer`), which uses the standard-scheme fast-effects
-/// spring and clamps to 0..=1. The two stay separate because the solvers have
-/// different trajectories and unifying them would change pixels.
+/// (`state_layer::StateLayer`), which uses the fast-effects spring of the
+/// theme's scheme and clamps to 0..=1. The two stay separate because the
+/// solvers have different trajectories and unifying them would change pixels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExpressiveSpring {
     solver: SpringSolver,
+    preset: SpringPreset,
     active: bool,
     reduced: bool,
+}
+
+/// Gives a spring solver created from `preset` the spring that preset has in
+/// `motion` (the motion scheme and the springs the theme tuned). Call it from
+/// `layout` with `ctx.motion`: two comparisons while the theme stays the
+/// same. A spring in flight keeps its position and velocity. `true` when the
+/// parameters changed.
+#[inline]
+pub fn sync_spring(
+    solver: &mut SpringSolver,
+    preset: SpringPreset,
+    motion: &md3_design::MotionTokens,
+) -> bool {
+    let (stiffness, damping_ratio) = motion.spring(preset);
+    solver.set_params(stiffness, damping_ratio)
 }
 
 impl ExpressiveSpring {
@@ -365,9 +438,34 @@ impl ExpressiveSpring {
         solver.damping_ratio = damping;
         Self {
             solver,
+            preset,
             active: false,
             reduced: false,
         }
+    }
+
+    /// The preset the spring was created with.
+    pub fn preset(&self) -> SpringPreset {
+        self.preset
+    }
+
+    /// Stiffness and damping ratio in use.
+    pub fn spring(&self) -> (f32, f32) {
+        (self.solver.stiffness, self.solver.damping_ratio)
+    }
+
+    /// Takes the spring the theme tuned for the preset, or goes back to the
+    /// Expressive one when the theme tunes none. Call it from `layout` with
+    /// `ctx.motion`: while the theme stays the same it costs one test and two
+    /// comparisons. A spring in flight keeps its position and velocity.
+    /// `true` when the parameters changed.
+    #[inline]
+    pub fn set_motion(&mut self, motion: &md3_design::MotionTokens) -> bool {
+        let (stiffness, damping_ratio) = motion
+            .spec
+            .spring(self.preset)
+            .unwrap_or_else(|| self.preset.params_for(MotionScheme::Expressive));
+        self.solver.set_params(stiffness, damping_ratio)
     }
 
     /// Under reduced motion the spring snaps to its target instead of moving.

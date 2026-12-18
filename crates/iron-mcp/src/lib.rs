@@ -87,14 +87,15 @@ pub use runtime::{
 mod winit_host;
 pub use server::ToolHints;
 pub use server::{
-    all_tools, read_only_tools, tool_hints, AppHooks, BackGesture, EnvironmentChange, FileInput,
-    KeyModifiers, LifecycleEvent, McpConfig, McpError, McpHost, McpServer, McpStats, PageState,
-    PointerButton, PointerInput, RecreateHook, SystemChange, TouchPhase, ANIMATION_TOOLS,
-    AUTOMATION_TOOLS, DEFAULT_BASELINE_DIR, DEFAULT_RATE_LIMIT, DEV_TOOLS, SYSTEM_BACK_COMMAND,
-    TESTER_TOOLS, TOOLS, TOOL_HINTS,
+    all_tools, read_only_tools, tool_hints, AppHooks, BackGesture, EnvironmentChange,
+    FeedbackReport, FileInput, KeyModifiers, LifecycleEvent, McpCaptureError, McpConfig, McpError,
+    McpHost, McpServer, McpStats, PageState, PointerButton, PointerInput, RecreateHook,
+    SystemChange, TouchPhase, ANIMATION_TOOLS, AUTOMATION_TOOLS, DEFAULT_BASELINE_DIR,
+    DEFAULT_RATE_LIMIT, DEV_TOOLS, SYSTEM_BACK_COMMAND, TESTER_TOOLS, TOOLS, TOOL_HINTS,
 };
 pub use server::{
-    deliver_token, link_asks_for_mcp, remove_token_file, token_file_path, TokenDelivery, TOKEN_FILE,
+    deliver_token, link_asks_for_mcp, remove_token_file, token_file_path, McpTokenFileError,
+    TokenDelivery, TOKEN_FILE,
 };
 pub use server::{Era, RequestHeaders, PROTOCOL_VERSIONS};
 #[cfg(not(target_arch = "wasm32"))]

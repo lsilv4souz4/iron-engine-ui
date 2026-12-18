@@ -20,7 +20,7 @@ pub(super) const CHEVRON_REST: f32 = 0.002;
 pub(super) const MAX_SYNC_ROUNDS: usize = 64;
 /// Deepest level (1 for roots) whose children are opened. A node at this
 /// level is listed but not expanded, so a chain of nodes ends here.
-pub(super) const MAX_TREE_DEPTH: usize = 256;
+pub(crate) const MAX_TREE_DEPTH: usize = 256;
 
 /// Selection mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

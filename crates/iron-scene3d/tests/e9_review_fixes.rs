@@ -67,7 +67,8 @@ async fn shot(
         [0, 0, size, size],
         true,
     )
-    .await?
+    .await
+    .map_err(|e| e.to_string())?
     .data)
 }
 

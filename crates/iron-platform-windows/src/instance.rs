@@ -740,7 +740,7 @@ impl InstanceChannel for PipeInstanceChannel {
             iron_engine_runtime::conductor::spawn_dedicated("iron-instance-pipe", move || {
                 serve(pipe, stop, sink);
             })
-            .map_err(|error| PlatformError::Failed(error.to_string()))?
+            .map_err(PlatformError::system)?
         };
         Ok(ListenOutcome::Listening(InstanceListener::new(PipeGuard {
             stop,

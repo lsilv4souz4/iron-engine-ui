@@ -3,6 +3,7 @@
 //! `iron_components::widgets::diff_view` path.
 
 use super::*;
+use iron_controls::widget_kit::menu_nodes::{link_trigger, MenuNodes as _};
 
 impl Widget for Md3DiffView {
     fn dirty_flags(&self) -> Option<&DirtyFlags> {
@@ -19,7 +20,7 @@ impl Widget for Md3DiffView {
 
     fn tick_idle(&self) -> bool {
         // A pending long press needs the tick its timer asks for.
-        self.job.is_none() && self.long_press.is_none() && self.retained.idle(&self.children)
+        self.job.is_none() && !self.long_press.is_pending() && self.retained.idle(&self.children)
     }
 
     fn id(&self) -> WidgetId {
@@ -247,19 +248,29 @@ impl Widget for Md3DiffView {
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
         let label = self.model.try_borrow().map_or("", |m| m.strings.diff_label);
-        Some(
-            AccessibleNode::new(self.id, AccessibilityRole::Group, rect)
-                .with_label(label)
-                .with_expanded(self.menu.is_open()),
-        )
+        // The view opens its menu and keeps the focus while it is open: it
+        // controls the menu and points to the lit item.
+        let link = self.menu.is_open().then(|| {
+            self.placed_menu(self.menu_viewport.get())
+                .menu_link(&mut |k: &[usize]| self.menu_ids.id(k))
+        });
+        let node = link_trigger(
+            AccessibleNode::new(self.id, AccessibilityRole::Group, rect).with_label(label),
+            link,
+        );
+        Some(match link {
+            Some(link) => link.lead_focus(node),
+            None => node,
+        })
     }
 
     fn virtual_accessibility_nodes(&self, _rect: LayoutRect) -> Vec<AccessibleNode> {
         let mut nodes = Vec::new();
         if self.menu.is_open() {
             let menu = self.placed_menu(self.menu_viewport.get());
+            let label = self.model.try_borrow().map_or("", |m| m.strings.menu);
             let mut id_of = |k: &[usize]| self.menu_ids.id(k);
-            menu.push_tree_nodes(&mut Vec::new(), &mut id_of, &mut nodes);
+            menu.push_menu_nodes(label, &mut id_of, &mut nodes);
         }
         nodes
     }

@@ -252,6 +252,25 @@ pub trait NativeWindowQueries: Send + Sync {
         ))
     }
 
+    /// Tells the system keyboard of `window` what the focused text field
+    /// expects (keyboard layout, autofill, Enter key, capitalization,
+    /// correction, secrecy), where native code can configure it (iOS:
+    /// `UITextInputTraits` of the window's view). The host calls it when the
+    /// focused text field or its hints change, and with `None` to give the
+    /// keyboard back to the system's own defaults (no text field has the
+    /// focus, or the field declares nothing). The default responds
+    /// `Unsupported`.
+    fn set_text_input_hints(
+        &self,
+        _window: NativeWindowHandle,
+        _hints: Option<&crate::TextInputHints>,
+    ) -> PlatformResult<()> {
+        Err(crate::PlatformError::unsupported(
+            "text_input_hints",
+            self.window_platform(),
+        ))
+    }
+
     /// Asks the system to show `window` in `orientation`, where the
     /// screen turns and not the window (Android:
     /// `Activity.setRequestedOrientation`). The default responds

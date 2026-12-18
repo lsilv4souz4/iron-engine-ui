@@ -31,13 +31,15 @@ pub fn build_segmented_demo() -> Box<dyn Widget> {
         col.add_child(section(
             tr("Single selection"),
             "",
-            single.with_selected(&[1]).with_on_change(move |s| {
-                text.set(if is_pt() {
-                    format!("Período: {s:?}")
-                } else {
-                    format!("Period: {s:?}")
-                })
-            }),
+            single
+                .with_selected_indices(vec![1])
+                .with_on_change(move |s| {
+                    text.set(if is_pt() {
+                        format!("Período: {s:?}")
+                    } else {
+                        format!("Period: {s:?}")
+                    })
+                }),
         ));
     }
     let text = status.signal();
@@ -74,7 +76,7 @@ pub fn build_segmented_demo() -> Box<dyn Widget> {
         col.add_child(section(
             tr("Disabled"),
             "",
-            disabled.with_selected(&[0]).with_disabled(true),
+            disabled.with_selected_indices(vec![0]).with_disabled(true),
         ));
     }
     col.add_child(status);
@@ -107,7 +109,7 @@ pub fn build_segmented_playground() -> Box<dyn Widget> {
             mode,
         );
         match built {
-            Ok(group) => Box::new(group.with_selected(&[0]).with_disabled(disabled)),
+            Ok(group) => Box::new(group.with_selected_indices(vec![0]).with_disabled(disabled)),
             Err(_) => Box::new(Label::new(tr("Invalid segments"))),
         }
     })
@@ -117,7 +119,7 @@ pub fn build_segmented_playground() -> Box<dyn Widget> {
         let (multi, disabled) = key();
         let mode = if multi { "Multi" } else { "Single" };
         let mut code = format!(
-            "let period = Md3SegmentedButton::new(\n    \"Period\",\n    vec![\n        SegmentedButtonSegment::new(\"Day\"),\n        SegmentedButtonSegment::new(\"Week\"),\n        SegmentedButtonSegment::new(\"Month\"),\n    ],\n    SegmentedButtonMode::{mode},\n)?\n.with_selected(&[0]);"
+            "let period = Md3SegmentedButton::new(\n    \"Period\",\n    vec![\n        SegmentedButtonSegment::new(\"Day\"),\n        SegmentedButtonSegment::new(\"Week\"),\n        SegmentedButtonSegment::new(\"Month\"),\n    ],\n    SegmentedButtonMode::{mode},\n)?\n.with_selected_indices(vec![0]);"
         );
         if disabled {
             code.push_str("\nperiod = period.with_disabled(true);");
@@ -134,7 +136,7 @@ pub const PAGE: Page = Page::new(
     "Actions",
     "Segmented buttons",
     "Single and multiple selection, 2 to 5 segments, check on the selected one.",
-    "let period = Md3SegmentedButton::new(\n    \"Period\",\n    vec![SegmentedButtonSegment::new(\"Day\"), SegmentedButtonSegment::new(\"Week\")],\n    SegmentedButtonMode::Single,\n)?\n.with_selected(&[0])\n.with_on_change(|selected| println!(\"{selected:?}\"));",
+    "let period = Md3SegmentedButton::new(\n    \"Period\",\n    vec![SegmentedButtonSegment::new(\"Day\"), SegmentedButtonSegment::new(\"Week\")],\n    SegmentedButtonMode::Single,\n)?\n.with_selected_indices(vec![0])\n.with_on_change(|selected| println!(\"{selected:?}\"));",
 )
 .with_a11y(keys::ACTIONS)
 .with_playground(build_segmented_playground);

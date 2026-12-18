@@ -11,7 +11,7 @@ use crate::presentation::Label;
 use crate::template::{column, section, wrap, Playground, GAP_INLINE, GAP_PAGE};
 use iron_engine_ui::core::widget::Widget;
 use iron_engine_ui::prelude::Signal;
-use iron_engine_ui::widgets::{ButtonVariant, Md3Button, Md3Fab};
+use iron_engine_ui::widgets::{ButtonSize, ButtonVariant, Md3Button, Md3Fab};
 use md3_icons::Md3IconPaths;
 
 /// Variants in MD3 order (decreasing emphasis).
@@ -52,6 +52,27 @@ pub fn build_buttons_demo() -> Box<dyn Widget> {
         tr("Buttons"),
         tr("Five emphasis levels, from Filled to Text, plus icon and disabled."),
         buttons,
+    ));
+    // The five sizes of the MD3 Expressive scale, the same heights as the
+    // icon buttons.
+    let mut sizes = wrap(GAP_INLINE);
+    for (name, size) in [
+        ("XS", ButtonSize::ExtraSmall),
+        ("S", ButtonSize::Small),
+        ("M", ButtonSize::Medium),
+        ("L", ButtonSize::Large),
+        ("XL", ButtonSize::ExtraLarge),
+    ] {
+        sizes.add_child(
+            Md3Button::new(name, ButtonVariant::Filled)
+                .with_icon(Md3IconPaths::ADD)
+                .with_size(size),
+        );
+    }
+    col.add_child(section(
+        tr("Sizes"),
+        tr("with_size(ButtonSize): extra small to extra large; small is the default."),
+        sizes,
     ));
     let mut fabs = wrap(GAP_INLINE);
     for large in [false, true] {

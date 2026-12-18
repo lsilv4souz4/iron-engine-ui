@@ -37,7 +37,7 @@ impl Md3DataGrid {
         let text = self.copy_selection();
         let (rows, cols) = self.range_cells();
         if let Err(e) = iron_controls::widget_kit::services::widget_clipboard().set_text(&text) {
-            self.report_error(GridError::Clipboard(e.to_string_in(self.ui_locale)));
+            self.report_error(GridError::Clipboard(std::sync::Arc::new(e)));
             return 0;
         }
         let n = rows.len() * cols.len();
@@ -150,6 +150,7 @@ impl Md3DataGrid {
                         continue;
                     };
                     let value = parse_cell_text(editor, field, data.locale, &data.calendar)
+                        .map_err(|e| e.to_string_in(data.locale))
                         .and_then(|v| col.validate(&v).map(|_| v));
                     match value {
                         Ok(new) => {

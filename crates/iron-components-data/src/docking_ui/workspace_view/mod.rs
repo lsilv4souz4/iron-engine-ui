@@ -4,7 +4,7 @@
 //! to the visual lifecycle, events, metadata persistence and drag-and-drop.
 
 use crate::containers::Md3InternalWindow;
-use crate::docking_ui::drag_drop::DockDragSession;
+use crate::docking_ui::drag_drop::{DockLanding, DockPanelDrag};
 use crate::docking_ui::registry::PanelRegistry;
 use crate::docking_ui::split_view::DockSplitView;
 use crate::docking_ui::tab_group::DockTabGroup;
@@ -27,9 +27,11 @@ mod groups;
 mod harvest;
 mod history;
 mod host;
+mod keyboard_move;
 mod mdi;
 mod native_api;
 mod occlusion;
+mod panel_drag;
 mod panels;
 mod sync;
 mod widget;

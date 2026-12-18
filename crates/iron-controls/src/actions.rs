@@ -2,6 +2,7 @@
 //!
 //! Md3Button (five variants) and Md3Fab (regular and large), with flexbox layout.
 
+use crate::widget_kit::interaction_events::{InteractionEvents, InteractionSnapshot};
 use iron_engine_core::layout::NodeId;
 use md3_design::app_style::{ResolvedSlot, StyleSlot};
 use md3_design::color::{Argb, DynamicScheme};
@@ -34,6 +35,104 @@ pub enum ButtonVariant {
     Text,
 }
 
+/// Material 3 Expressive button sizes (container height 32/40/56/96/136 dp,
+/// the scale shared with the icon button).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ButtonSize {
+    /// 32 dp.
+    ExtraSmall,
+    /// 40 dp, the common button.
+    #[default]
+    Small,
+    /// 56 dp.
+    Medium,
+    /// 96 dp.
+    Large,
+    /// 136 dp.
+    ExtraLarge,
+}
+
+/// Token row of one button size, all lengths in dp.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ButtonMetrics {
+    /// Container height (from the shared size scale).
+    pub container_height: f32,
+    /// Icon size.
+    pub icon_size: u32,
+    /// Gap between an icon and the label.
+    pub icon_label_space: f32,
+    /// Side padding with the label alone.
+    pub padding: f32,
+    /// Side padding with an icon beside the label.
+    pub padding_with_icon: f32,
+    /// Type role of the label.
+    pub label_role: TypeRole,
+    /// Line height of that role at text scale 1.
+    pub label_line_height: f32,
+    /// Corner role while pressed (from the shared size scale).
+    pub pressed_corner: md3_design::tokens::CornerRole,
+    /// Outline width of the outlined variant (from the shared size scale).
+    pub outline_width: f32,
+}
+
+impl ButtonSize {
+    /// Index of this size in the shared scale
+    /// ([`size_scale`](crate::widget_kit::size_scale)).
+    pub fn scale_index(self) -> usize {
+        match self {
+            Self::ExtraSmall => 0,
+            Self::Small => 1,
+            Self::Medium => 2,
+            Self::Large => 3,
+            Self::ExtraLarge => 4,
+        }
+    }
+
+    /// The token row of this size.
+    ///
+    /// Source: Compose Material 3 `ButtonDefaults` (ExtraSmall..ExtraLarge
+    /// `ContainerHeight`, `IconSize`, `IconSpacing`, `ContentPadding`) and the
+    /// tokens `ButtonXSmallTokens` .. `ButtonXLargeTokens`: icon 20/20/24/32/40,
+    /// icon-label space 4/8/8/12/16, leading and trailing space
+    /// 12/16/24/48/64, label LabelLarge/LabelLarge/TitleMedium/HeadlineSmall/
+    /// HeadlineLarge. The height, pressed corner and outline come from the
+    /// scale shared with the icon button.
+    ///
+    /// `Small` keeps the common M3 button this library drew before the
+    /// sizes: 18 dp icons with an 8 dp gap, 24 dp padding (16 dp beside an
+    /// icon), so a default button is unchanged; the Expressive Small tokens
+    /// ask for 20 dp icons and 16 dp padding.
+    pub fn metrics(self) -> ButtonMetrics {
+        let (icon_size, icon_label_space, padding, padding_with_icon, label_role, line) = match self
+        {
+            Self::ExtraSmall => (20, 4.0, 12.0, 12.0, TypeRole::LabelLarge, 20.0),
+            Self::Small => (
+                crate::widget_kit::label_icons::LABEL_ICON_DP,
+                crate::widget_kit::label_icons::IconGeometry::DEFAULT.gap,
+                24.0,
+                16.0,
+                TypeRole::LabelLarge,
+                20.0,
+            ),
+            Self::Medium => (24, 8.0, 24.0, 24.0, TypeRole::TitleMedium, 24.0),
+            Self::Large => (32, 12.0, 48.0, 48.0, TypeRole::HeadlineSmall, 32.0),
+            Self::ExtraLarge => (40, 16.0, 64.0, 64.0, TypeRole::HeadlineLarge, 40.0),
+        };
+        let step = crate::widget_kit::size_scale::step(self.scale_index());
+        ButtonMetrics {
+            container_height: step.container_height,
+            icon_size,
+            icon_label_space,
+            padding,
+            padding_with_icon,
+            label_role,
+            label_line_height: line,
+            pressed_corner: step.pressed_corner,
+            outline_width: step.outline_width,
+        }
+    }
+}
+
 #[derive(Clone)]
 /// Material 3 style button.
 pub struct Md3Button {
@@ -41,6 +140,8 @@ pub struct Md3Button {
     state_motion: iron_engine_core::core::animation::InteractiveTransition,
     /// Central state-layer opacities, cached from the theme in `layout`.
     state_layers: StateLayerOpacity,
+    /// Animated change between the styles of two interaction states.
+    fade: crate::widget_kit::state_fade::StateFade,
     /// Widget identifier.
     pub id: WidgetId,
     // What the button draws is private, read through getters and
@@ -75,8 +176,8 @@ pub struct Md3Button {
     label_bind: Option<Bind<String>>,
     disabled_bind: Option<Bind<bool>>,
     selected_bind: Option<Bind<bool>>,
-    /// MD3 press ripple (origin local to the button).
-    ripple: md3_design::motion::RippleState,
+    /// MD3 press ripple.
+    ripple: crate::widget_kit::ripple::Ripple,
     reduced_motion: bool,
     /// Retained layout and tick scheduling state.
     retained: Retained,
@@ -89,6 +190,17 @@ pub struct Md3Button {
     container_color_bind: Option<Bind<Argb>>,
     /// Plain tooltip shown while hovered or focused ([`with_tooltip`](Self::with_tooltip)).
     tooltip: Option<crate::menus::menu::Md3Tooltip>,
+    /// The interaction events reported to the app (hover, focus, press,
+    /// long press, double click) and the signals they are published to.
+    interaction: InteractionEvents,
+    /// The loading state: a spinner in the leading icon's place, no activation.
+    loading: crate::widget_kit::loading::Loading,
+    /// Size of the button ([`with_size`](Self::with_size)).
+    size: ButtonSize,
+    /// Round to pressed corner morph (0 at rest, 1 pressed).
+    shape_motion: crate::widget_kit::expressive_support::ExpressiveSpring,
+    /// The initial focus ([`with_autofocus`](Self::with_autofocus)).
+    autofocus: crate::widget_kit::autofocus::Autofocus,
 }
 
 impl std::fmt::Debug for Md3Button {
@@ -101,6 +213,7 @@ impl std::fmt::Debug for Md3Button {
             .field("is_hovered", &self.is_hovered)
             .field("is_pressed", &self.is_pressed)
             .field("is_focused", &self.is_focused)
+            .field("size", &self.size)
             .finish()
     }
 }
@@ -119,6 +232,8 @@ impl PartialEq for Md3Button {
             && self.destructive == other.destructive
             && self.full_width == other.full_width
             && self.tooltip_text() == other.tooltip_text()
+            && self.loading == other.loading
+            && self.size == other.size
     }
 }
 
@@ -141,6 +256,7 @@ impl Md3Button {
             metrics: Default::default(),
             state_motion: Default::default(),
             state_layers: StateLayerOpacity::DEFAULT,
+            fade: Default::default(),
             id: WidgetId::next(),
             label,
             label_bind,
@@ -158,6 +274,8 @@ impl Md3Button {
                 iron_engine_core::core::cursor::CursorIcon::Default,
             )),
             on_click: None,
+            interaction: InteractionEvents::NONE,
+            loading: crate::widget_kit::loading::Loading::new(),
             selected: None,
             destructive: false,
             full_width: false,
@@ -169,10 +287,104 @@ impl Md3Button {
             container_color: None,
             container_color_bind: None,
             tooltip: None,
+            size: ButtonSize::Small,
+            shape_motion: crate::widget_kit::expressive_support::ExpressiveSpring::new(
+                0.0,
+                md3_design::motion::SpringPreset::FastSpatial,
+                0.001,
+            ),
+            autofocus: crate::widget_kit::autofocus::Autofocus::NONE,
         }
     }
 
     with_id_builder!();
+    crate::autofocus!(builders field autofocus);
+
+    /// Sets the size (builder): height, icon, padding, label type and the
+    /// pressed shape follow the M3 Expressive scale ([`ButtonSize::metrics`]).
+    /// The default, `Small`, is the common 40 dp button.
+    pub fn with_size(mut self, size: ButtonSize) -> Self {
+        self.set_size(size);
+        self
+    }
+
+    /// Changes the size and marks the button for layout and painting, but
+    /// only if it changed.
+    pub fn set_size(&mut self, size: ButtonSize) {
+        if self.size != size {
+            self.size = size;
+            self.retained
+                .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
+        }
+    }
+
+    /// The size of the button.
+    pub fn size(&self) -> ButtonSize {
+        self.size
+    }
+
+    /// The icons' side and gap for the size.
+    fn icon_geometry(&self) -> crate::widget_kit::label_icons::IconGeometry {
+        let m = self.size.metrics();
+        crate::widget_kit::label_icons::IconGeometry {
+            side: m.icon_size,
+            gap: m.icon_label_space,
+        }
+    }
+
+    /// Side padding of the content for the size and the icons.
+    fn padding(&self) -> f32 {
+        let m = self.size.metrics();
+        if self.icons().any() {
+            m.padding_with_icon
+        } else {
+            m.padding
+        }
+    }
+
+    /// Height of the container: the theme's button height for `Small`,
+    /// the scale's for the other sizes, grown for large text.
+    fn container_height(&self) -> f32 {
+        let m = self.size.metrics();
+        // The common button keeps its 10 dp text padding; the other sizes
+        // centre their label line in the scale's height.
+        let (standard, padding) = if self.size == ButtonSize::Small {
+            (self.metrics.components().control.button_height, 10.0)
+        } else {
+            (
+                m.container_height,
+                (m.container_height - m.label_line_height) * 0.5,
+            )
+        };
+        self.metrics
+            .row_height(standard, m.label_line_height, padding)
+    }
+
+    /// Current corner radii of the container, `height` dp tall: the
+    /// theme's `Button` slot (round) at rest, morphing on press to the
+    /// size's pressed corner (or the theme's pressed radii). A style that
+    /// sets the radii keeps them.
+    pub fn corner_radii(
+        &self,
+        theme: &ThemeManager,
+        height: f32,
+    ) -> md3_design::tokens::CornerRadius4 {
+        use crate::widget_kit::style::resolve;
+        let slot = resolve(theme, StyleSlot::Button, &self.style, height);
+        let progress = self.shape_motion.value();
+        if self.style.radii.is_some() || progress <= 0.0 {
+            return slot.radii;
+        }
+        let pressed = slot.radii_pressed.unwrap_or_else(|| {
+            md3_design::tokens::CornerRadius4::all(
+                theme
+                    .tokens()
+                    .shape
+                    .radius(self.size.metrics().pressed_corner, height),
+            )
+        });
+        slot.radii.interpolate(pressed, progress.min(1.0))
+    }
 
     /// Plain tooltip (the library's [`Md3Tooltip`](crate::menus::menu::Md3Tooltip))
     /// shown below the button while it is hovered or has keyboard focus, as
@@ -260,12 +472,23 @@ impl Md3Button {
 
     /// Both icons, with the room and the drawing every button-like
     /// widget shares.
+    ///
+    /// A loading button keeps the room of its leading icon for the spinner;
+    /// without a leading icon it takes one icon slot before the label, so
+    /// the width never changes by more than that slot.
     fn icons(&self) -> crate::widget_kit::label_icons::LabelIcons {
-        crate::widget_kit::label_icons::LabelIcons {
+        let icons = crate::widget_kit::label_icons::LabelIcons {
             leading: self.icon_path,
             trailing: self.trailing_icon,
+        };
+        if self.loading.is_loading() {
+            icons.with_spinner_room()
+        } else {
+            icons
         }
     }
+
+    crate::loading_builders!(field loading, retained retained);
 
     /// Whether the button is disabled.
     pub fn is_disabled(&self) -> bool {
@@ -435,6 +658,7 @@ impl Md3Button {
     fn sync_props(&mut self) -> bool {
         let mut changed = Bind::sync(self.label_bind.as_ref(), &mut self.label);
         changed |= Bind::sync(self.disabled_bind.as_ref(), &mut self.disabled);
+        changed |= self.loading.sync();
         if let Some(selected) = self.selected_bind.as_ref().and_then(Bind::take) {
             changed |= self.selected != Some(selected);
             self.selected = Some(selected);
@@ -457,7 +681,7 @@ impl Md3Button {
 
     /// Current state of the press ripple (for tests and composition).
     pub fn ripple_state(&self) -> md3_design::motion::RippleState {
-        self.ripple
+        self.ripple.state()
     }
 
     /// Sets the click callback.
@@ -490,6 +714,18 @@ impl Md3Button {
         self
     }
 
+    /// The interaction state the style by state answers to.
+    fn interaction_state(&self) -> md3_design::app_style::InteractionState {
+        use md3_design::app_style::InteractionState;
+        let base = InteractionState::REST.selected(self.selected == Some(true));
+        if self.disabled {
+            return base.disabled(true);
+        }
+        base.hovered(self.is_hovered)
+            .pressed(self.is_pressed)
+            .focused(self.is_focused && iron_engine_core::core::interaction::focus_visible())
+    }
+
     fn state_opacity(&self) -> f32 {
         // The focus layer follows focus-visible, like the ring.
         self.state_layers.interaction(
@@ -502,14 +738,20 @@ impl Md3Button {
 
     /// Inline Flexbox inner div structure for [leading_icon, label]
     pub fn flex_style(&self) -> FlexDivStyle {
-        let pad_h = self.icons().padding();
+        let pad_h = self.padding();
         let text_w = iron_engine_core::text::layout::TextLayout::shape_styled(
             &self.label,
-            &self.metrics.type_style(TypeRole::LabelLarge),
+            &self.metrics.type_style(self.size.metrics().label_role),
         )
         .width
         .ceil();
-        let total_w = (text_w + (pad_h * 2.0) + self.icons().space()).max(88.0);
+        let min_w = if self.size == ButtonSize::Small {
+            88.0
+        } else {
+            self.size.metrics().container_height
+        };
+        let total_w =
+            (text_w + (pad_h * 2.0) + self.icons().space_in(self.icon_geometry())).max(min_w);
 
         let width = if self.full_width {
             CssValue::Percent(100.0)
@@ -518,18 +760,10 @@ impl Md3Button {
         };
         let mut style = FlexDivStyle::center()
             .with_width(width)
-            .with_height(CssValue::Dp(self.metrics.row_height(
-                self.metrics.components().control.button_height,
-                20.0,
-                10.0,
-            )))
+            .with_height(CssValue::Dp(self.container_height()))
             .with_padding(0.0, pad_h, 0.0, pad_h)
             .with_gap(8.0);
-        style.min_height = CssValue::Dp(self.metrics.row_height(
-            self.metrics.components().control.button_height,
-            20.0,
-            10.0,
-        ));
+        style.min_height = CssValue::Dp(self.container_height());
         style.flex_shrink = 0.0;
         style.max_width = CssValue::Percent(100.0);
         style
@@ -635,8 +869,14 @@ impl Md3Button {
     /// What the button paints for a box `height` dp tall, and its content
     /// color. The variant table gives fill, border and elevation while the
     /// slot keeps its built-in values; whatever the theme or this button's
-    /// [`StyleOverride`] moved in the slot wins over the table.
-    fn painted(&self, theme: &ThemeManager, height: f32) -> (ResolvedSlot, Argb) {
+    /// [`StyleOverride`] moved in the slot wins over the table. What the theme
+    /// or the instance sets for the current interaction state goes on top
+    /// (the returned mix also carries the state-layer fields).
+    fn painted(
+        &self,
+        theme: &ThemeManager,
+        height: f32,
+    ) -> (ResolvedSlot, Argb, crate::widget_kit::state_fade::StateMix) {
         use crate::widget_kit::style::{resolve, with_variant, VariantMode};
         let slot = resolve(theme, StyleSlot::Button, &self.style, height);
         let (bg, fg, border, _, elev) = self.resolve_colors(theme.scheme());
@@ -657,23 +897,54 @@ impl Md3Button {
         if m.elevation && self.is_hovered {
             out.elevation = slot.elevation.raise(slot.hover_raise);
         }
-        (out, if m.fill { slot.on_fill } else { fg })
+        // The press morph (at rest the slot's own radii stay untouched).
+        if self.shape_motion.value() > 0.0 {
+            out.radii = self.corner_radii(theme, height);
+        }
+        // The outline follows the size (1 dp for the common button).
+        if let Some((color, width)) = out.border {
+            if self.size != ButtonSize::Small && !m.border {
+                out.border = Some((color, width.max(self.size.metrics().outline_width)));
+            }
+        }
+        let fg = if m.fill { slot.on_fill } else { fg };
+        let mix = self
+            .fade
+            .mix(theme, StyleSlot::Button, &self.style, height, || {
+                self.interaction_state()
+            });
+        mix.apply(&mut out);
+        (out, mix.content(fg), mix)
     }
 
-    /// Generates the GPU instances to draw the button.
+    /// Generates the GPU instance of the button's container, with its state
+    /// layer and its press ripple. A ripple the theme or the instance gave
+    /// another color than the state layer's is a primitive of its own, which
+    /// `render` pushes after this one.
     pub fn to_gpu_instance(
         &self,
         bounds: [f32; 4],
         clip: [f32; 4],
         theme: &ThemeManager,
     ) -> GpuPrimitiveInstance {
-        let (slot, fg) = self.painted(theme, bounds[3]);
-        let opacity = if self.disabled {
+        self.container_and_wave(bounds, clip, theme).0
+    }
+
+    /// The container primitive and, when the ripple cannot ride in it, the
+    /// wave as a second primitive.
+    fn container_and_wave(
+        &self,
+        bounds: [f32; 4],
+        clip: [f32; 4],
+        theme: &ThemeManager,
+    ) -> (GpuPrimitiveInstance, crate::widget_kit::ripple::PressPaint) {
+        let (slot, fg, mix) = self.painted(theme, bounds[3]);
+        let opacity = mix.layer_opacity(if self.disabled {
             0.0
         } else {
             self.state_motion.value()
-        };
-        let mut state_rgba = fg.to_linear_f32_rgba();
+        });
+        let mut state_rgba = mix.layer_color(fg).to_linear_f32_rgba();
         state_rgba[3] *= opacity;
         let mut instance = crate::widget_kit::style::paint_surface(
             theme,
@@ -683,16 +954,190 @@ impl Md3Button {
             1.0,
         );
         instance.state_color = state_rgba;
-        if !self.disabled {
-            // The shader compares with the pixel's absolute logical position.
-            instance.ripple_data = [
-                bounds[0] + self.ripple.origin_x,
-                bounds[1] + self.ripple.origin_y,
-                self.ripple.current_radius,
-                self.ripple.opacity,
-            ];
+        let wave = if self.disabled {
+            crate::widget_kit::ripple::PressPaint::default()
+        } else {
+            self.ripple.paint(
+                theme,
+                &mut instance,
+                LayoutRect::new(bounds[0], bounds[1], bounds[2], bounds[3]),
+                mix.layer_color(fg),
+            )
+        };
+        (instance, wave)
+    }
+}
+
+impl Md3Button {
+    crate::interaction_event_builders!(field interaction, repeat);
+
+    /// Runs the click callback.
+    fn click(&self) {
+        if let Some(callback) = &self.on_click {
+            callback();
         }
-        instance
+    }
+
+    /// The component's own handling of an event, before the interaction
+    /// events are reported.
+    fn handle_event_inner(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        let inside = rect.contains_point(event.client_x, event.client_y);
+        // The wave starts on a press or an activation key and fades on the
+        // release, a cancelled pointer and the loss of focus.
+        self.ripple.track(event, rect, self.disabled);
+        if matches!(event.kind, DomEventKind::Blur) {
+            self.is_focused = false;
+            self.is_pressed = false;
+            self.is_hovered = false;
+            return EventResponse::Handled;
+        }
+        if self.disabled {
+            return EventResponse::Ignored;
+        }
+        match event.kind {
+            DomEventKind::Focus => {
+                self.is_focused = true;
+                EventResponse::Handled
+            }
+            DomEventKind::PointerEnter | DomEventKind::PointerMove { .. } => {
+                let prev = self.is_hovered;
+                self.is_hovered = inside;
+                if prev != self.is_hovered {
+                    EventResponse::Handled
+                } else {
+                    EventResponse::Ignored
+                }
+            }
+            DomEventKind::PointerLeave => {
+                if self.is_hovered {
+                    self.is_hovered = false;
+                    EventResponse::Handled
+                } else {
+                    EventResponse::Ignored
+                }
+            }
+            DomEventKind::PointerDown { .. } if inside => {
+                self.is_pressed = true;
+                EventResponse::Consumed
+            }
+            DomEventKind::PointerUp { .. } => {
+                if self.is_pressed {
+                    self.is_pressed = false;
+                    EventResponse::Consumed
+                } else {
+                    EventResponse::Ignored
+                }
+            }
+            // Blur was handled above (the dead arm was removed).
+            DomEventKind::PointerCancel => {
+                self.is_pressed = false;
+                self.is_hovered = false;
+                EventResponse::Handled
+            }
+            _ if crate::widget_kit::expressive_support::activation_key(event).is_key() => {
+                // A held Enter or Space clicks once; the system's
+                // repeats are taken (they would reach a parent) but do nothing.
+                if crate::widget_kit::expressive_support::is_activation_repeat(event) {
+                    return EventResponse::Consumed;
+                }
+                crate::widget_kit::feedback::tap();
+                if let Some(cb) = &self.on_click {
+                    cb();
+                }
+                EventResponse::Consumed
+            }
+            DomEventKind::Click if inside => {
+                crate::widget_kit::feedback::tap();
+                if let Some(cb) = &self.on_click {
+                    cb();
+                }
+                EventResponse::Consumed
+            }
+            _ => EventResponse::Ignored,
+        }
+    }
+
+    /// The component's own tick, besides the hold of the interaction events.
+    fn tick_inner(&mut self, dt: f32) -> bool {
+        // PAINT only when something visible changed (the state layer
+        // moved, the ripple advances or a reactive value was applied).
+        let opacity_before = self.state_motion.value();
+        let shape_before = self.shape_motion.value();
+        self.shape_motion
+            .set_target(if self.is_pressed && !self.disabled {
+                1.0
+            } else {
+                0.0
+            });
+        let shape = self.shape_motion.tick(dt);
+        let mut reactive = self.sync_props();
+        if reactive {
+            self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+        }
+        reactive |= self.sync_accessible_label();
+        reactive |= self.sync_container_color();
+        self.state_motion.set_target(self.state_opacity());
+        let state = self.state_motion.tick(dt);
+        // Like the spring, the wave says whether more frames are needed after
+        // this one: expanding and fading ask for them; holding (finger still)
+        // and idle do not. It does not advance on a `dt` that is not finite
+        // or not positive.
+        let wave = self.ripple.tick(dt);
+        let (rippling_before, ripple) = (wave.repaint, wave.more);
+        let live = self.fade.is_styled().then(|| self.interaction_state());
+        let fading = self.fade.tick(|| live.unwrap_or_default(), dt);
+        // The spinner asks for frames only while the button loads.
+        let spinning = self.loading.tick(dt, self.reduced_motion);
+        if state
+            || fading
+            || spinning
+            || rippling_before
+            || ripple
+            || self.state_motion.value() != opacity_before
+            || self.shape_motion.value() != shape_before
+        {
+            self.retained.mark(Dirty::PAINT);
+        }
+        reactive || state || ripple || fading || spinning || shape
+    }
+
+    /// The label's lines with their widths, the widest of them and where
+    /// the content (the leading icon, or the label without one) starts.
+    fn content_lines(&self, rect: LayoutRect) -> (Vec<String>, Vec<f32>, f32, f32) {
+        let label = self.metrics.type_style(self.size.metrics().label_role);
+        let icons = self.icons();
+        let icon_space = icons.space_in(self.icon_geometry());
+        let pad = self.padding();
+        let width = (rect.width - 2.0 * pad - icon_space).max(0.0);
+        let lines = iron_engine_core::text::layout::wrap_lines_weighted(
+            &self.label,
+            label.size,
+            label.weight,
+            width.max(1.0),
+        );
+        let widths: Vec<f32> = lines
+            .iter()
+            .map(|line| {
+                iron_engine_core::text::layout::TextLayout::shape_styled(line, &label).width
+            })
+            .collect();
+        let text_w = widths.iter().copied().fold(0.0, f32::max);
+        let start_x = (rect.x + (rect.width - text_w - icon_space) * 0.5)
+            .max(rect.x + pad.min(rect.width * 0.5));
+        (lines, widths, text_w, start_x)
+    }
+
+    /// Where the spinner of a loading button goes: the leading icon's box,
+    /// or the centre of a button with no label.
+    fn spinner_rect(&self, rect: LayoutRect) -> LayoutRect {
+        use crate::widget_kit::label_icons::LabelIcons;
+        let geometry = self.icon_geometry();
+        if self.label.is_empty() {
+            let side = geometry.side as f32;
+            return LabelIcons::leading_rect_in(geometry, rect.x + (rect.width - side) * 0.5, rect);
+        }
+        let (_, _, _, start_x) = self.content_lines(rect);
+        LabelIcons::leading_rect_in(geometry, start_x, rect)
     }
 }
 
@@ -715,51 +1160,32 @@ impl Widget for Md3Button {
         self.retained.is_clean()
     }
     fn tick_idle(&self) -> bool {
-        !self.retained.flags().needs_tick()
+        self.interaction.is_idle() && !self.retained.flags().needs_tick()
     }
     fn set_reduced_motion(&mut self, reduced: bool) {
         self.retained.mark(Dirty::PAINT);
         self.reduced_motion = reduced;
-        if reduced {
-            self.ripple = Default::default();
-        }
+        self.ripple.set_reduced_motion(reduced);
         self.state_motion.set_reduced_motion(reduced);
         self.state_motion.set_target(self.state_opacity());
+        self.fade.set_reduced_motion(reduced);
+        self.shape_motion.set_reduced_motion(reduced);
     }
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.interaction.set_wake(&wake);
         Bind::wake(self.label_bind.as_ref(), &wake);
         Bind::wake(self.accessible_label_bind.as_ref(), &wake);
         Bind::wake(self.disabled_bind.as_ref(), &wake);
         Bind::wake(self.selected_bind.as_ref(), &wake);
         Bind::wake(self.container_color_bind.as_ref(), &wake);
+        self.loading.set_wake(&wake);
     }
     fn tick(&mut self, dt: f32) -> bool {
-        // PAINT only when something visible changed (the state layer
-        // moved, the ripple advances or a reactive value was applied).
-        let opacity_before = self.state_motion.value();
-        let mut reactive = self.sync_props();
-        if reactive {
-            self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+        let hold = self.interaction.tick(self.disabled);
+        if hold.repeat && !self.loading.is_loading() {
+            self.click();
         }
-        reactive |= self.sync_accessible_label();
-        reactive |= self.sync_container_color();
-        self.state_motion.set_target(self.state_opacity());
-        let state = self.state_motion.tick(dt);
-        let rippling_before = matches!(
-            self.ripple.phase,
-            md3_design::motion::RipplePhase::Expanding | md3_design::motion::RipplePhase::Fading
-        );
-        // Like the spring, `update` says whether more frames are needed after
-        // this one: expanding and fading ask for them; Holding (finger still)
-        // and Idle do not. It does not advance on a `dt` that is not finite
-        // or not positive.
-        let ripple = self
-            .ripple
-            .update(if dt.is_finite() { dt.min(1.0) } else { dt });
-        if state || rippling_before || ripple || self.state_motion.value() != opacity_before {
-            self.retained.mark(Dirty::PAINT);
-        }
-        reactive || state || ripple
+        self.tick_inner(dt) || hold.waiting
     }
     fn id(&self) -> WidgetId {
         self.id
@@ -794,6 +1220,7 @@ impl Widget for Md3Button {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.autofocus.on_layout(self.id, !self.disabled);
         self.sync_props();
         self.sync_accessible_label();
         self.sync_container_color();
@@ -801,11 +1228,26 @@ impl Widget for Md3Button {
             tip.set_ui_metrics(ctx.ui_metrics);
         }
         self.metrics = ctx.ui_metrics;
+        self.loading.set_strings(ctx.strings());
+        self.loading.set_motion(&ctx.motion);
+        // The motion and the ripple of the theme (and of a `ThemeScope`).
+        self.state_motion.set_motion(&ctx.motion);
+        self.shape_motion.set_motion(&ctx.motion);
+        if self.ripple.sync(ctx, &self.style) {
+            self.retained.mark(Dirty::PAINT);
+        }
         // The theme's central state-layer opacities.
         if self.state_layers != ctx.state_layers {
             self.state_layers = ctx.state_layers;
             self.state_motion.set_target(self.state_opacity());
             self.state_motion.finish();
+            self.retained.mark(Dirty::PAINT);
+        }
+        let state = self.interaction_state();
+        if self
+            .fade
+            .sync(StyleSlot::Button, &self.style, ctx, || state)
+        {
             self.retained.mark(Dirty::PAINT);
         }
         if let Some(reduced) = engine.reduced_motion {
@@ -819,6 +1261,7 @@ impl Widget for Md3Button {
             self.label.as_str(),
             self.icons(),
             self.full_width,
+            self.size,
         ));
         if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
             return node;
@@ -831,15 +1274,20 @@ impl Widget for Md3Button {
                 iron_engine_core::layout::engine::TextMeasure {
                     wrap: iron_engine_core::layout::engine::TextMeasureWrap::PLAIN,
                     text: self.label.clone(),
-                    size_dp: self.metrics.type_style(TypeRole::LabelLarge).size,
-                    weight: self.metrics.type_style(TypeRole::LabelLarge).weight,
-                    line_height: self.metrics.type_style(TypeRole::LabelLarge).line_height,
-                    horizontal_padding: self.icons().space(),
-                    fixed_height: self.metrics.row_height(
-                        self.metrics.components().control.button_height,
-                        20.0,
-                        10.0,
-                    ) - self.metrics.text_height(20.0),
+                    size_dp: self.metrics.type_style(self.size.metrics().label_role).size,
+                    weight: self
+                        .metrics
+                        .type_style(self.size.metrics().label_role)
+                        .weight,
+                    line_height: self
+                        .metrics
+                        .type_style(self.size.metrics().label_role)
+                        .line_height,
+                    horizontal_padding: self.icons().space_in(self.icon_geometry()),
+                    fixed_height: self.container_height()
+                        - self
+                            .metrics
+                            .text_height(self.size.metrics().label_line_height),
                 },
             )
             .unwrap_or_else(|_| engine.fallback_leaf_node());
@@ -851,12 +1299,18 @@ impl Widget for Md3Button {
         rect: LayoutRect,
         theme: &iron_engine_core::core::theme::ThemeManager,
     ) -> iron_engine_core::core::widget::FocusRing {
-        crate::widget_kit::style::focus_ring(
-            theme,
+        // The ring follows the shape the button paints at its size (the
+        // press morph included).
+        let ring = iron_engine_core::core::widget::FocusRing::Shape {
             rect,
-            md3_design::app_style::StyleSlot::Button,
-            &self.style,
-        )
+            radii: self.corner_radii(theme, rect.height).to_array(),
+        };
+        // A filled or tonal button paints its fill in the focus color: its
+        // ring goes outside, where it shows against the surface around.
+        match self.variant {
+            ButtonVariant::Filled | ButtonVariant::Tonal => ring.outside(theme),
+            _ => ring,
+        }
     }
 
     fn render(
@@ -866,7 +1320,15 @@ impl Widget for Md3Button {
         theme: &ThemeManager,
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        instances.push(self.to_gpu_instance(rect.to_array(), clip.to_array(), theme));
+        let (container, wave) = self.container_and_wave(rect.to_array(), clip.to_array(), theme);
+        instances.push(container);
+        instances.extend(wave);
+        if self.loading.is_loading() {
+            // The spinner takes the leading icon's place, in the content color.
+            let (_, fg, _) = self.painted(theme, rect.height);
+            self.loading
+                .paint(self.spinner_rect(rect), fg, clip.intersect(rect), instances);
+        }
     }
 
     fn render_text(
@@ -879,36 +1341,34 @@ impl Widget for Md3Button {
         if self.label.is_empty() {
             return;
         }
-        let (_, fg) = self.painted(theme, rect.height);
-        let label = self.metrics.type_style(TypeRole::LabelLarge);
+        let (_, fg, _) = self.painted(theme, rect.height);
+        let label = self.metrics.type_style(self.size.metrics().label_role);
         let font_size = label.size as f32;
         let icons = self.icons();
-        let icon_space = icons.space();
-        let pad = icons.padding();
-        let width = (rect.width - 2.0 * pad - icon_space).max(0.0);
-        let lines = iron_engine_core::text::layout::wrap_lines_weighted(
-            &self.label,
-            label.size,
-            label.weight,
-            width.max(1.0),
-        );
-        let widths: Vec<f32> = lines
-            .iter()
-            .map(|line| {
-                iron_engine_core::text::layout::TextLayout::shape_styled(line, &label).width
-            })
-            .collect();
-        let text_w = widths.iter().copied().fold(0.0, f32::max);
-        let start_x = (rect.x + (rect.width - text_w - icon_space) * 0.5)
-            .max(rect.x + pad.min(rect.width * 0.5));
-        icons.paint(
-            start_x,
-            text_w,
-            rect,
-            fg.to_linear_f32_rgba(),
-            clip.intersect(rect).to_array(),
-            text_commands,
-        );
+        let geometry = self.icon_geometry();
+        let width = (rect.width - 2.0 * self.padding() - icons.space_in(geometry)).max(0.0);
+        let (lines, widths, text_w, start_x) = self.content_lines(rect);
+        if self.loading.is_loading() {
+            icons.paint_beside_spinner_in(
+                geometry,
+                start_x,
+                text_w,
+                rect,
+                fg.to_linear_f32_rgba(),
+                clip.intersect(rect).to_array(),
+                text_commands,
+            );
+        } else {
+            icons.paint_in(
+                geometry,
+                start_x,
+                text_w,
+                rect,
+                fg.to_linear_f32_rgba(),
+                clip.intersect(rect).to_array(),
+                text_commands,
+            );
+        }
         let line_height = label.line_height;
         let top = rect.y + (rect.height - lines.len() as f32 * line_height) * 0.5;
         if width > 0.0 {
@@ -917,7 +1377,7 @@ impl Widget for Md3Button {
                 // ragged on the right, IMM-V1).
                 text_commands.push(iron_engine_core::core::widget::TextDrawCommand::styled(
                     line,
-                    start_x + icons.leading_space() + (text_w - line_w) * 0.5,
+                    start_x + icons.leading_space_in(geometry) + (text_w - line_w) * 0.5,
                     top + (i as f32 + 0.5) * line_height + font_size * 0.35 - 1.0,
                     &label,
                     fg.to_linear_f32_rgba(),
@@ -928,100 +1388,31 @@ impl Widget for Md3Button {
     }
 
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
-        let inside = rect.contains_point(event.client_x, event.client_y);
-        if matches!(event.kind, DomEventKind::Blur) {
-            self.is_focused = false;
-            self.is_pressed = false;
-            self.is_hovered = false;
-            self.ripple.release();
-            return EventResponse::Handled;
+        if self.interaction.intercepts(event) {
+            return EventResponse::Consumed;
         }
-        if self.disabled {
-            return EventResponse::Ignored;
+        // A loading button takes the activation and does nothing with it.
+        if !self.disabled && self.loading.blocks(event) {
+            return EventResponse::Consumed;
         }
-        match event.kind {
-            DomEventKind::Focus => {
-                self.is_focused = true;
-                EventResponse::Handled
-            }
-            DomEventKind::PointerEnter | DomEventKind::PointerMove { .. } => {
-                let prev = self.is_hovered;
-                self.is_hovered = inside;
-                if prev != self.is_hovered {
-                    EventResponse::Handled
-                } else {
-                    EventResponse::Ignored
-                }
-            }
-            DomEventKind::PointerLeave => {
-                if self.is_hovered {
-                    self.is_hovered = false;
-                    EventResponse::Handled
-                } else {
-                    EventResponse::Ignored
-                }
-            }
-            DomEventKind::PointerDown { .. } if inside => {
-                self.is_pressed = true;
-                if !self.reduced_motion {
-                    self.ripple.start_press(
-                        event.client_x - rect.x,
-                        event.client_y - rect.y,
-                        rect.width,
-                        rect.height,
-                    );
-                }
-                EventResponse::Consumed
-            }
-            DomEventKind::PointerUp { .. } => {
-                self.ripple.release();
-                if self.is_pressed {
-                    self.is_pressed = false;
-                    EventResponse::Consumed
-                } else {
-                    EventResponse::Ignored
-                }
-            }
-            // Blur was handled above (the dead arm was removed).
-            DomEventKind::PointerCancel => {
-                self.is_pressed = false;
-                self.is_hovered = false;
-                self.ripple.release();
-                EventResponse::Handled
-            }
-            _ if crate::widget_kit::expressive_support::activation_key(event).is_key() => {
-                // A held Enter or Space clicks once; the system's
-                // repeats are taken (they would reach a parent) but do nothing.
-                if crate::widget_kit::expressive_support::is_activation_repeat(event) {
-                    return EventResponse::Consumed;
-                }
-                if !self.reduced_motion {
-                    self.ripple.start_press(
-                        rect.width * 0.5,
-                        rect.height * 0.5,
-                        rect.width,
-                        rect.height,
-                    );
-                    self.ripple.release();
-                }
-                if let Some(cb) = &self.on_click {
-                    cb();
-                }
-                EventResponse::Consumed
-            }
-            DomEventKind::Click if inside => {
-                if let Some(cb) = &self.on_click {
-                    cb();
-                }
-                EventResponse::Consumed
-            }
-            _ => EventResponse::Ignored,
+        let response = self.handle_event_inner(event, rect);
+        let again = self.interaction.observe(
+            event,
+            InteractionSnapshot::new(self.is_hovered, self.is_pressed, self.is_focused),
+            self.disabled,
+            Some(self.retained.flags()),
+        );
+        if again && !self.loading.is_loading() {
+            self.click();
         }
+        response
     }
 
     fn is_focusable(&self) -> bool {
         !self.disabled
     }
+
+    crate::autofocus!(widget field autofocus);
 
     fn accessibility_node(
         &self,
@@ -1048,7 +1439,7 @@ impl Widget for Md3Button {
                 node = node.with_description(Some(tip.to_owned()));
             }
         }
-        Some(node)
+        Some(self.loading.annotate(node))
     }
 }
 
@@ -1092,6 +1483,13 @@ pub struct Md3Fab {
     reduced_motion: Option<bool>,
     /// The label's source when it is a signal or a computed value.
     label_bind: Option<Bind<String>>,
+    /// The interaction events reported to the app (hover, focus, press,
+    /// long press, double click) and the signals they are published to.
+    interaction: InteractionEvents,
+    /// The loading state: a spinner in the icon's place, no activation.
+    loading: crate::widget_kit::loading::Loading,
+    /// The initial focus ([`with_autofocus`](Self::with_autofocus)).
+    autofocus: crate::widget_kit::autofocus::Autofocus,
 }
 
 impl std::fmt::Debug for Md3Fab {
@@ -1114,6 +1512,7 @@ impl PartialEq for Md3Fab {
             && self.disabled == other.disabled
             && self.style == other.style
             && self.layer == other.layer
+            && self.loading == other.loading
     }
 }
 impl Md3Fab {
@@ -1169,6 +1568,8 @@ impl Md3Fab {
             symbol_style: md3_icons::MaterialSymbolStyle::Outlined,
             style: crate::widget_kit::style::StyleOverride::NONE,
             layer: Default::default(),
+            interaction: InteractionEvents::NONE,
+            loading: crate::widget_kit::loading::Loading::new(),
             cursor: iron_engine_core::core::cursor::WidgetCursor::new(Some(
                 iron_engine_core::core::cursor::CursorIcon::Default,
             )),
@@ -1176,6 +1577,7 @@ impl Md3Fab {
             retained: Retained::new(),
             reduced_motion: None,
             label_bind: None,
+            autofocus: crate::widget_kit::autofocus::Autofocus::NONE,
         }
     }
 
@@ -1192,6 +1594,7 @@ impl Md3Fab {
     }
 
     with_id_builder!();
+    crate::autofocus!(builders field autofocus);
 
     /// Whether the button is pressed.
     pub fn is_pressed(&self) -> bool {
@@ -1217,13 +1620,17 @@ impl Md3Fab {
     /// Content color, and `slot` adjusted for the state: the fill, border and
     /// elevation come from the slot (hover raises it); disabled is
     /// on_surface 12 %/38 % with no border and no shadow.
+    ///
+    /// What the theme or the instance sets for the current interaction state
+    /// goes on top; the returned mix also carries the state-layer fields.
     fn painted(
         &self,
         theme: &ThemeManager,
         slot: &mut md3_design::app_style::ResolvedSlot,
-    ) -> Argb {
+        height: f32,
+    ) -> (Argb, crate::widget_kit::state_fade::StateMix) {
         use crate::widget_kit::expressive_support::with_opacity;
-        if self.disabled {
+        let fg = if self.disabled {
             // The theme's central opacities, cached in `layout`.
             let levels = self.layer.levels();
             let on_surface = theme.scheme().on_surface;
@@ -1231,12 +1638,18 @@ impl Md3Fab {
             slot.border = None;
             // style-variant: a disabled FAB casts no shadow
             slot.elevation = Elevation::Level0;
-            return with_opacity(on_surface, levels.disabled_content);
-        }
-        if self.is_hovered {
-            slot.elevation = slot.elevation.raise(slot.hover_raise);
-        }
-        slot.on_fill
+            with_opacity(on_surface, levels.disabled_content)
+        } else {
+            if self.is_hovered {
+                slot.elevation = slot.elevation.raise(slot.hover_raise);
+            }
+            slot.on_fill
+        };
+        let mix = self
+            .layer
+            .mix(theme, self.slot(), &self.style, height, self.disabled);
+        mix.apply(slot);
+        (mix.content(fg), mix)
     }
 }
 
@@ -1251,6 +1664,61 @@ impl Md3Fab {
     }
 }
 
+impl Md3Fab {
+    crate::interaction_event_builders!(field interaction, repeat);
+    crate::loading_builders!(field loading, retained retained);
+
+    /// Side of the icon (and of the spinner that replaces it while loading).
+    fn icon_side(&self) -> u32 {
+        if self.is_large {
+            36
+        } else {
+            24
+        }
+    }
+
+    /// Runs the click callback.
+    fn click(&self) {
+        if let Some(callback) = &self.on_click {
+            callback();
+        }
+    }
+
+    /// The component's own handling of an event, before the interaction
+    /// events are reported.
+    fn handle_event_inner(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        let before = self.layer.clone();
+        let (response, activate) = self.layer.control_event(self.disabled, event, rect);
+        self.is_hovered = self.layer.hovered;
+        if response != EventResponse::Ignored || self.layer != before {
+            // Hover, press or focus: repaint and let the state layer tick.
+            self.retained.mark(Dirty::PAINT);
+        }
+        if activate {
+            crate::widget_kit::feedback::tap();
+            if let Some(cb) = &self.on_click {
+                cb();
+            }
+        }
+        response
+    }
+
+    /// The component's own tick, besides the hold of the interaction events.
+    fn tick_inner(&mut self, dt: f32) -> bool {
+        if let Some(label) = self.label_bind.as_ref().and_then(Bind::take) {
+            self.label = label;
+        }
+        let loading = self.loading.sync();
+        // The spinner asks for frames only while the FAB loads.
+        let spinning = self.loading.tick(dt, self.reduced_motion.unwrap_or(false));
+        if loading || spinning {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+        // The scheduler marks the paint after every tick (`tick_child`).
+        self.layer.tick(dt, self.disabled) || loading || spinning
+    }
+}
+
 impl Widget for Md3Fab {
     fn cursor_at(
         &self,
@@ -1260,7 +1728,7 @@ impl Widget for Md3Fab {
         let _ = (point, rect);
         self.cursor.resolve(self.disabled)
     }
-    iron_engine_core::retained_leaf!(retained);
+    crate::interactive_leaf!(retained, interaction);
     fn id(&self) -> WidgetId {
         self.id
     }
@@ -1293,8 +1761,12 @@ impl Widget for Md3Fab {
         }
     }
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.autofocus.on_layout(self.id, !self.disabled);
         // What the layout reads from the context and only changes
         // the paint (glass chrome, motion, state-layer opacities) marks it.
+        self.loading.sync();
+        self.loading.set_strings(ctx.strings());
+        self.loading.set_motion(&ctx.motion);
         let glass = ctx.is_glass(md3_design::StyleSlot::Fab)
             || ctx.is_glass(md3_design::StyleSlot::FabLarge);
         if glass != self.glass {
@@ -1308,6 +1780,12 @@ impl Widget for Md3Fab {
         }
         // The theme's central state-layer opacities.
         if self.layer.set_levels(ctx.state_layers, self.disabled) {
+            self.retained.mark(Dirty::PAINT);
+        }
+        if self
+            .layer
+            .sync_styles(self.slot(), &self.style, ctx, self.disabled)
+        {
             self.retained.mark(Dirty::PAINT);
         }
         // The box is a fixed square: only the size flag (in the style) and
@@ -1328,7 +1806,8 @@ impl Widget for Md3Fab {
         rect: LayoutRect,
         theme: &iron_engine_core::core::theme::ThemeManager,
     ) -> iron_engine_core::core::widget::FocusRing {
-        crate::widget_kit::style::focus_ring(theme, rect, self.slot(), &self.style)
+        // A FAB paints its container in the focus color: the ring goes outside.
+        crate::widget_kit::style::focus_ring(theme, rect, self.slot(), &self.style).outside(theme)
     }
 
     fn render(
@@ -1340,17 +1819,31 @@ impl Widget for Md3Fab {
     ) {
         let mut slot =
             crate::widget_kit::style::resolve(theme, self.slot(), &self.style, rect.height);
-        let fg = self.painted(theme, &mut slot);
+        let (fg, mix) = self.painted(theme, &mut slot, rect.height);
         let mut instance = crate::widget_kit::style::paint_surface(theme, &slot, rect, clip, 1.0);
-        let mut state = fg.to_linear_f32_rgba();
-        state[3] *= self.layer.opacity();
-        instance.state_color = state;
+        instance.state_color = self.layer.layer_rgba(&mix, fg);
+        let wave = self
+            .layer
+            .paint_ripple(theme, &mut instance, rect, mix.layer_color(fg));
         instances.push(instance);
+        instances.extend(wave);
+        if self.loading.is_loading() {
+            // The spinner takes the icon's place, in the content color.
+            let side = self.icon_side() as f32;
+            let icon = LayoutRect::new(
+                rect.x + (rect.width - side) * 0.5,
+                rect.y + (rect.height - side) * 0.5,
+                side,
+                side,
+            );
+            self.loading.paint(icon, fg, clip, instances);
+        }
     }
 
     fn is_focusable(&self) -> bool {
         !self.disabled
     }
+    crate::autofocus!(widget field autofocus);
     fn render_text(
         &self,
         rect: LayoutRect,
@@ -1358,10 +1851,13 @@ impl Widget for Md3Fab {
         theme: &ThemeManager,
         out: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
-        let size = if self.is_large { 36 } else { 24 };
+        if self.loading.is_loading() {
+            return;
+        }
+        let size = self.icon_side();
         let mut slot =
             crate::widget_kit::style::resolve(theme, self.slot(), &self.style, rect.height);
-        let fg = self.painted(theme, &mut slot);
+        let (fg, _) = self.painted(theme, &mut slot, rect.height);
         let x = rect.x + (rect.width - size as f32) * 0.5;
         let y = rect.y + (rect.height - size as f32) * 0.5;
         if let Some(cmd) = crate::widget_kit::expressive_support::symbol_command(
@@ -1391,27 +1887,34 @@ impl Widget for Md3Fab {
         self.retained.mark(Dirty::PAINT);
     }
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.interaction.set_wake(&wake);
         Bind::wake(self.label_bind.as_ref(), &wake);
+        self.loading.set_wake(&wake);
     }
     fn tick(&mut self, dt: f32) -> bool {
-        if let Some(label) = self.label_bind.as_ref().and_then(Bind::take) {
-            self.label = label;
+        let hold = self.interaction.tick(self.disabled);
+        if hold.repeat && !self.loading.is_loading() {
+            self.click();
         }
-        // The scheduler marks the paint after every tick (`tick_child`).
-        self.layer.tick(dt, self.disabled)
+        self.tick_inner(dt) || hold.waiting
     }
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
-        let before = self.layer.clone();
-        let (response, activate) = self.layer.control_event(self.disabled, event, rect);
-        self.is_hovered = self.layer.hovered;
-        if response != EventResponse::Ignored || self.layer != before {
-            // Hover, press or focus: repaint and let the state layer tick.
-            self.retained.mark(Dirty::PAINT);
+        if self.interaction.intercepts(event) {
+            return EventResponse::Consumed;
         }
-        if activate {
-            if let Some(cb) = &self.on_click {
-                cb();
-            }
+        // A loading FAB takes the activation and does nothing with it.
+        if !self.disabled && self.loading.blocks(event) {
+            return EventResponse::Consumed;
+        }
+        let response = self.handle_event_inner(event, rect);
+        let again = self.interaction.observe(
+            event,
+            self.layer.snapshot(),
+            self.disabled,
+            Some(self.retained.flags()),
+        );
+        if again && !self.loading.is_loading() {
+            self.click();
         }
         response
     }
@@ -1431,7 +1934,7 @@ impl Widget for Md3Fab {
         if !self.label.is_empty() {
             node.label = Some(self.label.clone());
         }
-        Some(node)
+        Some(self.loading.annotate(node))
     }
 }
 

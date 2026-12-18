@@ -566,6 +566,7 @@ impl WinitApp {
             | WindowEvent::AxisMotion { .. }
             | WindowEvent::HoveredFile(_)
             | WindowEvent::HoveredFileCancelled
+            | WindowEvent::HoveredFileMoved(_)
             | WindowEvent::DroppedFile(_) => true,
             _ => false,
         }

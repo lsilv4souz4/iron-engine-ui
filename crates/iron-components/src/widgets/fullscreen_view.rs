@@ -251,6 +251,8 @@ impl Widget for FullscreenView {
         engine: &mut LayoutEngine,
         ctx: &CssContext,
     ) -> iron_engine_core::layout::NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        self.reveal.set_motion(&ctx.motion);
         self.strings = ctx.strings();
         self.layout.set_context(ctx);
         // The presented child fills the window, as it filled its slot.

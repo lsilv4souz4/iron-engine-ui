@@ -606,6 +606,15 @@ pub(super) fn tool_schema(name: &str) -> Json {
                 array_of(text_item(), "Kinds that do not count for expect_none and are left out (e.g. [\"focused_subtree_rebuilt\"] in a stress test)"),
             ));
         }
+        "read_feedback" => {
+            props.push((
+                "since",
+                prop(
+                    "integer",
+                    "Only the requests after this seq (the last one already seen; default 0: all kept)",
+                ),
+            ));
+        }
         "record" => {
             props.push(("action", prop("string", "start, stop or status (default)")));
             props.push((

@@ -81,6 +81,19 @@ impl Severity {
         }
     }
 
+    /// The weight of a message of this severity for the feedback asked
+    /// when it is shown (`widget_kit::feedback::status`): information asks
+    /// for none.
+    pub const fn tone(self) -> crate::widget_kit::feedback::StatusTone {
+        use crate::widget_kit::feedback::StatusTone;
+        match self {
+            Self::Info => StatusTone::Neutral,
+            Self::Success => StatusTone::Success,
+            Self::Warning => StatusTone::Warning,
+            Self::Error => StatusTone::Error,
+        }
+    }
+
     /// Announcement priority: `Polite` for info/success, `Assertive`
     /// for warning/error.
     pub fn live(self) -> iron_engine_core::core::accessibility::AccessibleLive {

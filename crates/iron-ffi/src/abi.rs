@@ -272,10 +272,11 @@ fn map_session(e: SessionError) -> (IronStatus, String) {
 
 fn map_load(e: ScreenLoadError) -> (IronStatus, String) {
     let status = match e {
-        ScreenLoadError::Io(_) => IRON_ERR_IO,
+        ScreenLoadError::Io(_) | ScreenLoadError::TooLarge { .. } => IRON_ERR_IO,
         ScreenLoadError::UnknownFormat(_) => IRON_ERR_INVALID,
-        ScreenLoadError::Parse { .. } => IRON_ERR_PARSE,
+        ScreenLoadError::Json(_) | ScreenLoadError::Toml(_) => IRON_ERR_PARSE,
         ScreenLoadError::Schema(_) => IRON_ERR_SCHEMA,
+        _ => IRON_ERR_INVALID,
     };
     (status, e.to_string())
 }

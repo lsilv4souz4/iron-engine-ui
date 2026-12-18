@@ -44,7 +44,7 @@ assert_eq!(theme.corner_geometry(), CornerGeometry::Continuous);
 // The same choices, as CSS variables.
 let vars = theme.tokens().to_css_vars();
 assert!(vars.contains(&("--iron-comp-menu-item-height".into(), "40dp".into())));
-# Ok::<(), &'static str>(())
+# Ok::<(), md3_design::UiMetricsError>(())
 ```
 
 With the `iron-engine-ui` facade, hand the theme to the window with `WinitApp::with_theme(theme)`.

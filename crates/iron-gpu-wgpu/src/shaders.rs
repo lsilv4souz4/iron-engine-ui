@@ -25,7 +25,9 @@
 //! of one gradient tile the shape without seams. 4 and 5 are a colored box
 //! shadow (`ripple_data` = offset x/y, blur, spread) outside or inside the
 //! shape. The two low flag bits carry the border style (dashed, dotted,
-//! double) as an arc-length pattern fitted to the perimeter.
+//! double) as an arc-length pattern fitted to the perimeter. In mode 0, flag
+//! bit 4 (`RIPPLE_TINTED`) tints the ripple wave with `state_color.rgb` and
+//! composites it over the fill; without it the wave is white, as before.
 
 pub const PRIMITIVE_SHADER_WGSL: &str = r#"
 struct SceneClip { inverse_x:vec4<f32>, inverse_y:vec4<f32>, rect:vec4<f32> }
@@ -436,19 +438,31 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         var col = mix(in.bg_color.rgb, in.state_color.rgb, in.state_color.a);
         let alpha = in.bg_color.a;
 
-        // Onda Radial Ripple
+        // Radial ripple wave: strongest at its origin, zero at its radius.
+        var rip_factor = 0.0;
         let rip_rad = in.ripple_data.z;
         if (rip_rad > 0.0) {
             let rip_center = in.ripple_data.xy;
             let rip_dist = distance(cp, rip_center);
             if (rip_dist <= rip_rad) {
-                let rip_factor = (1.0 - rip_dist / rip_rad) * in.ripple_data.w;
-                col = mix(col, vec3<f32>(1.0), rip_factor * 0.2);
+                rip_factor = (1.0 - rip_dist / rip_rad) * in.ripple_data.w;
             }
+        }
+        let tinted = (flags & 4u) != 0u;
+        if (!tinted && rip_factor != 0.0) {
+            // Untinted wave: white, at a fifth of the alpha given.
+            col = mix(col, vec3<f32>(1.0), rip_factor * 0.2);
         }
 
         // Premultiplied fill.
         shape = vec4<f32>(col * alpha, alpha);
+
+        if (tinted && rip_factor > 0.0) {
+            // Tinted wave (RIPPLE_TINTED): `state_color.rgb` composited with
+            // OVER at the alpha given, so it shows over a transparent fill.
+            let a = clamp(rip_factor, 0.0, 1.0);
+            shape = vec4<f32>(in.state_color.rgb * a, a) + shape * (1.0 - a);
+        }
     }
 
     // Analytic border with Notch Cutout (OutlinedTextField), composited with OVER

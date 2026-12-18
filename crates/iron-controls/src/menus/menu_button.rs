@@ -4,10 +4,11 @@ use super::menu_cascade::{MenuIds, MENU_NODE};
 use crate::actions::{ButtonVariant, Md3Button};
 use crate::popup_host::PopupHost;
 use crate::prelude::*;
+use crate::widget_kit::menu_nodes::{link_trigger, MenuNodes as _};
 use iron_engine_core::core::keyboard::vk;
 use iron_engine_core::{
     core::{
-        accessibility::{AccessibilityRole, AccessibleHasPopup, AccessibleNode},
+        accessibility::{AccessibilityRole, AccessibleNode},
         dirty::{Dirty, DirtyFlags},
         interaction::WidgetHitBox,
     },
@@ -381,6 +382,9 @@ impl Widget for Md3MenuButton {
             self.host.set_reveal_reduced_motion(reduced);
         }
         fn tick(&mut self, dt: f32) -> bool {
+            // The host also advances the style by state of the menu rows:
+            // the open menu is painted on the overlay, which is not
+            // retained, so the frames it asks for are enough.
             self.host.tick_reveal(dt) | self.host.anchor_mut().tick(dt)
         }
         fn ordered_paint(
@@ -414,6 +418,7 @@ impl Widget for Md3MenuButton {
             self.host.service_carry();
             self.metrics = c.ui_metrics;
             self.host.popup_mut().set_ui_metrics(c.ui_metrics);
+            self.host.popup_mut().sync_rows(c);
             self.host.set_glass(c.is_glass(md3_design::StyleSlot::Menu));
             if let Some(tip) = &mut self.tooltip {
                 tip.set_ui_metrics(c.ui_metrics);
@@ -507,27 +512,18 @@ impl Widget for Md3MenuButton {
                 } else {
                     "collapsed"
                 })
-                .with_expanded(menu.is_open())
-                .with_has_popup(AccessibleHasPopup::Menu)
                 .with_focusable(self.is_focusable())
                 .with_focused(self.focused)
                 .with_disabled(self.button().is_disabled());
-            // The deepest open submenu's lit item is the active descendant.
-            let mut active = menu
-                .is_open()
-                .then_some(menu.hovered_index())
-                .flatten()
-                .and_then(|i| self.semantic_ids.get(i).copied());
-            for (sub, ids) in self.open_chain(menu) {
-                if let Some(i) = sub.hovered_index() {
-                    active = ids.get(i).copied();
-                }
-            }
-            if menu.is_open() {
-                // The button controls its open menu (`aria-controls`).
-                node.controls = vec![self.menu_id];
-            }
-            node.active_descendant = active;
+            // The button controls its open menu (`aria-controls`) and, as it
+            // keeps the focus, points to the deepest lit item.
+            let link = menu.is_open().then(|| {
+                // Ensure the ids of the open submenus before mapping the keys.
+                self.open_chain(menu);
+                menu.menu_link(&mut |k| self.tree_id(k))
+            });
+            node = link_trigger(node, link);
+            node.active_descendant = link.and_then(|l| l.active_descendant);
             // The tooltip describes the button, unless it only
             // repeats the name.
             if let Some(tip) = &self.tooltip {
@@ -542,21 +538,19 @@ impl Widget for Md3MenuButton {
                 return Vec::new();
             }
             // The placed menu by reference, not a copy.
+            // The APG menu button: the `Menu` the button controls, with the
+            // items (and each open submenu beside the item that opens it)
+            // nested inside it.
             self.host.with_placed(r, self.host.viewport(), |menu| {
                 let mut nodes = Vec::new();
-                let mut container =
-                    AccessibleNode::new(self.menu_id, AccessibilityRole::Menu, menu.bounds())
-                        .with_label(
-                            self.accessible_label
-                                .as_deref()
-                                .unwrap_or(self.button().label()),
-                        );
-                container.controls = self.semantic_ids.clone();
-                nodes.push(container);
                 // Ensure the ids of the open submenus before mapping the keys.
                 self.open_chain(menu);
                 let mut id_of = |k: &[usize]| self.tree_id(k);
-                menu.push_tree_nodes(&mut Vec::new(), &mut id_of, &mut nodes);
+                let label = self
+                    .accessible_label
+                    .as_deref()
+                    .unwrap_or(self.button().label());
+                menu.push_menu_nodes(label, &mut id_of, &mut nodes);
                 nodes
             })
         }
@@ -564,11 +558,13 @@ impl Widget for Md3MenuButton {
 }
 
 impl Md3MenuButton {
-    /// Virtual id of a `push_tree_nodes` key: root-level items
+    /// Virtual id of a `push_menu_nodes` key: the root `Menu` is `menu_id`
+    /// (the one the button controls), root-level items
     /// use `semantic_ids`, submenu items use `submenu_ids`, and the rest
-    /// (`Menu` nodes) use `level_ids`.
+    /// (submenu `Menu` nodes) use `level_ids`.
     fn tree_id(&self, k: &[usize]) -> WidgetId {
         let from_map = match k {
+            [MENU_NODE] => Some(self.menu_id),
             [i] => self.semantic_ids.get(*i).copied(),
             [parent @ .., i] if parent.last() != Some(&MENU_NODE) && *i != MENU_NODE => self
                 .submenu_ids

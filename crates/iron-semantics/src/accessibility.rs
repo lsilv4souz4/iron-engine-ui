@@ -1011,6 +1011,13 @@ pub struct AccessibleNode {
     /// The native bridge publishes them and offers the scroll actions
     /// ([`SemanticAction::ScrollUp`], [`SemanticAction::ScrollDown`]).
     pub scroll: Option<AccessibleScroll>,
+    /// For a node a widget returns from `virtual_accessibility_nodes`: the
+    /// other virtual node of that widget it sits inside (an option inside
+    /// its section group, the group inside the list box). `None`, or an id
+    /// the widget did not return in the same call, puts it directly under
+    /// the widget's own node; a cycle falls back the same way. Ignored on
+    /// any other node.
+    pub virtual_parent: Option<WidgetId>,
 }
 
 /// Scroll position of a scrolling node, in dp: the offsets go from 0
@@ -1143,7 +1150,15 @@ impl AccessibleNode {
             activatable: false,
             link_url: None,
             scroll: None,
+            virtual_parent: None,
         }
+    }
+
+    /// Nests this virtual node inside `parent`, another virtual node of the
+    /// same widget (see [`AccessibleNode::virtual_parent`]).
+    pub fn with_virtual_parent(mut self, parent: WidgetId) -> Self {
+        self.virtual_parent = Some(parent);
+        self
     }
 
     /// The node scrolls (see [`AccessibleNode::scroll`]).

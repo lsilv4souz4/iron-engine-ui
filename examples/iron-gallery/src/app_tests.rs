@@ -682,7 +682,7 @@ fn theme_toggle_follows_a_host_that_starts_dark() -> Result<(), String> {
 #[test]
 fn catalog_pages_inherit_global_text_metrics_and_density() -> Result<(), String> {
     let mut theme = ThemeManager::default();
-    theme.set_text_scale(2.)?;
+    theme.set_text_scale(2.).map_err(|e| e.to_string())?;
     for density in [
         UiDensity::Compact,
         UiDensity::Standard,

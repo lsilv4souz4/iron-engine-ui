@@ -206,4 +206,8 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Sample", "Exemplo"),
     ("File", "Arquivo"),
     ("no file", "nenhum arquivo"),
+    ("Ripple", "Onda"),
+    ("Custom painter", "Pintor próprio"),
+    ("Press effect", "Efeito de toque"),
+    ("PressEffect in the theme, a ThemeScope or one control: the Material wave, a flat highlight, nothing, or a painter registered by the app. Press each button.", "PressEffect no tema, num ThemeScope ou num controle: a onda do Material, um realce chapado, nada, ou um pintor registrado pelo app. Pressione cada botão."),
 ];

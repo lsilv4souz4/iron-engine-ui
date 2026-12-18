@@ -9,7 +9,9 @@
 //! first result — the same order of magnitude as the trait's old
 //! recursive methods (which also walked the tree on every call). The
 //! per-node type test is a `TypeId` comparison.
-use super::{DockWorkspaceView, NativeDockTarget, NativePanelFrame, NativePanelTransfer};
+use super::{
+    DockLanding, DockWorkspaceView, NativeDockTarget, NativePanelFrame, NativePanelTransfer,
+};
 use iron_engine_core::core::coords::LogicalPoint;
 use iron_engine_core::core::widget::{Widget, WidgetId};
 use iron_engine_core::docking::PanelId;
@@ -143,7 +145,7 @@ pub fn find_workspace_mut<'a>(
 /// Mounted tab gesture: `(workspace id, dragged panel)`, including
 /// in workspaces inside MDI or compositions.
 pub fn active_tab_drag(root: &dyn Widget) -> Option<(WidgetId, PanelId)> {
-    if let Some(drag) = as_workspace(root).and_then(|workspace| workspace.drag_session.as_ref()) {
+    if let Some(drag) = as_workspace(root).and_then(DockWorkspaceView::panel_drag) {
         return Some((root.id(), drag.panel.clone()));
     }
     let mut found = None;
@@ -153,6 +155,101 @@ pub fn active_tab_drag(root: &dyn Widget) -> Option<(WidgetId, PanelId)> {
         }
     });
     found
+}
+
+/// A panel dropped on another workspace than its own: the host moves it
+/// with [`apply_dock_move`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingDockMove {
+    /// The workspace the panel leaves.
+    pub source: WidgetId,
+    /// The panel.
+    pub panel: PanelId,
+    /// Where it was dropped.
+    pub landing: DockLanding,
+}
+
+thread_local! {
+    /// A workspace of this thread holds a [`PendingDockMove`].
+    static DOCK_MOVE_NOTICE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A workspace recorded a [`PendingDockMove`].
+pub(crate) fn note_dock_move() {
+    DOCK_MOVE_NOTICE.with(|notice| notice.set(true));
+}
+
+/// Whether a workspace recorded a panel dropped on another workspace since
+/// the last call: hosts then take the moves with [`take_pending_dock_move`]
+/// from each window, without walking the trees when nothing is pending.
+pub fn take_dock_move_notice() -> bool {
+    DOCK_MOVE_NOTICE.with(|notice| notice.replace(false))
+}
+
+/// Takes the first panel dropped on another workspace, in any workspace of
+/// the tree.
+pub fn take_pending_dock_move(root: &mut dyn Widget) -> Option<PendingDockMove> {
+    if let Some(workspace) = root.as_any_mut().downcast_mut::<DockWorkspaceView>() {
+        if let Some(found) = workspace.take_pending_dock_move() {
+            return Some(found);
+        }
+    }
+    let mut found = None;
+    root.visit_children_mut(&mut |child| {
+        if found.is_none() {
+            found = take_pending_dock_move(child);
+        }
+    });
+    found
+}
+
+/// Moves a dropped panel ([`PendingDockMove`]) with its live widget, state
+/// and metadata. `destination_root` is the tree of the target workspace when
+/// it is in another window; `None` when both are in `source_root`. Both
+/// models are validated before anything moves; on an error nothing moved.
+pub fn apply_dock_move(
+    source_root: &mut dyn Widget,
+    destination_root: Option<&mut dyn Widget>,
+    request: &PendingDockMove,
+) -> Result<(), super::DockMoveError> {
+    use super::DockMoveError;
+    let (panel, landing) = (&request.panel, request.landing);
+    match destination_root {
+        Some(destination_root) => {
+            let source = find_workspace_mut(source_root, request.source)
+                .ok_or(DockMoveError::WorkspaceMissing(request.source))?;
+            let destination = find_workspace_mut(destination_root, landing.workspace)
+                .ok_or(DockMoveError::WorkspaceMissing(landing.workspace))?;
+            source.transfer_panel_to(destination, panel, landing.target_group, landing.zone)
+        }
+        None => {
+            // One tree: plan on shared borrows, then each half in turn.
+            let plan = {
+                let source = find_workspace(source_root, request.source)
+                    .ok_or(DockMoveError::WorkspaceMissing(request.source))?;
+                let destination = find_workspace(source_root, landing.workspace)
+                    .ok_or(DockMoveError::WorkspaceMissing(landing.workspace))?;
+                if find_workspace(source, landing.workspace).is_some() {
+                    // The target is inside the source's own panels.
+                    return Err(DockMoveError::TargetInsideSource);
+                }
+                source.plan_transfer(destination, panel, landing.target_group, landing.zone)?
+            };
+            let widget = find_workspace_mut(source_root, request.source)
+                .ok_or(DockMoveError::WorkspaceMissing(request.source))?
+                .give_transferred(panel, plan.source_model)?;
+            let destination = find_workspace_mut(source_root, landing.workspace)
+                .ok_or(DockMoveError::WorkspaceMissing(landing.workspace))?;
+            destination.receive_transferred(
+                panel,
+                widget,
+                plan.metadata,
+                plan.state,
+                plan.target_model,
+            );
+            Ok(())
+        }
+    }
 }
 
 /// Open menus, lists and modals block native drops until they are closed.

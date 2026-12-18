@@ -349,6 +349,13 @@ impl SecondaryNativeWindow {
             &self.box_map,
         );
         self.interaction_manager.reconcile_layout(&self.box_map);
+        // A drag past the window, not past the root's box, is outside it.
+        self.interaction_manager.set_window_bounds(LayoutRect::new(
+            0.0,
+            0.0,
+            logical_width,
+            logical_height,
+        ));
         sync_ime(
             Some(&self.window),
             self.root_widget.as_ref(),
@@ -414,12 +421,16 @@ impl SecondaryNativeWindow {
             theme_manager,
             &mut self.overlay_instances_buf,
         );
-        if let Some(preview) = self.docking_preview {
-            iron_components::docking::native_drag::paint_native_drop_preview(
-                preview,
-                LayoutRect::new(0.0, 0.0, logical_width, logical_height),
+        // The preview of a drag in progress, over everything else.
+        let drag_text_start = self.overlay_text_buf.len();
+        if iron_engine_core::core::drag_drop::drag_active() {
+            InteractionManager::paint_drag_preview(
+                self.root_widget.as_ref(),
+                &self.box_map,
                 theme_manager,
+                LayoutRect::new(0.0, 0.0, logical_width, logical_height),
                 &mut self.overlay_instances_buf,
+                &mut self.overlay_text_buf,
             );
         }
         if let Some(d) = &self.diagnostics {
@@ -447,7 +458,7 @@ impl SecondaryNativeWindow {
             self.overlay_instances_buf
                 .get(decoration_start..)
                 .unwrap_or(&[]),
-            &[],
+            self.overlay_text_buf.get(drag_text_start..).unwrap_or(&[]),
         );
         let ordered = render_ordered_scene(
             &mut self.ordered_renderer,
@@ -528,7 +539,7 @@ impl WinitApp {
         target: WidgetId,
         group: Option<iron_engine_core::docking::NodeIndex>,
         zone: iron_engine_core::docking::DockZone,
-    ) -> Result<(), String> {
+    ) -> Result<(), PanelDockingError> {
         if self
             .native_drag
             .as_ref()
@@ -537,11 +548,11 @@ impl WinitApp {
             self.cancel_native_panel_drag();
         }
         let Some(mut secondary) = self.secondary_windows.remove(&id) else {
-            return Err("Secondary window missing".into());
+            return Err(PanelDockingError::SecondaryWindowMissing { window: id });
         };
         let Some(origin) = secondary.origin.clone() else {
             self.secondary_windows.insert(id, secondary);
-            return Err("Window without a docking origin".into());
+            return Err(PanelDockingError::NoDockingOrigin { window: id });
         };
         secondary
             .interaction_manager
@@ -572,7 +583,7 @@ impl WinitApp {
         if let Some(transfer) = pending {
             secondary.restore_panel_widget(transfer.widget);
             self.secondary_windows.insert(id, secondary);
-            return Err("Destination rejected the panel; window kept".into());
+            return Err(PanelDockingError::DestinationRejected { window: id });
         }
         if let Some(origin) = secondary.origin {
             if let Some(root) = &mut self.root_widget {
@@ -839,7 +850,6 @@ impl WinitApp {
             SecondaryNativeWindow {
                 ime_area: None,
                 docking_handle: None,
-                docking_preview: None,
                 #[cfg(native_adapter)]
                 native_accessibility,
                 lifecycle: crate::lifecycle::NativeWindowLifecycle::new(

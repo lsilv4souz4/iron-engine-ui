@@ -4,8 +4,8 @@
 use crate::json::Json;
 use crate::runtime::{attach, stash_file, McpAttachment};
 use crate::server::{
-    AppHooks, BackGesture, EnvironmentChange, FileInput, KeyModifiers, LifecycleEvent, McpConfig,
-    McpHost, PointerButton, PointerInput, SystemChange, TouchPhase,
+    AppHooks, BackGesture, EnvironmentChange, FileInput, KeyModifiers, LifecycleEvent,
+    McpCaptureError, McpConfig, McpHost, PointerButton, PointerInput, SystemChange, TouchPhase,
 };
 use iron_engine_core::core::accessibility::SemanticAction;
 use iron_engine_core::core::conductor::MainContext;
@@ -75,14 +75,14 @@ impl McpHost for WinitApp {
             .map(iron_engine_core::core::telemetry::TelemetryRecorder::reset_measurements)
             .is_some()
     }
-    fn capture_rgba(&mut self) -> Result<(u32, u32, Vec<u8>), String> {
+    fn capture_rgba(&mut self) -> Result<(u32, u32, Vec<u8>), McpCaptureError> {
         let window = self
             .native_window_handle()
-            .ok_or("window capture is not available on this host")?;
+            .ok_or(McpCaptureError::WindowCaptureUnavailable)?;
         iron_platform_detect::shared()
             .window
             .capture_window(window)
-            .map_err(|e| e.to_string())
+            .map_err(McpCaptureError::failed)
     }
     fn telemetry_json(&self) -> Option<String> {
         self.telemetry().map(|t| t.to_json_compact(None))
@@ -220,14 +220,14 @@ impl McpHost for WinitApp {
         stash_file(name, bytes)
     }
     fn inject_file(&mut self, input: FileInput, x: f32, y: f32) -> bool {
-        use iron_engine_core::js::events::DomEventKind;
-        let kind = match input {
-            FileInput::Hover(_) => DomEventKind::FileDragEnter,
-            FileInput::Drop(path) => DomEventKind::FileDrop(path),
-            FileInput::Cancel => DomEventKind::FileDragLeave,
+        use iron_host_winit::app::FileDragStep;
+        let step = match input {
+            FileInput::Hover(path) => FileDragStep::Over(Some(path)),
+            FileInput::Drop(path) => FileDragStep::Dropped(path),
+            FileInput::Cancel => FileDragStep::Left,
         };
         let at = iron_engine_core::core::coords::LogicalPoint::new(x, y);
-        self.inject_file_event(kind, Some(at));
+        self.inject_file_drag(step, Some(at));
         MainContext::request_redraw(self);
         true
     }
@@ -340,11 +340,28 @@ impl McpHost for WinitApp {
     fn platform_accessibility(&mut self) -> Option<String> {
         self.platform_accessibility_text()
     }
+    fn text_input_state(
+        &mut self,
+    ) -> Option<Option<iron_engine_core::core::host_bridge::ImeState>> {
+        Some(WinitApp::text_input_state(self))
+    }
+    fn feedback_report(&mut self, since: u64) -> Option<crate::server::FeedbackReport> {
+        // What a tool call just caused is handled now, not on the next frame.
+        self.handle_feedback_requests();
+        let log = self.feedback_log();
+        Some(crate::server::FeedbackReport {
+            settings: self.feedback_settings(),
+            total: log.total(),
+            records: log.since(since).copied().collect(),
+        })
+    }
     fn request_frame_capture(&mut self) -> bool {
         WinitApp::request_frame_capture(self)
     }
-    fn take_frame_capture(&mut self) -> Option<Result<iron_host_winit::FrameImage, String>> {
-        WinitApp::take_frame_capture(self)
+    fn take_frame_capture(
+        &mut self,
+    ) -> Option<Result<iron_host_winit::FrameImage, McpCaptureError>> {
+        WinitApp::take_frame_capture(self).map(|r| r.map_err(McpCaptureError::failed))
     }
     fn set_flat_damage(&mut self, on: bool) -> Result<String, String> {
         WinitApp::set_flat_damage(self, on);
@@ -385,14 +402,17 @@ impl McpHost for WinitApp {
     fn secondary_action(&mut self, window: u64, action: &SemanticAction) -> bool {
         self.dispatch_secondary_action(window, action)
     }
-    fn capture_secondary_rgba(&mut self, window: u64) -> Result<(u32, u32, Vec<u8>), String> {
+    fn capture_secondary_rgba(
+        &mut self,
+        window: u64,
+    ) -> Result<(u32, u32, Vec<u8>), McpCaptureError> {
         let handle = self
             .secondary_native_window_handle(window)
-            .ok_or_else(|| format!("no secondary window {window}"))?;
+            .ok_or(McpCaptureError::NoSecondaryWindow(window))?;
         iron_platform_detect::shared()
             .window
             .capture_window(handle)
-            .map_err(|e| e.to_string())
+            .map_err(McpCaptureError::failed)
     }
     fn close_secondary(&mut self, window: u64) -> bool {
         self.close_secondary_window(window)
@@ -406,8 +426,8 @@ impl McpHost for WinitApp {
     fn take_secondary_capture(
         &mut self,
         window: u64,
-    ) -> Option<Result<iron_host_winit::FrameImage, String>> {
-        WinitApp::take_secondary_capture(self, window)
+    ) -> Option<Result<iron_host_winit::FrameImage, McpCaptureError>> {
+        WinitApp::take_secondary_capture(self, window).map(|r| r.map_err(McpCaptureError::failed))
     }
 }
 

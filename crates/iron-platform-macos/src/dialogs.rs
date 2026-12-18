@@ -27,7 +27,7 @@ fn absolute(path: &Path) -> PlatformResult<PathBuf> {
     } else {
         std::env::current_dir()
             .map(|dir| dir.join(path))
-            .map_err(|e| PlatformError::Failed(e.to_string()))
+            .map_err(PlatformError::system)
     }
 }
 

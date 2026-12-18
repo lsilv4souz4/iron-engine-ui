@@ -125,6 +125,7 @@ pub enum NavAction<R: Routable> {
 
 /// Why an action could not be applied. The state is left unchanged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ActionError {
     /// `Pop` on the root of the active stack.
     AtRoot,
@@ -833,6 +834,7 @@ pub struct Restored<R: Routable> {
 
 /// Why a saved text could not be restored.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RestoreError {
     /// The header names another format version.
     UnknownVersion(String),

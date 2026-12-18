@@ -7,11 +7,14 @@ use iron_engine_core::core::widget::TextDrawCommand;
 use iron_engine_core::layout::engine::LayoutRect;
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
+use md3_design::app_style::{InteractionState, StyleOverride, StyleSlot};
+
 use super::menu::{Md3MenuItem, MenuItemKind};
 use super::menu_cascade::*;
 use crate::widget_kit::expressive_support::{
     shape, state_layer, styled_label_command, styled_text_width,
 };
+use crate::widget_kit::state_fade::{ItemFade, StateMix};
 
 /// Glyph size of the fallback marks drawn without the symbol font, in dp.
 const FALLBACK_MARK_DP: f32 = 10.0;
@@ -65,6 +68,173 @@ pub(crate) struct ItemState {
     pub pressed: bool,
 }
 
+/// An [`ItemFade`] that also remembers the hot item it was last ticked with,
+/// so its owner can tell whether a tick would change anything (`tick_idle`).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct RowFade<K> {
+    fade: ItemFade<K>,
+    /// The hot item of the last tick.
+    seen: Option<(K, InteractionState)>,
+    /// The last tick left the style still changing.
+    running: bool,
+}
+
+impl<K> Default for RowFade<K> {
+    fn default() -> Self {
+        Self {
+            fade: ItemFade::default(),
+            seen: None,
+            running: false,
+        }
+    }
+}
+
+impl<K: Copy + PartialEq> RowFade<K> {
+    /// Call from `layout`; `true` when the presence of state patches for
+    /// `slot` changed, so the caller repaints.
+    pub(crate) fn sync(
+        &mut self,
+        slot: StyleSlot,
+        local: &StyleOverride,
+        ctx: &iron_engine_core::css::values::CssContext,
+    ) -> bool {
+        let changed = self.fade.sync(slot, local, ctx);
+        if changed {
+            self.seen = None;
+            self.running = false;
+        }
+        changed
+    }
+
+    /// Whether the slot or the instance has state patches.
+    #[inline]
+    pub(crate) fn is_styled(&self) -> bool {
+        self.fade.is_styled()
+    }
+
+    pub(crate) fn set_reduced_motion(&mut self, reduced: bool) {
+        self.fade.set_reduced_motion(reduced);
+    }
+
+    /// Call from `tick` with the hot item and its state (asked only when
+    /// there is a state patch); `true` while the style is changing.
+    #[inline]
+    pub(crate) fn tick(
+        &mut self,
+        hot: impl FnOnce() -> Option<(K, InteractionState)>,
+        dt: f32,
+    ) -> bool {
+        if !self.fade.is_styled() {
+            return false;
+        }
+        let hot = hot();
+        self.seen = hot;
+        self.running = self.fade.tick(|| hot, dt);
+        self.running
+    }
+
+    /// Whether `tick` would change nothing now: no state patch, or the style
+    /// rests on the hot item `hot` gives (asked only when there is a patch).
+    #[inline]
+    pub(crate) fn is_idle(&self, hot: impl FnOnce() -> Option<(K, InteractionState)>) -> bool {
+        !self.fade.is_styled() || (!self.running && self.seen == hot())
+    }
+
+    /// What to paint for the item `key` in `state` (asked only when there is
+    /// a state patch) on a box `height` dp tall.
+    #[inline]
+    pub(crate) fn mix(
+        &self,
+        theme: &ThemeManager,
+        slot: StyleSlot,
+        local: &StyleOverride,
+        height: f32,
+        key: K,
+        state: impl FnOnce() -> InteractionState,
+    ) -> StateMix {
+        self.fade.mix(theme, slot, local, height, key, state)
+    }
+}
+
+/// Key of a menu row for the style by state: (level depth, row index).
+pub(crate) type MenuRowKey = (usize, usize);
+
+/// The interaction state of a menu row: checked rows are `selected`; a
+/// disabled row is only `disabled`.
+pub(crate) fn row_state(item: &Md3MenuItem, st: ItemState) -> InteractionState {
+    let base = InteractionState::REST.selected(item.checked);
+    if item.is_disabled {
+        return base.disabled(true);
+    }
+    base.hovered(st.hovered)
+        .pressed(st.pressed)
+        .focused(st.focus_visible)
+}
+
+/// The style by state of the rows of one menu level: the fade of the menu,
+/// the instance's style and the depth of the level.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RowStyle<'a> {
+    pub fade: &'a RowFade<MenuRowKey>,
+    pub local: &'a StyleOverride,
+    pub depth: usize,
+}
+
+impl RowStyle<'_> {
+    /// What the state of row `index` changes ([`StateMix::NONE`] with no
+    /// state patch for [`StyleSlot::MenuItem`]).
+    #[inline]
+    pub(crate) fn mix(
+        &self,
+        theme: &ThemeManager,
+        item: &Md3MenuItem,
+        height: f32,
+        index: usize,
+        st: ItemState,
+    ) -> StateMix {
+        if item.is_separator() {
+            return StateMix::NONE;
+        }
+        self.fade.mix(
+            theme,
+            StyleSlot::MenuItem,
+            self.local,
+            height,
+            (self.depth, index),
+            || row_state(item, st),
+        )
+    }
+
+    /// The same style one level deeper.
+    pub(crate) fn deeper(self) -> Self {
+        Self {
+            depth: self.depth + 1,
+            ..self
+        }
+    }
+}
+
+/// The hot row of an open cascade and its state: the lit item of the deepest
+/// level that has one.
+pub(crate) fn cascade_hot(
+    roots: &[Md3MenuItem],
+    cascade: &MenuCascade,
+) -> Option<(MenuRowKey, InteractionState)> {
+    let (depth, index) = cascade
+        .levels
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(depth, level)| level.hovered.map(|i| (depth, i)))?;
+    let item = items_at(roots, &cascade.path(depth)).get(index)?;
+    let st = ItemState {
+        hovered: true,
+        focus_visible: cascade.keyboard,
+        pressed: false,
+    };
+    Some(((depth, index), row_state(item, st)))
+}
+
 /// Opacity of the M3 state layer (pressed > focus > hover), from the theme's
 /// central opacities.
 pub(crate) fn state_opacity(st: ItemState, theme: &ThemeManager) -> f32 {
@@ -112,6 +282,7 @@ pub(crate) fn paint_item(
     clip: LayoutRect,
     st: ItemState,
     rtl: bool,
+    mix: &StateMix,
     out: &mut Vec<GpuPrimitiveInstance>,
 ) {
     let s = theme.scheme();
@@ -127,11 +298,12 @@ pub(crate) fn paint_item(
         ));
         return;
     }
+    out.extend(mix.part(r, clip, [0.0; 4], None, 1.0));
     if !item.is_disabled {
-        let opacity = state_opacity(st, theme);
+        let opacity = mix.layer_opacity(state_opacity(st, theme));
         if opacity > 0.0 {
             let mut p = shape(r, clip, [0.0; 4], Argb::TRANSPARENT, Argb::TRANSPARENT, 0.0);
-            p.state_color = state_layer(s.on_surface, opacity);
+            p.state_color = state_layer(mix.layer_color(s.on_surface), opacity);
             out.push(p);
         }
         if st.focus_visible {
@@ -165,14 +337,14 @@ pub(crate) fn paint_item(
             mark,
             clip,
             [radius; 4],
-            icon_color(item, theme),
+            mix.content(icon_color(item, theme)),
             Argb::TRANSPARENT,
             0.0,
         ));
     }
 }
 
-fn symbol_command(
+pub(crate) fn symbol_command(
     name: &str,
     b: LayoutRect,
     color: Argb,
@@ -206,14 +378,15 @@ pub(crate) fn paint_item_text(
     clip: LayoutRect,
     rtl: bool,
     wrapped: Option<&[String]>,
+    mix: &StateMix,
     out: &mut Vec<TextDrawCommand>,
 ) {
     if item.is_separator() || r.intersect(clip).is_empty() {
         return;
     }
     let item_clip = r.intersect(clip);
-    let color = label_color(item, theme);
-    let icon = icon_color(item, theme);
+    let color = mix.content(label_color(item, theme));
+    let icon = mix.content(icon_color(item, theme));
     // Leading slot.
     let lead_name =
         if item.checked && matches!(item.kind, MenuItemKind::Check | MenuItemKind::Radio) {
@@ -334,7 +507,7 @@ pub(crate) fn paint_item_text(
 
 /// Painting parameters of a level.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct LevelPaint {
+pub(crate) struct LevelPaint<'a> {
     pub rect: LayoutRect,
     pub hovered: Option<usize>,
     /// Item whose submenu is open (stays lit).
@@ -353,12 +526,26 @@ pub(crate) struct LevelPaint {
     /// painted by its owner (the columns of the mega menu panel) leaves it
     /// out, so a translucent or glass panel is not covered.
     pub container: bool,
+    /// The style by state of the rows.
+    pub rows: RowStyle<'a>,
+}
+
+impl LevelPaint<'_> {
+    /// The state row `i` is painted in.
+    fn item_state(&self, i: usize) -> ItemState {
+        let lit = self.hovered == Some(i);
+        ItemState {
+            hovered: lit || self.open_child == Some(i),
+            focus_visible: lit && self.focus_visible,
+            pressed: false,
+        }
+    }
 }
 
 /// Surface, items (shared painter) and underline of the mnemonics.
 pub(crate) fn paint_level(
     items: &[Md3MenuItem],
-    lp: LevelPaint,
+    lp: LevelPaint<'_>,
     mm: &MenuMetrics,
     theme: &ThemeManager,
     clip: LayoutRect,
@@ -384,13 +571,9 @@ pub(crate) fn paint_level(
         ));
     }
     for (i, (item, r)) in items.iter().zip(item_rects(items, content, mm)).enumerate() {
-        let lit = lp.hovered == Some(i);
-        let st = ItemState {
-            hovered: lit || lp.open_child == Some(i),
-            focus_visible: lit && lp.focus_visible,
-            pressed: false,
-        };
-        paint_item(item, r, lead, mm, theme, clip, st, lp.rtl, out);
+        let st = lp.item_state(i);
+        let mix = lp.rows.mix(theme, item, r.height, i, st);
+        paint_item(item, r, lead, mm, theme, clip, st, lp.rtl, &mix, out);
         if lp.show_mnemonics && !item.is_separator() {
             let m = parse_mnemonic(&item.label);
             if let (Some(index), Some(ch)) =
@@ -400,11 +583,11 @@ pub(crate) fn paint_level(
                 let x = b.x + styled_text_width(&m.text[..index], &mm.label);
                 let w = styled_text_width(&ch.to_string(), &mm.label);
                 let y = r.y + r.height * 0.5 + mm.label.line_height * 0.5 - 2.0;
-                let color = if item.is_disabled {
+                let color = mix.content(if item.is_disabled {
                     s.on_surface.with_alpha(97)
                 } else {
                     s.on_surface
-                };
+                });
                 out.push(shape(
                     mirror(LayoutRect::new(x, y, w.max(1.0), 1.0), r, lp.rtl),
                     clip,
@@ -421,7 +604,7 @@ pub(crate) fn paint_level(
 /// Labels, shortcuts, icons, submenu arrows and marks of a level.
 pub(crate) fn paint_level_text(
     items: &[Md3MenuItem],
-    lp: LevelPaint,
+    lp: LevelPaint<'_>,
     mm: &MenuMetrics,
     theme: &ThemeManager,
     clip: LayoutRect,
@@ -430,8 +613,9 @@ pub(crate) fn paint_level_text(
     let clip = clip.intersect(lp.rect);
     let lead = mm.lead(items);
     let content = scrolled(items, lp.rect, mm, lp.scroll);
-    for (item, r) in items.iter().zip(item_rects(items, content, mm)) {
-        paint_item_text(item, r, lead, mm, theme, clip, lp.rtl, None, out);
+    for (i, (item, r)) in items.iter().zip(item_rects(items, content, mm)).enumerate() {
+        let mix = lp.rows.mix(theme, item, r.height, i, lp.item_state(i));
+        paint_item_text(item, r, lead, mm, theme, clip, lp.rtl, None, &mix, out);
     }
 }
 
@@ -446,6 +630,7 @@ pub(crate) fn paint_cascade(
     show_mnemonics: bool,
     elevated: impl Fn(usize) -> bool,
     style: &crate::widget_kit::style::StyleOverride,
+    fade: &RowFade<MenuRowKey>,
     mm: &MenuMetrics,
     theme: &ThemeManager,
     clip: LayoutRect,
@@ -469,6 +654,11 @@ pub(crate) fn paint_cascade(
                 rtl: cascade.rtl,
                 style: *style,
                 container: true,
+                rows: RowStyle {
+                    fade,
+                    local: style,
+                    depth,
+                },
             },
             mm,
             theme,
@@ -486,6 +676,8 @@ pub(crate) fn paint_cascade_text(
     cascade: &MenuCascade,
     rects: &[LayoutRect],
     from: usize,
+    style: &crate::widget_kit::style::StyleOverride,
+    fade: &RowFade<MenuRowKey>,
     mm: &MenuMetrics,
     theme: &ThemeManager,
     clip: LayoutRect,
@@ -500,14 +692,19 @@ pub(crate) fn paint_cascade_text(
             LevelPaint {
                 rect: *r,
                 hovered: level.hovered,
-                open_child: None,
+                open_child: cascade.levels.get(depth + 1).map(|l| l.parent),
                 show_mnemonics: false,
                 elevated: false,
                 scroll: level.scroll,
                 focus_visible: cascade.keyboard,
                 rtl: cascade.rtl,
-                style: Default::default(),
+                style: *style,
                 container: true,
+                rows: RowStyle {
+                    fade,
+                    local: style,
+                    depth,
+                },
             },
             mm,
             theme,

@@ -14,8 +14,8 @@ use iron_engine_ui::core::keyboard::KeyCode;
 use iron_engine_ui::js::events::{DomEvent, DomEventKind};
 use iron_engine_ui::prelude::*;
 use iron_engine_ui::widgets::{
-    Md3MegaMenu, Md3PanelMenu, Md3TieredMenu, MegaMenuCategory, MegaMenuColumn, PanelMenuSection,
-    SAFE_TRIANGLE_DELAY_S,
+    Md3MegaMenu, Md3MenuBar, Md3PanelMenu, Md3TieredMenu, MegaMenuCategory, MegaMenuColumn,
+    MenuModel, PanelMenuSection, SAFE_TRIANGLE_DELAY_S,
 };
 
 fn tree() -> Vec<Md3MenuItem> {
@@ -483,5 +483,122 @@ fn mega_menu_pointer_switches_categories_and_activates() -> Result<(), String> {
     click(mega, rect, panel.x + 30.0, y - 4.0);
     assert_eq!(actions.borrow().as_slice(), ["team"]);
     assert_eq!(mega.open_category(), None);
+    Ok(())
+}
+
+#[test]
+fn mega_menu_items_nest_in_their_column_inside_the_panel() -> Result<(), String> {
+    let mut mega = Md3MegaMenu::new(categories());
+    let rect = std_layout(&mut mega, 900.0)?;
+    focus(&mut mega);
+    press(&mut mega, rect, KeyCode::ArrowDown);
+    let a11y = A11yQuery::of_widget(&mega, rect);
+    a11y.assert_tree_valid()?;
+    let item = a11y.by_label("Notebooks").ok_or("no Notebooks")?;
+    let group = a11y.parent_of(item.id).ok_or("Notebooks has no parent")?;
+    assert_eq!(group.role, AccessibilityRole::Group);
+    assert_eq!(group.label.as_deref(), Some("Hardware"));
+    let panel = a11y.parent_of(group.id).ok_or("the column has no parent")?;
+    assert_eq!(panel.role, AccessibilityRole::Menu);
+    assert_eq!(
+        a11y.parent_of(panel.id).map(|p| p.id),
+        Some(mega.id()),
+        "the panel sits beside its title, in the bar"
+    );
+    Ok(())
+}
+
+#[test]
+fn tiered_menu_popup_items_nest_inside_its_menu() -> Result<(), String> {
+    let mut menu = Md3TieredMenu::popup("Actions", tree());
+    let rect = std_layout(&mut menu, 600.0)?;
+    focus(&mut menu);
+    press(&mut menu, rect, KeyCode::Enter);
+    press(&mut menu, rect, KeyCode::ArrowDown);
+    press(&mut menu, rect, KeyCode::ArrowRight);
+    let a11y = A11yQuery::of_widget(&menu, rect);
+    a11y.assert_tree_valid()?;
+    let share = a11y.by_label("Share").ok_or("no Share")?;
+    let root = a11y.parent_of(share.id).ok_or("Share has no parent")?;
+    assert_eq!(root.role, AccessibilityRole::Menu);
+    let email = a11y.by_label("Email").ok_or("no Email")?;
+    let sub = a11y.parent_of(email.id).ok_or("Email has no parent")?;
+    assert_eq!(sub.role, AccessibilityRole::Menu);
+    assert_eq!(sub.label.as_deref(), Some("Share"));
+    assert_eq!(a11y.parent_of(sub.id).map(|p| p.id), Some(root.id));
+    Ok(())
+}
+
+/// The open title or button `trigger` controls (`aria-controls`) a `Menu`
+/// node that is in the tree.
+fn assert_controls_its_menu(
+    a11y: &A11yQuery,
+    trigger: &str,
+    who: &str,
+) -> Result<WidgetId, String> {
+    let node = a11y
+        .by_label(trigger)
+        .ok_or(format!("{who}: no {trigger}"))?;
+    assert_eq!(node.expanded, Some(true), "{who}: the trigger is expanded");
+    assert!(node.has_popup.is_some(), "{who}: the trigger has a popup");
+    let [menu] = node.controls.as_slice() else {
+        return Err(format!("{who}: controls {:?}", node.controls));
+    };
+    let target = a11y
+        .tree
+        .nodes
+        .get(menu)
+        .ok_or(format!("{who}: the controlled id is not in the tree"))?;
+    assert_eq!(target.role, AccessibilityRole::Menu, "{who}");
+    Ok(*menu)
+}
+
+#[test]
+fn menu_bar_mega_and_tiered_titles_control_their_open_menu() -> Result<(), String> {
+    // Menu bar: the open title controls the first level's `Menu`.
+    let mut bar = Md3MenuBar::new(vec![
+        MenuModel::new("File", vec![Md3MenuItem::new("new", "New")]),
+        MenuModel::new("Edit", vec![Md3MenuItem::new("copy", "Copy")]),
+    ]);
+    let rect = std_layout(&mut bar, 800.0)?;
+    let closed = A11yQuery::of_widget(&bar, rect);
+    let file = closed.by_label("File").ok_or("no File")?;
+    assert!(file.controls.is_empty(), "a closed title controls nothing");
+    focus(&mut bar);
+    press(&mut bar, rect, KeyCode::ArrowDown);
+    let a11y = A11yQuery::of_widget(&bar, rect);
+    a11y.assert_tree_valid()?;
+    let menu = assert_controls_its_menu(&a11y, "File", "menu bar")?;
+    let new = a11y.by_label("New").ok_or("no New")?;
+    assert_eq!(a11y.parent_of(new.id).map(|p| p.id), Some(menu));
+    let edit = a11y.by_label("Edit").ok_or("no Edit")?;
+    assert!(edit.controls.is_empty(), "only the open title controls");
+
+    // Mega menu: the open title controls its panel.
+    let mut mega = Md3MegaMenu::new(categories());
+    let rect = std_layout(&mut mega, 900.0)?;
+    focus(&mut mega);
+    press(&mut mega, rect, KeyCode::ArrowDown);
+    let a11y = A11yQuery::of_widget(&mega, rect);
+    a11y.assert_tree_valid()?;
+    assert_controls_its_menu(&a11y, "Products", "mega menu")?;
+
+    // Tiered menu with a trigger: the button controls its menu.
+    let mut menu = Md3TieredMenu::popup("Actions", tree());
+    let rect = std_layout(&mut menu, 600.0)?;
+    focus(&mut menu);
+    press(&mut menu, rect, KeyCode::Enter);
+    let a11y = A11yQuery::of_widget(&menu, rect);
+    a11y.assert_tree_valid()?;
+    let root = assert_controls_its_menu(&a11y, "Actions", "tiered menu")?;
+    let share = a11y.by_label("Share").ok_or("no Share")?;
+    assert_eq!(a11y.parent_of(share.id).map(|p| p.id), Some(root));
+    press(&mut menu, rect, KeyCode::Escape);
+    let a11y = A11yQuery::of_widget(&menu, rect);
+    let button = a11y.by_label("Actions").ok_or("no Actions")?;
+    assert!(
+        button.controls.is_empty(),
+        "a closed menu is not controlled"
+    );
     Ok(())
 }

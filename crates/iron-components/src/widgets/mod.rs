@@ -6,11 +6,17 @@
 pub use accordion::{AccordionItem, Md3Accordion, Md3Disclosure};
 pub use iron_controls::accordion;
 pub mod panel;
+pub use drag_drop::{DropInfo, Md3DragSource, Md3DropTarget};
+pub use interaction::Md3Interaction;
+pub use interaction_events::InteractionSignals;
 pub use iron_controls::actions;
 pub use iron_controls::animate;
+pub use iron_controls::drag_drop;
 pub use iron_controls::gesture;
+pub use iron_controls::interaction;
 pub use iron_controls::scroll_timeline;
 pub use iron_controls::text_motion;
+pub use iron_controls::widget_kit::interaction_events;
 pub use panel::{Md3ExpansionPanel, Md3Fieldset, Md3Panel};
 #[cfg(feature = "components-media")]
 pub mod carousel;
@@ -143,6 +149,8 @@ pub use crate::navigation_family::navigation;
 pub use crate::pickers_family::pickers;
 pub use iron_controls::observer;
 pub use iron_controls::widget_kit::primitives;
+// The press ripple and the swappable press effect of every pressable control.
+pub use iron_controls::widget_kit::ripple;
 pub use iron_controls::widget_kit::scroll;
 pub use menu_button::Md3MenuButton;
 pub use progress::{Md3ProgressIndicator, Md3ProgressView, ProgressController, ProgressSnapshot};
@@ -159,12 +167,13 @@ pub use text::{
     Md3Text, TextAlign, TextDecoration, TextOverflow, TextShadow,
 };
 
-pub use actions::{ButtonVariant, Md3Button, Md3Fab};
+pub use actions::{ButtonMetrics, ButtonSize, ButtonVariant, Md3Button, Md3Fab};
 pub use containers::{CardVariant, Md3Card, Md3InternalWindow, WindowControl};
 pub use document::{DocumentModel, Md3DocumentEditor};
 pub use editor::Md3CodeEditor;
 pub use iron_components_document::document;
 pub use iron_components_document::rich_text;
+pub use iron_controls::widget_kit::field_validation::ValidationResponder;
 /// Syntax highlighting; lives in the `iron-syntax` crate.
 pub mod syntax {
     pub use iron_text::syntax::*;
@@ -175,8 +184,8 @@ pub use autocomplete::{
 };
 pub use extras::{Md3CircularProgress, Md3FileDropZone, Md3LinearProgress};
 pub use inputs::{
-    KeyFilter, Md3InputGroup, Md3Select, Md3TextField, SelectDensity, TextFieldVariant,
-    TrailingAction,
+    KeyFilter, Md3InputGroup, Md3Select, Md3TextField, SelectDensity, SelectIndexError, SelectItem,
+    SelectOption, TextFieldVariant, TrailingAction,
 };
 pub use iron_components_document::text_area;
 pub use menu::{Md3ContextMenu, Md3MenuItem, Md3Tooltip, MenuItemKind};
@@ -191,13 +200,18 @@ pub mod password_field;
 pub use password_field::{default_strength, Md3PasswordField, Strength};
 pub mod otp_field;
 pub use crate::pickers_family::date_field;
+pub use crate::pickers_family::limits::{
+    DateLimitError, DateLimits, DateUnavailable, TimeLimitError, TimeLimits,
+};
 pub use date_field::{Md3DateField, Md3DateRangeField, Md3TimeField, PickerStyle};
-pub use md3_design::motion::CalendarDate;
+pub use md3_design::motion::{CalendarDate, CalendarKind};
 pub use otp_field::Md3OtpField;
 pub use pickers::{
     CalendarLocale, DateFormat, DateOrder, Md3ColorPicker, Md3DatePicker, Md3TimePicker,
 };
-pub use pickers::{DatePickerView, Md3DateWheel, Md3TimeWheel, Md3Wheel};
+pub use pickers::{
+    DatePickerMode, DatePickerView, Md3DateWheel, Md3TimeWheel, Md3Wheel, TypedDateError,
+};
 pub use primitives::{Md3Badge, Md3Divider, Md3Icon, Md3Surface};
 pub use selection::{CheckState, ChipKind, Md3Checkbox, Md3Chip, Md3Switch};
 pub use text_area::{EnterKey, Md3TextArea, TextAreaEdit};
@@ -236,8 +250,10 @@ pub use notifications::{
 pub use radio::{Md3RadioButton, Md3RadioGroup, RadioGroupController};
 pub use range_slider::Md3RangeSlider;
 pub use rating::{Md3Rating, RatingPrecision};
-pub use segmented_button::{Md3SegmentedButton, SegmentedButtonMode, SegmentedButtonSegment};
-pub use slider::{Md3Slider, SliderOrientation};
+pub use segmented_button::{
+    Md3SegmentedButton, SegmentedButtonError, SegmentedButtonMode, SegmentedButtonSegment,
+};
+pub use slider::{Md3Slider, SliderOrientation, SliderTicks, SliderValueLabel};
 pub use snackbar::{
     Md3Snackbar, SnackbarController, SnackbarDuration, SnackbarMessage, SnackbarResult,
 };
@@ -270,7 +286,7 @@ pub use block_ui::Md3BlockUi;
 pub mod tooltip;
 pub use badge::{BadgeContent, Md3BadgedBox};
 pub use loading_indicator::{LoadingIndicatorVariant, LoadingShape, Md3LoadingIndicator};
-pub use tooltip::{Md3TooltipBox, TooltipContent};
+pub use tooltip::{Md3TooltipBox, TooltipAction, TooltipContent};
 pub mod button_group;
 pub use button_group::{
     expressive_button_metrics, ButtonGroupItem, ButtonGroupSelection, ButtonGroupVariant,
@@ -336,12 +352,15 @@ pub use data_grid::{
 pub use iron_components_data::data_grid;
 // Grid model (column state, filters, codec).
 #[cfg(feature = "components-data")]
-pub use data_grid::{GridError, GridErrorCallback, PasteReport, PASTE_WAIT_SECS};
+pub use data_grid::{
+    GridError, GridErrorCallback, GridExportError, GridExportFormat, GridWriteError, PasteReport,
+    PASTE_WAIT_SECS,
+};
 #[cfg(feature = "components-data")]
 pub use data_grid_model::{
     cell_edit_text, parse_cell_text, parse_delimited, to_delimited, CellEdit, CellEditor,
-    ColumnFilter, ColumnPin, ColumnState, ColumnStateCodecError, ColumnStateEntry, EditHistory,
-    FilterKind, TextMatch,
+    CellValueParseError, ColumnFilter, ColumnPin, ColumnState, ColumnStateCodecError,
+    ColumnStateEntry, EditHistory, FilterKind, TextMatch,
 };
 #[cfg(feature = "components-data")]
 pub use data_grid_model::{Accumulator, Aggregate};

@@ -89,7 +89,7 @@ pub use iron_host_winit::log;
 /// let revisao = tema.revision();
 /// tema.set_text_scale(1.25)?;
 /// assert!(tema.revision() > revisao);
-/// # Ok::<(), &'static str>(())
+/// # Ok::<(), iron_engine_ui::design::UiMetricsError>(())
 /// ```
 ///
 /// Theme from a complete configuration:

@@ -34,6 +34,7 @@ use std::task::{Context, Poll, Waker};
 
 /// Why a job of a [`TaskGroup`] has no result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum GroupError {
     /// The job panicked (contained; the worker went on).
     Panicked,

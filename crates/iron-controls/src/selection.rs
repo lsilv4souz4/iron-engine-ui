@@ -3,6 +3,7 @@
 //! Md3Switch, Md3Checkbox (tri-state with animated check) and Md3Chip.
 
 use crate::widget_kit::expressive_support::baseline_offset;
+use crate::widget_kit::interaction_events::InteractionEvents;
 use crate::widget_kit::style::{
     moved, paint_surface, resolve, with_variant, StyleOverride, VariantMode,
 };
@@ -61,12 +62,29 @@ pub struct Md3Switch {
     /// Metrics and direction of the last layout (the row's text).
     metrics: iron_engine_core::core::metrics::UiMetrics,
     rtl: bool,
+    /// The interaction events reported to the app (hover, focus, press,
+    /// long press, double click) and the signals they are published to.
+    interaction: InteractionEvents,
+    /// The error and the required flag.
+    status: crate::widget_kit::field_status::FieldStatus,
+    /// Called with the new state after a user toggle.
+    on_change: crate::widget_kit::callback::Callback<dyn Fn(bool)>,
+    /// The initial focus ([`with_autofocus`](Self::with_autofocus)).
+    autofocus: crate::widget_kit::autofocus::Autofocus,
+    /// Icon in the thumb in both states, or only while not selected when
+    /// `selected_thumb_icon` is set.
+    thumb_icon: Option<&'static str>,
+    /// Icon in the thumb while selected, over `thumb_icon`.
+    selected_thumb_icon: Option<&'static str>,
 }
 
 /// Size of the switch track, and the gap between a row's text and it.
 const SWITCH_TRACK_WIDTH: f32 = 52.0;
 const SWITCH_TRACK_HEIGHT: f32 = 32.0;
 const SWITCH_ROW_GAP: f32 = 16.0;
+/// Thumb with an icon (both states), and the icon in it.
+const SWITCH_THUMB_ICON_THUMB: f32 = 24.0;
+const SWITCH_THUMB_ICON: u32 = 16;
 
 impl Default for Md3Switch {
     fn default() -> Self {
@@ -83,10 +101,16 @@ impl Default for Md3Switch {
             accessible_description: None,
             reduced_motion: false,
             state: StateLayer::default(),
+            interaction: InteractionEvents::NONE,
             spring_solver: SpringSolver::new(0.0, SpringPreset::FastSpatial),
             row: false,
             metrics: Default::default(),
             rtl: false,
+            status: crate::widget_kit::field_status::FieldStatus::new(),
+            on_change: crate::widget_kit::callback::Callback::none(),
+            autofocus: crate::widget_kit::autofocus::Autofocus::NONE,
+            thumb_icon: None,
+            selected_thumb_icon: None,
         }
     }
 }
@@ -109,8 +133,79 @@ impl Md3Switch {
     }
 
     with_id_builder!();
+    crate::autofocus!(builders field autofocus);
 
-    /// Toggles between checked and unchecked.
+    /// Called with the new state after the user toggles the switch (a
+    /// click, Enter or Space, the accessibility action), once the state and
+    /// a bound signal are written. Not called by [`set_selected`](Self::set_selected),
+    /// [`toggle`](Self::toggle) or a change of a bound signal.
+    pub fn with_on_change(mut self, callback: impl Fn(bool) + 'static) -> Self {
+        self.on_change.set(std::rc::Rc::new(callback));
+        self
+    }
+
+    /// Icon drawn in the thumb in both states (an SVG path such as
+    /// `Md3IconPaths::CLOSE`, or a Material Symbol name), like `with_icon`
+    /// on the other controls. With a
+    /// [`with_selected_thumb_icon`](Self::with_selected_thumb_icon) it is
+    /// drawn only while the switch is not selected. With an icon in either
+    /// state the thumb is 24 dp in both states (MD3); the icon is 16 dp.
+    pub fn with_thumb_icon(mut self, icon: &'static str) -> Self {
+        self.thumb_icon = Some(icon);
+        self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        self
+    }
+
+    /// Icon drawn in the thumb while the switch is selected, in place of
+    /// the [`with_thumb_icon`](Self::with_thumb_icon) (usually
+    /// `Md3IconPaths::CHECK`), like `with_selected_icon` on the other
+    /// controls. Alone, it draws an icon only while selected.
+    pub fn with_selected_thumb_icon(mut self, icon: &'static str) -> Self {
+        self.selected_thumb_icon = Some(icon);
+        self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        self
+    }
+
+    /// The icon drawn in the thumb in the state `selected`, if any.
+    pub fn thumb_icon_for(&self, selected: bool) -> Option<&'static str> {
+        if selected {
+            self.selected_thumb_icon.or(self.thumb_icon)
+        } else {
+            self.thumb_icon
+        }
+    }
+
+    /// Whether the thumb carries an icon in either state.
+    fn has_thumb_icon(&self) -> bool {
+        self.thumb_icon.is_some() || self.selected_thumb_icon.is_some()
+    }
+
+    /// Side of the thumb at `position` (0 off, 1 on): 16 dp off and 24 dp
+    /// on, or 24 dp in both states when the thumb carries an icon.
+    pub fn thumb_size(&self, position: f32) -> f32 {
+        if self.has_thumb_icon() {
+            SWITCH_THUMB_ICON_THUMB
+        } else {
+            16.0 + position.clamp(0.0, 1.0) * 8.0
+        }
+    }
+
+    /// Colour of the thumb icon: on-primary-container when selected,
+    /// surface-container-highest when not; on-surface (selected) or
+    /// surface-container-highest (not selected) at the disabled content
+    /// opacity when disabled.
+    pub fn thumb_icon_color(&self, s: &DynamicScheme) -> Argb {
+        let opacity = self.state.levels().disabled_content;
+        match (self.disabled, self.is_selected) {
+            (false, true) => s.on_primary_container,
+            (false, false) => Self::unselected_track(s),
+            (true, true) => with_opacity(s.on_surface, opacity),
+            (true, false) => with_opacity(Self::unselected_track(s), opacity),
+        }
+    }
+
+    /// Toggles between checked and unchecked (programmatic: the change
+    /// callback is not called).
     pub fn toggle(&mut self) {
         if !self.disabled {
             self.retained.mark(Dirty::PAINT);
@@ -146,6 +241,7 @@ impl Md3Switch {
             }
         }
         changed |= Bind::sync(self.disabled_bind.as_ref(), &mut self.disabled);
+        changed |= self.status.sync();
         if let Some(label) = self.label_bind.as_ref().and_then(Bind::take) {
             if self.label.as_deref() != Some(label.as_str()) {
                 self.label = Some(label);
@@ -243,6 +339,20 @@ impl Md3Switch {
     /// on_surface 12 % (selected) or surface_container_highest 12 %, thumb
     /// surface (selected) or on_surface 38 %.
     pub fn resolve_colors(&self, s: &DynamicScheme) -> (Argb, Argb) {
+        // An invalid switch takes the error role: the track when on, the
+        // thumb (and the outline) when off.
+        if self.status.is_invalid() && !self.disabled {
+            let (track, _) = self.rest_colors(s);
+            return if self.is_selected {
+                (s.error, s.on_error)
+            } else {
+                (track, s.error)
+            };
+        }
+        self.rest_colors(s)
+    }
+
+    fn rest_colors(&self, s: &DynamicScheme) -> (Argb, Argb) {
         match (self.disabled, self.is_selected) {
             (true, true) => (
                 with_opacity(s.on_surface, self.state.levels().disabled_container),
@@ -250,16 +360,22 @@ impl Md3Switch {
             ),
             (true, false) => (
                 with_opacity(
-                    // style-variant: switch, checkbox, radio and chip variant colors
-                    s.surface_container_highest,
+                    Self::unselected_track(s),
                     self.state.levels().disabled_container,
                 ),
                 with_opacity(s.on_surface, self.state.levels().disabled_content),
             ),
             (false, true) => (s.primary, s.on_primary),
             // style-variant: switch, checkbox, radio and chip variant colors
-            (false, false) => (s.surface_container_highest, s.outline),
+            (false, false) => (Self::unselected_track(s), s.outline),
         }
+    }
+
+    /// The unselected track's role, also the colour of the unselected
+    /// thumb icon.
+    fn unselected_track(s: &DynamicScheme) -> Argb {
+        // style-variant: switch, checkbox, radio and chip variant colors
+        s.surface_container_highest
     }
 
     /// Outline of the unselected track (on_surface 12 % when disabled).
@@ -268,6 +384,8 @@ impl Md3Switch {
             Argb::TRANSPARENT
         } else if self.disabled {
             with_opacity(s.on_surface, self.state.levels().disabled_container)
+        } else if self.status.is_invalid() {
+            s.error
         } else {
             s.outline // style-variant: switch, checkbox, radio and chip variant colors
         }
@@ -287,16 +405,128 @@ impl Md3Switch {
     }
 }
 
+impl Md3Switch {
+    crate::interaction_event_builders!(field interaction);
+    crate::field_status_builders!(field status, retained retained, no_supporting);
+
+    /// The icon of the current state, centred in the thumb.
+    fn render_thumb_icon(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
+    ) {
+        let Some(icon) = self.thumb_icon_for(self.is_selected) else {
+            return;
+        };
+        let track = self.track_rect(rect);
+        let thumb = self.thumb_size(self.spring_solver.position);
+        let track_padding = 4.0;
+        let travel = track.width - thumb - track_padding * 2.0;
+        let x = track.x
+            + track_padding
+            + travel * self.spring_solver.position.clamp(0.0, 1.0)
+            + (thumb - SWITCH_THUMB_ICON as f32) * 0.5;
+        let y = track.y + (track.height - SWITCH_THUMB_ICON as f32) * 0.5;
+        let color = self.thumb_icon_color(theme.scheme());
+        let source = crate::widget_kit::icon_lookup::resolve_icon(
+            "switch thumb",
+            icon,
+            "the thumb has no icon",
+        );
+        out.extend(source.command(
+            x,
+            y,
+            SWITCH_THUMB_ICON,
+            color.to_linear_f32_rgba(),
+            clip.intersect(track).to_array(),
+        ));
+    }
+
+    /// The component's own tick, besides the hold of the interaction events.
+    fn tick_inner(&mut self, dt: f32) -> bool {
+        // PAINT only when the layer or the thumb moved.
+        let before = (self.state.opacity(), self.spring_solver.position);
+        let reactive = self.sync_props();
+        self.state.set_selected(self.is_selected);
+        self.state.set_error(self.status.is_invalid());
+        let layer = self.state.tick(dt, self.disabled);
+        self.spring_solver
+            .set_target(if self.is_selected { 1.0 } else { 0.0 });
+        let thumb = if self.reduced_motion {
+            let changed = self.spring_solver.position != self.spring_solver.target;
+            self.spring_solver.position = self.spring_solver.target;
+            self.spring_solver.velocity = 0.0;
+            changed
+        } else {
+            let moving = self.spring_solver.step(dt);
+            // The thumb is painted clamped to the track, so an
+            // overshoot past the end is invisible; the end of the track is
+            // a stop. Without this the spring ticked 7–10 identical frames.
+            let target = self.spring_solver.target;
+            let past_end = (target >= 1.0 && self.spring_solver.position >= target)
+                || (target <= 0.0 && self.spring_solver.position <= target);
+            if moving && past_end {
+                self.spring_solver.position = target;
+                self.spring_solver.velocity = 0.0;
+            }
+            moving
+        };
+        if reactive
+            || layer
+            || thumb
+            || before != (self.state.opacity(), self.spring_solver.position)
+        {
+            // A thumb icon is drawn with the text: it moves with the thumb.
+            if self.has_thumb_icon() {
+                self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+            } else {
+                self.retained.mark(Dirty::PAINT);
+            }
+        }
+        reactive || layer || thumb
+    }
+
+    /// The component's own handling of an event, before the interaction
+    /// events are reported.
+    fn handle_event_inner(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        let (response, activate) = self.state.control_event(self.disabled, event, rect);
+        if activate {
+            crate::widget_kit::feedback::toggle();
+            self.toggle();
+            self.on_change.call(self.is_selected);
+        }
+        response
+    }
+}
+
 impl Widget for Md3Switch {
-    iron_engine_core::retained_leaf!(retained);
+    crate::interactive_leaf!(retained, interaction);
+    crate::autofocus!(widget field autofocus);
     fn id(&self) -> WidgetId {
         self.id
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.autofocus.on_layout(self.id, !self.disabled);
+        // The springs of the theme (and of a `ThemeScope`).
+        crate::widget_kit::expressive_support::sync_spring(
+            &mut self.spring_solver,
+            SpringPreset::FastSpatial,
+            &ctx.motion,
+        );
         self.sync_props();
         // The theme's central state-layer opacities.
         if self.state.set_levels(ctx.state_layers, self.disabled) {
+            self.retained.mark(Dirty::PAINT);
+        }
+        self.state.set_selected(self.is_selected);
+        self.state.set_error(self.status.is_invalid());
+        if self
+            .state
+            .sync_styles(StyleSlot::Switch, &self.style, ctx, self.disabled)
+        {
             self.retained.mark(Dirty::PAINT);
         }
         if let Some(reduced) = engine.reduced_motion {
@@ -340,13 +570,20 @@ impl Widget for Md3Switch {
         let look = StyleSlot::Switch;
         let slot = resolve(theme, look, &self.style, rect.height);
         let border = (!self.is_selected).then(|| (self.resolve_border(s), 2.0));
-        let mode = VariantMode::of(self.disabled, self.is_selected);
-        let (slot, _) = with_variant(theme, look, &slot, mode, track_col, border, None);
+        let mode = VariantMode::of(self.disabled, self.is_selected || self.status.is_invalid());
+        let (mut slot, _) = with_variant(theme, look, &slot, mode, track_col, border, None);
+        // What the theme or the instance sets for the current state: the
+        // fill and border are the track's, the content color is the thumb's.
+        let mix = self
+            .state
+            .mix(theme, look, &self.style, rect.height, self.disabled);
+        mix.apply(&mut slot);
+        let thumb_col = mix.content(thumb_col);
         instances.push(paint_surface(theme, &slot, rect, clip, 1.0));
 
         // 2. Thumb instance, animated by the spring
         let position = self.spring_solver.position.clamp(0.0, 1.0);
-        let thumb_size = 16.0 + position * 8.0;
+        let thumb_size = self.thumb_size(position);
         let track_padding = 4.0;
         let max_travel = rect.width - thumb_size - (track_padding * 2.0);
         let current_x =
@@ -359,7 +596,9 @@ impl Widget for Md3Switch {
         } else {
             s.on_surface
         };
-        instances.extend(self.state.circle(
+        instances.extend(self.state.styled_circle(
+            theme,
+            &mix,
             current_x + thumb_size * 0.5,
             current_y + thumb_size * 0.5,
             layer_color,
@@ -390,10 +629,16 @@ impl Widget for Md3Switch {
     }
 
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
-        let (response, activate) = self.state.control_event(self.disabled, event, rect);
-        if activate {
-            self.toggle();
+        if self.interaction.intercepts(event) {
+            return EventResponse::Consumed;
         }
+        let response = self.handle_event_inner(event, rect);
+        self.interaction.observe(
+            event,
+            self.state.snapshot(),
+            self.disabled,
+            Some(self.retained.flags()),
+        );
         response
     }
 
@@ -403,44 +648,17 @@ impl Widget for Md3Switch {
         self.state.set_reduced_motion(reduced, self.disabled);
     }
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.interaction.set_wake(&wake);
         Bind::wake(self.selected_bind.as_ref(), &wake);
         Bind::wake(self.disabled_bind.as_ref(), &wake);
         Bind::wake(self.label_bind.as_ref(), &wake);
+        self.status.set_wake(&wake);
     }
     fn tick(&mut self, dt: f32) -> bool {
-        // PAINT only when the layer or the thumb moved.
-        let before = (self.state.opacity(), self.spring_solver.position);
-        let reactive = self.sync_props();
-        let layer = self.state.tick(dt, self.disabled);
-        self.spring_solver
-            .set_target(if self.is_selected { 1.0 } else { 0.0 });
-        let thumb = if self.reduced_motion {
-            let changed = self.spring_solver.position != self.spring_solver.target;
-            self.spring_solver.position = self.spring_solver.target;
-            self.spring_solver.velocity = 0.0;
-            changed
-        } else {
-            let moving = self.spring_solver.step(dt);
-            // The thumb is painted clamped to the track, so an
-            // overshoot past the end is invisible; the end of the track is
-            // a stop. Without this the spring ticked 7–10 identical frames.
-            let target = self.spring_solver.target;
-            let past_end = (target >= 1.0 && self.spring_solver.position >= target)
-                || (target <= 0.0 && self.spring_solver.position <= target);
-            if moving && past_end {
-                self.spring_solver.position = target;
-                self.spring_solver.velocity = 0.0;
-            }
-            moving
-        };
-        if reactive
-            || layer
-            || thumb
-            || before != (self.state.opacity(), self.spring_solver.position)
-        {
-            self.retained.mark(Dirty::PAINT);
-        }
-        reactive || layer || thumb
+        // The component's own tick applies a bound `disabled` first.
+        let active = self.tick_inner(dt);
+        let hold = self.interaction.tick(self.disabled);
+        active || hold.waiting
     }
 
     fn is_focusable(&self) -> bool {
@@ -462,12 +680,18 @@ impl Widget for Md3Switch {
                 md3_design::shape::CornerSides::All,
             )
         } else {
-            crate::widget_kit::style::focus_ring(
+            let ring = crate::widget_kit::style::focus_ring(
                 theme,
                 rect,
                 md3_design::app_style::StyleSlot::Switch,
                 &self.style,
-            )
+            );
+            // An on switch paints its track in the focus color: outside.
+            if self.is_selected {
+                ring.outside(theme)
+            } else {
+                ring
+            }
         }
     }
 
@@ -478,6 +702,7 @@ impl Widget for Md3Switch {
         theme: &ThemeManager,
         out: &mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     ) {
+        self.render_thumb_icon(rect, clip, theme, out);
         if !self.row {
             return;
         }
@@ -543,7 +768,7 @@ impl Widget for Md3Switch {
         .with_disabled(self.disabled)
         .with_description(self.accessible_description.clone());
         node.label = self.label.clone();
-        Some(node)
+        Some(self.status.annotate(node))
     }
 }
 
@@ -584,6 +809,15 @@ pub struct Md3Checkbox {
     /// Explicit changes over the theme's slot of this component.
     style: StyleOverride,
     retained: Retained,
+    /// The interaction events reported to the app (hover, focus, press,
+    /// long press, double click) and the signals they are published to.
+    interaction: InteractionEvents,
+    /// The error and the required flag.
+    status: crate::widget_kit::field_status::FieldStatus,
+    /// Called with the new state after a user toggle.
+    on_change: crate::widget_kit::callback::Callback<dyn Fn(CheckState)>,
+    /// The initial focus ([`with_autofocus`](Self::with_autofocus)).
+    autofocus: crate::widget_kit::autofocus::Autofocus,
 }
 
 impl Default for Md3Checkbox {
@@ -601,7 +835,11 @@ impl Default for Md3Checkbox {
             label: None,
             reduced_motion: false,
             layer: StateLayer::default(),
+            interaction: InteractionEvents::NONE,
             spring_solver: SpringSolver::new(0.0, SpringPreset::FastEffects),
+            status: crate::widget_kit::field_status::FieldStatus::new(),
+            on_change: crate::widget_kit::callback::Callback::none(),
+            autofocus: crate::widget_kit::autofocus::Autofocus::NONE,
         }
     }
 }
@@ -667,6 +905,10 @@ impl Md3Checkbox {
             label: None,
             reduced_motion: false,
             layer: StateLayer::default(),
+            interaction: InteractionEvents::NONE,
+            status: crate::widget_kit::field_status::FieldStatus::new(),
+            on_change: crate::widget_kit::callback::Callback::none(),
+            autofocus: crate::widget_kit::autofocus::Autofocus::NONE,
             spring_solver: SpringSolver::new(
                 if state == CheckState::Checked {
                     1.0
@@ -684,6 +926,16 @@ impl Md3Checkbox {
     }
 
     with_id_builder!();
+    crate::autofocus!(builders field autofocus);
+
+    /// Called with the new state after the user toggles the box (a click,
+    /// Enter or Space, the accessibility action), once the state and a bound
+    /// signal are written. Not called by [`set_state`](Self::set_state),
+    /// [`toggle`](Self::toggle) or a change of a bound signal.
+    pub fn with_on_change(mut self, callback: impl Fn(CheckState) + 'static) -> Self {
+        self.on_change.set(std::rc::Rc::new(callback));
+        self
+    }
 
     /// Layout style of the control.
     /// The 40 dp of the MD3 state layer, with the 18 dp box in the
@@ -725,6 +977,11 @@ impl Md3Checkbox {
     /// on_surface 38 % on the container/outline and surface on the mark, as in MD3.
     pub fn resolve_colors(&self, s: &DynamicScheme) -> (Argb, Argb, Argb) {
         let active = self.state != CheckState::Unchecked || self.progress > 0.001;
+        // An invalid checkbox takes the error role on the box.
+        if self.status.is_invalid() && !self.disabled {
+            let fill = if active { s.error } else { Argb::TRANSPARENT };
+            return (fill, s.error, s.on_error);
+        }
         match (self.disabled, active) {
             (true, true) => {
                 let fill = with_opacity(s.on_surface, self.layer.levels().disabled_content);
@@ -760,7 +1017,8 @@ impl Md3Checkbox {
         MorphPathEngine::checkbox_check_path(self.progress)
     }
 
-    /// Toggles the state between checked and unchecked.
+    /// Toggles the state between checked and unchecked (programmatic: the
+    /// change callback is not called).
     pub fn toggle(&mut self) {
         if !self.disabled {
             self.retained.mark(Dirty::PAINT);
@@ -796,6 +1054,7 @@ impl Md3Checkbox {
             }
         }
         changed |= Bind::sync(self.disabled_bind.as_ref(), &mut self.disabled);
+        changed |= self.status.sync();
         if let Some(label) = self.label_bind.as_ref().and_then(Bind::take) {
             if self.label.as_deref() != Some(label.as_str()) {
                 self.label = Some(label);
@@ -806,16 +1065,82 @@ impl Md3Checkbox {
     }
 }
 
+impl Md3Checkbox {
+    crate::interaction_event_builders!(field interaction);
+    crate::field_status_builders!(field status, retained retained, no_supporting);
+
+    /// The component's own handling of an event, before the interaction
+    /// events are reported.
+    fn handle_event_inner(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        let (response, activate) = self.layer.control_event(self.disabled, event, rect);
+        if activate {
+            crate::widget_kit::feedback::toggle();
+            self.toggle();
+            self.on_change.call(self.state);
+        }
+        response
+    }
+
+    /// The component's own tick, besides the hold of the interaction events.
+    fn tick_inner(&mut self, dt: f32) -> bool {
+        // PAINT only when the layer or the thumb moved.
+        let before = (self.layer.opacity(), self.spring_solver.position);
+        let reactive = self.sync_props();
+        self.layer.set_selected(self.state != CheckState::Unchecked);
+        self.layer.set_error(self.status.is_invalid());
+        let layer = self.layer.tick(dt, self.disabled);
+        self.spring_solver
+            .set_target(if self.state == CheckState::Checked {
+                1.0
+            } else {
+                0.0
+            });
+        let active = if self.reduced_motion {
+            let changed = self.spring_solver.position != self.spring_solver.target;
+            self.spring_solver.position = self.spring_solver.target;
+            self.spring_solver.velocity = 0.0;
+            changed
+        } else {
+            self.spring_solver.step(dt)
+        };
+        self.progress = self.spring_solver.position.clamp(0.0, 1.0);
+        if reactive
+            || active
+            || layer
+            || before != (self.layer.opacity(), self.spring_solver.position)
+        {
+            self.retained.mark(Dirty::PAINT);
+        }
+        reactive || active || layer
+    }
+}
+
 impl Widget for Md3Checkbox {
-    iron_engine_core::retained_leaf!(retained);
+    crate::interactive_leaf!(retained, interaction);
+    crate::autofocus!(widget field autofocus);
     fn id(&self) -> WidgetId {
         self.id
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.autofocus.on_layout(self.id, !self.disabled);
+        // The springs of the theme (and of a `ThemeScope`).
+        crate::widget_kit::expressive_support::sync_spring(
+            &mut self.spring_solver,
+            SpringPreset::FastEffects,
+            &ctx.motion,
+        );
         self.sync_props();
         // The theme's central state-layer opacities.
         if self.layer.set_levels(ctx.state_layers, self.disabled) {
+            self.retained.mark(Dirty::PAINT);
+        }
+        self.layer.set_selected(self.state != CheckState::Unchecked);
+        self.layer.set_error(self.status.is_invalid());
+        if self
+            .layer
+            .sync_styles(StyleSlot::Checkbox, &self.style, ctx, self.disabled)
+        {
             self.retained.mark(Dirty::PAINT);
         }
         if let Some(reduced) = engine.reduced_motion {
@@ -850,9 +1175,28 @@ impl Widget for Md3Checkbox {
         let is_active = self.state != CheckState::Unchecked || self.progress > 0.001;
         let (bg_color, border_color, mark_color) = self.resolve_colors(s);
 
+        // What the theme or the instance sets for the current state: the
+        // fill and border are the box's, the content color is the mark's.
+        let mix = self.layer.mix(
+            theme,
+            StyleSlot::Checkbox,
+            &self.style,
+            rect.height,
+            self.disabled,
+        );
+        let mark_color = mix.content(mark_color);
+
         // Circular 40 dp state layer centered on the box.
-        let layer_color = if is_active { s.primary } else { s.on_surface };
-        instances.extend(self.layer.circle(
+        let layer_color = if self.status.is_invalid() {
+            s.error
+        } else if is_active {
+            s.primary
+        } else {
+            s.on_surface
+        };
+        instances.extend(self.layer.styled_circle(
+            theme,
+            &mix,
             rect.x + rect.width * 0.5,
             rect.y + rect.height * 0.5,
             layer_color,
@@ -862,8 +1206,9 @@ impl Widget for Md3Checkbox {
         let look = StyleSlot::Checkbox;
         let slot = resolve(theme, look, &self.style, rect.height);
         let border = (!is_active).then_some((border_color, 2.0));
-        let mode = VariantMode::of(self.disabled, is_active);
-        let (slot, _) = with_variant(theme, look, &slot, mode, bg_color, border, None);
+        let mode = VariantMode::of(self.disabled, is_active || self.status.is_invalid());
+        let (mut slot, _) = with_variant(theme, look, &slot, mode, bg_color, border, None);
+        mix.apply(&mut slot);
         instances.push(paint_surface(theme, &slot, rect, clip, 1.0));
         if self.state == CheckState::Indeterminate {
             instances.push(GpuPrimitiveInstance {
@@ -905,44 +1250,29 @@ impl Widget for Md3Checkbox {
         self.layer.set_reduced_motion(reduced, self.disabled);
     }
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.interaction.set_wake(&wake);
         Bind::wake(self.state_bind.as_ref(), &wake);
         Bind::wake(self.disabled_bind.as_ref(), &wake);
         Bind::wake(self.label_bind.as_ref(), &wake);
+        self.status.set_wake(&wake);
     }
     fn tick(&mut self, dt: f32) -> bool {
-        // PAINT only when the layer or the thumb moved.
-        let before = (self.layer.opacity(), self.spring_solver.position);
-        let reactive = self.sync_props();
-        let layer = self.layer.tick(dt, self.disabled);
-        self.spring_solver
-            .set_target(if self.state == CheckState::Checked {
-                1.0
-            } else {
-                0.0
-            });
-        let active = if self.reduced_motion {
-            let changed = self.spring_solver.position != self.spring_solver.target;
-            self.spring_solver.position = self.spring_solver.target;
-            self.spring_solver.velocity = 0.0;
-            changed
-        } else {
-            self.spring_solver.step(dt)
-        };
-        self.progress = self.spring_solver.position.clamp(0.0, 1.0);
-        if reactive
-            || active
-            || layer
-            || before != (self.layer.opacity(), self.spring_solver.position)
-        {
-            self.retained.mark(Dirty::PAINT);
-        }
-        reactive || active || layer
+        // The component's own tick applies a bound `disabled` first.
+        let active = self.tick_inner(dt);
+        let hold = self.interaction.tick(self.disabled);
+        active || hold.waiting
     }
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
-        let (response, activate) = self.layer.control_event(self.disabled, event, rect);
-        if activate {
-            self.toggle();
+        if self.interaction.intercepts(event) {
+            return EventResponse::Consumed;
         }
+        let response = self.handle_event_inner(event, rect);
+        self.interaction.observe(
+            event,
+            self.layer.snapshot(),
+            self.disabled,
+            Some(self.retained.flags()),
+        );
         response
     }
 
@@ -955,12 +1285,18 @@ impl Widget for Md3Checkbox {
         rect: LayoutRect,
         theme: &iron_engine_core::core::theme::ThemeManager,
     ) -> iron_engine_core::core::widget::FocusRing {
-        crate::widget_kit::style::focus_ring(
+        let ring = crate::widget_kit::style::focus_ring(
             theme,
             Self::box_rect(rect),
             md3_design::app_style::StyleSlot::Checkbox,
             &self.style,
-        )
+        );
+        // A checked or indeterminate box is filled in the focus color: outside.
+        if self.state != CheckState::Unchecked {
+            ring.outside(theme)
+        } else {
+            ring
+        }
     }
 
     fn accessibility_node(
@@ -984,7 +1320,7 @@ impl Widget for Md3Checkbox {
         .with_focused(self.layer.focused && !self.disabled)
         .with_disabled(self.disabled);
         node.label = self.label.clone();
-        Some(node)
+        Some(self.status.annotate(node))
     }
 }
 
@@ -1016,6 +1352,11 @@ pub struct Md3Chip {
     label_bind: Option<Bind<String>>,
     /// Indicates whether the chip is selected.
     is_selected: bool,
+    /// The selection's source when it is a signal (two-way: a user toggle
+    /// writes back to a writable signal).
+    selected_bind: Option<Bind<bool>>,
+    /// The initial focus ([`with_autofocus`](Self::with_autofocus)).
+    autofocus: crate::widget_kit::autofocus::Autofocus,
     /// Optional icon shown before the label.
     leading_icon: Option<&'static str>,
     /// Material symbol shown before the label when the font is embedded (APP-S03).
@@ -1028,8 +1369,9 @@ pub struct Md3Chip {
     disabled: bool,
     /// Called on every activation (click, Enter, Space, accessible action).
     pub on_click: Option<std::rc::Rc<dyn Fn()>>,
-    /// Filter: new selection state after the toggle.
-    pub on_selected_change: Option<std::rc::Rc<dyn Fn(bool)>>,
+    /// Filter: new selection state after a user toggle
+    /// ([`with_on_change`](Self::with_on_change)).
+    on_change: crate::widget_kit::callback::Callback<dyn Fn(bool)>,
     /// Input: removal request (the app removes the chip from the tree).
     pub on_remove: Option<std::rc::Rc<dyn Fn()>>,
     remove_id: WidgetId,
@@ -1049,6 +1391,9 @@ pub struct Md3Chip {
     /// Cursor over the widget while enabled and disabled
     /// ([`with_cursor`](Self::with_cursor)).
     pub cursor: iron_engine_core::core::cursor::WidgetCursor,
+    /// The interaction events reported to the app (hover, focus, press,
+    /// long press, double click) and the signals they are published to.
+    interaction: InteractionEvents,
 }
 
 impl std::fmt::Debug for Md3Chip {
@@ -1090,14 +1435,17 @@ impl Md3Chip {
             label: label.into(),
             label_bind: None,
             is_selected: false,
+            selected_bind: None,
+            autofocus: crate::widget_kit::autofocus::Autofocus::NONE,
             leading_icon: None,
             leading_symbol: None,
             symbol_style: md3_icons::MaterialSymbolStyle::Outlined,
             kind: ChipKind::Filter,
             disabled: false,
             on_click: None,
-            on_selected_change: None,
+            on_change: crate::widget_kit::callback::Callback::none(),
             on_remove: None,
+            interaction: InteractionEvents::NONE,
             remove_id: WidgetId::next(),
             layer: StateLayer::default(),
             strings: UiStrings::of(Locale::default()),
@@ -1112,6 +1460,7 @@ impl Md3Chip {
     }
 
     with_id_builder!();
+    crate::autofocus!(builders field autofocus);
 
     with_cursor_builders!(field cursor, default "the hand: every chip kind is clickable");
 
@@ -1165,9 +1514,18 @@ impl Md3Chip {
         self
     }
 
-    /// Sets whether the chip is selected (builder).
-    pub fn with_selected(mut self, is_selected: bool) -> Self {
-        self.is_selected = is_selected;
+    /// Sets whether the chip is selected (builder): a plain bool or a
+    /// graph `Signal<bool>`/`Computed`. A writable signal also receives the
+    /// user's toggles (two-way, like [`Md3Switch::new`]).
+    pub fn with_selected(mut self, selected: impl Into<Prop<bool>>) -> Self {
+        let (selected, bind) = selected.into().into_parts();
+        self.is_selected = selected;
+        self.selected_bind = bind.map(|b| {
+            b.marking(
+                self.retained.handle(),
+                Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT,
+            )
+        });
         self
     }
     /// Sets the chip variant (builder).
@@ -1222,12 +1580,32 @@ impl Md3Chip {
         self
     }
 
-    /// Replaces the selection state without calling callbacks.
+    /// Replaces the selection state without calling callbacks (a bound
+    /// signal is written).
     pub fn set_is_selected(&mut self, is_selected: bool) {
+        self.apply_selected(is_selected);
+        if let Some(bind) = &self.selected_bind {
+            bind.write(is_selected);
+        }
+    }
+
+    /// Takes a new selection state and marks what it changes.
+    fn apply_selected(&mut self, is_selected: bool) {
         if self.is_selected != is_selected {
             let room = self.leading_space();
             self.is_selected = is_selected;
             self.mark_look(room);
+        }
+    }
+
+    /// Applies a pending change of a bound selection.
+    fn sync_selected(&mut self) -> bool {
+        match self.selected_bind.as_ref().and_then(Bind::take) {
+            Some(selected) if selected != self.is_selected => {
+                self.apply_selected(selected);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -1301,15 +1679,13 @@ impl Md3Chip {
         self.symbol_style
     }
 
-    /// Sets the callback called with the new selection state (builder).
-    pub fn with_on_selected_change(mut self, callback: impl Fn(bool) + 'static) -> Self {
-        self.on_selected_change = Some(std::rc::Rc::new(callback));
+    /// Filter chip: called with the new selection state after the user
+    /// toggles it (a click, Enter or Space, the accessibility action), once
+    /// the state and a bound signal are written. Not called by
+    /// [`set_is_selected`](Self::set_is_selected) or a change of a bound signal.
+    pub fn with_on_change(mut self, callback: impl Fn(bool) + 'static) -> Self {
+        self.on_change.set(std::rc::Rc::new(callback));
         self
-    }
-
-    /// Alias of [`with_on_selected_change`](Self::with_on_selected_change) (naming convention).
-    pub fn with_on_change(self, callback: impl Fn(bool) + 'static) -> Self {
-        self.with_on_selected_change(callback)
     }
     /// Sets the callback fired when the chip is removed (builder).
     pub fn with_on_remove(mut self, callback: impl Fn() + 'static) -> Self {
@@ -1413,10 +1789,14 @@ impl Md3Chip {
 
     fn activate(&mut self) {
         if self.kind == ChipKind::Filter {
+            crate::widget_kit::feedback::toggle();
             self.is_selected = !self.is_selected;
-            if let Some(callback) = &self.on_selected_change {
-                callback(self.is_selected);
+            if let Some(bind) = &self.selected_bind {
+                bind.write(self.is_selected);
             }
+            self.on_change.call(self.is_selected);
+        } else {
+            crate::widget_kit::feedback::tap();
         }
         if let Some(callback) = &self.on_click {
             callback();
@@ -1480,6 +1860,65 @@ impl Md3Chip {
     }
 }
 
+impl Md3Chip {
+    crate::interaction_event_builders!(field interaction);
+
+    /// The component's own handling of an event, before the interaction
+    /// events are reported.
+    fn handle_event_inner(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        if self.kind == ChipKind::Input && !self.disabled {
+            match event.kind {
+                // Removal by keyboard (Backspace/Delete) or the accessible action.
+                DomEventKind::KeyDown {
+                    key_code: vk::Backspace | vk::Delete,
+                    ..
+                } => {
+                    self.remove();
+                    return EventResponse::Consumed;
+                }
+                DomEventKind::AccessibilityItem { target, activate }
+                    if target == self.remove_id =>
+                {
+                    if activate {
+                        self.remove();
+                    }
+                    return EventResponse::Consumed;
+                }
+                DomEventKind::Click
+                    if self
+                        .remove_rect(rect)
+                        .contains_point(event.client_x, event.client_y) =>
+                {
+                    self.remove();
+                    return EventResponse::Consumed;
+                }
+                _ => {}
+            }
+        }
+        let before = self.layer.clone();
+        let (response, activate) = self.layer.control_event(self.disabled, event, rect);
+        if activate {
+            let room = self.leading_space();
+            self.activate();
+            self.mark_look(room);
+        } else if response != EventResponse::Ignored || self.layer != before {
+            // Hover, press or focus: repaint and let the state layer tick.
+            self.retained.mark(Dirty::PAINT);
+        }
+        response
+    }
+
+    /// The component's own tick, besides the hold of the interaction events.
+    fn tick_inner(&mut self, dt: f32) -> bool {
+        if let Some(label) = self.label_bind.as_ref().and_then(Bind::take) {
+            self.set_label(label);
+        }
+        let selected = self.sync_selected();
+        self.layer.set_selected(self.is_selected);
+        self.layer.tick(dt, self.disabled) || selected
+    }
+}
+
 impl Widget for Md3Chip {
     fn cursor_at(
         &self,
@@ -1510,13 +1949,15 @@ impl Widget for Md3Chip {
     }
 
     fn tick_idle(&self) -> bool {
-        !self.retained.flags().needs_tick()
+        self.interaction.is_idle() && !self.retained.flags().needs_tick()
     }
 
     // Every field that changes the look is private and its setter
     // marks, so the paint is retained (it was repainted on every frame).
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.autofocus.on_layout(self.id, !self.disabled);
+        self.sync_selected();
         if self.metrics != ctx.ui_metrics || !std::ptr::eq(self.strings, ctx.strings()) {
             self.retained.mark(Dirty::PAINT | Dirty::TEXT);
         }
@@ -1527,6 +1968,13 @@ impl Widget for Md3Chip {
         }
         // The theme's central state-layer opacities.
         if self.layer.set_levels(ctx.state_layers, self.disabled) {
+            self.retained.mark(Dirty::PAINT);
+        }
+        self.layer.set_selected(self.is_selected);
+        if self
+            .layer
+            .sync_styles(StyleSlot::Chip, &self.style, ctx, self.disabled)
+        {
             self.retained.mark(Dirty::PAINT);
         }
         // The key stands for the style (label and spaces), so the record
@@ -1564,14 +2012,23 @@ impl Widget for Md3Chip {
             self.disabled,
             self.kind == ChipKind::Filter && self.is_selected,
         );
-        let (slot, shifted) = with_variant(theme, look, &slot, mode, bg_color, border, None);
+        let (mut slot, shifted) = with_variant(theme, look, &slot, mode, bg_color, border, None);
         let content = if shifted.fill { slot.on_fill } else { content };
+        let mix = self
+            .layer
+            .mix(theme, look, &self.style, rect.height, self.disabled);
+        mix.apply(&mut slot);
+        let content = mix.content(content);
         instances.push(paint_surface(theme, &slot, rect, clip, 1.0));
         // State layer in the content color.
-        instances.extend(
-            self.layer
-                .instance(rect.to_array(), 8.0, content, clip.intersect(rect)),
-        );
+        instances.extend(self.layer.styled_instance(
+            theme,
+            &mix,
+            rect.to_array(),
+            8.0,
+            content,
+            clip.intersect(rect),
+        ));
     }
 
     fn render_text(
@@ -1587,6 +2044,16 @@ impl Widget for Md3Chip {
             && !(self.kind == ChipKind::Filter && self.is_selected)
             && moved(theme, StyleSlot::Chip, &slot).fill;
         let fg = if from_slot { slot.on_fill } else { fg };
+        let fg = self
+            .layer
+            .mix(
+                theme,
+                StyleSlot::Chip,
+                &self.style,
+                rect.height,
+                self.disabled,
+            )
+            .content(fg);
         let icon_space = self.leading_space();
         let trailing = self.trailing_space();
         let width = (rect.width - 32.0 - icon_space - trailing).max(0.0);
@@ -1661,18 +2128,22 @@ impl Widget for Md3Chip {
         }
     }
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.interaction.set_wake(&wake);
         Bind::wake(self.label_bind.as_ref(), &wake);
+        Bind::wake(self.selected_bind.as_ref(), &wake);
     }
     fn tick(&mut self, dt: f32) -> bool {
-        if let Some(label) = self.label_bind.as_ref().and_then(Bind::take) {
-            self.set_label(label);
-        }
-        self.layer.tick(dt, self.disabled)
+        // The component's own tick applies a bound `disabled` first.
+        let active = self.tick_inner(dt);
+        let hold = self.interaction.tick(self.disabled);
+        active || hold.waiting
     }
 
     fn is_focusable(&self) -> bool {
         !self.disabled
     }
+
+    crate::autofocus!(widget field autofocus);
 
     fn focus_ring(
         &self,
@@ -1688,45 +2159,16 @@ impl Widget for Md3Chip {
     }
 
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
-        if self.kind == ChipKind::Input && !self.disabled {
-            match event.kind {
-                // Removal by keyboard (Backspace/Delete) or the accessible action.
-                DomEventKind::KeyDown {
-                    key_code: vk::Backspace | vk::Delete,
-                    ..
-                } => {
-                    self.remove();
-                    return EventResponse::Consumed;
-                }
-                DomEventKind::AccessibilityItem { target, activate }
-                    if target == self.remove_id =>
-                {
-                    if activate {
-                        self.remove();
-                    }
-                    return EventResponse::Consumed;
-                }
-                DomEventKind::Click
-                    if self
-                        .remove_rect(rect)
-                        .contains_point(event.client_x, event.client_y) =>
-                {
-                    self.remove();
-                    return EventResponse::Consumed;
-                }
-                _ => {}
-            }
+        if self.interaction.intercepts(event) {
+            return EventResponse::Consumed;
         }
-        let before = self.layer.clone();
-        let (response, activate) = self.layer.control_event(self.disabled, event, rect);
-        if activate {
-            let room = self.leading_space();
-            self.activate();
-            self.mark_look(room);
-        } else if response != EventResponse::Ignored || self.layer != before {
-            // Hover, press or focus: repaint and let the state layer tick.
-            self.retained.mark(Dirty::PAINT);
-        }
+        let response = self.handle_event_inner(event, rect);
+        self.interaction.observe(
+            event,
+            self.layer.snapshot(),
+            self.disabled,
+            Some(self.retained.flags()),
+        );
         response
     }
 

@@ -20,8 +20,9 @@ pub use cluster_raster::{
 };
 pub use font_system::{
     install_font_discovery, register_embedded_font, DefaultFontDiscovery, FontDiscovery,
-    FontPlatform, FontSourceConfig, FontSystem,
+    FontLoadError, FontPlatform, FontSourceConfig, FontSystem,
 };
+pub use layout::TextCacheBudgetError;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Splits the text into a list of slices (&str) representing Unicode extended grapheme clusters (UAX #29).

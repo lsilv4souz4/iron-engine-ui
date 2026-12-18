@@ -293,6 +293,8 @@ impl WinitApp {
         let own_frame = self.telemetry.as_ref().is_some_and(|t| {
             t.frame_begin_if_idle(self.diagnostics.as_ref().map(UiDiagnostics::frame_counters))
         });
+        // Feedback asked while handling the events before this frame.
+        self.drain_feedback();
         // Close notices announced while handling the last events climb to
         // their ancestors before the tree is laid out again.
         self.deliver_close_notices();
@@ -391,6 +393,13 @@ impl WinitApp {
         self.interaction_manager
             .reconcile_keyboard_focus(root, &self.hit_boxes, &self.box_map);
         self.interaction_manager.reconcile_layout(&self.box_map);
+        // A drag past the window, not past the root's box, is outside it.
+        self.interaction_manager.set_window_bounds(LayoutRect::new(
+            0.0,
+            0.0,
+            logical_width,
+            logical_height,
+        ));
         // UIKit may close the keyboard on the Blur of PointerDown, the sheet moves before
         // PointerUp and the button click is lost. On iOS the keyboard only follows the focus
         // when the touch sequence ends. Comes from the earlier iOS port.
@@ -418,12 +427,16 @@ impl WinitApp {
             &self.theme_manager,
             &mut self.overlay_instances,
         );
-        if let Some(preview) = self.docking_preview {
-            iron_components::docking::native_drag::paint_native_drop_preview(
-                preview,
-                LayoutRect::new(0.0, 0.0, logical_width, logical_height),
+        // The preview of a drag in progress, over everything else.
+        let drag_text_start = self.overlay_text.len();
+        if iron_engine_core::core::drag_drop::drag_active() {
+            InteractionManager::paint_drag_preview(
+                root.as_ref(),
+                &self.box_map,
                 &self.theme_manager,
+                LayoutRect::new(0.0, 0.0, logical_width, logical_height),
                 &mut self.overlay_instances,
+                &mut self.overlay_text,
             );
         }
         self.scene_split =
@@ -439,7 +452,7 @@ impl WinitApp {
             self.overlay_instances
                 .get(decoration_start..)
                 .unwrap_or(&[]),
-            &[],
+            self.overlay_text.get(drag_text_start..).unwrap_or(&[]),
         );
         if let (Some(d), Some(id)) = (&self.diagnostics, self.main_window_id) {
             d.scene_built(host_id(id));

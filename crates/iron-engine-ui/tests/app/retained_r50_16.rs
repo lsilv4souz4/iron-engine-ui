@@ -11,9 +11,9 @@
 //! everything from scratch every frame draws it. The changes from outside
 //! are made on a warmed idle tree, where only the widget's own marks reach
 //! it (the dispatch marks the target of a handled event, not these).
-use iron_engine_ui::js::events::DomEventKind;
 use iron_engine_ui::prelude::*;
 use iron_engine_ui::widgets::{Md3BottomSheet, Md3SideSheet, SheetController, SheetState};
+use iron_engine_ui::window::app::FileDragStep;
 
 use crate::retained_twin::Twin;
 
@@ -258,7 +258,7 @@ fn drop_page() -> (FileDropTarget, WidgetId) {
         .with_height(CssValue::Percent(100.0))
         .with_padding_all(24.0);
     col.add_child(Md3Text::new("R50 drop here"));
-    let target = FileDropTarget::new(col).with_extensions(["mp4"]);
+    let target = FileDropTarget::new(col).with_file_extensions(["mp4"]);
     let id = target.id();
     (target, id)
 }
@@ -268,14 +268,15 @@ fn a_file_drop_target_rests_and_shows_a_drag_and_a_refused_drop() {
     let mut twin = Twin::with_motion(false, drop_page);
     twin.assert_rests("file drop: idle");
     let at = Some(LogicalPoint::new(200.0, 200.0));
-    twin.both(|app| app.inject_file_event(DomEventKind::FileDragEnter, at));
+    twin.both(|app| app.inject_file_drag(FileDragStep::Over(None), at));
     twin.assert_same("file drop: drag enters");
     twin.assert_rests("file drop: highlighted");
-    twin.both(|app| app.inject_file_event(DomEventKind::FileDragLeave, at));
+    twin.both(|app| app.inject_file_drag(FileDragStep::Left, at));
     twin.assert_same("file drop: drag leaves");
     twin.both(|app| {
-        app.inject_file_event(DomEventKind::FileDragEnter, at);
-        app.inject_file_event(DomEventKind::FileDrop("R50 note.txt".into()), at);
+        app.inject_file_drag(FileDragStep::Over(None), at);
+        app.inject_file_drag(FileDragStep::Dropped("R50 note.txt".into()), at);
+        app.flush_file_drop();
     });
     twin.assert_same("file drop: a refused file");
     twin.assert_rests("file drop: refused notice");

@@ -5,6 +5,7 @@
 
 use iron_engine_core::core::widget::Widget;
 use iron_engine_core::docking::PanelId;
+use iron_engine_core::locale::{fill, Locale, UiStrings};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -107,6 +108,68 @@ pub type StatefulPanelFactory = std::sync::Arc<
         + Sync,
 >;
 
+/// Why [`PanelRegistry::create_missing_panel`] could not recreate a panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PanelFactoryError {
+    /// The panel is already registered, or its widget is borrowed.
+    AlreadyRegistered(PanelId),
+    /// No factory matches the id and there is no default factory.
+    FactoryMissing(PanelId),
+    /// A stateful factory refused; the message is the factory's.
+    Refused {
+        /// The panel requested.
+        panel: PanelId,
+        /// What the factory answered.
+        message: String,
+    },
+    /// The factory returned metadata for another panel.
+    IdentityMismatch {
+        /// The panel requested.
+        requested: PanelId,
+        /// The id the factory returned.
+        returned: PanelId,
+    },
+}
+
+impl PanelFactoryError {
+    /// Message in the requested language (`panel_factory_*` keys of
+    /// `UiStrings`). [`Refused`](Self::Refused) shows the factory's own
+    /// message as written: it is the app's text.
+    pub fn to_string_in(&self, locale: Locale) -> String {
+        let strings = UiStrings::of(locale);
+        match self {
+            Self::AlreadyRegistered(id) => fill(
+                strings.panel_factory_registered_template,
+                &[id.to_string().as_str()],
+            ),
+            Self::FactoryMissing(id) => fill(
+                strings.panel_factory_missing_template,
+                &[id.to_string().as_str()],
+            ),
+            Self::Refused { message, .. } => message.clone(),
+            Self::IdentityMismatch {
+                requested,
+                returned,
+            } => fill(
+                strings.panel_factory_identity_template,
+                &[
+                    requested.to_string().as_str(),
+                    returned.to_string().as_str(),
+                ],
+            ),
+        }
+    }
+}
+
+impl std::fmt::Display for PanelFactoryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.to_string_in(Locale::default()))
+    }
+}
+
+impl std::error::Error for PanelFactoryError {}
+
 /// Central registry and repository of panel instances.
 pub struct PanelRegistry {
     panels: HashMap<PanelId, Box<dyn Widget>>,
@@ -189,9 +252,9 @@ impl PanelRegistry {
     pub fn create_missing_panel(
         &self,
         id: &PanelId,
-    ) -> Result<(PanelMetadata, Box<dyn Widget>), String> {
+    ) -> Result<(PanelMetadata, Box<dyn Widget>), PanelFactoryError> {
         if self.metadata.contains_key(id) || self.panels.contains_key(id) {
-            return Err(format!("Panel already registered or borrowed: {id}"));
+            return Err(PanelFactoryError::AlreadyRegistered(id.clone()));
         }
         let stateful = self
             .stateful_factories
@@ -203,20 +266,27 @@ impl PanelRegistry {
             .iter()
             .filter(|(key, _)| id.as_str().starts_with(key.as_str()))
             .max_by_key(|(key, _)| key.len());
+        let refused = |message| PanelFactoryError::Refused {
+            panel: id.clone(),
+            message,
+        };
         let result = match (stateful, regular) {
             (Some((key, f)), Some((other, _))) if key.len() >= other.len() => {
-                f(id, self.get_state(id))
+                f(id, self.get_state(id)).map_err(refused)
             }
-            (Some((_, f)), None) => f(id, self.get_state(id)),
+            (Some((_, f)), None) => f(id, self.get_state(id)).map_err(refused),
             (_, Some((_, f))) => Ok(f(id)),
             _ => self
                 .default_factory
                 .as_ref()
                 .map(|f| f(id))
-                .ok_or_else(|| format!("Factory missing: {id}")),
+                .ok_or_else(|| PanelFactoryError::FactoryMissing(id.clone())),
         }?;
         if result.0.id != *id {
-            return Err(format!("Factory returned an identity different from {id}"));
+            return Err(PanelFactoryError::IdentityMismatch {
+                requested: id.clone(),
+                returned: result.0.id.clone(),
+            });
         }
         let (meta, widget) = result;
         let widget = self.guarded(&meta, widget);
@@ -375,5 +445,42 @@ impl PanelRegistry {
             boundary = boundary.with_reload(move || factory(&id).1);
         }
         Box::new(boundary)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn panel_factory_error_variants_and_text() {
+        let registry = PanelRegistry::new();
+        let id = PanelId::new("orphan");
+        let missing = registry.create_missing_panel(&id).err();
+        assert_eq!(missing, Some(PanelFactoryError::FactoryMissing(id.clone())));
+        assert_eq!(
+            PanelFactoryError::FactoryMissing(id.clone()).to_string(),
+            "Factory missing: orphan"
+        );
+        assert_eq!(
+            PanelFactoryError::AlreadyRegistered(id.clone()).to_string(),
+            "Panel already registered or borrowed: orphan"
+        );
+        assert_eq!(
+            PanelFactoryError::Refused {
+                panel: id.clone(),
+                message: "bad state".to_owned(),
+            }
+            .to_string(),
+            "bad state"
+        );
+        assert_eq!(
+            PanelFactoryError::IdentityMismatch {
+                requested: id,
+                returned: PanelId::new("other"),
+            }
+            .to_string(),
+            "Factory returned an identity different from orphan: other"
+        );
     }
 }

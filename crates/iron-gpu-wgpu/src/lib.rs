@@ -32,7 +32,9 @@ pub(crate) type HostInstant = iron_engine_core::time::Instant;
 pub mod admission;
 mod damage;
 mod upload;
-pub use admission::{GpuAdmissionStats, GpuFrameGovernor, GpuFramePermit, GpuFramePolicy};
+pub use admission::{
+    GpuAdmissionError, GpuAdmissionStats, GpuFrameGovernor, GpuFramePermit, GpuFramePolicy,
+};
 pub use iron_engine_core::scene::instance;
 pub use iron_engine_core::scene::material::{
     GlassOptics, GlassVariant, MaterialStyle, GLASS_CLEAR_DIM, GLASS_TEXT_CONTRAST,
@@ -45,10 +47,12 @@ pub mod material;
 pub use transform::{Affine2, TransformClip};
 pub mod ordered;
 pub use material::{BlurPoolStats, MaterialComposer};
+mod render_error;
 pub use ordered::{
     CompositionStats, FlatDamageState, FlatWholeReason, IntermediatePrecision, OrderedFrame,
     OrderedRenderer,
 };
+pub use render_error::RenderError;
 pub use scene::PaintCommand;
 pub mod pipeline;
 /// WGSL sources are an implementation detail of the renderers.
@@ -81,7 +85,7 @@ pub use iron_engine_core::scene::{
     FillRule, ImageData, ImageFilter, LcdOrder, NineSlice, Pattern, Shadow, TextAlign,
     TextBaseline, TextMetrics, Wrap,
 };
-pub use readback::{read_texture_rgba, read_texture_rgba_async};
+pub use readback::{read_texture_rgba, read_texture_rgba_async, TextureReadbackError};
 /// Vector scenes (paths, strokes, instanced points/rects/segments) on the GPU.
 pub mod vector_pipeline;
 pub use iron_engine_core::scene::{
@@ -102,7 +106,9 @@ pub use flat::{encode_flat_frame, encode_flat_frame_damaged, FlatDamage, FlatFra
 pub use text_pipeline::{GpuGlyphInstance, RenderTextParams, TextRenderer, TEXT_SHADER_WGSL};
 
 pub mod profiler;
-pub use profiler::{next_gpu_tag, GpuProfileCounters, GpuProfiler, GpuTimingSample};
+pub use profiler::{
+    next_gpu_tag, GpuProfileCounters, GpuProfiler, GpuProfilerError, GpuTimingSample,
+};
 
 pub mod memory;
 pub use memory::{GpuMemoryKind, GpuMemorySnapshot, GpuMemoryTracker, UiGpuMemoryReport};
@@ -112,7 +118,7 @@ pub use memory_probe::{GpuMemoryObservation, GpuMemoryProbe};
 
 pub mod gpu_profile;
 pub mod os_budget;
-pub use os_budget::{OsBudgetSnapshot, OsBudgetStatus, OsMemoryBudgetPolicy};
+pub use os_budget::{MemoryBudgetError, OsBudgetSnapshot, OsBudgetStatus, OsMemoryBudgetPolicy};
 
 /// The pipeline cache every pipeline of this crate is compiled with,
 /// for the device it belongs to (see `iron-gpu-cache`, which loads it from

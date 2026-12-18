@@ -15,6 +15,7 @@ use iron_engine_core::core::user_input::UserInput;
 use iron_engine_core::core::widget::WidgetId;
 use iron_engine_core::layout::engine::LayoutRect;
 use iron_mcp::json::Json;
+use iron_mcp::server::McpCaptureError;
 use iron_mcp::{
     AppHooks, BackGesture, FileInput, KeyModifiers, McpConfig, McpError, McpHost, McpServer,
     PointerButton, PointerInput, TouchPhase,
@@ -38,9 +39,24 @@ struct FakeHost {
     clipped: Option<u64>,
     /// Nothing can scroll the clipped node into view.
     stuck: bool,
+    /// The focused text field as handed to the platform, when reported.
+    text_input: Option<Option<iron_engine_core::core::host_bridge::ImeState>>,
+    /// The feedback the app asked for, when the host has the service.
+    feedback: Option<iron_mcp::server::FeedbackReport>,
 }
 
 impl McpHost for FakeHost {
+    fn text_input_state(
+        &mut self,
+    ) -> Option<Option<iron_engine_core::core::host_bridge::ImeState>> {
+        self.text_input
+    }
+    fn feedback_report(&mut self, since: u64) -> Option<iron_mcp::server::FeedbackReport> {
+        self.feedback.clone().map(|mut report| {
+            report.records.retain(|record| record.seq > since);
+            report
+        })
+    }
     fn dispatch_action(
         &mut self,
         action: &iron_engine_core::core::accessibility::SemanticAction,
@@ -64,7 +80,7 @@ impl McpHost for FakeHost {
     fn theme_json(&self) -> Json {
         Json::Null
     }
-    fn capture_rgba(&mut self) -> Result<(u32, u32, Vec<u8>), String> {
+    fn capture_rgba(&mut self) -> Result<(u32, u32, Vec<u8>), McpCaptureError> {
         if self.pixels.is_empty() {
             // Pixel (1, 0) is red, pixel (3, 1) is semi-transparent blue.
             self.pixels = (0..8)
@@ -401,19 +417,24 @@ fn press_keys_takes_shift_and_alt() -> Result<(), McpError> {
             "key 83 ctrl=true"
         ]
     );
-    // The old public parser still refuses what it never supported.
-    assert!(iron_mcp::server::parse_chord("Shift+Tab").is_err());
-    assert_eq!(
-        iron_mcp::server::parse_key_chord("Ctrl+Alt+Delete"),
-        Ok((
-            46,
-            KeyModifiers {
-                shift: false,
-                ctrl: true,
-                alt: true
-            }
-        ))
+    let r = c.call(
+        "press_keys",
+        args(&[("keys", Json::str("Ctrl+Alt+Delete"))]),
     );
+    assert!(!is_error(&r), "{}", text(&r));
+    assert_eq!(c.take_log(), ["key 46 shift=false ctrl=true alt=true"]);
+    Ok(())
+}
+
+/// Audit 84, finding 1: the server read `Ctrl+A+B` as `Ctrl+B`, while the
+/// core reader (and the command palette) refuse it. One reader now.
+#[test]
+fn press_keys_refuses_a_chord_with_two_keys() -> Result<(), McpError> {
+    let mut c = Client::new(dev()?);
+    let r = c.call("press_keys", args(&[("keys", Json::str("Ctrl+A+B"))]));
+    assert!(is_error(&r), "{}", text(&r));
+    assert!(text(&r).contains("chord with two keys"), "{}", text(&r));
+    assert!(c.take_log().is_empty());
     Ok(())
 }
 
@@ -1330,6 +1351,157 @@ fn keys_type_their_text_like_a_keyboard() -> Result<(), McpError> {
             "text 2"
         ]
     );
+    Ok(())
+}
+
+#[test]
+fn text_input_state_is_reported_as_the_host_hands_it() -> Result<(), McpError> {
+    use iron_engine_core::core::host_bridge::ImeState;
+    use iron_engine_core::core::text_input::{
+        AutofillHint, Capitalization, EnterAction, KeyboardKind, TextInputTraits,
+    };
+    let mut c = Client::new(dev()?);
+    let r = c.call("read_text_input", Json::Null);
+    assert!(is_error(&r), "a host that does not report it says so");
+    assert!(
+        text(&r).contains("does not report text input"),
+        "{}",
+        text(&r)
+    );
+
+    c.host.text_input = Some(None);
+    let r = c.call("read_text_input", Json::Null);
+    assert!(!is_error(&r), "{}", text(&r));
+    let state = Json::parse(&text(&r)).unwrap_or(Json::Null);
+    assert_eq!(state.get("focused").and_then(Json::as_bool), Some(false));
+
+    c.host.text_input = Some(Some(ImeState {
+        widget: WidgetId(7),
+        caret: LayoutRect::new(10.0, 20.0, 1.0, 18.0),
+        traits: TextInputTraits::new()
+            .with_keyboard(KeyboardKind::Email)
+            .with_autofill(AutofillHint::Email)
+            .with_enter(EnterAction::Next)
+            .with_capitalization(Capitalization::Words),
+        tab_next: true,
+        tab_prev: false,
+    }));
+    let r = c.call("read_text_input", Json::Null);
+    assert!(!is_error(&r), "{}", text(&r));
+    let state = Json::parse(&text(&r)).unwrap_or(Json::Null);
+    let field = |name: &str| state.get(name).and_then(Json::as_str).map(str::to_owned);
+    assert_eq!(state.get("focused").and_then(Json::as_bool), Some(true));
+    assert_eq!(state.get("id").and_then(Json::as_u64), Some(7));
+    assert_eq!(field("keyboard").as_deref(), Some("email"));
+    assert_eq!(field("autofill").as_deref(), Some("email"));
+    assert_eq!(field("enter").as_deref(), Some("next"));
+    assert_eq!(field("capitalization").as_deref(), Some("words"));
+    assert_eq!(state.get("secret").and_then(Json::as_bool), Some(false));
+    assert_eq!(state.get("multiline").and_then(Json::as_bool), Some(false));
+    assert_eq!(
+        state
+            .get("caret")
+            .and_then(|caret| caret.get("height"))
+            .and_then(Json::as_f64),
+        Some(18.0)
+    );
+
+    c.host.text_input = Some(Some(ImeState {
+        widget: WidgetId(8),
+        caret: LayoutRect::new(0.0, 0.0, 1.0, 18.0),
+        traits: TextInputTraits::password().with_autocorrect(true),
+        tab_next: false,
+        tab_prev: false,
+    }));
+    let r = c.call("read_text_input", Json::Null);
+    let state = Json::parse(&text(&r)).unwrap_or(Json::Null);
+    assert_eq!(state.get("secret").and_then(Json::as_bool), Some(true));
+    assert_eq!(
+        state.get("autocorrect").and_then(Json::as_bool),
+        Some(false),
+        "a secret is never corrected"
+    );
+    assert!(matches!(state.get("autofill"), Some(Json::Null)));
+    Ok(())
+}
+
+#[test]
+fn feedback_requests_are_listed_with_their_outcome() -> Result<(), McpError> {
+    use iron_engine_core::core::feedback::{
+        FeedbackKind, FeedbackOutcome, FeedbackRecord, FeedbackSettings,
+    };
+    let mut c = Client::new(dev()?);
+    let r = c.call("read_feedback", Json::Null);
+    assert!(is_error(&r), "a host without the service says so");
+
+    c.host.feedback = Some(iron_mcp::server::FeedbackReport {
+        settings: FeedbackSettings::new(),
+        total: 2,
+        records: vec![
+            FeedbackRecord {
+                seq: 1,
+                kind: FeedbackKind::Tap,
+                haptic: FeedbackOutcome::Performed,
+                sound: FeedbackOutcome::Disabled,
+            },
+            FeedbackRecord {
+                seq: 2,
+                kind: FeedbackKind::LongPress,
+                haptic: FeedbackOutcome::Unsupported,
+                sound: FeedbackOutcome::Disabled,
+            },
+        ],
+    });
+    let r = c.call("read_feedback", Json::Null);
+    assert!(!is_error(&r), "{}", text(&r));
+    let report = Json::parse(&text(&r)).unwrap_or(Json::Null);
+    assert_eq!(report.get("total").and_then(Json::as_u64), Some(2));
+    let settings = report.get("settings");
+    assert_eq!(
+        settings
+            .and_then(|s| s.get("haptics"))
+            .and_then(Json::as_bool),
+        Some(true)
+    );
+    assert_eq!(
+        settings
+            .and_then(|s| s.get("sounds"))
+            .and_then(Json::as_bool),
+        Some(false)
+    );
+    let records = report
+        .get("records")
+        .and_then(Json::as_array)
+        .map(<[Json]>::to_vec)
+        .unwrap_or_default();
+    let row = |at: usize, name: &str| {
+        records
+            .get(at)
+            .and_then(|record| record.get(name))
+            .and_then(Json::as_str)
+            .map(str::to_owned)
+    };
+    assert_eq!(records.len(), 2);
+    assert_eq!(row(0, "kind").as_deref(), Some("tap"));
+    assert_eq!(row(0, "haptic").as_deref(), Some("performed"));
+    assert_eq!(row(0, "sound").as_deref(), Some("disabled"));
+    assert_eq!(row(1, "kind").as_deref(), Some("long_press"));
+    assert_eq!(row(1, "haptic").as_deref(), Some("unsupported"));
+
+    let r = c.call(
+        "read_feedback",
+        Json::object([("since", Json::Number(1.0))]),
+    );
+    let report = Json::parse(&text(&r)).unwrap_or(Json::Null);
+    assert_eq!(
+        report
+            .get("records")
+            .and_then(Json::as_array)
+            .map(<[Json]>::len),
+        Some(1)
+    );
+    let r = c.call("read_feedback", Json::object([("since", Json::str("x"))]));
+    assert!(is_error(&r), "{}", text(&r));
     Ok(())
 }
 

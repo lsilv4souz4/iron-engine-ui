@@ -4,6 +4,7 @@ use super::*;
 
 /// Why a registration was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CommandError {
     /// Another command already has this id.
     DuplicateId(String),

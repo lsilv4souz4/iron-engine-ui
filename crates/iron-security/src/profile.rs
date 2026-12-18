@@ -20,6 +20,7 @@ pub enum SettingType {
 
 /// Why a setting change or an administrator lock was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SettingError {
     /// The value has another type than the key takes.
     WrongType {
@@ -53,6 +54,7 @@ impl std::error::Error for SettingError {}
 /// guessed: a caller that wants to go on uses
 /// [`SecurityProfile::safe_default`] explicitly.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ProfileError {
     /// The text is empty.
     Empty,
@@ -85,6 +87,7 @@ impl std::error::Error for ProfileError {}
 
 /// Why [`SecurityStore::load`] failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ProfileLoadError {
     /// The storage could not be read.
     Storage(iron_platform::PlatformError),

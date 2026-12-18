@@ -193,12 +193,12 @@ impl InstanceChannel for UnixSocketInstanceChannel {
             {
                 return Ok(false)
             }
-            Err(error) => return Err(PlatformError::Failed(error.to_string())),
+            Err(error) => return Err(PlatformError::system(error)),
         };
         stream
             .write_all(message)
             .and_then(|()| stream.shutdown(std::net::Shutdown::Write))
-            .map_err(|error| PlatformError::Failed(error.to_string()))?;
+            .map_err(PlatformError::system)?;
         // The primary closes after reading everything: wait for it.
         let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
         let _ = stream.read(&mut [0u8; 1]);
@@ -207,7 +207,7 @@ impl InstanceChannel for UnixSocketInstanceChannel {
 
     fn listen(&self, id: &InstanceId, sink: InstanceMessageSink) -> PlatformResult<ListenOutcome> {
         let path = self.socket_path(id)?;
-        let failed = |error: std::io::Error| PlatformError::Failed(error.to_string());
+        let failed = |error: std::io::Error| PlatformError::system(error);
         // 1. The lock decides who is the primary: at most one run holds it.
         let Some(lock) = take_lock(&self.lock_path(id)?, &path).map_err(failed)? else {
             return Ok(ListenOutcome::AlreadyRunning);
@@ -245,7 +245,7 @@ impl InstanceChannel for UnixSocketInstanceChannel {
             })
             .map_err(|error| {
                 let _ = std::fs::remove_file(&path);
-                PlatformError::Failed(error.to_string())
+                PlatformError::system(error)
             })?
         };
         Ok(ListenOutcome::Listening(InstanceListener::new(

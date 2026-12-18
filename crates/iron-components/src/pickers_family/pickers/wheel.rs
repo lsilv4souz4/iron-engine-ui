@@ -240,6 +240,7 @@ impl Md3Wheel {
             if index != self.selected {
                 self.selected = index;
                 if notify {
+                    iron_controls::widget_kit::feedback::selection();
                     if let Some(cb) = &self.on_change {
                         cb(index);
                     }
@@ -580,6 +581,12 @@ impl Widget for Md3Wheel {
         !self.retained.flags().needs_tick() && self.is_settled()
     }
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        iron_controls::widget_kit::expressive_support::sync_spring(
+            &mut self.spring,
+            SpringPreset::DefaultSpatial,
+            &ctx.motion,
+        );
         if self.metrics != ctx.ui_metrics {
             self.retained.mark(Dirty::PAINT | Dirty::TEXT);
         }
@@ -859,6 +866,13 @@ fn date_labels(locale: Locale) -> [&'static str; 3] {
 
 /// Date picker with three wheels (day, month name, year) in the order of the
 /// locale. The day is limited to the size of the month (with leap years).
+///
+/// The wheels offer only what may be chosen: the years of the year range
+/// (`with_year_range`), the months with some day inside the limits
+/// (`with_min_date`, `with_max_date`) and the days that are not unavailable
+/// (`with_date_unavailable`). With [`with_calendar`](Self::with_calendar)
+/// the months and days are those of another calendar system (the value
+/// stays a Gregorian date).
 #[derive(Clone)]
 pub struct Md3DateWheel {
     id: WidgetId,
@@ -866,13 +880,26 @@ pub struct Md3DateWheel {
     parts: [DatePart; 3],
     calendar: CalendarLocale,
     explicit_locale: bool,
+    /// Calendar system chosen with `with_calendar`, over the locale's.
+    explicit_calendar: Option<md3_design::motion::CalendarKind>,
     locale: Locale,
-    year_min: i32,
-    year_max: i32,
+    /// Calendar system, limits and year range.
+    rules: DateRules,
+    /// What each wheel offers, in the calendar system: years, months of
+    /// the chosen year and days of the chosen month.
+    columns: DateColumns,
     date: CalendarDate,
     on_change: Option<DateWheelChangeCallback>,
     metrics: UiMetrics,
     retained: Retained,
+}
+
+/// The values the three wheels of an [`Md3DateWheel`] offer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct DateColumns {
+    years: Vec<i32>,
+    months: Vec<u8>,
+    days: Vec<u8>,
 }
 
 impl std::fmt::Debug for Md3DateWheel {
@@ -895,9 +922,10 @@ impl Md3DateWheel {
             parts: date_parts(DateOrder::DayMonthYear),
             calendar: CalendarLocale::for_locale(Locale::default()),
             explicit_locale: false,
+            explicit_calendar: None,
             locale: Locale::default(),
-            year_min: 1900,
-            year_max: 2100,
+            rules: DateRules::default(),
+            columns: DateColumns::default(),
             date,
             on_change: None,
             metrics: UiMetrics::default(),
@@ -907,25 +935,68 @@ impl Md3DateWheel {
         me
     }
 
+    crate::pickers_family::limits::date_limits_builders!();
+
+    fn update_date_limits(
+        &mut self,
+        change: impl FnOnce(&mut crate::pickers_family::limits::DateLimits),
+    ) {
+        change(&mut self.rules.limits);
+        self.rebuild();
+    }
+
+    fn read_date_limits(&self) -> crate::pickers_family::limits::DateLimits {
+        self.rules.limits.clone()
+    }
+
     /// Fixed calendar conventions (column order, month names).
     pub fn with_locale(mut self, calendar: CalendarLocale) -> Self {
         self.set_locale(calendar);
         self
     }
 
-    /// Changes the calendar conventions (keeps the date).
+    /// Changes the calendar conventions (keeps the date). A calendar chosen
+    /// with [`with_calendar`](Self::with_calendar) is kept.
     pub fn set_locale(&mut self, calendar: CalendarLocale) {
-        self.calendar = calendar;
         self.explicit_locale = true;
+        self.apply_locale(calendar);
+    }
+
+    fn apply_locale(&mut self, mut calendar: CalendarLocale) {
+        let kind = self.explicit_calendar.unwrap_or(calendar.calendar);
+        calendar.set_calendar(kind);
+        self.rules.calendar = kind;
+        self.calendar = calendar;
         self.rebuild();
     }
 
-    /// Year range, inclusive (the date is clamped to it).
-    pub fn with_year_range(mut self, min: i32, max: i32) -> Self {
-        self.year_min = min.min(max);
-        self.year_max = max.max(min);
-        self.rebuild();
-        self
+    // The wheel has no week: no first day of the week.
+    crate::pickers_family::limits::calendar_view_builders!(no_first_weekday);
+
+    /// Applies one calendar setting: the months and days are those of the
+    /// calendar system (kept over the locale's), and the date is kept
+    /// inside the year range.
+    fn change_calendar_view(&mut self, change: crate::pickers_family::limits::CalendarViewChange) {
+        use crate::pickers_family::limits::CalendarViewChange;
+        match change {
+            CalendarViewChange::YearRange(range) => {
+                self.rules.year_range = range;
+                self.rebuild();
+            }
+            CalendarViewChange::Calendar(calendar) => {
+                self.explicit_calendar = Some(calendar);
+                self.apply_locale(self.calendar.clone());
+            }
+            CalendarViewChange::FirstWeekday(_) => {}
+        }
+    }
+
+    fn read_calendar_view(&self) -> crate::pickers_family::limits::CalendarView {
+        crate::pickers_family::limits::CalendarView {
+            calendar: self.rules.calendar,
+            year_range: self.rules.year_range,
+            first_weekday: self.calendar.first_weekday,
+        }
     }
 
     /// Callback invoked once per settled change of the date.
@@ -939,7 +1010,8 @@ impl Md3DateWheel {
         self.date
     }
 
-    /// Changes the date programmatically (clamped; does not call the callback).
+    /// Changes the date programmatically (moved to the nearest date that
+    /// may be chosen; does not call the callback).
     pub fn set_date(&mut self, date: CalendarDate) {
         self.date = date;
         self.rebuild();
@@ -949,23 +1021,78 @@ impl Md3DateWheel {
         self.parts.iter().position(|p| *p == part).unwrap_or(0)
     }
 
+    /// `d` moved inside the bounds, then to the nearest day that is not
+    /// unavailable (forward first).
     fn clamp_date(&self, d: CalendarDate) -> CalendarDate {
-        let year = d.year.clamp(self.year_min, self.year_max);
-        let month = d.month.clamp(1, 12);
-        let day = d.day.clamp(1, CalendarDate::days_in_month(year, month));
-        CalendarDate::new(year, month, day)
+        let d = self.rules.clamp(d);
+        self.rules.seek(d, 1).unwrap_or(d)
     }
 
-    fn day_items(year: i32, month: u8) -> Vec<String> {
-        (1..=CalendarDate::days_in_month(year, month))
-            .map(|d| d.to_string())
+    /// What the wheels offer around `date`: every year of the range, the
+    /// months of its year with some day inside the bounds and the days of
+    /// its month that may be chosen.
+    fn columns_for(&self, date: CalendarDate) -> DateColumns {
+        let (first, last) = self.rules.years();
+        let shown = self.rules.calendar.date_of(date);
+        let months = (1..=self.rules.months_in_year(shown.year))
+            .filter(|m| self.rules.month_visible(shown.year, *m))
+            .collect();
+        let system = self.rules.calendar.system();
+        let days = (1..=system.days_in_month(shown.year, shown.month))
+            .filter(|d| {
+                self.rules.allows(self.rules.calendar.to_gregorian(
+                    md3_design::motion::SystemDate::new(shown.year, shown.month, *d),
+                ))
+            })
+            .collect();
+        DateColumns {
+            years: (first..=last).collect(),
+            months,
+            days,
+        }
+    }
+
+    fn year_items(&self) -> Vec<String> {
+        self.columns
+            .years
+            .iter()
+            .map(|y| self.rules.year_label(&self.calendar, *y))
             .collect()
+    }
+
+    fn month_items(&self, year: i32) -> Vec<String> {
+        self.columns
+            .months
+            .iter()
+            .map(|m| self.calendar.month_name_in(year, *m).to_string())
+            .collect()
+    }
+
+    fn day_items(&self) -> Vec<String> {
+        self.columns.days.iter().map(|d| d.to_string()).collect()
+    }
+
+    /// Index of the chosen value of each wheel.
+    fn indices(&self) -> [usize; 3] {
+        let shown = self.rules.calendar.date_of(self.date);
+        let at = |list: &[u8], v: u8| list.iter().position(|x| *x == v).unwrap_or(0);
+        [
+            at(&self.columns.days, shown.day),
+            at(&self.columns.months, shown.month),
+            self.columns
+                .years
+                .iter()
+                .position(|y| *y == shown.year)
+                .unwrap_or(0),
+        ]
     }
 
     fn rebuild(&mut self) {
         self.retained.mark(Dirty::PAINT | Dirty::TEXT);
         self.date = self.clamp_date(self.date);
-        let d = self.date;
+        self.columns = self.columns_for(self.date);
+        let year = self.rules.calendar.date_of(self.date).year;
+        let [day_i, month_i, year_i] = self.indices();
         let labels = date_labels(self.locale);
         let [day_l, month_l, year_l] = labels;
         self.parts = date_parts(self.calendar.date_order);
@@ -975,29 +1102,9 @@ impl Md3DateWheel {
         let mut weights = Vec::with_capacity(3);
         for part in self.parts {
             let (items, index, label, weight, cyclic) = match part {
-                DatePart::Day => (
-                    Self::day_items(d.year, d.month),
-                    usize::from(d.day.saturating_sub(1)),
-                    day_l,
-                    1.0,
-                    true,
-                ),
-                DatePart::Month => (
-                    self.calendar.month_names.to_vec(),
-                    usize::from(d.month.saturating_sub(1)),
-                    month_l,
-                    2.2,
-                    true,
-                ),
-                DatePart::Year => (
-                    (self.year_min..=self.year_max)
-                        .map(|y| y.to_string())
-                        .collect(),
-                    (d.year - self.year_min).max(0) as usize,
-                    year_l,
-                    1.4,
-                    false,
-                ),
+                DatePart::Day => (self.day_items(), day_i, day_l, 1.0, true),
+                DatePart::Month => (self.month_items(year), month_i, month_l, 2.2, true),
+                DatePart::Year => (self.year_items(), year_i, year_l, 1.4, false),
             };
             let mut w = Md3Wheel::new(items)
                 .with_cyclic(cyclic)
@@ -1013,20 +1120,75 @@ impl Md3DateWheel {
         self.row.focus_col = self.row.focus_col.min(2);
     }
 
-    /// Reads the wheels, clamps the day to the month and notifies if the date changed.
+    /// Reads the wheels, keeps the day in the month and inside the limits,
+    /// updates the months and days offered and notifies if the date changed.
     fn sync(&mut self) {
         let before = self.date;
-        let year = self.year_min + self.row.selected(self.col_of(DatePart::Year)) as i32;
-        let month = (self.row.selected(self.col_of(DatePart::Month)) + 1).min(12) as u8;
-        let dim = CalendarDate::days_in_month(year, month);
-        let day_col = self.col_of(DatePart::Day);
-        if let Some(day) = self.row.wheels.get_mut(day_col) {
-            if day.len() != usize::from(dim) {
-                day.set_items(Self::day_items(year, month));
+        let pick = |list: &[u8], col: usize| list.get(self.row.selected(col)).copied();
+        let shown = self.rules.calendar.date_of(self.date);
+        let year = self
+            .columns
+            .years
+            .get(self.row.selected(self.col_of(DatePart::Year)))
+            .copied()
+            .unwrap_or(shown.year);
+        let month = pick(&self.columns.months, self.col_of(DatePart::Month)).unwrap_or(shown.month);
+        let day = pick(&self.columns.days, self.col_of(DatePart::Day)).unwrap_or(shown.day);
+        let system = self.rules.calendar.system();
+        // The month wheel lists the months of the shown year: in another
+        // year the same month is the one with its name (Nisan is month 8
+        // of a Hebrew leap year and month 7 of a common one).
+        let month = self.rules.calendar.same_month_in(shown.year, month, year);
+        let target = self
+            .rules
+            .calendar
+            .to_gregorian(md3_design::motion::SystemDate::new(
+                year,
+                month,
+                day.min(system.days_in_month(year, month)),
+            ));
+        let date = self.clamp_date(target);
+        let columns = self.columns_for(date);
+        if columns != self.columns {
+            // The year or the month changed what the other wheels offer.
+            let changed_months = columns.months != self.columns.months
+                || self.rules.calendar.date_of(date).year != shown.year;
+            let changed_days = columns.days != self.columns.days;
+            self.columns = columns;
+            let [day_i, month_i, year_i] = {
+                let saved = self.date;
+                self.date = date;
+                let i = self.indices();
+                self.date = saved;
+                i
+            };
+            let new_year = self.rules.calendar.date_of(date).year;
+            let (month_col, day_col, year_col) = (
+                self.col_of(DatePart::Month),
+                self.col_of(DatePart::Day),
+                self.col_of(DatePart::Year),
+            );
+            let months = self.month_items(new_year);
+            let days = self.day_items();
+            if let Some(w) = self
+                .row
+                .wheels
+                .get_mut(month_col)
+                .filter(|_| changed_months)
+            {
+                w.set_items(months);
+                w.set_selected(month_i);
+            }
+            if let Some(w) = self.row.wheels.get_mut(day_col).filter(|_| changed_days) {
+                w.set_items(days);
+                w.set_selected(day_i);
+            }
+            if let Some(w) = self.row.wheels.get_mut(year_col) {
+                if w.selected() != year_i {
+                    w.set_selected(year_i);
+                }
             }
         }
-        let day = (self.row.selected(day_col) + 1).min(usize::from(dim)) as u8;
-        let date = CalendarDate::new(year, month, day);
         if date != before {
             self.retained.mark(Dirty::PAINT | Dirty::TEXT);
         }
@@ -1108,13 +1270,18 @@ impl Widget for Md3DateWheel {
         let locale_changed = self.locale != ctx.locale;
         self.locale = ctx.locale;
         if !self.explicit_locale && locale_changed {
-            self.calendar = CalendarLocale::for_locale(ctx.locale);
-        }
-        if locale_changed {
+            self.apply_locale(CalendarLocale::for_locale(ctx.locale));
+        } else if locale_changed {
             self.rebuild();
         }
         for w in &mut self.row.wheels {
             w.metrics = ctx.ui_metrics;
+            // The spring of the theme (and of a `ThemeScope`).
+            iron_controls::widget_kit::expressive_support::sync_spring(
+                &mut w.spring,
+                SpringPreset::DefaultSpatial,
+                &ctx.motion,
+            );
         }
         wheel_layout(engine, ctx, 240.0, &mut self.retained)
     }
@@ -1156,7 +1323,10 @@ pub struct Md3TimeWheel {
     id: WidgetId,
     row: WheelRow,
     h24: bool,
-    minute_step: u32,
+    /// Earliest and latest times and the minute step.
+    limits: crate::pickers_family::limits::TimeLimits,
+    /// The time the wheels' lists were built for.
+    shown: (u32, u32),
     hours_24: u32,
     minutes: u32,
     on_change: Option<TimeWheelChangeCallback>,
@@ -1189,7 +1359,8 @@ impl Md3TimeWheel {
             id: WidgetId::next(),
             row: WheelRow::new(),
             h24: true,
-            minute_step: 1,
+            limits: crate::pickers_family::limits::TimeLimits::default(),
+            shown: (0, 0),
             hours_24: hours_24.min(23),
             minutes: minutes.min(59),
             on_change: None,
@@ -1223,11 +1394,27 @@ impl Md3TimeWheel {
         self.h24
     }
 
-    /// Minute step (1 to 30; default 1). The current time is rounded down to the step.
-    pub fn with_minute_step(mut self, step: u32) -> Self {
-        self.minute_step = step.clamp(1, 30);
+    crate::pickers_family::limits::time_limits_builders!();
+
+    fn update_time_limits(
+        &mut self,
+        change: impl FnOnce(&mut crate::pickers_family::limits::TimeLimits),
+    ) {
+        change(&mut self.limits);
         self.rebuild();
-        self
+    }
+
+    fn read_time_limits(&self) -> crate::pickers_family::limits::TimeLimits {
+        self.limits
+    }
+
+    /// The hours the hour wheel offers (0..23), and the minutes it offers
+    /// in hour `hours_24`: only times inside the limits, on the step.
+    fn offered(&self, hours_24: u32) -> (Vec<u32>, Vec<u32>) {
+        (
+            self.limits.hours().collect(),
+            self.limits.minutes_of_hour(hours_24).collect(),
+        )
     }
 
     /// Callback invoked once per settled change: `(hours 0..23, minutes)`.
@@ -1255,40 +1442,60 @@ impl Md3TimeWheel {
 
     fn rebuild(&mut self) {
         self.retained.mark(Dirty::PAINT | Dirty::TEXT);
-        self.minutes -= self.minutes % self.minute_step;
+        (self.hours_24, self.minutes) = self.limits.clamp(self.hours_24, self.minutes);
         let reduced = self.row.wheels.first().is_some_and(|w| w.reduced_motion);
-        let hours: Vec<String> = if self.h24 {
-            (0..24).map(|h| format!("{h:02}")).collect()
+        let (hour_values, minute_values) = self.offered(self.hours_24);
+        // In 12 h the hour wheel shows the hours of the chosen period.
+        let pm = self.hours_24 >= 12;
+        let hour_values: Vec<u32> = if self.h24 {
+            hour_values
         } else {
-            (0..12)
-                .map(|h| if h == 0 { 12 } else { h }.to_string())
+            hour_values
+                .into_iter()
+                .filter(|h| (*h >= 12) == pm)
                 .collect()
         };
-        let hour_index = if self.h24 {
-            self.hours_24
-        } else {
-            self.hours_24 % 12
-        } as usize;
-        let minutes: Vec<String> = (0..60)
-            .step_by(self.minute_step as usize)
-            .map(|m| format!("{m:02}"))
+        let hours: Vec<String> = hour_values
+            .iter()
+            .map(|h| {
+                if self.h24 {
+                    format!("{h:02}")
+                } else {
+                    match h % 12 {
+                        0 => 12,
+                        h => h,
+                    }
+                    .to_string()
+                }
+            })
             .collect();
+        let hour_index = hour_values
+            .iter()
+            .position(|h| *h == self.hours_24)
+            .unwrap_or(0);
+        let minute_index = minute_values
+            .iter()
+            .position(|m| *m == self.minutes)
+            .unwrap_or(0);
+        let minutes: Vec<String> = minute_values.iter().map(|m| format!("{m:02}")).collect();
+        // Without limits the columns wrap around, as a clock does.
+        let free = self.limits.min.is_none() && self.limits.max.is_none();
         let mut wheels = vec![
             Md3Wheel::new(hours)
-                .with_cyclic(true)
+                .with_cyclic(free)
                 .with_label(self.strings.time_picker_hour)
                 .with_selected(hour_index),
             Md3Wheel::new(minutes)
-                .with_cyclic(true)
+                .with_cyclic(free)
                 .with_label(self.strings.time_picker_minute)
-                .with_selected((self.minutes / self.minute_step) as usize),
+                .with_selected(minute_index),
         ];
         let mut weights = vec![1.0, 1.0];
         if !self.h24 {
             wheels.push(
                 Md3Wheel::new(vec!["AM".to_string(), "PM".to_string()])
                     .with_label(self.strings.time_picker_period)
-                    .with_selected(usize::from(self.hours_24 >= 12)),
+                    .with_selected(usize::from(pm)),
             );
             weights.push(1.0);
         }
@@ -1299,20 +1506,51 @@ impl Md3TimeWheel {
         self.row.focus_col = self.row.focus_col.min(wheels.len() - 1);
         self.row.wheels = wheels;
         self.row.weights = weights;
+        self.shown = (self.hours_24, self.minutes);
     }
 
+    /// Reads the wheels, keeps the time inside the limits and notifies if
+    /// it changed.
     fn sync(&mut self) {
-        let hour_index = self.row.selected(0) as u32;
-        let minutes = (self.row.selected(1) as u32 * self.minute_step).min(59);
-        let hours_24 = if self.h24 {
-            hour_index.min(23)
+        let (hour_values, minute_values) = self.offered(self.hours_24);
+        let pm = self.hours_24 >= 12;
+        let hour_values: Vec<u32> = if self.h24 {
+            hour_values
         } else {
-            hour_index % 12 + if self.row.selected(2) == 1 { 12 } else { 0 }
+            hour_values
+                .into_iter()
+                .filter(|h| (*h >= 12) == pm)
+                .collect()
         };
+        let mut hours_24 = hour_values
+            .get(self.row.selected(0))
+            .copied()
+            .unwrap_or(self.hours_24);
+        let minutes = minute_values
+            .get(self.row.selected(1))
+            .copied()
+            .unwrap_or(self.minutes);
+        if !self.h24 {
+            // The period wheel moves the hour to the other half of the day.
+            let wants_pm = self.row.selected(2) == 1;
+            if wants_pm != (hours_24 >= 12) {
+                hours_24 = hours_24 % 12 + if wants_pm { 12 } else { 0 };
+            }
+        }
+        let (hours_24, minutes) = self.limits.clamp(hours_24, minutes);
         if (hours_24, minutes) != (self.hours_24, self.minutes) {
             self.retained.mark(Dirty::PAINT | Dirty::TEXT);
             self.hours_24 = hours_24;
             self.minutes = minutes;
+            // The minutes (and, in 12 h, the hours) offered follow the hour.
+            if self.offered(hours_24) != self.offered(self.shown.0)
+                || (!self.h24 && (hours_24 >= 12) != (self.shown.0 >= 12))
+                || (hours_24, minutes) != self.limits.clamp(hours_24, minutes)
+            {
+                self.rebuild();
+            } else {
+                self.shown = (hours_24, minutes);
+            }
             if let Some(cb) = &self.on_change {
                 cb(hours_24, minutes);
             }
@@ -1396,6 +1634,12 @@ impl Widget for Md3TimeWheel {
         }
         for w in &mut self.row.wheels {
             w.metrics = ctx.ui_metrics;
+            // The spring of the theme (and of a `ThemeScope`).
+            iron_controls::widget_kit::expressive_support::sync_spring(
+                &mut w.spring,
+                SpringPreset::DefaultSpatial,
+                &ctx.motion,
+            );
         }
         wheel_layout(engine, ctx, 160.0, &mut self.retained)
     }
@@ -1811,5 +2055,97 @@ mod tests {
         t.set_time(17, 5);
         assert_eq!((t.hours_24(), t.minutes()), (17, 0));
         assert_eq!(t.row.wheels[0].selected_text(), Some("17"));
+    }
+
+    /// The wheels offer only what may be chosen: the years and months with
+    /// some allowed day and the days that are not unavailable.
+    #[test]
+    fn date_wheel_lists_only_allowed_values() {
+        let d = CalendarDate::new;
+        let mut w = Md3DateWheel::new(d(2026, 1, 20))
+            .with_locale(CalendarLocale::pt_br())
+            .with_min_date(d(2026, 1, 10))
+            .with_max_date(d(2026, 3, 5))
+            .with_date_unavailable(|date| date.day == 15);
+        assert_eq!(w.columns.years, vec![2026]);
+        assert_eq!(w.columns.months, vec![1, 2, 3]);
+        let january: Vec<u8> = (10..=31).filter(|d| *d != 15).collect();
+        assert_eq!(w.columns.days, january);
+        let day_col = w.col_of(DatePart::Day);
+        assert_eq!(w.row.wheels[day_col].items().len(), january.len());
+        // March: up to the 5th.
+        w.row.focus_col = w.col_of(DatePart::Month);
+        w.handle_event(&key(KEY_END), date_rect());
+        assert_eq!(w.date(), d(2026, 3, 5), "the 20th is after the latest date");
+        assert_eq!(w.columns.days, vec![1, 2, 3, 4, 5]);
+        assert_eq!(w.row.wheels[day_col].items().len(), 5);
+        // An unavailable date set by the app moves to the next allowed one.
+        w.set_date(d(2026, 2, 15));
+        assert_eq!(w.date(), d(2026, 2, 16));
+    }
+
+    /// In the Hebrew calendar a leap year has 13 months on the wheel, with
+    /// their names, and the value stays Gregorian.
+    #[test]
+    fn date_wheel_follows_the_calendar_system() {
+        let w = Md3DateWheel::new(CalendarDate::new(2024, 3, 15))
+            .with_locale(CalendarLocale::en_us())
+            .with_calendar(md3_design::motion::CalendarKind::Hebrew);
+        assert_eq!(w.calendar(), md3_design::motion::CalendarKind::Hebrew);
+        assert_eq!(w.columns.months.len(), 13, "5784 is a leap year");
+        let month_col = w.col_of(DatePart::Month);
+        assert_eq!(w.row.wheels[month_col].selected_text(), Some("Adar II"));
+        assert_eq!(w.date(), CalendarDate::new(2024, 3, 15));
+    }
+
+    /// Moving the year keeps the month by its name in a lunisolar
+    /// calendar: 15 Nisan 5784 (month 8 of a leap year) goes to 15 Nisan
+    /// 5785 (month 7), not to Iyar.
+    #[test]
+    fn date_wheel_keeps_the_hebrew_month_across_years() {
+        let mut w = Md3DateWheel::new(CalendarDate::new(2024, 4, 23))
+            .with_locale(CalendarLocale::en_us())
+            .with_calendar(md3_design::motion::CalendarKind::Hebrew);
+        w.row.focus_col = w.col_of(DatePart::Year);
+        w.handle_event(&key(KEY_DOWN), date_rect());
+        assert_eq!(w.date(), CalendarDate::new(2025, 4, 13), "15 Nisan 5785");
+        let month_col = w.col_of(DatePart::Month);
+        assert_eq!(w.row.wheels[month_col].selected_text(), Some("Nisan"));
+        // And back into the leap year.
+        w.handle_event(&key(KEY_UP), date_rect());
+        assert_eq!(w.date(), CalendarDate::new(2024, 4, 23));
+        assert_eq!(w.year_range(), (1900, 2100));
+        assert_eq!(w.calendar(), md3_design::motion::CalendarKind::Hebrew);
+    }
+
+    /// The time wheel offers only the hours and minutes inside the limits.
+    #[test]
+    fn time_wheel_offers_only_times_inside_the_limits() {
+        let mut t = Md3TimeWheel::new(7, 0)
+            .with_min_time((8, 30))
+            .with_max_time((17, 0))
+            .with_minute_step(15);
+        assert_eq!((t.hours_24(), t.minutes()), (8, 30));
+        assert_eq!(t.row.wheels[0].items().len(), 10, "08 to 17");
+        assert_eq!(t.row.wheels[1].items(), ["30", "45"]);
+        t.row.focus_col = 0;
+        t.handle_event(&key(KEY_END), rect());
+        assert_eq!((t.hours_24(), t.minutes()), (17, 0));
+        assert_eq!(t.row.wheels[1].items(), ["00"]);
+    }
+
+    /// The minute wheel offers the grid of the hour for any step (45 is a
+    /// step of its own, not 30), and its time is one the limits allow.
+    #[test]
+    fn time_wheel_offers_the_step_grid_of_the_limits() {
+        let t = Md3TimeWheel::new(9, 50).with_minute_step(45);
+        assert_eq!(t.row.wheels[1].items(), ["00", "45"]);
+        assert_eq!((t.hours_24(), t.minutes()), (9, 45));
+        let t = Md3TimeWheel::new(7, 10)
+            .with_min_time((8, 30))
+            .with_minute_step(25);
+        assert_eq!((t.hours_24(), t.minutes()), (8, 50));
+        assert!(t.time_limits().allows(t.hours_24(), t.minutes()));
+        assert_eq!(t.row.wheels[1].items(), ["50"]);
     }
 }

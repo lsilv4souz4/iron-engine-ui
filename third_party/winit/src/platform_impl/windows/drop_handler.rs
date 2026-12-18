@@ -29,6 +29,9 @@ pub struct FileDropHandlerData {
     cursor_effect: u32,
     hovered_is_valid: bool, /* If the currently hovered item is not valid there must not be any
                              * `HoveredFileCancelled` emitted */
+    /// Iron Engine patch (drag sessions): the last point sent as
+    /// `HoveredFileMoved`, so a still pointer sends nothing.
+    hovered_at: Option<(i32, i32)>,
 }
 
 pub struct FileDropHandler {
@@ -45,6 +48,7 @@ impl FileDropHandler {
             send_event,
             cursor_effect: DROPEFFECT_NONE,
             hovered_is_valid: false,
+            hovered_at: None,
         });
         FileDropHandler { data: Box::into_raw(data) }
     }
@@ -80,7 +84,7 @@ impl FileDropHandler {
         this: *mut IDropTarget,
         pDataObj: *const IDataObject,
         _grfKeyState: u32,
-        _pt: *const POINTL,
+        pt: *const POINTL,
         pdwEffect: *mut u32,
     ) -> HRESULT {
         use crate::event::WindowEvent::HoveredFile;
@@ -94,6 +98,10 @@ impl FileDropHandler {
             })
         };
         drop_handler.hovered_is_valid = hdrop.is_some();
+        drop_handler.hovered_at = None;
+        if drop_handler.hovered_is_valid {
+            unsafe { drop_handler.send_position(pt) };
+        }
         drop_handler.cursor_effect =
             if drop_handler.hovered_is_valid { DROPEFFECT_COPY } else { DROPEFFECT_NONE };
         unsafe {
@@ -106,10 +114,13 @@ impl FileDropHandler {
     pub unsafe extern "system" fn DragOver(
         this: *mut IDropTarget,
         _grfKeyState: u32,
-        _pt: *const POINTL,
+        pt: *const POINTL,
         pdwEffect: *mut u32,
     ) -> HRESULT {
         let drop_handler = unsafe { Self::from_interface(this) };
+        if drop_handler.hovered_is_valid {
+            unsafe { drop_handler.send_position(pt) };
+        }
         unsafe {
             *pdwEffect = drop_handler.cursor_effect;
         }
@@ -120,7 +131,8 @@ impl FileDropHandler {
     pub unsafe extern "system" fn DragLeave(this: *mut IDropTarget) -> HRESULT {
         use crate::event::WindowEvent::HoveredFileCancelled;
         let drop_handler = unsafe { Self::from_interface(this) };
-        if drop_handler.hovered_is_valid {
+        // Iron Engine patch (drag sessions): the hover is over; one end only.
+        if std::mem::replace(&mut drop_handler.hovered_is_valid, false) {
             drop_handler.send_event(Event::WindowEvent {
                 window_id: RootWindowId(WindowId(drop_handler.window)),
                 event: HoveredFileCancelled,
@@ -134,13 +146,22 @@ impl FileDropHandler {
         this: *mut IDropTarget,
         pDataObj: *const IDataObject,
         _grfKeyState: u32,
-        _pt: *const POINTL,
+        pt: *const POINTL,
         _pdwEffect: *mut u32,
     ) -> HRESULT {
-        use crate::event::WindowEvent::DroppedFile;
+        use crate::event::WindowEvent::{DroppedFile, HoveredFileCancelled};
         let drop_handler = unsafe { Self::from_interface(this) };
+        // Iron Engine patch (drag sessions): a hover ends with exactly one
+        // of `DroppedFile`s or `HoveredFileCancelled`, and only a valid
+        // hover reports positions.
+        let hovered = std::mem::replace(&mut drop_handler.hovered_is_valid, false);
+        if hovered {
+            unsafe { drop_handler.send_position(pt) };
+        }
+        let dropped = std::cell::Cell::new(false);
         let hdrop = unsafe {
             Self::iterate_filenames(pDataObj, |filename| {
+                dropped.set(true);
                 drop_handler.send_event(Event::WindowEvent {
                     window_id: RootWindowId(WindowId(drop_handler.window)),
                     event: DroppedFile(filename),
@@ -149,6 +170,12 @@ impl FileDropHandler {
         };
         if let Some(hdrop) = hdrop {
             unsafe { DragFinish(hdrop) };
+        }
+        if hovered && !dropped.get() {
+            drop_handler.send_event(Event::WindowEvent {
+                window_id: RootWindowId(WindowId(drop_handler.window)),
+                event: HoveredFileCancelled,
+            });
         }
 
         S_OK
@@ -213,6 +240,34 @@ impl FileDropHandler {
 impl FileDropHandlerData {
     fn send_event(&self, event: Event<()>) {
         (self.send_event)(event);
+    }
+
+    /// Iron Engine patch (drag sessions): `pt` (screen coordinates) as a
+    /// `HoveredFileMoved` in the client area, unless it did not move.
+    unsafe fn send_position(&mut self, pt: *const POINTL) {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
+        if pt.is_null() {
+            return;
+        }
+        let screen = unsafe { *pt };
+        let mut point = POINT {
+            x: screen.x,
+            y: screen.y,
+        };
+        if unsafe { ScreenToClient(self.window, &mut point) } == 0 {
+            return;
+        }
+        if self.hovered_at.replace((point.x, point.y)) == Some((point.x, point.y)) {
+            return;
+        }
+        self.send_event(Event::WindowEvent {
+            window_id: RootWindowId(WindowId(self.window)),
+            event: crate::event::WindowEvent::HoveredFileMoved(crate::dpi::PhysicalPosition::new(
+                point.x as f64,
+                point.y as f64,
+            )),
+        });
     }
 }
 

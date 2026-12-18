@@ -174,6 +174,7 @@ impl RouteWindow {
 
 /// Why [`Router::open_window`] opened nothing.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum WindowError<R> {
     /// [`Router::with_windows`] was not called: the router cannot build a
     /// navigator for another window.

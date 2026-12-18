@@ -25,7 +25,10 @@
 
 use crate::color::{Argb, DynamicScheme};
 use crate::shape::{CornerSides, ShapeTokens};
-use crate::tokens::{CornerRadius4, CornerRole, Elevation, ElevationLevel, sane_dp};
+use crate::tokens::{sane_dp, CornerRadius4, CornerRole, Elevation, ElevationLevel};
+
+mod state;
+pub use state::{InteractionState, ResolvedState, StateColor, StateKind, StatePatch, StateStyles};
 
 /// Neutral and container color roles a fill can point at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -369,6 +372,28 @@ slots! {
     MenuBar => Navigation, None, None, All, Container, Transparent, 0.0, Level0, Role, 0, 0;
     MegaMenu => Navigation, None, None, All, Container, Transparent, 0.0, Level0, Role, 0, 0;
     StatusBarStrip => Navigation, None, None, All, Container, OutlineVariant, 1.0, Level0, Role, 0, 0;
+    // Items inside a composite component (a row, a tab, a cell). They paint
+    // nothing at rest by themselves: the component reads only their state
+    // patches, for the item that is hovered, pressed, focused, selected or
+    // disabled.
+    MenuItem => Control, None, None, All, Transparent, Transparent, 0.0, Level0, Variant, 0, 0;
+    Tab => Control, None, None, All, Transparent, Transparent, 0.0, Level0, Variant, 0, 0;
+    NavigationItem => Control, Full, None, All, Transparent, Transparent, 0.0, Level0, Variant, 0, 0;
+    ToolbarItem => Control, Full, None, All, Transparent, Transparent, 0.0, Level0, Variant, 0, 0;
+    Slider => Control, Full, None, All, Transparent, Transparent, 0.0, Level0, Variant, 0, 0;
+    // The inactive track and the tick marks of the sliders: like the handle
+    // (`Slider`), they compute their resting colors and read the state
+    // patches of their own slot.
+    SliderTrack => Control, Full, None, All, Transparent, Transparent, 0.0, Level0, Variant, 0, 0;
+    SliderTick => Control, Full, None, All, Transparent, Transparent, 0.0, Level0, Variant, 0, 0;
+    Rating => Control, Full, None, All, Transparent, Transparent, 0.0, Level0, Variant, 0, 0;
+    StepperStep => Control, Full, None, All, Transparent, Transparent, 0.0, Level0, Variant, 0, 0;
+    DataRow => Control, None, None, All, Transparent, Transparent, 0.0, Level0, Variant, 0, 0;
+    PageButton => Control, Full, None, All, Transparent, Transparent, 0.0, Level0, Variant, 0, 0;
+    DateCell => Control, Full, None, All, Transparent, Transparent, 0.0, Level0, Variant, 0, 0;
+    SearchBar => Field, Full, None, All, ContainerHigh, Transparent, 0.0, Level0, Variant, 0, 0;
+    Breadcrumb => Control, Small, None, All, Transparent, Transparent, 0.0, Level0, Variant, 0, 0;
+    CodeEditor => Field, None, None, All, Transparent, Transparent, 0.0, Level0, Variant, 0, 0;
 }
 
 impl StyleSlot {
@@ -555,6 +580,8 @@ const _: () = assert!(SLOT_COUNT <= 128, "SlotSet holds 128 slots");
 pub struct StyleSheet {
     groups: [SurfacePatch; GROUP_COUNT],
     slots: [SlotPatch; SLOT_COUNT],
+    /// State patches; `None` while there is none.
+    states: Option<std::sync::Arc<state::StateSheet>>,
 }
 
 impl Default for StyleSheet {
@@ -569,7 +596,43 @@ impl StyleSheet {
         Self {
             groups: [SurfacePatch::default(); GROUP_COUNT],
             slots: [SlotPatch::EMPTY; SLOT_COUNT],
+            states: None,
         }
+    }
+    fn edit_states(mut self, edit: impl FnOnce(&mut state::StateSheet)) -> Self {
+        let mut arc = self
+            .states
+            .take()
+            .unwrap_or_else(|| std::sync::Arc::new(state::StateSheet::empty()));
+        edit(std::sync::Arc::make_mut(&mut arc));
+        // An empty table reads as no table, so two sheets with no state patch
+        // compare equal however they were built.
+        self.states = (!arc.is_empty()).then_some(arc);
+        self
+    }
+    /// What the slots of `group` change in the state `kind` (merged over a
+    /// previous patch of that group and state). See [`StatePatch`].
+    pub fn with_group_state(self, group: SurfaceGroup, kind: StateKind, patch: StatePatch) -> Self {
+        self.edit_states(|s| s.patch_group(group, kind, patch))
+    }
+    /// [`Self::with_group_state`] for every group.
+    pub fn with_all_groups_state(self, kind: StateKind, patch: StatePatch) -> Self {
+        self.edit_states(|s| {
+            for &g in SurfaceGroup::ALL {
+                s.patch_group(g, kind, patch);
+            }
+        })
+    }
+    /// What `slot` changes in the state `kind` (merged over a previous patch
+    /// of that slot and state); wins over the group's.
+    pub fn with_slot_state(self, slot: StyleSlot, kind: StateKind, patch: StatePatch) -> Self {
+        self.edit_states(|s| s.patch_slot(slot, kind, patch))
+    }
+    /// The state patches of `slot`: the group's, then the slot's.
+    pub fn slot_states(&self, slot: StyleSlot) -> StateStyles {
+        self.states
+            .as_ref()
+            .map_or(StateStyles::NONE, |s| s.of(slot))
     }
     /// Patches one group (merged over a previous patch of that group).
     pub fn with_group(mut self, group: SurfaceGroup, patch: SurfacePatch) -> Self {
@@ -603,7 +666,19 @@ impl StyleSheet {
     /// sheet's group, this sheet's slot, `other`'s group, `other`'s slot: a
     /// group patch of `other` beats a slot patch of this sheet for the same
     /// field (a scope beats the app).
+    ///
+    /// State patches follow the same order, and a resting field `other` sets
+    /// hides that field in this sheet's state patches.
     pub fn merged(mut self, other: &StyleSheet) -> Self {
+        if self.states.is_some() || other.states.is_some() {
+            let theirs = other.states.clone();
+            self = self.edit_states(|mine| {
+                mine.merge(theirs.as_deref(), &other.groups, |i| {
+                    let p = &other.slots[i];
+                    (p.surface, p.corner.is_some())
+                });
+            });
+        }
         for (mine, theirs) in self.groups.iter_mut().zip(&other.groups) {
             *mine = theirs.over(*mine);
         }
@@ -616,7 +691,9 @@ impl StyleSheet {
     }
     /// `true` when no group and no slot is patched.
     pub fn is_empty(&self) -> bool {
-        self.groups.iter().all(SurfacePatch::is_empty) && self.slots.iter().all(SlotPatch::is_empty)
+        self.groups.iter().all(SurfacePatch::is_empty)
+            && self.slots.iter().all(SlotPatch::is_empty)
+            && self.states.is_none()
     }
     /// The entry of `slot`: built-in, then group patch, then slot patch.
     pub fn style(&self, slot: StyleSlot) -> SlotStyle {
@@ -762,17 +839,25 @@ pub struct StyleOverride {
     pub material: Option<MaterialKind>,
     /// Base elevation level.
     pub elevation: Option<ElevationLevel>,
+    /// What this instance changes per interaction state; see
+    /// [`Self::hovered`], [`Self::pressed`] and the like.
+    pub states: StateStyles,
+    /// What this instance changes in the press ripple of the theme (off,
+    /// color, opacity, durations); see [`Self::ripple`].
+    pub ripple: crate::tokens::RipplePatch,
 }
 
 impl StyleOverride {
     /// No override.
     pub const NONE: Self = Self {
+        ripple: crate::tokens::RipplePatch::NONE,
         corner: None,
         radii: None,
         fill: None,
         border: None,
         material: None,
         elevation: None,
+        states: StateStyles::NONE,
     };
     /// Corner role instead of the slot's.
     #[must_use]
@@ -821,9 +906,42 @@ impl StyleOverride {
         self.elevation = Some(level);
         self
     }
+    /// Changes of the press ripple for this instance: off, another color,
+    /// opacity or durations. The fields the patch leaves unset follow the
+    /// theme.
+    #[must_use]
+    pub fn ripple(mut self, ripple: crate::tokens::RipplePatch) -> Self {
+        self.ripple = ripple;
+        self
+    }
+    /// No press ripple on this instance.
+    #[must_use]
+    pub fn without_ripple(self) -> Self {
+        self.ripple(crate::tokens::RipplePatch::OFF)
+    }
     /// Whether nothing is overridden.
     pub fn is_empty(&self) -> bool {
-        *self == Self::NONE
+        self.rest_is_empty() && self.states.is_empty() && self.ripple.is_empty()
+    }
+    /// Only the state patches and the ripple of this style, with no resting
+    /// field: for the items of a composite, whose owner keeps the resting
+    /// fields for its own surface.
+    #[must_use]
+    pub const fn states_only(&self) -> Self {
+        Self {
+            states: self.states,
+            ripple: self.ripple,
+            ..Self::NONE
+        }
+    }
+    /// Whether the resting look is untouched (state patches aside).
+    pub fn rest_is_empty(&self) -> bool {
+        self.corner.is_none()
+            && self.radii.is_none()
+            && self.fill.is_none()
+            && self.border.is_none()
+            && self.material.is_none()
+            && self.elevation.is_none()
     }
 }
 
@@ -885,6 +1003,7 @@ impl PartialEq for ResolvedStyle {
 pub(crate) struct StyleTables {
     tables: [[SlotStyle; SLOT_COUNT]; 4],
     glass: [SlotSet; 4],
+    states: Option<state::StateTables>,
 }
 
 impl ResolvedStyle {
@@ -913,7 +1032,11 @@ impl ResolvedStyle {
             set
         });
         Self {
-            tables: std::sync::Arc::new(StyleTables { tables, glass }),
+            tables: std::sync::Arc::new(StyleTables {
+                tables,
+                glass,
+                states: sheet.states.as_deref().map(state::StateTables::new),
+            }),
         }
     }
 
@@ -925,6 +1048,37 @@ impl ResolvedStyle {
     /// The slots whose material is glass under `filter`.
     pub fn glass_slots(&self, filter: StyleFilter) -> SlotSet {
         self.tables.glass[filter.index()]
+    }
+
+    /// The slots the theme gives at least one state patch (their group's
+    /// included). A component reads it in `layout` to know whether its state
+    /// changes need the animated style change.
+    pub fn styled_state_slots(&self) -> SlotSet {
+        self.tables
+            .states
+            .as_ref()
+            .map_or(SlotSet::EMPTY, state::StateTables::styled)
+    }
+
+    /// What `state` changes for `slot` on a component `height` dp tall: the
+    /// theme's state patches under the instance's (`local.states`), colors
+    /// from `env`. [`ResolvedState::NONE`] at rest and when no patch applies.
+    pub fn state(
+        &self,
+        slot: StyleSlot,
+        height: f32,
+        local: &StyleOverride,
+        state: InteractionState,
+        env: &SlotEnv<'_>,
+    ) -> ResolvedState {
+        let plain = env.filter.plain;
+        let themed = self.tables.states.as_ref().map(|t| t.of(slot, plain));
+        let patch = state::patch_for(themed, local, state, plain);
+        if patch.is_empty() {
+            return ResolvedState::NONE;
+        }
+        let sides = self.style(slot, env.filter).sides;
+        ResolvedState::of(patch, sides, height, env)
     }
 
     /// `slot` for a component `height` dp tall, colors from `env`, with the

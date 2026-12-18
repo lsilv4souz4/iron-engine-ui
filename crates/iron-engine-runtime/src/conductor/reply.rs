@@ -9,6 +9,7 @@ use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Why a [`Reply`] carries no value.
+#[non_exhaustive]
 pub enum ReplyError {
     /// The sender was dropped (job cancelled, conductor stopped) without
     /// answering.

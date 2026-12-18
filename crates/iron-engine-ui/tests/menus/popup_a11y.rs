@@ -47,11 +47,15 @@ fn menu_button_exposes_popup_and_menu_container_when_open() -> Result<(), String
     let open = A11yQuery::of_frame(root.as_ref(), &f);
     let menus = open.by_role(AccessibilityRole::Menu);
     assert_eq!(menus.len(), 1, "one Menu node when open");
+    let items = open.by_role(AccessibilityRole::MenuItem);
+    assert_eq!(items.len(), 2);
     assert!(
-        !menus[0].controls.is_empty(),
-        "the Menu points to the items"
+        items
+            .iter()
+            .all(|i| open.parent_of(i.id).map(|p| p.id) == Some(menus[0].id)),
+        "the Menu holds its items"
     );
-    assert_eq!(open.by_role(AccessibilityRole::MenuItem).len(), 2);
+    open.assert_tree_valid()?;
     assert_eq!(
         open.tree.nodes.get(&id).and_then(|n| n.expanded),
         Some(true)

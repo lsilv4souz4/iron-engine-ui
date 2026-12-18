@@ -382,6 +382,8 @@ struct PubSubState<T> {
 }
 
 /// Why [`Subscriber::try_recv`] returned no message.
+///
+/// Closed set: nothing yet, a lag, or the end of the channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TryRecvError {
     /// Nothing new yet.
@@ -394,6 +396,8 @@ pub enum TryRecvError {
 }
 
 /// Why [`Subscriber::recv`] returned no message.
+///
+/// Closed set: a lag or the end of the channel, as a broadcast receive can only end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecvError {
     /// See [`TryRecvError::Lagged`].

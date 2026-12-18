@@ -158,7 +158,7 @@ pub fn build_lists_demo() -> Box<dyn Widget> {
             ],
         )
         .with_selection(ListSelection::Single)
-        .with_selected(&[0])
+        .with_selected_indices(vec![0])
         .with_on_change(move |s| text.set(if is_pt() {
             format!("Selecionado: {s:?}")
         } else {

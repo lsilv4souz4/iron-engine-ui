@@ -31,7 +31,7 @@ fn toggle_callback_receives_the_new_state() -> Result<(), String> {
     let last = Rc::new(Cell::new(false));
     let sink = last.clone();
     let mut b = Md3ToggleButton::new("Italic", ToggleButtonVariant::Outlined)
-        .with_on_toggle(move |on| sink.set(on));
+        .with_on_change(move |on| sink.set(on));
     let rect = std_layout(&mut b, 160.0)?;
     b.handle_event(&DomEvent::new(DomEventKind::Focus), rect);
     b.handle_event(&key(ENTER), rect);

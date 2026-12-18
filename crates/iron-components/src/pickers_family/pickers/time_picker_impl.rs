@@ -28,10 +28,33 @@ impl Md3TimePicker {
             retained: Retained::new(),
             keyed: std::cell::Cell::new(0),
             painted: Default::default(),
+            limits: crate::pickers_family::limits::TimeLimits::default(),
         }
     }
 
     with_id_builder!();
+    crate::pickers_family::limits::time_limits_builders!();
+
+    fn update_time_limits(
+        &mut self,
+        change: impl FnOnce(&mut crate::pickers_family::limits::TimeLimits),
+    ) {
+        change(&mut self.limits);
+        self.apply_time_limits();
+    }
+
+    fn read_time_limits(&self) -> crate::pickers_family::limits::TimeLimits {
+        self.limits
+    }
+
+    /// Moves the time to the nearest one the limits allow (the same rule as
+    /// `Md3TimeWheel`: minutes rounded down to the step, then kept between
+    /// the earliest and latest times).
+    pub(super) fn apply_time_limits(&mut self) {
+        let (hours, minutes) = self.limits.clamp(self.hours_24(), self.minutes);
+        self.set_hours_24(hours);
+        self.minutes = minutes;
+    }
 
     with_max_width_builder!(
         /// The widest the picker gets, in dp. The default is 320;

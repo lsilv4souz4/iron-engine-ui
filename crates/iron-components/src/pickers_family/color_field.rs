@@ -50,6 +50,10 @@ pub enum ColorPickerKind {
 struct Pending {
     picked: Cell<Option<Argb>>,
     typed: Cell<bool>,
+    /// The controller the palette button opens: the field's current one,
+    /// so a later [`Md3ColorField::with_controller`] reaches the button
+    /// without rebuilding the text field.
+    opener: std::cell::RefCell<Option<PopoverController>>,
 }
 
 /// Reads `#RGB`, `#RRGGBB`, `RGB` or `RRGGBB` (surrounding spaces ignored).
@@ -106,6 +110,31 @@ impl std::fmt::Debug for Md3ColorField {
 }
 
 impl Md3ColorField {
+    iron_controls::text_input_builders!(
+        delegate |this| this.popover.anchor(), mut this.popover.anchor_mut()
+    );
+    iron_controls::interaction_event_builders!(
+        delegate |this| this.popover.anchor(), mut this.popover.anchor_mut()
+    );
+    iron_controls::field_status_builders!(
+        delegate |this| this.popover.anchor(), mut this.popover.anchor_mut(), then mark_status
+    );
+    // The app's validators read the field's text. The field's own error (a
+    // text that is not a hex color) wins over theirs, as a text field's
+    // built-in rules do.
+    iron_controls::field_status_builders!(
+        validators delegate |this| this.popover.anchor(), mut this.popover.anchor_mut(),
+        then mark_status
+    );
+    iron_controls::autofocus!(builders delegate |this| this.popover.anchor(), mut this.popover.anchor_mut());
+
+    /// The field's layout is recorded by this widget: a status change lays
+    /// both out again.
+    fn mark_status(&mut self) {
+        self.marks
+            .mark(iron_controls::widget_kit::field_status::STATUS_DIRTY);
+    }
+
     /// Creates the field with the label and the initial color.
     /// ```
     /// use iron_components::widgets::color_field::Md3ColorField;
@@ -116,84 +145,11 @@ impl Md3ColorField {
     /// assert_eq!(field.text(), "#6750A4");
     /// ```
     pub fn new(label: impl Into<String>, color: Argb) -> Self {
-        let mut field = Self::build(
-            label.into(),
-            color,
-            ColorPickerKind::default(),
-            PopoverController::new(),
-            None,
-        );
-        field.own_controller = true;
-        field.popover.mark_own_controller();
-        field
-    }
-
-    /// Chooses the popover picker (default [`ColorPickerKind::Spectrum`]).
-    pub fn with_picker(self, kind: ColorPickerKind) -> Self {
-        if kind == self.kind {
-            return self;
-        }
-        let (controller, fixed) = (self.controller.clone(), self.fixed);
-        self.rebuilt(kind, controller, fixed)
-    }
-
-    /// Fixed id (for example `WidgetId::from_key`) for an app that
-    /// rebuilds the field on every `on_change` (a region that redraws when
-    /// its model changes). The new instance keeps the focus, the hex text
-    /// being typed and, in the spectrum, the drag in progress. Keep the popover
-    /// open across rebuilds with [`with_controller`](Self::with_controller).
-    pub fn with_id(self, id: WidgetId) -> Self {
-        let (kind, controller) = (self.kind, self.controller.clone());
-        self.rebuilt(kind, controller, Some(id))
-    }
-
-    /// Opens and closes the picker through `controller`. An app that
-    /// keeps the controller outside the part it rebuilds keeps the picker
-    /// open: with [`with_id`](Self::with_id), the rebuilt field takes the
-    /// open popover over without animating it again or moving the focus.
-    pub fn with_controller(mut self, controller: PopoverController) -> Self {
-        let (kind, fixed) = (self.kind, self.fixed);
-        self.own_controller = false;
-        self.rebuilt(kind, controller, fixed)
-    }
-
-    /// Controller that opens and closes the picker.
-    pub fn controller(&self) -> &PopoverController {
-        &self.controller
-    }
-
-    fn rebuilt(
-        self,
-        kind: ColorPickerKind,
-        controller: PopoverController,
-        fixed: Option<WidgetId>,
-    ) -> Self {
-        let label = self.popover.anchor().label().to_owned();
-        let own = self.own_controller;
-        let mut next = Self::build(label, self.color, kind, controller, fixed);
-        next.on_change = self.on_change;
-        if own {
-            next.own_controller = true;
-            next.popover.mark_own_controller();
-        }
-        next
-    }
-
-    /// Picker used in the popover.
-    pub fn picker_kind(&self) -> ColorPickerKind {
-        self.kind
-    }
-
-    fn build(
-        label: String,
-        color: Argb,
-        kind: ColorPickerKind,
-        controller: PopoverController,
-        fixed: Option<WidgetId>,
-    ) -> Self {
         let pending = Rc::new(Pending::default());
         let strings = UiStrings::of(Locale::default());
-        let open = controller.clone();
+        let controller = PopoverController::new();
+        *pending.opener.borrow_mut() = Some(controller.clone());
+        let opener = pending.clone();
         let typed = pending.clone();
         let mut field = Md3TextField::new(label)
             // Empty icon: reserves the leading slot, the swatch is painted there.
@@ -201,23 +157,116 @@ impl Md3ColorField {
             .with_trailing_icon(
                 md3_icons::Md3IconPaths::PALETTE,
                 strings.color_picker_open,
-                move || open.open(),
+                move || {
+                    if let Some(controller) = opener.opener.borrow().as_ref() {
+                        controller.open();
+                    }
+                },
             )
             .with_on_change(move |_| typed.typed.set(true));
-        if let Some(id) = fixed {
-            field = field.with_id(id);
-        }
         field.set_value(color.to_hex());
-        // Rebuilt while the user types, the typed text stays.
-        if let Some(text) = fixed.and_then(typed_text_of) {
-            if parse_hex_color(&text) == Some(color) {
-                field.set_value(text);
+        field.set_cursor_pos(field.value().len());
+        let kind = ColorPickerKind::default();
+        let (content, picker_id) = Self::picker(kind, color, &pending, None);
+        let mut popover = Self::shell(field, content, &controller, None, strings);
+        popover.mark_own_controller();
+        Self {
+            popover,
+            picker_id,
+            kind,
+            color,
+            pending,
+            on_change: None,
+            strings,
+            controller,
+            fixed: None,
+            own_controller: true,
+            marks: FieldRetained::new(),
+        }
+    }
+
+    /// Chooses the popover picker (default [`ColorPickerKind::Spectrum`]).
+    /// Only the picker changes: what was set on the field stays, whatever
+    /// the order of the builders.
+    pub fn with_picker(mut self, kind: ColorPickerKind) -> Self {
+        if kind == self.kind {
+            return self;
+        }
+        self.kind = kind;
+        self.with_new_picker()
+    }
+
+    /// Fixed id (for example `WidgetId::from_key`) for an app that
+    /// rebuilds the field on every `on_change` (a region that redraws when
+    /// its model changes). The new instance keeps the focus, the hex text
+    /// being typed and, in the spectrum, the drag in progress. Keep the popover
+    /// open across rebuilds with [`with_controller`](Self::with_controller).
+    /// Only the ids change: what was set on the field stays.
+    pub fn with_id(mut self, id: WidgetId) -> Self {
+        self.fixed = Some(id);
+        self.with_new_picker()
+    }
+
+    /// Opens and closes the picker through `controller`. An app that
+    /// keeps the controller outside the part it rebuilds keeps the picker
+    /// open: with [`with_id`](Self::with_id), the rebuilt field takes the
+    /// open popover over without animating it again or moving the focus.
+    /// Only the controller changes: what was set on the field stays.
+    pub fn with_controller(mut self, controller: PopoverController) -> Self {
+        *self.pending.opener.borrow_mut() = Some(controller.clone());
+        self.own_controller = false;
+        self.popover = self.popover.with_controller(controller.clone());
+        if self.fixed.is_some() {
+            self.popover = self.popover.adopt_open();
+        }
+        self.controller = controller;
+        self
+    }
+
+    /// Controller that opens and closes the picker.
+    pub fn controller(&self) -> &PopoverController {
+        &self.controller
+    }
+
+    /// A new picker (another kind or other ids) in a new popover around the
+    /// same text field: the field is never built again.
+    fn with_new_picker(mut self) -> Self {
+        let (content, picker_id) = Self::picker(self.kind, self.color, &self.pending, self.fixed);
+        let mut field = self.popover.into_anchor();
+        if let Some(id) = self.fixed {
+            field = field.with_id(id);
+            // Rebuilt while the user types, the typed text stays.
+            if let Some(text) = typed_text_of(id) {
+                if parse_hex_color(&text) == Some(self.color) {
+                    field.set_value(text);
+                    field.set_cursor_pos(field.value().len());
+                }
             }
         }
-        field.set_cursor_pos(field.value().len());
+        self.popover = Self::shell(field, content, &self.controller, self.fixed, self.strings);
+        if self.own_controller {
+            self.popover.mark_own_controller();
+        }
+        self.picker_id = picker_id;
+        self
+    }
+
+    /// Picker used in the popover.
+    pub fn picker_kind(&self) -> ColorPickerKind {
+        self.kind
+    }
+
+    /// The picker of `kind`, reporting to `pending`, with ids derived from
+    /// `fixed`.
+    fn picker(
+        kind: ColorPickerKind,
+        color: Argb,
+        pending: &Rc<Pending>,
+        fixed: Option<WidgetId>,
+    ) -> (Box<dyn Widget>, WidgetId) {
         let picked = pending.clone();
         let picker_key = fixed.map(|id| WidgetId::from_key((id.0, "color-picker")));
-        let (content, picker_id): (Box<dyn Widget>, WidgetId) = match kind {
+        match kind {
             ColorPickerKind::Spectrum => {
                 let mut picker = Md3SpectrumPicker::new(color)
                     .with_on_change(move |c| picked.picked.set(Some(c)));
@@ -238,26 +287,25 @@ impl Md3ColorField {
                 let id = picker.id;
                 (Box::new(picker), id)
             }
-        };
-        let mut popover = Md3Popover::from_boxed_fixed(field, content, fixed)
+        }
+    }
+
+    /// The popover around `field` holding `content`.
+    fn shell(
+        field: Md3TextField,
+        content: Box<dyn Widget>,
+        controller: &PopoverController,
+        fixed: Option<WidgetId>,
+        strings: &'static UiStrings,
+    ) -> Md3Popover<Md3TextField> {
+        let popover = Md3Popover::from_boxed_fixed(field, content, fixed)
             .with_trigger(PopoverTrigger::Manual)
             .with_controller(controller.clone())
             .with_label(strings.color_picker_open);
         if fixed.is_some() {
-            popover = popover.adopt_open();
-        }
-        Self {
-            popover,
-            picker_id,
-            kind,
-            color,
-            pending,
-            on_change: None,
-            strings,
-            controller,
-            fixed,
-            own_controller: false,
-            marks: FieldRetained::new(),
+            popover.adopt_open()
+        } else {
+            popover
         }
     }
 
@@ -285,11 +333,6 @@ impl Md3ColorField {
         self.popover.anchor().value()
     }
 
-    /// Current error message (text that is not a color).
-    pub fn error_text(&self) -> Option<&str> {
-        self.popover.anchor().error_text()
-    }
-
     /// Whether the picker is open.
     pub fn is_open(&self) -> bool {
         self.popover.is_open()
@@ -310,6 +353,32 @@ impl Md3ColorField {
     /// Inner text field.
     pub fn text_field(&self) -> &Md3TextField {
         self.popover.anchor()
+    }
+
+    /// Explicit changes over the theme's slot of the inner text field
+    /// (`TextField` or `TextFieldFilled`), its interaction states included.
+    pub fn field_style(&self) -> &iron_controls::widget_kit::style::StyleOverride {
+        self.popover.anchor().style()
+    }
+
+    /// Per-instance style of the inner text field: what it sets replaces the
+    /// theme's value for this field only.
+    #[must_use]
+    pub fn with_field_style(
+        mut self,
+        style: iron_controls::widget_kit::style::StyleOverride,
+    ) -> Self {
+        self.set_field_style(style);
+        self
+    }
+
+    /// Changes the per-instance style of the inner text field and repaints,
+    /// only if it changed.
+    pub fn set_field_style(&mut self, style: iron_controls::widget_kit::style::StyleOverride) {
+        if *self.field_style() != style {
+            self.popover.anchor_mut().set_style(style);
+            self.marks.mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
+        }
     }
 
     /// Inner tonal picker (with [`ColorPickerKind::Tonal`]; lives in the
@@ -353,7 +422,7 @@ impl Md3ColorField {
         field.set_value(self.color.to_hex());
         field.set_cursor_pos(field.value().len());
         field.set_selection_anchor(None);
-        field.set_error_text(None);
+        field.set_validation_error(None);
         field.set_validity(Default::default());
     }
 
@@ -394,7 +463,7 @@ impl Md3ColorField {
             self.marks.mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
             match parse_hex_color(self.popover.anchor().value()) {
                 Some(color) => {
-                    self.popover.anchor_mut().set_error_text(None);
+                    self.popover.anchor_mut().set_validation_error(None);
                     if let Some(id) = self.fixed {
                         let text = self.popover.anchor().value().to_owned();
                         TYPED.with(|t| *t.borrow_mut() = Some((id, text)));
@@ -404,7 +473,9 @@ impl Md3ColorField {
                 }
                 None => {
                     let message = format!("{}: #RRGGBB", self.strings.color_picker_hex);
-                    self.popover.anchor_mut().set_error_text(Some(message));
+                    self.popover
+                        .anchor_mut()
+                        .set_validation_error(Some(message));
                 }
             }
         }
@@ -420,7 +491,7 @@ impl Md3ColorField {
                 self.open();
                 Some(EventResponse::Consumed)
             }
-            DomEventKind::Blur if self.popover.anchor().error_text().is_none() => {
+            DomEventKind::Blur if self.popover.anchor().validation_error().is_none() => {
                 // write_text also lets the typed text go.
                 self.write_text();
                 None
@@ -636,7 +707,7 @@ mod tests {
             .with_picker(ColorPickerKind::Tonal);
         typed(&mut field, "#0af");
         assert_eq!(field.color(), Argb::from_rgb(0, 0xAA, 0xFF));
-        assert_eq!(field.error_text(), None);
+        assert_eq!(field.error(), None);
         typed(&mut field, "00AAFF");
         assert_eq!(field.color(), Argb::from_rgb(0, 0xAA, 0xFF));
         typed(&mut field, "112233");
@@ -654,8 +725,109 @@ mod tests {
             Md3ColorField::new("Color", old).with_on_change(move |_| count.set(count.get() + 1));
         typed(&mut field, "zz");
         assert_eq!(field.color(), old);
-        assert!(field.error_text().is_some());
+        assert!(field.error().is_some());
         assert_eq!(calls.get(), 0);
+    }
+
+    /// The app's validators read the field's text; the field's own error
+    /// (a text that is not a hex color) wins over theirs.
+    #[test]
+    fn validators_run_after_the_hex_check() {
+        let mut field = Md3ColorField::new("Color", Argb::from_rgb(1, 2, 3)).with_validator(|t| {
+            t.eq_ignore_ascii_case("#000000")
+                .then(|| "Not black".to_owned())
+        });
+        let blur = |field: &mut Md3ColorField| {
+            let id = field.id();
+            field.dispatch_event_to_target(id, &DomEvent::new(DomEventKind::Focus), rect());
+            field.dispatch_event_to_target(id, &DomEvent::new(DomEventKind::Blur), rect());
+        };
+        typed(&mut field, "#000000");
+        blur(&mut field);
+        assert!(field.is_invalid());
+        assert_eq!(field.text_field().validation_error(), Some("Not black"));
+        typed(&mut field, "zz");
+        blur(&mut field);
+        let hex = format!("{}: #RRGGBB", field.strings.color_picker_hex);
+        assert_eq!(
+            field.text_field().validation_error(),
+            Some(hex.as_str()),
+            "the hex error wins"
+        );
+        typed(&mut field, "#112233");
+        blur(&mut field);
+        assert!(!field.is_invalid());
+    }
+
+    /// `with_picker`, `with_id` and `with_controller` change only what they
+    /// name: status, validators, autofocus and input settings set before
+    /// them stay, so the order of the builders does not matter.
+    #[test]
+    fn later_builders_keep_what_was_set_on_the_field() {
+        use iron_controls::widget_kit::text_input::TextInputOverrides;
+        let configured = || {
+            Md3ColorField::new("Color", Argb::from_rgb(1, 2, 3))
+                .with_required(true)
+                .with_error(Some("App error".to_owned()))
+                .with_supporting_text("Brand color")
+                .with_validator(|t| {
+                    t.eq_ignore_ascii_case("#000000")
+                        .then(|| "Not black".to_owned())
+                })
+                .with_autofocus(true)
+                .with_autocorrect(false)
+        };
+        let reference = configured().text_input_overrides();
+        assert_ne!(reference, TextInputOverrides::NONE);
+        let id = WidgetId::from_key("color-field-order");
+        let cases: [(&str, Md3ColorField); 4] = [
+            (
+                "with_picker",
+                configured().with_picker(ColorPickerKind::Tonal),
+            ),
+            ("with_id", configured().with_id(id)),
+            (
+                "with_controller",
+                configured().with_controller(PopoverController::new()),
+            ),
+            (
+                "all three",
+                configured()
+                    .with_picker(ColorPickerKind::Tonal)
+                    .with_id(id)
+                    .with_controller(PopoverController::new()),
+            ),
+        ];
+        for (name, mut field) in cases {
+            assert!(field.is_required(), "{name}: required");
+            assert_eq!(field.error(), Some("App error"), "{name}: error");
+            assert_eq!(
+                field.supporting_text(),
+                Some("Brand color"),
+                "{name}: supporting text"
+            );
+            assert!(field.has_autofocus(), "{name}: autofocus");
+            assert_eq!(
+                field.text_input_overrides(),
+                reference,
+                "{name}: input settings"
+            );
+            // The validator still runs.
+            field.set_error(None);
+            let target = field.id();
+            field.dispatch_event_to_target(
+                target,
+                &DomEvent::new(DomEventKind::AccessibilitySetValue("#000000".into())),
+                rect(),
+            );
+            field.dispatch_event_to_target(target, &DomEvent::new(DomEventKind::Focus), rect());
+            field.dispatch_event_to_target(target, &DomEvent::new(DomEventKind::Blur), rect());
+            assert_eq!(
+                field.text_field().validation_error(),
+                Some("Not black"),
+                "{name}: validator"
+            );
+        }
     }
 
     #[test]

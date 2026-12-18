@@ -4,6 +4,7 @@
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Why decoding failed.
+#[non_exhaustive]
 pub enum WireCodecError {
     /// Input ended before a value was complete.
     Truncated,

@@ -225,23 +225,33 @@ fn scaffold_selects_items_and_content_reserves_navigation_space() -> Result<(), 
 }
 #[test]
 fn file_drop_has_visible_results() {
+    use iron_engine_ui::core::drag_drop::{end_host_drag, set_host_drag_data, start_host_drag};
+    use iron_engine_ui::core::file_drop::{FileDropBatch, FileDropBatcher};
     let r = LayoutRect::new(0.0, 0.0, 300.0, 128.0);
-    let mut drop = Md3FileDropZone::default();
+    // The zone is the drop target: the app hears of the files through it.
+    let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let mut drop = Md3FileDropZone::default().with_on_drop({
+        let heard = heard.clone();
+        move |batch: &FileDropBatch, _info| heard.borrow_mut().push(batch.files.len())
+    });
+    // Files of the system are a drag session with no source widget.
+    let at = LogicalPoint::new(20.0, 20.0);
+    assert!(start_host_drag(at, FileDropBatch::default().drag_start()));
     drop.handle_event(
-        &DomEvent::with_coords(DomEventKind::FileDragEnter, 20.0, 20.0),
+        &DomEvent::with_coords(DomEventKind::DragEnter, 20.0, 20.0),
         r,
     );
-    assert!(drop.is_drag_over());
-    drop.handle_event(
-        &DomEvent::with_coords(
-            DomEventKind::FileDrop("C:/fixtures/exemplo.txt".into()),
-            20.0,
-            20.0,
-        ),
-        r,
-    );
-    assert!(!drop.is_drag_over());
+    assert!(drop.is_over());
+    let mut files = FileDropBatcher::default();
+    files.push("C:/fixtures/exemplo.txt", at);
+    assert!(set_host_drag_data(
+        files.take().unwrap_or_default().drag_data()
+    ));
+    drop.handle_event(&DomEvent::with_coords(DomEventKind::Drop, 20.0, 20.0), r);
+    assert!(end_host_drag());
+    assert!(!drop.is_over());
     assert_eq!(drop.dropped_files().len(), 1);
+    assert_eq!(*heard.borrow(), vec![1], "one call with the one file");
     let mut text = Vec::new();
     drop.render_text(r, r, &ThemeManager::default(), &mut text);
     assert!(text.iter().any(|t| t.text.contains("exemplo.txt")));
@@ -435,7 +445,7 @@ fn plain_search_text_does_not_acquire_email_validation() {
     field.handle_event(&DomEvent::new(DomEventKind::Focus), r);
     field.handle_event(&DomEvent::new(DomEventKind::TextInput("home".into())), r);
     assert!(field.validity().valid());
-    assert!(field.error_text().is_none());
+    assert!(field.error().is_none());
 }
 #[test]
 fn unavailable_symbol_style_is_counted_instead_of_failing_silently() -> Result<(), String> {

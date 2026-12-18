@@ -1,0 +1,19 @@
+{
+  "name": "Select: several choices with sections and a filter",
+  "page": "inputs",
+  "steps": [
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "click", "arguments": { "label": "Crates", "label_exact": true }, "expect_effect": true },
+    { "tool": "wait_for", "arguments": { "label": "iron-controls", "label_exact": true } },
+    { "tool": "click", "arguments": { "label": "iron-controls", "label_exact": true } },
+    { "tool": "click", "arguments": { "label": "iron-gpu-wgpu", "label_exact": true } },
+    { "tool": "wait_for", "arguments": { "label": "Crates chosen: 2", "label_exact": true } },
+    { "tool": "assert", "arguments": { "label": "iron-host-winit", "label_exact": true, "state": "present" } },
+    { "tool": "type_keys", "arguments": { "text": "host" } },
+    { "tool": "wait_for", "arguments": { "label": "iron-controls", "label_exact": true, "state": "absent" } },
+    { "tool": "click", "arguments": { "label": "iron-host-winit", "label_exact": true } },
+    { "tool": "wait_for", "arguments": { "label": "Crates chosen: 3", "label_exact": true } },
+    { "tool": "press_keys", "arguments": { "keys": "Escape" } },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

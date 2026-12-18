@@ -45,6 +45,7 @@ impl<'a> ParamValues<'a> {
 
 /// Why a parameter value could not become its field type.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ParamError {
     /// The URL has no value for a required parameter.
     Missing,

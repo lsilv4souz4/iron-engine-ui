@@ -5,8 +5,8 @@
 //! Everything goes through UIKit in the Objective-C runtime, without Swift code in the app:
 //! preferences (`UITraitCollection` and the accessibility options), safe
 //! areas (`UIView.safeAreaInsets` of the winit view), clipboard
-//! (`UIPasteboard`), opening URLs (`UIApplication`) and storage in the
-//! data folder of the app container. CPU time comes from `getrusage` (`iron-platform-unix`).
+//! (`UIPasteboard`), opening URLs (`UIApplication`), haptics (the UIKit
+//! feedback generators) and storage in the data folder of the app container. CPU time comes from `getrusage` (`iron-platform-unix`).
 //!
 //! As on Android, the theme and the areas change without notifying native code:
 //! the host calls [`notify_system_changed`] after window events (focus,
@@ -28,11 +28,13 @@
 #[allow(unsafe_code)]
 pub mod a11y;
 mod clipboard;
+mod feedback;
 #[cfg(target_os = "ios")]
 #[allow(unsafe_code)]
 mod native;
 mod preferences;
 mod process;
+mod text_input;
 mod url;
 mod window;
 
@@ -42,7 +44,7 @@ use std::sync::Arc;
 pub use preferences::notify_system_changed;
 
 /// Contracts already implemented for iOS (preferences, safe areas,
-/// clipboard, URL and process CPU time).
+/// clipboard, URL, haptics and process CPU time).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct IosPlatform;
 
@@ -60,8 +62,9 @@ pub fn services() -> PlatformServices {
         url: ios.clone(),
         storage: Arc::new(DataDirStorage::new(OsFamily::Ios)),
         window: ios.clone(),
-        process: ios,
+        process: ios.clone(),
         menu: rest,
+        feedback: ios,
     }
 }
 
@@ -98,6 +101,12 @@ mod tests {
         let capabilities = services.window.capabilities();
         assert_eq!(capabilities.safe_area, cfg!(target_os = "ios"));
         assert!(!capabilities.supports_native_panel_drag());
+        assert_eq!(
+            services.feedback.supports_haptics(),
+            cfg!(target_os = "ios")
+        );
+        assert!(!services.feedback.supports_sounds());
+        assert_eq!(services.feedback.feedback_platform(), "ios");
     }
 
     #[cfg(not(target_os = "ios"))]

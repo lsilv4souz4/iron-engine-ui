@@ -109,7 +109,7 @@ pub use windows::*;
 #[allow(unsafe_code)]
 mod video_memory;
 #[cfg(target_os = "windows")]
-pub use video_memory::{VideoMemoryMonitor, VideoMemorySample};
+pub use video_memory::{VideoMemoryError, VideoMemoryMonitor, VideoMemorySample};
 
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
@@ -159,20 +159,21 @@ pub use shell::shell_open_url;
 mod dialogs;
 #[cfg(target_os = "windows")]
 pub use dialogs::{
-    reveal_in_explorer, show_file_dialog, show_pick_dialog, FileDialogKind, NativeFileDialog,
+    reveal_in_explorer, show_file_dialog, show_pick_dialog, FileDialogError, FileDialogKind,
+    NativeFileDialog, ShellRevealError,
 };
 
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
 mod capture;
 #[cfg(target_os = "windows")]
-pub use capture::capture_window_rgba;
+pub use capture::{capture_window_rgba, WindowCaptureError};
 
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
 mod present;
 #[cfg(target_os = "windows")]
-pub use present::{end_present_window, present_window_rgba};
+pub use present::{end_present_window, present_window_rgba, WindowPresentError};
 
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]

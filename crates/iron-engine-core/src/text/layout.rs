@@ -2,6 +2,10 @@
 //! Fallback, UAX #9 visual order and grapheme caret stops share the same shaped runs.
 // Hot per-frame path (tessellation, glyph shaping/atlas, layout); indices are produced by the same loop over the same buffers.
 #![allow(clippy::indexing_slicing)]
+/// The error of [`TextLayout::set_primary_font`] and
+/// [`TextLayout::add_fallback_font`], here beside them; documented at
+/// `text::FontLoadError`.
+pub use super::font_system::FontLoadError;
 use super::opentype::{FontFeatures, FontOptions, FontVariations};
 use super::{atlas::ShapedGlyph, GlyphAtlas};
 use std::{cell::RefCell, collections::HashMap, ops::Range, sync::Arc};
@@ -551,6 +555,35 @@ fn piece_widths(text: &str, size_dp: u32, weight: u16) -> std::rc::Rc<PieceWidth
         widths
     })
 }
+/// A text cache budget above [`TextCacheBudgetError::MAX_BYTES`] (64 MiB);
+/// returned by [`TextLayout::set_cache_budget`], which then changes nothing.
+///
+/// ```
+/// use iron_engine_core::text::layout::TextLayout;
+/// use iron_engine_core::text::TextCacheBudgetError;
+///
+/// let bytes = TextCacheBudgetError::MAX_BYTES + 1;
+/// assert_eq!(TextLayout::set_cache_budget(bytes), Err(TextCacheBudgetError { bytes }));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TextCacheBudgetError {
+    /// The refused budget, in bytes.
+    pub bytes: usize,
+}
+
+impl TextCacheBudgetError {
+    /// The largest budget accepted, in bytes (64 MiB).
+    pub const MAX_BYTES: usize = 64 * 1024 * 1024;
+}
+
+impl std::fmt::Display for TextCacheBudgetError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Text cache budget exceeds 64 MiB")
+    }
+}
+
+impl std::error::Error for TextCacheBudgetError {}
+
 impl TextLayout {
     /// Estimated retained shaping + wrapping payload, excluding fonts/hash buckets and Arcs
     /// held by consumers. Eviction does not change font revision or rendering.
@@ -558,9 +591,9 @@ impl TextLayout {
         SERVICE.with(|s| s.borrow().stats)
     }
     /// Sets the byte budget of the text caches.
-    pub fn set_cache_budget(bytes: usize) -> Result<(), &'static str> {
-        if bytes > 64 * 1024 * 1024 {
-            return Err("Text cache budget exceeds 64 MiB");
+    pub fn set_cache_budget(bytes: usize) -> Result<(), TextCacheBudgetError> {
+        if bytes > TextCacheBudgetError::MAX_BYTES {
+            return Err(TextCacheBudgetError { bytes });
         }
         SERVICE.with(|s| {
             let mut s = s.borrow_mut();
@@ -649,7 +682,7 @@ impl TextLayout {
         SERVICE.with(|s| s.borrow().revision)
     }
     /// UI-thread font configuration; measured runs retain their face for rasterization.
-    pub fn set_primary_font(data: Arc<[u8]>, index: u32) -> Result<(), String> {
+    pub fn set_primary_font(data: Arc<[u8]>, index: u32) -> Result<(), FontLoadError> {
         SERVICE.with(|s| {
             let mut s = s.borrow_mut();
             s.shaper.set_primary_font(data, index)?;
@@ -687,7 +720,7 @@ impl TextLayout {
         })
     }
     /// Adds a font used as fallback for glyphs missing in the primary font.
-    pub fn add_fallback_font(data: Arc<[u8]>, index: u32) -> Result<(), String> {
+    pub fn add_fallback_font(data: Arc<[u8]>, index: u32) -> Result<(), FontLoadError> {
         SERVICE.with(|s| {
             let mut s = s.borrow_mut();
             s.shaper.add_fallback_font(data, index)?;
@@ -1853,6 +1886,22 @@ mod sweep_tests {
         assert!(TextLayout::cache_stats().entries <= 16);
         TextLayout::set_cache_entry_limits(512, 256);
         TextLayout::clear_cache();
+    }
+
+    #[test]
+    fn a_budget_past_the_limit_is_a_named_error_and_changes_nothing() {
+        fresh();
+        let before = TextLayout::cache_stats().budget_bytes;
+        let bytes = TextCacheBudgetError::MAX_BYTES + 1;
+        let err = TextLayout::set_cache_budget(bytes);
+        assert_eq!(err, Err(TextCacheBudgetError { bytes }));
+        assert_eq!(
+            err.map_err(|e| e.to_string()),
+            Err("Text cache budget exceeds 64 MiB".to_string())
+        );
+        assert_eq!(TextLayout::cache_stats().budget_bytes, before);
+        assert!(TextLayout::set_cache_budget(TextCacheBudgetError::MAX_BYTES).is_ok());
+        assert!(TextLayout::set_cache_budget(before).is_ok());
     }
 
     #[test]

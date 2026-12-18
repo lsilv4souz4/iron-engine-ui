@@ -38,11 +38,12 @@ impl Widget for Md3InternalWindow {
     }
     fn tick_idle(&self) -> bool {
         // A minimized window does not tick its content.
-        if self.is_minimized {
+        let content = if self.is_minimized {
             !self.retained.flags().needs_tick()
         } else {
             self.retained.idle(self.children())
-        }
+        };
+        content && self.fade.is_idle(|| self.interaction_state())
     }
     // The frame's fields (position, size, title, state) are public and the
     // docking workspace writes them directly without a mark: repaint every
@@ -204,6 +205,8 @@ impl Widget for Md3InternalWindow {
     }
     fn set_reduced_motion(&mut self, reduced: bool) {
         self.content_layout.set_reduced_motion(reduced);
+        self.fade.set_reduced_motion(reduced);
+        self.controls_fade.set_reduced_motion(reduced);
         self.retained.mark(Dirty::ALL);
         if let Some(child) = &mut self.child {
             child.set_reduced_motion(reduced);
@@ -212,11 +215,15 @@ impl Widget for Md3InternalWindow {
     fn tick(&mut self, dt: f32) -> bool {
         // Through the scheduler, so idle content is not visited and
         // content that stops reports idle (the window then rests).
-        !self.is_minimized
-            && self
-                .child
-                .as_mut()
-                .is_some_and(|child| iron_engine_core::core::widget::tick_child(child.as_mut(), dt))
+        let content = !self.is_minimized
+            && self.child.as_mut().is_some_and(|child| {
+                iron_engine_core::core::widget::tick_child(child.as_mut(), dt)
+            });
+        let state = self.interaction_state();
+        let frame = self.fade.tick(|| state, dt);
+        let hot = self.hot_control();
+        let controls = self.controls_fade.tick(|| hot, dt);
+        content | frame | controls
     }
     fn id(&self) -> WidgetId {
         self.id
@@ -228,6 +235,21 @@ impl Widget for Md3InternalWindow {
         self.touch = ctx.size_class() == iron_engine_core::css::WindowSizeClass::Compact;
         self.strings = ctx.strings();
         self.content_layout.set_context(ctx);
+        let state = self.interaction_state();
+        let frame = self.fade.sync(
+            md3_design::app_style::StyleSlot::Window,
+            &self.style,
+            ctx,
+            || state,
+        );
+        let controls = self.controls_fade.sync(
+            md3_design::app_style::StyleSlot::ToolbarItem,
+            &iron_controls::widget_kit::style::StyleOverride::NONE,
+            ctx,
+        );
+        if frame || controls {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
         let titlebar_height = self.titlebar_height();
         let key = {
             use std::hash::{Hash, Hasher};
@@ -327,12 +349,21 @@ impl Widget for Md3InternalWindow {
         self.bounds.set(rect);
 
         // 1. Main surface of the floating window: the theme's `Window` slot.
-        let window = iron_controls::widget_kit::style::resolve(
+        let mut window = iron_controls::widget_kit::style::resolve(
             theme,
             md3_design::app_style::StyleSlot::Window,
-            &Default::default(),
+            &self.style,
             rect.height,
         );
+        self.fade
+            .mix(
+                theme,
+                md3_design::app_style::StyleSlot::Window,
+                &self.style,
+                rect.height,
+                || self.interaction_state(),
+            )
+            .apply(&mut window);
         let surface =
             iron_controls::widget_kit::style::paint_surface(theme, &window, rect, eff, 1.0);
         instances.push(surface);
@@ -350,22 +381,61 @@ impl Widget for Md3InternalWindow {
         // Opacities from the theme's central value.
         let levels = theme.state_layers();
         for control in WindowControl::ALL {
-            let opacity = if self.pressed_control == Some(control) {
+            let bounds = self.control_rect(control, tb);
+            let radii =
+                [md3_design::shape::ShapeTokens::concentric(window.radii.top_left, -1.0); 4];
+            let own = if self.pressed_control == Some(control) {
                 levels.press
             } else if self.hovered_control == Some(control) {
                 levels.hover
             } else {
-                continue;
+                0.0
             };
-            let mut color = s.on_surface_variant.to_linear_f32_rgba();
+            let mix = self.control_mix(theme, control, bounds.height);
+            let (layer, opacity, radii) = if mix.is_empty() {
+                (s.on_surface_variant, own, radii)
+            } else {
+                // The fill, border and corners the state sets, under the
+                // state layer: the button paints no container at rest.
+                let mut item =
+                    theme.slot(md3_design::app_style::StyleSlot::ToolbarItem, bounds.height);
+                item.fill = Argb::TRANSPARENT;
+                item.border = None;
+                let [top_left, top_right, bottom_right, bottom_left] = radii;
+                item.radii = md3_design::tokens::CornerRadius4 {
+                    top_left,
+                    top_right,
+                    bottom_right,
+                    bottom_left,
+                };
+                mix.apply(&mut item);
+                let (border, width) = item.border.unwrap_or((Argb::TRANSPARENT, 0.0));
+                if item.fill.a() > 0 || width > 0.0 {
+                    instances.push(GpuPrimitiveInstance {
+                        bounds: bounds.to_array(),
+                        clip_bounds: eff_tb.to_array(),
+                        corner_radii: item.radii.to_array(),
+                        bg_color: item.fill.to_linear_f32_rgba(),
+                        border_color: border.to_linear_f32_rgba(),
+                        notch_data: [0.0, 0.0, width, 0.0],
+                        ..Default::default()
+                    });
+                }
+                (
+                    mix.layer_color(s.on_surface_variant),
+                    mix.layer_opacity(own),
+                    item.radii.to_array(),
+                )
+            };
+            if opacity <= 0.0 {
+                continue;
+            }
+            let mut color = layer.to_linear_f32_rgba();
             color[3] *= opacity;
             instances.push(GpuPrimitiveInstance {
-                bounds: self.control_rect(control, tb).to_array(),
+                bounds: bounds.to_array(),
                 clip_bounds: eff_tb.to_array(),
-                corner_radii: [md3_design::shape::ShapeTokens::concentric(
-                    window.radii.top_left,
-                    -1.0,
-                ); 4],
+                corner_radii: radii,
                 bg_color: color,
                 ..Default::default()
             });
@@ -429,11 +499,14 @@ impl Widget for Md3InternalWindow {
         // MD3 icons (Material Symbols or SVG) instead of 'x', '+', '-'.
         for control in WindowControl::ALL {
             let r = self.control_rect(control, tb);
+            let icon_color = self
+                .control_mix(theme, control, r.height)
+                .content(s.on_surface_variant);
             text_commands.push(self.control_icon(
                 control,
                 r.x + (r.width - 18.0) * 0.5,
                 r.y + (r.height - 18.0) * 0.5,
-                s.on_surface_variant.to_linear_f32_rgba(),
+                icon_color.to_linear_f32_rgba(),
                 eff_tb.to_array(),
             ));
         }

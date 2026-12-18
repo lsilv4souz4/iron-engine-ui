@@ -55,7 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ],
         SegmentedButtonMode::Single,
     )?
-    .with_selected(&[0]);
+    .with_selected_indices(vec![0]);
 
     let page = FlexContainer::col()
         .with_child(status)

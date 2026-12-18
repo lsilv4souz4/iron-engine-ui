@@ -1258,9 +1258,10 @@ impl GalleryApp {
         let sender = self.metrics_sender.clone();
         let dark = untrack(|| nav.prefs.dark.try_get()).unwrap_or(false);
         let mut theme = Md3IconButton::new(Md3IconPaths::DARK_MODE, tr("Toggle light/dark theme"))
-            .toggleable(Some(Md3IconPaths::LIGHT_MODE), dark)
+            .toggleable(Some(Md3IconPaths::LIGHT_MODE))
+            .with_selected(dark)
             .with_tooltip(tr("Light or dark theme"))
-            .with_on_toggle(move |on| {
+            .with_on_change(move |on| {
                 nav.prefs.dark.set(on);
                 announce(
                     if on {
@@ -1397,7 +1398,10 @@ impl GalleryApp {
         let mut preset_select = Md3Select::new(tr("Theme preset"), options);
         let _ = preset_select.set_selected_index(Some(current(prefs.preset)));
         let s = sender.clone();
-        let preset_select = preset_select.with_on_change(move |index| {
+        let preset_select = preset_select.with_on_change(move |selected| {
+            let Some(&index) = selected.first() else {
+                return;
+            };
             prefs.preset.set(index);
             // 0 restores the default seed and variant; contrast stays as set.
             let preset = index.checked_sub(1).and_then(|i| presets.get(i)).copied();
@@ -1614,7 +1618,7 @@ impl GalleryApp {
                     }
                 });
             if let Some(position) = position {
-                list = list.with_selected(&[position]);
+                list = list.with_selected_indices(vec![position]);
             }
             list.id = self.stable_id(&format!("list:{section:?}:{category}"));
             groups.push(
@@ -2394,7 +2398,7 @@ fn add_group(
     panel.add_child(muted(title, TypeRole::LabelLarge));
     panel.add_child(
         group
-            .with_selected(&[selected.min(labels.len().saturating_sub(1))])
+            .with_selected_indices(vec![selected.min(labels.len().saturating_sub(1))])
             .with_on_change(move |indices| {
                 if let Some(index) = indices.first() {
                     on_change(*index);

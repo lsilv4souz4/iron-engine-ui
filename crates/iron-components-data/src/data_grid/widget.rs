@@ -2,13 +2,9 @@
 
 use super::*;
 
-/// Local override of the central hover state-layer opacity: a hovered row
-/// keeps 8 % whatever `ThemeManager::state_layers` says. Remove it to follow
-/// the theme.
-const ROW_HOVER_OPACITY: f32 = 0.08;
-/// Local override: the cells of the selected range keep a 12 %
-/// `primary` layer whatever the theme's central opacities are. Remove it to
-/// follow `ThemeManager::state_layers`.
+/// The cells of the selected range keep a 12 % `primary` tint: it marks a
+/// selection, not an interaction state, so it is not one of the theme's
+/// state-layer opacities and stays with the state layer turned off.
 const RANGE_CELL_OPACITY: f32 = 0.12;
 
 impl Widget for Md3DataGrid {
@@ -34,6 +30,7 @@ impl Widget for Md3DataGrid {
     fn tick_idle(&self) -> bool {
         self.commands.borrow().is_empty()
             && self.paste_wait.is_none()
+            && !self.has_export_outcomes()
             && !self.editor_follow
             && !self.arrows.iter().any(ExpressiveSpring::is_active)
             && self.retained.idle(&self.content)
@@ -50,6 +47,7 @@ impl Widget for Md3DataGrid {
         true
     }
     fn set_wakeup_notifier(&mut self, wakeup: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.export_wake = Some(wakeup.clone());
         iron_engine_core::core::prop::Bind::wake(self.list_changes.as_ref(), &wakeup);
         iron_engine_core::core::prop::Bind::wake(self.label_bind.as_ref(), &wakeup);
         for child in self.children_mut() {
@@ -61,6 +59,10 @@ impl Widget for Md3DataGrid {
         engine: &mut LayoutEngine,
         ctx: &CssContext,
     ) -> iron_engine_core::layout::NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        for arrow in &mut self.arrows {
+            arrow.set_motion(&ctx.motion);
+        }
         self.sync_list_changes();
         if self.footer_widget_stale {
             self.refresh_footer();
@@ -102,6 +104,11 @@ impl Widget for Md3DataGrid {
             self.after_data_change();
             self.focus_row = focus.0.min(self.page_range().len());
             self.focus_col = focus.1.min(self.total_cols().saturating_sub(1));
+        }
+        let (slot, local) = self.item_slot();
+        let local = *local;
+        if self.items_fade.sync(slot, &local, ctx) {
+            self.retained.mark(Dirty::PAINT);
         }
         let mut style = self.style.clone();
         style.min_height = CssValue::Dp(0.0);
@@ -220,6 +227,7 @@ impl Widget for Md3DataGrid {
         for a in &mut self.arrows {
             a.set_reduced_motion(reduced);
         }
+        self.items_fade.set_reduced_motion(reduced);
         for child in &mut self.content {
             child.set_reduced_motion(reduced);
         }
@@ -232,7 +240,7 @@ impl Widget for Md3DataGrid {
         {
             self.label = label;
         }
-        let mut active = false;
+        let mut active = self.drain_export_outcomes();
         for a in &mut self.arrows {
             active |= a.tick(dt);
         }
@@ -246,6 +254,15 @@ impl Widget for Md3DataGrid {
         active |= self.tick_paste(dt);
         if std::mem::take(&mut self.editor_follow) {
             self.follow_editor();
+            active = true;
+        }
+        let hot = if self.items_fade.is_styled() {
+            self.hot_item()
+        } else {
+            None
+        };
+        if self.items_fade.tick(|| hot, dt) {
+            self.retained.mark(Dirty::PAINT);
             active = true;
         }
         active
@@ -305,6 +322,7 @@ impl Widget for Md3DataGrid {
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         let s = theme.scheme();
+        let row_hover = theme.state_layers().hover;
         let _ = rect;
         if self.built_cards {
             self.render_cards(clip, theme, out);
@@ -376,7 +394,27 @@ impl Widget for Md3DataGrid {
                     ..Default::default()
                 });
             }
-            if selected || hovered {
+            let mix = self.item_mix(theme, i, row.height);
+            if crate::virtual_widgets::item_is_styled(&mix, &self.item_style) {
+                out.push(crate::virtual_widgets::styled_item(
+                    theme,
+                    md3_design::app_style::StyleSlot::DataRow,
+                    &self.item_style,
+                    &mix,
+                    row,
+                    view.intersect(row),
+                    crate::virtual_widgets::ItemRest {
+                        selected,
+                        radii: [0.0; 4],
+                        fill: if selected {
+                            s.secondary_container
+                        } else {
+                            s.secondary_container.with_alpha(0)
+                        },
+                        layer: (s.on_surface, if hovered { row_hover } else { 0.0 }),
+                    },
+                ));
+            } else if selected || hovered {
                 out.push(GpuPrimitiveInstance {
                     bounds: row.to_array(),
                     clip_bounds: view.intersect(row).to_array(),
@@ -386,7 +424,7 @@ impl Widget for Md3DataGrid {
                         [0.0; 4]
                     },
                     state_color: if hovered {
-                        state_layer(s.on_surface, ROW_HOVER_OPACITY)
+                        state_layer(s.on_surface, row_hover)
                     } else {
                         [0.0; 4]
                     },
@@ -750,7 +788,14 @@ impl Widget for Md3DataGrid {
         let rect = self.widget_rects.get(&field).copied()?;
         self.editor_widget()?.ime_caret_area(rect)
     }
+    fn text_input_traits(&self) -> Option<iron_engine_core::core::text_input::TextInputTraits> {
+        self.editor_widget()?.text_input_traits()
+    }
     fn handle_event(&mut self, event: &DomEvent, _rect: LayoutRect) -> EventResponse {
+        // Focus, keys and clicks move the state the row style follows.
+        if !matches!(event.kind, DomEventKind::PointerMove { .. }) {
+            self.note_item_state();
+        }
         if self.editing.is_some() {
             match event.kind {
                 DomEventKind::KeyDown { .. } => return self.edit_key(event),
@@ -817,15 +862,26 @@ impl Widget for Md3DataGrid {
                 let hovered = self.view_row_at(event.client_x, event.client_y);
                 if hovered != self.hovered {
                     self.hovered = hovered;
+                    self.note_item_state();
                     return EventResponse::Handled;
                 }
                 EventResponse::Ignored
             }
             DomEventKind::PointerCancel => {
+                if matches!(self.drag, Some(HeaderDrag::RowMove { .. })) {
+                    release_unrouted_drag(self.id);
+                }
                 self.drag = None;
                 self.selecting = false;
                 EventResponse::Handled
             }
+            DomEventKind::DragOver
+            | DomEventKind::DragEnter
+            | DomEventKind::DragLeave
+            | DomEventKind::Drop
+            | DomEventKind::DragEnd { .. } => self
+                .row_session_event(event)
+                .unwrap_or(EventResponse::Ignored),
             DomEventKind::PointerLeave if self.hovered.is_some() => {
                 self.hovered = None;
                 EventResponse::Handled
@@ -915,6 +971,22 @@ impl Widget for Md3DataGrid {
             });
         if in_editor && matches!(event.kind, DomEventKind::KeyDown { .. }) {
             return self.edit_key(event);
+        }
+        // The drag session asks the widget under the pointer, which is
+        // whatever part of the grid lies there (the list of rows, a cell
+        // widget). That part answers first, so a drop target inside a
+        // cell wins; then the grid is asked for its own row.
+        if matches!(event.kind, DomEventKind::DragOver)
+            && matches!(self.drag, Some(HeaderDrag::RowMove { .. }))
+        {
+            let inside = self.content.iter().any(|part| {
+                iron_engine_core::core::widget::find_widget(part.as_ref(), target).is_some()
+            });
+            let inner = self.forward(target, event, rect);
+            return match self.row_session_event(event) {
+                Some(own) if inside => inner.merge(own),
+                _ => inner,
+            };
         }
         let in_paginator = self.paginator_index().is_some_and(|i| {
             self.content.get(i).is_some_and(|p| {

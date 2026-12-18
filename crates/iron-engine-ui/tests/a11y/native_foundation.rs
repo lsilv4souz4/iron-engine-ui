@@ -343,7 +343,7 @@ fn mounted_tab_transfer_validates_both_models_before_moving_content() -> Result<
     use iron_engine_core::docking::{DockZone, NodeIndex, PanelId, WorkspaceModel};
     use iron_engine_ui::{
         core::coords::LogicalPoint,
-        docking::{DockDragSession, DockWorkspaceView, PanelMetadata, PanelRegistry},
+        docking::{DockWorkspaceView, PanelMetadata, PanelRegistry},
         widgets::Md3Text,
     };
     let mut source = DockWorkspaceView::new(WorkspaceModel::new(), PanelRegistry::new());
@@ -356,11 +356,7 @@ fn mounted_tab_transfer_validates_both_models_before_moving_content() -> Result<
         Box::new(content),
     );
     source.registry.set_state(panel.clone(), "opaque-state");
-    source.drag_session = Some(DockDragSession::new(
-        panel.clone(),
-        "Document",
-        LogicalPoint::new(0.0, 0.0),
-    ));
+    assert!(source.start_panel_drag(&panel, LogicalPoint::new(0.0, 0.0)));
     assert_eq!(
         iron_engine_ui::docking::host::active_tab_drag(&source),
         Some((source.id(), panel.clone()))
@@ -376,9 +372,12 @@ fn mounted_tab_transfer_validates_both_models_before_moving_content() -> Result<
         .is_err());
     assert_eq!(source.model, original);
     assert!(target.model.root.is_none());
-    source.transfer_panel_to(&mut target, &panel, None, DockZone::CenterTab)?;
+    source
+        .transfer_panel_to(&mut target, &panel, None, DockZone::CenterTab)
+        .map_err(|e| e.to_string())?;
     assert!(!source.model.contains_panel(&panel));
-    assert!(source.drag_session.is_none());
+    assert!(source.panel_drag().is_none());
+    assert!(!iron_engine_ui::core::drag_drop::drag_active());
     assert!(target.model.contains_panel(&panel));
     assert_eq!(target.registry.get_state(&panel), Some("opaque-state"));
     target.harvest_live_widgets();

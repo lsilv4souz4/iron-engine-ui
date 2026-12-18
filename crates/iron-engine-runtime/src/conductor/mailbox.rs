@@ -30,6 +30,7 @@ pub enum Overflow {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Why a message could not be posted to a [`Mailbox`].
+#[non_exhaustive]
 pub enum MailboxError {
     /// Full under [`Overflow::Fail`], or still full at the deadline.
     Full,
@@ -48,6 +49,8 @@ impl std::fmt::Display for MailboxError {
 impl std::error::Error for MailboxError {}
 
 /// Why [`Mailbox::recv_timeout`] returned no message.
+///
+/// Closed set: the deadline passed, or the mailbox is closed and drained.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecvTimeoutError {
     /// Nothing arrived before the deadline.

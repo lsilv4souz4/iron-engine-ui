@@ -74,13 +74,26 @@ impl Default for OsMemoryBudgetPolicy {
 
 impl OsMemoryBudgetPolicy {
     /// Rejects incoherent combinations (headroom of 100 % or more, zero interval, a reading that expires before the interval).
-    pub fn validate(self) -> Result<Self, &'static str> {
-        if self.headroom_basis_points >= 10_000
-            || self.recovery_basis_points >= 10_000
-            || self.sample_interval.is_zero()
-            || self.max_sample_age < self.sample_interval
-        {
-            return Err("Invalid OS memory headroom/freshness policy");
+    /// Returns the policy, or the first field out of range.
+    pub fn validate(self) -> Result<Self, MemoryBudgetError> {
+        if self.headroom_basis_points >= 10_000 {
+            return Err(MemoryBudgetError::Headroom {
+                basis_points: self.headroom_basis_points,
+            });
+        }
+        if self.recovery_basis_points >= 10_000 {
+            return Err(MemoryBudgetError::Recovery {
+                basis_points: self.recovery_basis_points,
+            });
+        }
+        if self.sample_interval.is_zero() {
+            return Err(MemoryBudgetError::ZeroSampleInterval);
+        }
+        if self.max_sample_age < self.sample_interval {
+            return Err(MemoryBudgetError::SampleAgeBelowInterval {
+                max_sample_age: self.max_sample_age,
+                sample_interval: self.sample_interval,
+            });
         }
         Ok(self)
     }
@@ -93,6 +106,57 @@ impl OsMemoryBudgetPolicy {
         )
     }
 }
+
+/// An [`OsMemoryBudgetPolicy`] field out of its range; returned by
+/// [`OsMemoryBudgetPolicy::validate`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum MemoryBudgetError {
+    /// `headroom_basis_points` is 100 % (`10_000`) or more.
+    Headroom {
+        /// The rejected value.
+        basis_points: u32,
+    },
+    /// `recovery_basis_points` is 100 % (`10_000`) or more.
+    Recovery {
+        /// The rejected value.
+        basis_points: u32,
+    },
+    /// `sample_interval` is zero.
+    ZeroSampleInterval,
+    /// `max_sample_age` is shorter than `sample_interval`: every reading
+    /// would expire before the next one.
+    SampleAgeBelowInterval {
+        /// The rejected maximum age.
+        max_sample_age: Duration,
+        /// The sampling interval it must cover.
+        sample_interval: Duration,
+    },
+}
+
+impl std::fmt::Display for MemoryBudgetError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Invalid OS memory headroom/freshness policy: ")?;
+        match self {
+            Self::Headroom { basis_points } => {
+                write!(f, "headroom_basis_points {basis_points} is 10000 or more")
+            }
+            Self::Recovery { basis_points } => {
+                write!(f, "recovery_basis_points {basis_points} is 10000 or more")
+            }
+            Self::ZeroSampleInterval => f.write_str("sample_interval is zero"),
+            Self::SampleAgeBelowInterval {
+                max_sample_age,
+                sample_interval,
+            } => write!(
+                f,
+                "max_sample_age {max_sample_age:?} is shorter than sample_interval {sample_interval:?}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for MemoryBudgetError {}
 
 /// Fraction in basis points (`10_000` = 100%).
 pub fn fraction(bytes: u64, basis_points: u32) -> u64 {
@@ -136,5 +200,66 @@ mod tests {
         }
         .validate()
         .is_err());
+    }
+
+    #[test]
+    fn each_field_out_of_range_has_its_own_variant_and_text() {
+        let ok = OsMemoryBudgetPolicy::default();
+        let err = OsMemoryBudgetPolicy {
+            headroom_basis_points: 10_000,
+            ..ok
+        }
+        .validate()
+        .err();
+        assert_eq!(
+            err,
+            Some(MemoryBudgetError::Headroom {
+                basis_points: 10_000
+            })
+        );
+        assert_eq!(
+            err.map(|e| e.to_string()).as_deref(),
+            Some("Invalid OS memory headroom/freshness policy: headroom_basis_points 10000 is 10000 or more")
+        );
+        let err = OsMemoryBudgetPolicy {
+            recovery_basis_points: 12_000,
+            ..ok
+        }
+        .validate()
+        .err();
+        assert_eq!(
+            err,
+            Some(MemoryBudgetError::Recovery {
+                basis_points: 12_000
+            })
+        );
+        let err = OsMemoryBudgetPolicy {
+            sample_interval: Duration::ZERO,
+            ..ok
+        }
+        .validate()
+        .err();
+        assert_eq!(err, Some(MemoryBudgetError::ZeroSampleInterval));
+        assert_eq!(
+            err.map(|e| e.to_string()).as_deref(),
+            Some("Invalid OS memory headroom/freshness policy: sample_interval is zero")
+        );
+        let err = OsMemoryBudgetPolicy {
+            max_sample_age: Duration::from_millis(1),
+            ..ok
+        }
+        .validate()
+        .err();
+        assert_eq!(
+            err,
+            Some(MemoryBudgetError::SampleAgeBelowInterval {
+                max_sample_age: Duration::from_millis(1),
+                sample_interval: ok.sample_interval,
+            })
+        );
+        assert_eq!(
+            err.map(|e| e.to_string()).as_deref(),
+            Some("Invalid OS memory headroom/freshness policy: max_sample_age 1ms is shorter than sample_interval 250ms")
+        );
     }
 }

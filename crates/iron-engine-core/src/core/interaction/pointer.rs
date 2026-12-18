@@ -12,9 +12,12 @@ impl InteractionManager {
         root: &mut Box<dyn Widget>,
         box_map: &HashMap<WidgetId, LayoutRect>,
     ) -> bool {
-        let changed = self.cursor_moved(current_pos, boxes, root, box_map);
+        let mut changed = self.cursor_moved(current_pos, boxes, root, box_map);
         let hovered = self.hovered_widget;
         self.update_cursor(root.as_ref(), current_pos, hovered, box_map);
+        if crate::core::drag_drop::drag_active() {
+            changed |= self.drag_pointer_moved(current_pos, boxes, root, box_map);
+        }
         changed
     }
 
@@ -148,6 +151,10 @@ impl InteractionManager {
         box_map: &HashMap<WidgetId, LayoutRect>,
     ) -> EventResponse {
         self.publish_focus_visible();
+        crate::core::drag_drop::set_drag_threshold_dp(self.drag_threshold_dp);
+        if crate::core::drag_drop::drag_active() {
+            self.drag_pressed(root, box_map);
+        }
         let response = self.pointer_down(pos, button, boxes, root, box_map);
         let under = self.pointer_hit(boxes, pos).map(|h| h.id);
         self.update_cursor(root.as_ref(), pos, under, box_map);
@@ -174,7 +181,9 @@ impl InteractionManager {
             self.set_focus_visible(false);
             Self::repaint_focus(root.as_ref(), self.focused_widget);
         }
-        let mut response = EventResponse::Ignored;
+        // Non-modal surfaces that watch for a press outside them hear it
+        // first; nothing they answer stops the press below.
+        let mut response = Self::press_outside_watchers(pos, button, root, box_map);
         let hit = self.pointer_hit(boxes, pos);
         let Some(hit_box) = hit else {
             if let Some(old_id) = self.focused_widget.take() {
@@ -205,7 +214,7 @@ impl InteractionManager {
             // The user's own focus wins over a restore still waiting for a
             // layout (a popover that closed asked for its trigger): without
             // this the next layout takes focus away from the clicked field.
-            super::focus_request::drop_deferred_focus_request();
+            super::focus_request::drop_deferred_focus_request(root.id());
             if self.focused_widget != Some(target_id) {
                 // A press that gives the focus back from the overlay
                 // to the widget it left by request (a popover's dismiss area
@@ -259,6 +268,29 @@ impl InteractionManager {
         }
 
         response.merge(res)
+    }
+
+    /// Sends `PointerDownOutside` to each owner of an outside-press watch
+    /// ([`super::watch_outside_press`]) none of whose areas holds `pos`. Their
+    /// answers only say whether something changed: `Handled` at most, so a
+    /// watcher can never consume the press or take the capture.
+    fn press_outside_watchers(
+        pos: LogicalPoint,
+        button: u8,
+        root: &mut Box<dyn Widget>,
+        box_map: &HashMap<WidgetId, LayoutRect>,
+    ) -> EventResponse {
+        let owners = super::outside_press::owners_outside(root.id(), pos.x, pos.y);
+        let mut response = EventResponse::Ignored;
+        for (owner, area) in owners {
+            let rect = box_map.get(&owner).copied().unwrap_or(area);
+            let ev =
+                DomEvent::pointer_down_outside(pos.x, pos.y, button as u32).with_held_modifiers();
+            if Self::dispatch_to_widget(root, owner, &ev, rect) != EventResponse::Ignored {
+                response = EventResponse::Handled;
+            }
+        }
+        response
     }
 
     /// The pointer left the window. Clears hover so no state layer
@@ -316,7 +348,15 @@ impl InteractionManager {
         root: &mut Box<dyn Widget>,
         box_map: &HashMap<WidgetId, LayoutRect>,
     ) -> EventResponse {
-        let response = self.pointer_up(pos, button, boxes, root, box_map);
+        // A drag session: the target gets the drop before the source sees
+        // its release, and the source hears the end after it.
+        let dragging = button == 0
+            && crate::core::drag_drop::drag_active()
+            && self.drag_release_drop(pos, boxes, root, box_map);
+        let mut response = self.pointer_up(pos, button, boxes, root, box_map);
+        if dragging {
+            response = response.merge(self.drag_release_end(root, box_map));
+        }
         // The drag is over: the cursor is again the one of what is under it.
         let under = Self::hit_test(boxes, pos).map(|h| h.id);
         self.update_cursor(root.as_ref(), pos, under, box_map);

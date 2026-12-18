@@ -253,8 +253,9 @@ pub const AUTOMATION_TOOLS: [(&str, bool, &str); 7] = [
     ),
 ];
 
-/// Tools for typing key by key and the notices on screen.
-pub const CHECK_TOOLS: [(&str, bool, &str); 2] = [
+/// Tools for typing key by key, the notices on screen and what the app hands
+/// to the platform about text input and feedback.
+pub const CHECK_TOOLS: [(&str, bool, &str); 4] = [
     (
         "type_keys",
         true,
@@ -264,6 +265,16 @@ pub const CHECK_TOOLS: [(&str, bool, &str); 2] = [
         "read_notices",
         false,
         "What the app tells the user right now: snackbars, toasts, banners, alerts and live regions (role, text and politeness).",
+    ),
+    (
+        "read_text_input",
+        false,
+        "What the focused text field hands to the platform's keyboard, as JSON: the field's id, its caret box in dp and its traits (keyboard: text, number, decimal, phone, email, url, search or password; autofill hint; enter action; capitalization; autocorrect; multiline; secret). focused: false while no text field has the focus. Never the text itself.",
+    ),
+    (
+        "read_feedback",
+        false,
+        "The feedback (haptics and interface sounds) the app asked for, as JSON: each request's seq, kind (tap, selection, toggle, long_press, success, warning, error, drag_start, drop, limit) and what became of its haptic and its sound (performed, disabled by the app's settings, unsupported by the platform, failed), oldest first, plus the settings and the total of the run. since: only the requests after that seq.",
     ),
 ];
 
@@ -404,6 +415,8 @@ pub const TOOL_HINTS: &[(&str, ToolHints)] = &[
     ("windows", ACT),
     ("type_keys", ACT),
     ("read_notices", READ),
+    ("read_text_input", READ),
+    ("read_feedback", READ),
     ("animation_list", READ),
     ("animation_seek", SETTING),
     ("animation_speed", SETTING),

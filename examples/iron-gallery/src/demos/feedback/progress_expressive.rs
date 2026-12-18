@@ -37,7 +37,7 @@ pub fn build_progress_expressive_demo() -> Box<dyn Widget> {
         status.signal(),
     );
     controls.add_child(
-        Md3ToggleButton::new(tr("Animate"), ToggleButtonVariant::Tonal).with_on_toggle(move |on| {
+        Md3ToggleButton::new(tr("Animate"), ToggleButtonVariant::Tonal).with_on_change(move |on| {
             d.set_running(on);
             i.set_running(on);
             l.set(on);

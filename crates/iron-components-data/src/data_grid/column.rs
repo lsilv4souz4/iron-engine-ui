@@ -65,7 +65,7 @@ pub struct Column {
     /// Aggregation in the groups and in the pinned footer.
     pub aggregate: Option<Aggregate>,
     pub(super) validator: Option<Validator>,
-    pub(super) formatter: Option<Formatter>,
+    pub(crate) formatter: Option<Formatter>,
     pub(crate) cell: Option<CellBuilder>,
 }
 
@@ -126,7 +126,7 @@ impl Column {
         self.validator = Some(Rc::new(validator));
         self
     }
-    pub(super) fn validate(&self, value: &CellValue) -> Result<(), String> {
+    pub(crate) fn validate(&self, value: &CellValue) -> Result<(), String> {
         match &self.validator {
             Some(v) => v(value),
             None => Ok(()),

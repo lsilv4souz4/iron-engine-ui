@@ -5,6 +5,7 @@
 //! `iron_engine_core::text::atlas` path.
 
 use super::*;
+use crate::text::font_system::{FontLoadError, MAX_APP_FONTS, MAX_APP_FONT_BYTES};
 
 impl GlyphAtlas {
     /// Bytes and face index of the primary face; empty bytes when no font exists.
@@ -26,8 +27,9 @@ impl GlyphAtlas {
         face_family_name(face)
     }
     /// Sets the primary font from raw font data and its face index.
-    pub fn set_primary_font(&mut self, data: Arc<[u8]>, index: u32) -> Result<(), String> {
-        let font = ShapedFont::new(data.clone(), index).ok_or("Invalid font")?;
+    pub fn set_primary_font(&mut self, data: Arc<[u8]>, index: u32) -> Result<(), FontLoadError> {
+        let font =
+            ShapedFont::new(data.clone(), index).ok_or(FontLoadError::InvalidFont { index })?;
         self.font_data = data;
         self.face_index = index;
         self.primary_font = Some(font);
@@ -41,17 +43,21 @@ impl GlyphAtlas {
     }
     /// App fallback face (at most 16 faces / 64 MiB of app bytes; resolved system
     /// faces are shared by the process and do not count toward this budget).
-    pub fn add_fallback_font(&mut self, data: Arc<[u8]>, index: u32) -> Result<(), String> {
+    pub fn add_fallback_font(&mut self, data: Arc<[u8]>, index: u32) -> Result<(), FontLoadError> {
         let app: Vec<&Arc<ShapedFont>> = self
             .fallback_fonts
             .iter()
             .filter(|f| self.is_embedded_face(f))
             .collect();
         let used: usize = app.iter().map(|font| font.data.len()).sum();
-        if app.len() >= 16 || used + data.len() > 64 * 1024 * 1024 {
-            return Err("Fallback budget exceeded".into());
+        if app.len() >= MAX_APP_FONTS || used + data.len() > MAX_APP_FONT_BYTES {
+            return Err(FontLoadError::FallbackBudgetExceeded {
+                fonts: app.len(),
+                bytes: used + data.len(),
+            });
         }
-        let font = ShapedFont::new(data, index).ok_or("Invalid fallback font")?;
+        let font =
+            ShapedFont::new(data, index).ok_or(FontLoadError::InvalidFallbackFont { index })?;
         self.fallback_fonts.push(font);
         self.fallback_choices.clear();
         Ok(())

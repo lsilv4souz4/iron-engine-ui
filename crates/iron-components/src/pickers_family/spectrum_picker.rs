@@ -424,7 +424,7 @@ impl Md3SpectrumPicker {
             .iter()
             .find_map(|c| iron_engine_core::core::widget::find_widget(c.as_ref(), self.hex_id))
             .and_then(|w| w.downcast_ref::<Md3TextField>())
-            .and_then(|f| f.error_text().map(str::to_owned))
+            .and_then(|f| f.validation_error().map(str::to_owned))
     }
 
     /// Whether the opacity bar is visible.
@@ -533,7 +533,7 @@ impl Md3SpectrumPicker {
             field.set_value(hex_of(color, alpha));
             field.set_cursor_pos(field.value().len());
             field.set_selection_anchor(None);
-            field.set_error_text(None);
+            field.set_validation_error(None);
             field.mark_dirty(Dirty::LAYOUT | Dirty::PAINT);
         }
     }
@@ -571,7 +571,7 @@ impl Md3SpectrumPicker {
                 format!("{}: {format}", self.strings.color_picker_hex)
             });
             if let Some(field) = find_mut::<Md3TextField>(&mut self.inner, id) {
-                field.set_error_text(message);
+                field.set_validation_error(message);
             }
         }
         if self.pending.submitted.replace(false) && self.hex_error().is_none() {

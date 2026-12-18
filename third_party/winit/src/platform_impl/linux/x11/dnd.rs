@@ -47,11 +47,31 @@ pub struct Dnd {
     pub source_window: Option<xproto::Window>,
     // Populated by SelectionNotify event handler (triggered by XdndPosition event handler)
     pub result: Option<Result<Vec<PathBuf>, DndDataParseError>>,
+    /// Iron Engine patch (drag sessions): `HoveredFile` was sent, so the
+    /// hover must end with `DroppedFile`s or `HoveredFileCancelled`.
+    pub hovered: bool,
+    /// Iron Engine patch (drag sessions): the last point of the files in
+    /// the window, held until the files are named (`HoveredFileMoved`
+    /// comes after `HoveredFile`).
+    pub position: Option<(f64, f64)>,
+    /// Iron Engine patch (drag sessions): the root coordinates of the
+    /// window's origin, asked of the X server once per drag instead of
+    /// once per `XdndPosition`.
+    pub origin: Option<(i16, i16)>,
 }
 
 impl Dnd {
     pub fn new(xconn: Arc<XConnection>) -> Result<Self, X11Error> {
-        Ok(Dnd { xconn, version: None, type_list: None, source_window: None, result: None })
+        Ok(Dnd {
+            xconn,
+            version: None,
+            type_list: None,
+            source_window: None,
+            result: None,
+            hovered: false,
+            position: None,
+            origin: None,
+        })
     }
 
     pub fn reset(&mut self) {
@@ -59,6 +79,9 @@ impl Dnd {
         self.type_list = None;
         self.source_window = None;
         self.result = None;
+        self.hovered = false;
+        self.position = None;
+        self.origin = None;
     }
 
     pub unsafe fn send_status(

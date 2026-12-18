@@ -70,9 +70,9 @@ impl GpuCompletionService {
         permit: iron_gpu_wgpu::GpuFramePermit,
         queue: &wgpu::Queue,
         mut encoder: wgpu::CommandEncoder,
-    ) -> Result<wgpu::SubmissionIndex, &'static str> {
+    ) -> Result<wgpu::SubmissionIndex, crate::GpuCompletionError> {
         if self.is_failed() {
-            return Err("GPU completion service unavailable");
+            return Err(crate::GpuCompletionError::ServiceUnavailable);
         }
         permit.attach(&mut encoder);
         Ok(queue.submit([encoder.finish()]))

@@ -36,10 +36,13 @@ mod automation;
 mod conductor;
 mod cursor;
 mod failure_screen;
+mod feedback;
 mod file_drop;
 mod frame_capture;
 mod gpu;
 mod handler;
+mod host_errors;
+pub use host_errors::{PanelDockingError, WindowIconError};
 mod idle;
 mod input;
 #[cfg(feature = "inspector")]
@@ -69,6 +72,7 @@ mod scene;
 mod secondary;
 mod semantics_reuse;
 mod settle_check;
+mod shared_drag;
 mod shared_gpu;
 mod surface_config;
 mod system_preferences;
@@ -87,7 +91,10 @@ use scene::*;
 pub use automation::{InputRecorder, UserInput, UserTouch};
 pub use conductor::{host_job, post_cursor_move, MainCloseOutcome, TimerArm};
 pub use failure_screen::GpuFailureObserver;
-pub use frame_capture::{FrameImage, PresentedFrameReader};
+pub use file_drop::FileDragStep;
+pub use frame_capture::{
+    FrameCaptureError, FrameImage, PresentedFrameReadError, PresentedFrameReader,
+};
 pub use secondary::SpawnWindowError;
 pub use shared_gpu::UiMemoryReport;
 pub use system_preferences::{text_scale_percent, ui_preferences_from_system};
@@ -99,6 +106,10 @@ mod file_drop_tests;
 #[cfg(test)]
 #[path = "tests/native_drag.rs"]
 mod native_drag_tests;
+
+#[cfg(test)]
+#[path = "tests/shared_drag.rs"]
+mod shared_drag_tests;
 
 #[cfg(test)]
 #[path = "tests/gpu_admission.rs"]
@@ -233,7 +244,6 @@ pub struct NativeWindowRecovery {
 pub struct SecondaryNativeWindow {
     ime_area: Option<Option<super::web_bridge::ImeState>>,
     docking_handle: Option<WidgetId>,
-    docking_preview: Option<LayoutRect>,
     #[cfg(native_adapter)]
     native_accessibility: Option<crate::native_accessibility::NativeAccessibility>,
     /// Lifecycle state of this window.
@@ -338,6 +348,10 @@ struct ActiveNativeDrag {
     source: WindowId,
     gesture: iron_components::docking::NativeDockGesture,
     screen: [f64; 2],
+    /// The payload of the drag session the host drives for the window,
+    /// published once the gesture became a drag (`published`).
+    drag: iron_components::docking::DockPanelDrag,
+    published: bool,
 }
 
 #[derive(Debug)]
@@ -363,9 +377,10 @@ pub struct WinitApp {
     /// A last word on the main window's attributes before it is
     /// created (the web host hands winit the page's own `<canvas>` here).
     window_attributes_hook: Option<WindowAttributesHook>,
-    continuous_tab_source: Option<WindowId>,
     native_drag: Option<ActiveNativeDrag>,
-    docking_preview: Option<LayoutRect>,
+    /// Files of the operating system over a window: the drag session the
+    /// host drives for them.
+    file_drag: Option<file_drop::FileDrag>,
     #[cfg(native_adapter)]
     native_accessibility: Option<crate::native_accessibility::NativeAccessibility>,
     lifecycle: super::lifecycle::NativeWindowLifecycle,
@@ -465,8 +480,10 @@ pub struct WinitApp {
     gpu_ready_handler: Option<GpuReadyHandler>,
     /// Called before the UI encodes each main-window frame.
     gpu_frame_handler: Option<GpuFrameHandler>,
-    /// Files of the drop gesture in progress (main window).
+    /// Files of the drop gesture in progress (any window).
     file_drop_batcher: iron_engine_core::core::file_drop::FileDropBatcher,
+    /// Extensions the `on_file_drop` handler takes (the rest is `rejected`).
+    file_drop_filter: iron_engine_core::core::file_drop::ExtensionFilter,
     /// Icon of every native window (taskbar, Alt+Tab, title bar).
     window_icon: Option<winit::window::Icon>,
     width: u32,
@@ -584,6 +601,8 @@ pub struct WinitApp {
     pub accessibility_tree: Option<iron_engine_core::core::accessibility::AccessibilityTree>,
     /// Last `announce()` message, published as a hidden Status node.
     pub announcer: iron_engine_core::core::accessibility::Announcer,
+    /// The last feedback requests handled and what became of each.
+    feedback_log: iron_engine_core::core::feedback::FeedbackLog,
     /// UI-thread mailbox. Shared so a drain can lend `self` to jobs.
     conductor: std::rc::Rc<MainConductor>,
     main_handle: MainHandle,
@@ -713,8 +732,7 @@ impl WinitApp {
         Self {
             window_attributes_hook: None,
             native_drag: None,
-            continuous_tab_source: None,
-            docking_preview: None,
+            file_drag: None,
             #[cfg(native_adapter)]
             native_accessibility: None,
             telemetry: None,
@@ -746,6 +764,7 @@ impl WinitApp {
             gpu_ready_handler: None,
             gpu_frame_handler: None,
             file_drop_batcher: Default::default(),
+            file_drop_filter: iron_engine_core::core::file_drop::ExtensionFilter::any(),
             width,
             height,
             scale_factor: 1.0,
@@ -845,6 +864,7 @@ impl WinitApp {
             was_animating: false,
             accessibility_tree: None,
             announcer: Default::default(),
+            feedback_log: iron_engine_core::core::feedback::FeedbackLog::new(),
             conductor,
             main_handle,
             timer_arm: None,
@@ -898,15 +918,19 @@ impl WinitApp {
         rgba: Vec<u8>,
         width: u32,
         height: u32,
-    ) -> Result<Self, &'static str> {
+    ) -> Result<Self, WindowIconError> {
         let expected = (width as usize)
             .checked_mul(height as usize)
             .and_then(|pixels| pixels.checked_mul(4));
         if width == 0 || height == 0 || expected != Some(rgba.len()) {
-            return Err("the icon needs width * height * 4 RGBA bytes");
+            return Err(WindowIconError::PixelCount {
+                width,
+                height,
+                len: rgba.len(),
+            });
         }
-        let icon =
-            winit::window::Icon::from_rgba(rgba, width, height).map_err(|_| "invalid RGBA icon")?;
+        let icon = winit::window::Icon::from_rgba(rgba, width, height)
+            .map_err(WindowIconError::InvalidRgba)?;
         self.window_icon = Some(icon);
         Ok(self)
     }
@@ -1096,9 +1120,10 @@ impl WinitApp {
         #[cfg(target_os = "android")]
         let event_loop = {
             use winit::platform::android::EventLoopBuilderExtAndroid;
-            let android_app = self.android_app.take().ok_or(crate::HostError::Gpu(
-                "Android: call WinitApp::with_android_app before run",
-            ))?;
+            let android_app = self
+                .android_app
+                .take()
+                .ok_or(crate::HostError::MissingAndroidApp)?;
             EventLoop::builder().with_android_app(android_app).build()?
         };
         #[cfg(not(target_os = "android"))]
@@ -1180,6 +1205,14 @@ type FileDropHandler =
 #[cfg(test)]
 #[path = "tests/window_control.rs"]
 mod window_control_tests;
+
+#[cfg(test)]
+#[path = "tests/feedback_host.rs"]
+mod feedback_host_tests;
+
+#[cfg(test)]
+#[path = "tests/text_input_host.rs"]
+mod text_input_host_tests;
 
 #[cfg(test)]
 #[path = "tests/title_bar_host.rs"]

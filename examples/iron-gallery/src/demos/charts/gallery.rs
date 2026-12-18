@@ -671,11 +671,13 @@ pub fn build_charts_r9_demo() -> Box<dyn Widget> {
         col.add_child(section(
             tr("Entry"),
             "",
-            picker.with_selected(&[0]).with_on_change(move |selected| {
-                if let Some(index) = selected.first() {
-                    writer.set(*index);
-                }
-            }),
+            picker
+                .with_selected_indices(vec![0])
+                .with_on_change(move |selected| {
+                    if let Some(index) = selected.first() {
+                        writer.set(*index);
+                    }
+                }),
         ));
     }
 

@@ -287,7 +287,7 @@ fn a_second_click_on_an_open_select_closes_it_without_choosing() {
     let changes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let log = changes.clone();
     let select = Md3Select::new("Animation", ["None", "Fade", "Slide", "Zoom", "Typewriter"])
-        .with_on_change(move |i| log.borrow_mut().push(i));
+        .with_on_change(move |selected| log.borrow_mut().extend_from_slice(selected));
     let id = select.id();
     let mut app = WinitApp::new("select", 400, 600).with_root(select);
     let now = Instant::now();

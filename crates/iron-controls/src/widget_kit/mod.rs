@@ -23,20 +23,46 @@ pub(crate) mod platform {
 mod builders;
 mod prelude;
 
+// Initial focus of a control, one request at its first layout.
+pub mod autofocus;
+// The event callbacks of a control (`with_on_change`, ...), one comparable type.
+pub mod callback;
 pub mod expressive_support;
+// Which interface event asks for which haptic or sound, one table.
+pub mod feedback;
 pub mod field_notch;
+// Error, required and supporting text, one model for every input.
+pub mod field_status;
+// The app's validators of a text field, synchronous and asynchronous, one runner.
+pub mod field_validation;
 pub mod glass_chrome;
 pub mod overlay_core;
 // Icon names typed by apps: one rule for toolbar, FAB menu and icon button.
 pub mod icon_lookup;
+// The indices of a multiple selection, one check for every component.
+pub mod index_selection;
+// Hover, focus, press, long press, double click and repeat, one implementation.
+pub mod interaction_events;
 // Icons around a label, one geometry for the button-like widgets.
 pub mod label_icons;
+// Loading as a common state of the action controls.
+pub mod loading;
+// The tree of a menu another widget opens and the trigger's link to it, one rule.
+pub mod menu_nodes;
 pub mod pagination;
 pub mod popup_carry;
 pub mod primitives;
 pub mod progress_support;
+// The press ripple, one implementation for every pressable control.
+pub mod ripple;
 pub mod scroll;
 pub mod services;
+// The size scale shared by the button and the icon button.
+pub mod size_scale;
+// Animated style change between interaction states.
+pub mod state_fade;
 pub mod state_layer;
 pub mod style;
 pub mod tab_chrome;
+// Keyboard, autofill and Enter-key traits of the text widgets, one set of builders.
+pub mod text_input;

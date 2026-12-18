@@ -245,6 +245,10 @@ impl Widget for GroupField {
         self.field.ime_caret_area(rect)
     }
 
+    fn text_input_traits(&self) -> Option<iron_engine_core::core::text_input::TextInputTraits> {
+        self.field.text_input_traits()
+    }
+
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         // Everything the field's layout reads changes through a marked path;
         // `recall` also compares `ctx`.
@@ -300,8 +304,14 @@ impl Widget for GroupField {
     /// event, a pointer move too).
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
         let before = self.keys();
+        let hovered = self.field.is_hovered();
         let response = self.field.handle_event(event, rect);
         self.mark_changes(before, response != EventResponse::Ignored);
+        // A hover that starts a state style: the field ticks and the group
+        // repaints the shape.
+        if self.field.is_hovered() != hovered && self.field.has_state_style() {
+            self.mark(Dirty::PAINT);
+        }
         response
     }
 

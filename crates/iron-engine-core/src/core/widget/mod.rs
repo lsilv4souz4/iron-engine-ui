@@ -35,7 +35,7 @@ pub use tree::{
     layout_widget_tree_in, paint_culling, render_widget_tree, set_paint_culling, subtree_owns,
     take_widget, take_widget_if, tick_child, walk_semantic, RenderOutput,
 };
-pub(crate) use tree::{render_widget_recursive, transform_geometry, RaisedScope};
+pub(crate) use tree::{layout_root, render_widget_recursive, transform_geometry, RaisedScope};
 
 pub use iron_semantics::id::{keyed, WidgetId};
 
@@ -395,6 +395,20 @@ pub trait Widget: std::fmt::Debug + WidgetAny {
         None
     }
 
+    /// What this widget expects of the text typed into it while it edits
+    /// text: which on-screen keyboard fits, what the system may fill in, what
+    /// the Enter key does and whether the content is secret (see
+    /// [`TextInputTraits`](crate::core::text_input::TextInputTraits)). The
+    /// host reads it with [`ime_caret_area`](Self::ime_caret_area), for the
+    /// focused widget only, and hands it to the platform. `None` (the
+    /// default) reports nothing: the host assumes plain text, secret when the
+    /// accessible node says the field is a password. Must be cheap and must
+    /// not change state. Wrappers that stand for another widget (same id)
+    /// forward it.
+    fn text_input_traits(&self) -> Option<crate::core::text_input::TextInputTraits> {
+        None
+    }
+
     /// The pointer cursor this widget wants with the pointer at
     /// `point` (window logical coordinates), given its layout `rect`.
     /// `None` (the default) has no opinion: the parent decides, like CSS
@@ -581,6 +595,25 @@ pub trait Widget: std::fmt::Debug + WidgetAny {
     /// Returns whether this widget can receive keyboard focus.
     fn is_focusable(&self) -> bool {
         false
+    }
+
+    /// The focus target this widget asked to give keyboard focus when it
+    /// first appears (`with_autofocus(true)` on the controls): its own id,
+    /// or the part that takes focus (the first thumb of a range slider).
+    /// The widget itself requests the focus at its first layout; a focus
+    /// trap that opens around it (a modal dialog) reads this to give it the
+    /// initial focus instead of its own first action. Default `None`.
+    fn autofocus_target(&self) -> Option<WidgetId> {
+        None
+    }
+
+    /// Visits the ids of the focusable parts of this widget that are not
+    /// widgets: hit boxes it registers under ids of its own (the two thumbs
+    /// of a range slider). They belong to every focus trap that holds the
+    /// widget (a modal dialog), so Tab and an initial focus reach them.
+    /// Default: none.
+    fn visit_focus_parts(&self, visit: &mut dyn FnMut(WidgetId)) {
+        let _ = visit;
     }
 
     /// While focused, this widget receives Tab/Shift+Tab before focus
@@ -837,7 +870,35 @@ pub enum FocusRing {
     Own,
 }
 
+/// Gap, in dp, between a painted shape and its focus ring when the ring sits
+/// outside the shape (see [`FocusRing::outside`]).
+pub const FOCUS_GAP_DP: f32 = 2.0;
+
 impl FocusRing {
+    /// The ring moved outside the shape it outlines: [`FOCUS_GAP_DP`] away
+    /// from it, plus the stroke width, with the corners grown by the same
+    /// amount so they stay concentric. For a shape that paints its own fill
+    /// in the focus color (a filled or tonal button, a checked box, the handle
+    /// of a slider): a stroke drawn inside the shape would vanish on that
+    /// fill. [`FocusRing::Own`] stays `Own`.
+    pub fn outside(self, theme: &ThemeManager) -> Self {
+        match self {
+            Self::Shape { rect, radii } => {
+                let out = FOCUS_GAP_DP + theme.focus_indicator().width;
+                Self::Shape {
+                    rect: LayoutRect::new(
+                        rect.x - out,
+                        rect.y - out,
+                        rect.width + 2.0 * out,
+                        rect.height + 2.0 * out,
+                    ),
+                    radii: radii.map(|r| r + out),
+                }
+            }
+            Self::Own => Self::Own,
+        }
+    }
+
     /// Stroke inside `rect` whose corners are the theme's `role`.
     pub fn role(
         theme: &ThemeManager,
@@ -927,5 +988,45 @@ impl FocusRing {
             md3_design::tokens::CornerRole::ExtraSmall,
             md3_design::shape::CornerSides::All,
         )
+    }
+}
+
+#[cfg(test)]
+mod focus_ring_outside_tests {
+    use super::*;
+    use md3_design::color::contrast_ratio;
+
+    #[test]
+    fn outside_is_the_gap_and_stroke_with_concentric_corners() {
+        let theme = ThemeManager::default();
+        let out = FOCUS_GAP_DP + theme.focus_indicator().width;
+        let shape = FocusRing::Shape {
+            rect: LayoutRect::new(30.0, 30.0, 40.0, 20.0),
+            radii: [8.0, 8.0, 4.0, 0.0],
+        };
+        assert_eq!(
+            shape.outside(&theme),
+            FocusRing::Shape {
+                rect: LayoutRect::new(30.0 - out, 30.0 - out, 40.0 + 2.0 * out, 20.0 + 2.0 * out),
+                radii: [8.0 + out, 8.0 + out, 4.0 + out, out],
+            }
+        );
+        assert_eq!(FocusRing::Own.outside(&theme), FocusRing::Own);
+    }
+
+    #[test]
+    fn the_focus_color_reads_on_the_surface_around_outside_rings() {
+        // WCAG 2.4.11 / 2.4.13: at least 3:1 against the background, light and dark.
+        let mut theme = ThemeManager::default();
+        for dark in [false, true] {
+            theme.set_dark_mode(dark);
+            // None (a translucent color) reads as 0: the test fails.
+            let ratio =
+                contrast_ratio(theme.focus_ring_color(), theme.scheme().surface).unwrap_or(0.0);
+            assert!(
+                ratio >= 3.0,
+                "dark={dark}: focus ring vs surface {ratio:.2}:1"
+            );
+        }
     }
 }

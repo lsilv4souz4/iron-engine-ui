@@ -319,7 +319,9 @@ pub fn video_yuv_demo() -> Box<dyn Widget> {
         col.add_child(section(
             tr("Chroma siting (ChromaSiting)"),
             "",
-            selector.with_selected(&[1]).with_on_change(on_change),
+            selector
+                .with_selected_indices(vec![1])
+                .with_on_change(on_change),
         ));
         col.add_child(section(
             tr("Frame converted on the GPU (enlarged)"),

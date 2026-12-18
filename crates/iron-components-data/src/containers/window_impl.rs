@@ -43,12 +43,57 @@ impl Md3InternalWindow {
             control_ids: [WidgetId::next(), WidgetId::next(), WidgetId::next()],
             pressed_control: None,
             hovered_control: None,
+            style: iron_controls::widget_kit::style::StyleOverride::NONE,
+            fade: Default::default(),
+            controls_fade: Default::default(),
             retained: RetainedContainer::new(),
             strings: UiStrings::of(Locale::default()),
         }
     }
 
     with_id_builder!();
+    iron_controls::style_override_builders!();
+
+    /// The interaction state the frame's style follows: dragged while the
+    /// window is moved by its title bar.
+    pub(super) fn interaction_state(&self) -> md3_design::app_style::InteractionState {
+        md3_design::app_style::InteractionState::REST.dragged(self.is_dragging)
+    }
+
+    /// The interaction state of a title bar button.
+    pub(super) fn control_state(
+        &self,
+        control: WindowControl,
+    ) -> md3_design::app_style::InteractionState {
+        md3_design::app_style::InteractionState::REST
+            .hovered(self.hovered_control == Some(control))
+            .pressed(self.pressed_control == Some(control))
+    }
+
+    /// The title bar button under the pointer or pressed, with its state.
+    pub(super) fn hot_control(
+        &self,
+    ) -> Option<(WindowControl, md3_design::app_style::InteractionState)> {
+        let control = self.pressed_control.or(self.hovered_control)?;
+        Some((control, self.control_state(control)))
+    }
+
+    /// The state style of a title bar button `height` dp tall.
+    pub(super) fn control_mix(
+        &self,
+        theme: &ThemeManager,
+        control: WindowControl,
+        height: f32,
+    ) -> iron_controls::widget_kit::state_fade::StateMix {
+        self.controls_fade.mix(
+            theme,
+            md3_design::app_style::StyleSlot::ToolbarItem,
+            &iron_controls::widget_kit::style::StyleOverride::NONE,
+            height,
+            control,
+            || self.control_state(control),
+        )
+    }
 
     /// Stable id of the accessible node of a title bar button.
     pub fn control_id(&self, control: WindowControl) -> WidgetId {

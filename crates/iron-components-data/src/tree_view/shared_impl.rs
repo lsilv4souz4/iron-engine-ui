@@ -15,19 +15,49 @@ impl TreeShared {
             selected: HashSet::new(),
             checks: HashMap::new(),
             chevrons: HashMap::new(),
+            motion: md3_design::MotionTokens::default(),
             checkboxes: false,
             guides: false,
             selection: TreeSelection::None,
             focus: 0,
             focused: false,
+            hovered: None,
+            item_style: iron_controls::widget_kit::style::StyleOverride::NONE,
+            rows_fade: iron_controls::widget_kit::state_fade::ItemFade::default(),
             spinner: 0.0,
             indent: metrics.components().tree_indent,
             metrics,
             sibling_sort: None,
+            filter: None,
             sorted: HashMap::new(),
             sort_micros: 0,
             loading_rows: 0,
         }
+    }
+
+    /// The row the keyboard is on while the focus shows.
+    fn current_row(&self) -> Option<NodeId> {
+        if !self.focused || !iron_engine_core::core::interaction::focus_visible() {
+            return None;
+        }
+        self.rows.get(self.focus).map(|row| row.id)
+    }
+
+    /// The interaction state the style of the row of `node` follows.
+    pub(crate) fn row_state(&self, node: NodeId) -> md3_design::app_style::InteractionState {
+        crate::virtual_widgets::item_state(
+            md3_design::app_style::InteractionState::REST.selected(self.selected.contains(&node)),
+            self.provider.is_disabled(node),
+            self.hovered == Some(node),
+            self.current_row() == Some(node),
+        )
+    }
+
+    /// The row the style change follows: the hovered one, else the
+    /// keyboard-current one.
+    pub(crate) fn hot_row(&self) -> Option<(NodeId, md3_design::app_style::InteractionState)> {
+        let node = self.hovered.or_else(|| self.current_row())?;
+        Some((node, self.row_state(node)))
     }
 
     /// Siblings in display order (sorted and cached when a sibling sort is
@@ -81,20 +111,71 @@ impl TreeShared {
         self.refresh();
     }
 
-    /// Expands or collapses `node`, starting its chevron spring.
+    /// Call from `layout` with `ctx.motion`: the chevron springs take the
+    /// spring of the theme (and of a `ThemeScope`).
+    pub(crate) fn set_motion(&mut self, motion: &md3_design::MotionTokens) {
+        if self.motion != *motion {
+            self.motion = *motion;
+            for spring in self.chevrons.values_mut() {
+                spring.set_motion(motion);
+            }
+        }
+    }
+
+    /// Whether `node` is shown open: expanded by the user or, under a
+    /// filter, an ancestor of a match the user did not close.
+    pub(crate) fn is_open(&self, node: NodeId) -> bool {
+        match &self.filter {
+            Some(f) if f.opened.contains(&node) => !f.closed.contains(&node),
+            Some(_) => false,
+            None => self.expanded.contains(&node),
+        }
+    }
+
+    /// Whether `node` lists as a branch: under a filter, only the ancestors
+    /// of a match have children to show.
+    fn listed_branch(&self, node: NodeId) -> bool {
+        match &self.filter {
+            Some(f) => f.opened.contains(&node),
+            None => self.is_branch(node),
+        }
+    }
+
+    /// Keeps the nodes a filter lists (all of them without one).
+    fn keep_shown(&self, mut ids: Vec<NodeId>) -> Vec<NodeId> {
+        if let Some(f) = &self.filter {
+            ids.retain(|id| f.shown.contains(id));
+        }
+        ids
+    }
+
+    /// Expands or collapses `node`, starting its chevron spring. Under a
+    /// filter only the shown ancestors open and close, and the user's own
+    /// expansion is left as it was.
     pub(crate) fn set_expanded(&mut self, node: NodeId, open: bool, reduced: bool) -> bool {
-        if open && !self.is_branch(node) {
+        if open && !self.listed_branch(node) {
             return false;
         }
-        let changed = if open {
-            self.expanded.insert(node)
-        } else {
-            self.expanded.remove(&node)
+        let changed = match self.filter.as_mut() {
+            Some(f) if f.opened.contains(&node) => {
+                if open {
+                    f.closed.remove(&node)
+                } else {
+                    f.closed.insert(node)
+                }
+            }
+            Some(_) => false,
+            None if open => self.expanded.insert(node),
+            None => self.expanded.remove(&node),
         };
         if changed {
             let from = if open { 0.0 } else { 1.0 };
+            let motion = self.motion;
             let spring = self.chevrons.entry(node).or_insert_with(|| {
-                ExpressiveSpring::new(from, SpringPreset::FastSpatial, CHEVRON_REST)
+                let mut spring =
+                    ExpressiveSpring::new(from, SpringPreset::FastSpatial, CHEVRON_REST);
+                spring.set_motion(&motion);
+                spring
             });
             spring.set_reduced_motion(reduced);
             spring.set_target(if open { 1.0 } else { 0.0 });
@@ -158,6 +239,7 @@ impl TreeShared {
             .map(|i| self.provider.root(i))
             .collect();
         let roots = self.ordered(None, roots);
+        let roots = self.keep_shown(roots);
         let frame = StackFrame {
             ids: roots,
             next: 0,
@@ -190,20 +272,22 @@ impl TreeShared {
             };
             frame.next += 1;
             let (pos, size, level) = (frame.next, frame.ids.len(), frame.level);
-            let branch = self.is_branch(id);
+            let branch = self.listed_branch(id);
             let mut loading = false;
             let mut descend = None;
             // A node already on its own path (a cycle from the provider) or
             // past the depth cap is listed but its children are not opened.
             let may_open = level < MAX_TREE_DEPTH && !path.contains(&id);
-            if branch && may_open && self.expanded.contains(&id) {
+            if branch && may_open && self.is_open(id) {
                 if self.pending.contains_key(&id) {
                     loading = true;
                 } else {
                     match self.effective_children(id) {
                         ChildState::Loaded(children) => {
+                            let children = self.ordered(Some(id), children);
+                            let children = self.keep_shown(children);
                             if !children.is_empty() {
-                                descend = Some(self.ordered(Some(id), children));
+                                descend = Some(children);
                             }
                         }
                         ChildState::Loading => loading = true,
@@ -539,7 +623,7 @@ impl TreeShared {
     pub(crate) fn chevron_value(&self, node: NodeId) -> f32 {
         match self.chevrons.get(&node) {
             Some(spring) => spring.value(),
-            None if self.expanded.contains(&node) => 1.0,
+            None if self.is_open(node) => 1.0,
             None => 0.0,
         }
     }

@@ -3,13 +3,18 @@
 //! applies within each group of siblings. A second example navigates by
 //! rows (the APG row mode) with tri-state checkboxes.
 
-use crate::demos::common::page;
+use crate::demos::common::{page, wrap_row};
 use crate::i18n::tr;
-use crate::presentation::Label;
-use iron_engine_ui::core::widget::Widget;
+use crate::presentation::{Label, Observed};
+use crate::template::{column, GAP_INLINE};
+use iron_engine_ui::core::widget::{FlexContainer, Widget};
+use iron_engine_ui::layout::AlignItems;
+use iron_engine_ui::prelude::{ButtonVariant, Md3Button, Md3TextField, Signal};
 use iron_engine_ui::widgets::data_grid::{CellAlign, Column, ColumnWidth};
 use iron_engine_ui::widgets::tree_grid::Md3TreeGrid;
 use iron_engine_ui::widgets::tree_view::{TreeNode, TreeSelection, VecTreeProvider};
+use iron_engine_ui::widgets::{CellEditor, CellValue, ColumnFilter, TextMatch};
+use md3_icons::Md3IconPaths;
 
 fn item(name: &str, cost: f64, who: &str) -> TreeNode {
     TreeNode::new(name)
@@ -80,5 +85,82 @@ pub fn treegrid_demo() -> Box<dyn Widget> {
             .with_expanded(vec![0, 1])
             .with_height(360.0),
     );
+    col.add_child(filter_edit_export());
     Box::new(col)
+}
+
+/// Third example: a filter on the Item column, an editable Owner column
+/// and CSV export of the rows as shown.
+fn filter_edit_export() -> FlexContainer {
+    let mut part = column(GAP_INLINE);
+    part.add_child(Label::new(tr(
+        "Filter, edit and export: type to filter (matches keep their ancestors), Enter or F2 edits an owner, the button exports the rows shown",
+    )));
+    let status = Label::new(tr("Edit an owner or export the rows."));
+    let query = Signal::new(String::new());
+    let export = Signal::new(0u32);
+
+    let mut bar = wrap_row(12.0);
+    bar.style.align_items = Some(AlignItems::Center);
+    bar.add_child(
+        Md3TextField::new(tr("Filter items"))
+            .with_leading_icon(Md3IconPaths::SEARCH)
+            .with_value(query),
+    );
+    bar.add_child(
+        Md3Button::new(tr("Export CSV"), ButtonVariant::Tonal)
+            .with_on_click(move || export.set(export.get_untracked().wrapping_add(1))),
+    );
+    part.add_child(bar);
+
+    let mut columns = columns();
+    if let Some(owner) = columns.iter_mut().find(|c| c.id == "owner") {
+        *owner = owner.clone().with_editor(CellEditor::Text);
+    }
+    let edited = status.signal();
+    let exported = status.signal();
+    let grid = Md3TreeGrid::new(columns, "name", budget())
+        .with_label(tr("Budget with filter"))
+        .with_expanded(vec![0])
+        .with_height(320.0)
+        .with_on_cell_edit(move |edits| {
+            if let Some(edit) = edits.last() {
+                let text = |v: &CellValue| match v {
+                    CellValue::Text(t) => t.clone(),
+                    other => format!("{other:?}"),
+                };
+                edited.set(format!(
+                    "{}: {} → {}",
+                    tr("Owner"),
+                    text(&edit.old),
+                    text(&edit.new)
+                ));
+            }
+        });
+    part.add_child(
+        Observed::new(grid, |_| {})
+            .with_layout_input(
+                move || query.get(),
+                |grid: &mut Md3TreeGrid, text: String| {
+                    let filter = (!text.trim().is_empty()).then(|| ColumnFilter::Text {
+                        mode: TextMatch::Contains,
+                        value: text.trim().to_owned(),
+                    });
+                    grid.set_filter("name", filter);
+                },
+            )
+            .with_layout_input(
+                move || export.get(),
+                move |grid: &mut Md3TreeGrid, clicks: u32| {
+                    if clicks == 0 {
+                        return;
+                    }
+                    let csv = grid.export_csv();
+                    let rows = csv.lines().count().saturating_sub(1);
+                    exported.set(format!("{}: {rows}", tr("CSV rows exported")));
+                },
+            ),
+    );
+    part.add_child(status);
+    part
 }

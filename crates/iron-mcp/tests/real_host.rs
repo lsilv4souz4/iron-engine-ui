@@ -397,3 +397,91 @@ fn a_close_request_asks_the_close_handler_and_exits_when_nothing_keeps_the_windo
     assert!(reply.contains("the app exits"), "{reply}");
     assert!(closing.app.exit_requested());
 }
+
+/// The traits of the focused field, as the platform's keyboard receives
+/// them, are readable through the server; the text never is.
+#[test]
+fn read_text_input_reports_the_focused_field_and_never_its_text() {
+    use iron_components::widgets::Md3TextField;
+    use iron_engine_core::core::widget::FlexContainer;
+    let mut session = Session::with(|app| {
+        app.with_root(
+            FlexContainer::col()
+                .with_child(Md3TextField::new("Name").with_value("Maria".to_owned()))
+                .with_child(Md3TextField::new("Password").with_password(true)),
+        )
+    });
+    let idle = session
+        .call("read_text_input", "{}", 10)
+        .expect("read_text_input answered");
+    assert!(idle.contains("\\\"focused\\\":false"), "{idle}");
+
+    let focused = session.call("focus", "{\"label\":\"Password\"}", 10);
+    assert!(focused.is_some_and(|r| !r.contains("\"isError\":true")));
+    session.frames(2);
+    let secret = session
+        .call("read_text_input", "{}", 10)
+        .expect("read_text_input answered");
+    assert!(secret.contains("\\\"focused\\\":true"), "{secret}");
+    assert!(
+        secret.contains("\\\"keyboard\\\":\\\"password\\\""),
+        "{secret}"
+    );
+    assert!(secret.contains("\\\"secret\\\":true"), "{secret}");
+    assert!(secret.contains("\\\"caret\\\":{"), "{secret}");
+
+    let focused = session.call("focus", "{\"label\":\"Name\"}", 10);
+    assert!(focused.is_some_and(|r| !r.contains("\"isError\":true")));
+    session.frames(2);
+    let plain = session
+        .call("read_text_input", "{}", 10)
+        .expect("read_text_input answered");
+    assert!(plain.contains("\\\"keyboard\\\":\\\"text\\\""), "{plain}");
+    assert!(plain.contains("\\\"secret\\\":false"), "{plain}");
+    assert!(plain.contains("\\\"autofill\\\":null"), "{plain}");
+    assert!(
+        !plain.contains("Maria"),
+        "the text is not reported: {plain}"
+    );
+}
+
+/// What a component asked for is readable right after the action, without a
+/// device: the kind, and what became of each channel.
+#[test]
+fn read_feedback_lists_what_the_app_asked_for() {
+    use iron_engine_core::core::feedback::{request_feedback, FeedbackKind};
+    let mut session = Session::new();
+    let empty = session
+        .call("read_feedback", "{}", 10)
+        .expect("read_feedback answered");
+    assert!(empty.contains("\\\"total\\\":0"), "{empty}");
+    assert!(empty.contains("\\\"records\\\":[]"), "{empty}");
+    assert!(empty.contains("\\\"haptics\\\":true"), "{empty}");
+    assert!(empty.contains("\\\"sounds\\\":false"), "{empty}");
+
+    // As a pressed component would, on the UI thread.
+    request_feedback(FeedbackKind::Tap);
+    request_feedback(FeedbackKind::Success);
+    let asked = session
+        .call("read_feedback", "{}", 10)
+        .expect("read_feedback answered");
+    assert!(asked.contains("\\\"total\\\":2"), "{asked}");
+    assert!(asked.contains("\\\"kind\\\":\\\"tap\\\""), "{asked}");
+    assert!(asked.contains("\\\"kind\\\":\\\"success\\\""), "{asked}");
+    // Sounds are off by default: the app's settings, not the platform.
+    assert!(asked.contains("\\\"sound\\\":\\\"disabled\\\""), "{asked}");
+
+    let newer = session
+        .call("read_feedback", "{\"since\":1}", 10)
+        .expect("read_feedback answered");
+    assert!(!newer.contains("\\\"kind\\\":\\\"tap\\\""), "{newer}");
+    assert!(newer.contains("\\\"kind\\\":\\\"success\\\""), "{newer}");
+
+    let bad = session
+        .call("read_feedback", "{\"since\":\"x\"}", 10)
+        .expect("read_feedback answered");
+    assert!(
+        bad.contains("\"isError\":true") || bad.contains("\"error\""),
+        "{bad}"
+    );
+}

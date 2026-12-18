@@ -327,7 +327,7 @@ pub(crate) fn show_items_args(uri: &str) -> Vec<String> {
 }
 
 fn current_dir() -> PlatformResult<PathBuf> {
-    std::env::current_dir().map_err(|e| PlatformError::Failed(e.to_string()))
+    std::env::current_dir().map_err(PlatformError::system)
 }
 
 fn run_owned(program: &str, args: &[String]) -> PlatformResult<crate::system::Finished> {

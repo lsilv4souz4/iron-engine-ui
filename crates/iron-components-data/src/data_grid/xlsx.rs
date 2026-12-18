@@ -66,25 +66,11 @@ pub fn column_name(mut col: usize) -> String {
     String::from_utf8(name).unwrap_or_default()
 }
 
-/// Days since 1970-01-01 of a proleptic Gregorian date (Howard Hinnant's
-/// `days_from_civil`).
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = (i64::from(m) + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + i64::from(d) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-/// Excel serial date (days since 1899-12-30, the 1900 system).
+/// Excel serial date (days since 1899-12-30, the 1900 system), by the civil
+/// day count of [`CalendarDate::to_days`].
 pub fn excel_serial(date: CalendarDate) -> i64 {
-    days_from_civil(
-        i64::from(date.year),
-        u32::from(date.month.clamp(1, 12)),
-        u32::from(date.day.clamp(1, 31)),
-    ) - days_from_civil(1899, 12, 30)
+    CalendarDate::new(date.year, date.month, date.day.clamp(1, 31)).to_days()
+        - CalendarDate::new(1899, 12, 30).to_days()
 }
 
 fn cell_xml(out: &mut String, reference: &str, value: &CellValue, style: Option<u8>) {

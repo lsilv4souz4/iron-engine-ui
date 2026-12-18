@@ -99,7 +99,7 @@ mod types;
 mod widget;
 
 pub(crate) use drag::*;
-pub use drag::{DropPosition, TreeDrop};
+pub use drag::{DropPosition, TreeDrop, TreeNodeDrag};
 pub(crate) use helpers::*;
 pub use node::*;
 pub use provider::*;

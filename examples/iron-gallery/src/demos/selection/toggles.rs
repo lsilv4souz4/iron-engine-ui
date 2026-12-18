@@ -8,6 +8,7 @@ use crate::presentation::{Label, Observed};
 use iron_engine_ui::core::widget::{FlexContainer, Widget};
 use iron_engine_ui::css::values::CssValue;
 use iron_engine_ui::widgets::{CheckState, Md3Checkbox, Md3Chip, Md3Switch};
+use md3_icons::Md3IconPaths;
 
 pub fn build_selection_demo() -> Box<dyn Widget> {
     let mut col = FlexContainer::col();
@@ -36,6 +37,45 @@ pub fn build_selection_demo() -> Box<dyn Widget> {
             format!("{text}: {state}")
         }));
     }
+
+    // Icons in the thumb, and the change callback (fired only by the user).
+    let mut row_icons = FlexContainer::row();
+    row_icons.style.gap_col = CssValue::Dp(24.0);
+    let text = status.signal();
+    row_icons.add_child(
+        Md3Switch::new(true)
+            .with_label(tr("Notifications"))
+            .with_thumb_icon(Md3IconPaths::CLOSE)
+            .with_selected_thumb_icon(Md3IconPaths::CHECK)
+            .with_on_change(move |on| {
+                text.set(format!("{}: {}", tr("Notifications"), on_off(on)));
+            }),
+    );
+    let text = status.signal();
+    row_icons.add_child(
+        Md3Switch::new(false)
+            .with_label(tr("Dark theme"))
+            .with_selected_thumb_icon(Md3IconPaths::DARK_MODE)
+            .with_on_change(move |on| {
+                text.set(format!("{}: {}", tr("Dark theme"), on_off(on)));
+            }),
+    );
+    let text = status.signal();
+    row_icons.add_child(
+        Md3Checkbox::new(CheckState::Unchecked)
+            .with_label(tr("Accept the terms"))
+            .with_on_change(move |state| {
+                text.set(format!(
+                    "{}: {}",
+                    tr("Accept the terms"),
+                    match state {
+                        CheckState::Checked => tr("Checked"),
+                        CheckState::Unchecked => tr("Unchecked"),
+                        CheckState::Indeterminate => tr("Indeterminate"),
+                    }
+                ));
+            }),
+    );
 
     let mut row_checks = FlexContainer::row();
     row_checks.style.gap_col = CssValue::Dp(16.0);
@@ -79,6 +119,11 @@ pub fn build_selection_demo() -> Box<dyn Widget> {
         tr("Switch"),
         tr("Turns an option on or off right away, with no save button."),
         row_switches,
+    ));
+    col.add_child(crate::template::section(
+        tr("Thumb icons and change callback"),
+        tr("with_thumb_icon and with_selected_thumb_icon draw inside the thumb; with_on_change runs only when the user changes the control."),
+        row_icons,
     ));
     col.add_child(crate::template::section(tr("Checkbox"), "", row_checks));
     col.add_child(crate::template::section(tr("Chips"), "", row_chips));
@@ -173,6 +218,15 @@ pub fn build_selection_playground() -> Box<dyn Widget> {
         }
     })
     .build()
+}
+
+/// "On" or "Off" in the current language, for the status lines.
+fn on_off(on: bool) -> &'static str {
+    if on {
+        tr("On")
+    } else {
+        tr("Off")
+    }
 }
 
 #[cfg(test)]

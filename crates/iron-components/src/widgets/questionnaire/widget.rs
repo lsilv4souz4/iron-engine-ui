@@ -572,28 +572,16 @@ fn question_page(
         );
     }
     page.add_child_box(input(sh, owner, index, subscriptions));
-    let error = {
-        let sh = sh.clone();
-        let flag = sh.errors.get(index).copied();
-        Prop::derived(move || {
-            if !flag.is_some_and(|f| f.try_get().unwrap_or(false)) {
-                return String::new();
-            }
-            let s = sh.strings();
-            // The answers are read only while the error shows, so a valid
-            // step does not re-derive on every change.
-            let violation = sh
-                .questions
-                .get(index)
-                .and_then(|q| sh.answers.with(|a| q.violation(a)));
-            violation.map_or_else(|| s.field_required.to_string(), |v| v.message(s))
-        })
-    };
-    page.add_child(
-        Md3Text::new(error)
-            .with_role(TypeRole::BodySmall)
-            .with_color_role(md3_design::ColorRole::Error),
-    );
+    // The input shows the error itself where it has a line for it; the
+    // others get the message as a text under them.
+    if !shows_own_error(&question.kind) {
+        let error = error_of(sh, index);
+        page.add_child(
+            Md3Text::new(Prop::derived(move || error.get().unwrap_or_default()))
+                .with_role(TypeRole::BodySmall)
+                .with_color_role(md3_design::ColorRole::Error),
+        );
+    }
     let next_label = {
         let sh = sh.clone();
         Prop::derived(move || {
@@ -623,6 +611,36 @@ fn question_page(
 }
 
 /// The input for the kind of question `index`, filled from the answers.
+/// The error of question `index` while it shows: the reason its answer is
+/// not accepted, in the current language. Every input of the question takes
+/// it (`with_error`), so they all turn invalid together.
+fn error_of(sh: &Rc<Shared>, index: usize) -> Prop<Option<String>> {
+    let sh = sh.clone();
+    let flag = sh.errors.get(index).copied();
+    Prop::derived(move || {
+        if !flag.is_some_and(|f| f.try_get().unwrap_or(false)) {
+            return None;
+        }
+        let s = sh.strings();
+        // The answers are read only while the error shows, so a valid
+        // step does not re-derive on every change.
+        let violation = sh
+            .questions
+            .get(index)
+            .and_then(|q| sh.answers.with(|a| q.violation(a)));
+        Some(violation.map_or_else(|| s.field_required.to_string(), |v| v.message(s)))
+    })
+}
+
+/// Whether the input of a question of this kind has a line under it for the
+/// error message.
+fn shows_own_error(kind: &QuestionKind) -> bool {
+    matches!(
+        kind,
+        QuestionKind::SingleChoice(_) | QuestionKind::Text { .. }
+    )
+}
+
 fn input(
     sh: &Rc<Shared>,
     owner: &Owner,
@@ -634,15 +652,19 @@ fn input(
     };
     let current = sh.answers().get(&question.id).cloned();
     let title = question.title.clone();
+    let required = question.required;
     match &question.kind {
         QuestionKind::SingleChoice(options) => {
             let picked = match current {
                 Some(AnswerValue::Choice(i)) => Some(i),
                 _ => None,
             };
+            let error = error_of(sh, index);
             let sh = sh.clone();
             Box::new(
                 Md3RadioGroup::new(title, options.clone(), RadioGroupController::new(picked))
+                    .with_required(required)
+                    .with_error(error)
                     .with_on_change(move |i| sh.write(index, Some(AnswerValue::Choice(i)))),
             )
         }
@@ -687,6 +709,7 @@ fn input(
                 row.add_child(
                     Md3Checkbox::new(state)
                         .with_label(label.clone())
+                        .with_error(error_of(sh, index))
                         .with_disabled(full),
                 );
                 row.add_child(Md3Text::new(label.clone()).with_role(TypeRole::BodyLarge));
@@ -720,7 +743,10 @@ fn input(
                 if let Ok(segmented) =
                     Md3SegmentedButton::new(title.clone(), segments, SegmentedButtonMode::Single)
                 {
-                    return Box::new(segmented.with_selected(&selected).with_on_change(
+                    let segmented = segmented
+                        .with_required(required)
+                        .with_error(error_of(sh, index));
+                    return Box::new(segmented.with_selected_indices(selected).with_on_change(
                         move |picked: &[usize]| {
                             let value = picked
                                 .first()
@@ -736,6 +762,8 @@ fn input(
             let slider =
                 Md3Slider::new(title, low as f32, high as f32, value.unwrap_or(low) as f32)
                     .with_steps(steps)
+                    .with_required(required)
+                    .with_error(error_of(sh, index))
                     .with_on_change(move |v| {
                         writer.write(index, Some(AnswerValue::Scale(v.round() as i32)));
                     });
@@ -772,18 +800,23 @@ fn input(
                 Some(AnswerValue::Text(text)) => text,
                 _ => String::new(),
             };
+            let error = error_of(sh, index);
             let sh = sh.clone();
             let write = move |value: &str| sh.write(index, Some(AnswerValue::Text(value.into())));
             if *multiline {
                 Box::new(
                     Md3TextArea::new(title)
                         .with_value(&text)
+                        .with_required(required)
+                        .with_error(error)
                         .with_on_change(write),
                 )
             } else {
                 Box::new(
                     Md3TextField::new(title)
                         .with_value(text)
+                        .with_required(required)
+                        .with_error(error)
                         .with_on_change(write),
                 )
             }

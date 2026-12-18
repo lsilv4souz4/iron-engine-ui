@@ -22,4 +22,4 @@
 //! The types live in `md3-design`; they also carry the theme's
 //! [`ComponentMetrics`](md3_design::ComponentMetrics).
 
-pub use md3_design::metrics::{TypeRole, TypeStyle, UiDensity, UiMetrics};
+pub use md3_design::metrics::{TypeRole, TypeStyle, UiDensity, UiMetrics, UiMetricsError};

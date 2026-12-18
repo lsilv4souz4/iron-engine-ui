@@ -365,7 +365,8 @@ fn persistence_runs_only_on_tick_not_layout_and_roundtrip_retains_live_widgets(
         calls: Arc::new(AtomicUsize::new(0)),
     };
     let c = DockPersistenceController::new(store.clone());
-    view.attach_persistence(c.clone())?;
+    view.attach_persistence(c.clone())
+        .map_err(|e| e.to_string())?;
     let receive = notify(&mut view);
     assert!(c.save());
     assert!(!c.load());
@@ -440,7 +441,8 @@ fn slow_restore_does_not_block_layout_or_overwrite_newer_workspace_changes() -> 
         release: Mutex::new(wait),
     };
     let c = DockPersistenceController::new(store);
-    view.attach_persistence(c.clone())?;
+    view.attach_persistence(c.clone())
+        .map_err(|e| e.to_string())?;
     let done = notify(&mut view);
     assert!(c.load());
     view.tick(0.0);
@@ -487,7 +489,9 @@ fn detached_controller_rejects_late_results_and_two_workspaces_cannot_share_it(
         entered,
         release: Mutex::new(wait),
     });
-    first.attach_persistence(c.clone())?;
+    first
+        .attach_persistence(c.clone())
+        .map_err(|e| e.to_string())?;
     assert!(second.attach_persistence(c.clone()).is_err());
     let done = notify(&mut first);
     assert!(c.load());
@@ -552,7 +556,8 @@ fn native_host_task_queue_wakes_for_background_persistence_without_polling() -> 
         calls: Arc::new(AtomicUsize::new(0)),
     };
     let c = DockPersistenceController::new(storage);
-    view.attach_persistence(c.clone())?;
+    view.attach_persistence(c.clone())
+        .map_err(|e| e.to_string())?;
     let mut app = WinitApp::new("headless host", 640, 400).with_root(view);
     let (send, receive) = mpsc::channel();
     app.set_main_wake_notifier(move || {
@@ -662,7 +667,8 @@ fn invalid_storage_snapshot_reports_error_and_next_request_can_recover() -> Resu
         calls: Arc::new(AtomicUsize::new(0)),
     };
     let c = DockPersistenceController::new(storage.clone());
-    view.attach_persistence(c.clone())?;
+    view.attach_persistence(c.clone())
+        .map_err(|e| e.to_string())?;
     let done = notify(&mut view);
     let before = view.model.clone();
     assert!(c.load());
@@ -729,7 +735,8 @@ fn persistence_status_text_follows_the_layout_locale() -> Result<(), String> {
         release: Mutex::new(wait),
     };
     let c = DockPersistenceController::new(store);
-    view.attach_persistence(c.clone())?;
+    view.attach_persistence(c.clone())
+        .map_err(|e| e.to_string())?;
     let receive = notify(&mut view);
     let mut e = LayoutEngine::new();
     let english = CssContext::new(640.0, 400.0).with_locale(Locale::EnUs);

@@ -130,7 +130,7 @@ fn segmented() -> Md3SegmentedButton {
         SegmentedButtonMode::Single,
     )
     .unwrap()
-    .with_selected(&[1])
+    .with_selected_indices(vec![1])
 }
 
 fn button_group(variant: ButtonGroupVariant) -> Md3ButtonGroup {
@@ -144,7 +144,7 @@ fn button_group(variant: ButtonGroupVariant) -> Md3ButtonGroup {
         variant,
     )
     .with_selection(ButtonGroupSelection::Single)
-    .with_selected(&[0])
+    .with_selected_indices(vec![0])
 }
 
 fn toolbar() -> Md3Toolbar {

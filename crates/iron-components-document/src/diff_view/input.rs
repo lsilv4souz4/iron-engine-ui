@@ -165,32 +165,21 @@ impl Md3DiffView {
         Some(EventResponse::Consumed)
     }
 
-    /// Starts the long-press delay: a conductor timer wakes the view at the
-    /// deadline, the host sleeps meanwhile (as `Md3TooltipBox` does).
+    /// Starts the long-press delay on the shared hold timer: a conductor
+    /// timer wakes the view at the deadline, the host sleeps meanwhile.
     fn arm_long_press(&mut self) {
         self.retained.mark(Dirty::TICK);
-        let since = Clock::current().now();
-        let timer = match (current_main_handle(), self.wake.clone()) {
-            (Some(handle), Some(wake)) => handle.run_after(LONG_PRESS, move |_| wake()).ok(),
-            _ => None,
-        };
-        self.long_press = Some(LongPress {
-            since,
-            armed: timer.is_some(),
-            _timer: timer,
-        });
+        self.long_press.arm(HOLD.long_press, self.wake.as_ref());
     }
 
     /// The long press is due: the word under the finger is selected and the
     /// finger now drags the selection. `true` while still waiting unarmed.
     pub(super) fn poll_long_press(&mut self) -> bool {
-        let Some(press) = &self.long_press else {
-            return false;
-        };
-        if Clock::current().now().saturating_sub(press.since) < LONG_PRESS {
-            return !press.armed;
+        match self.long_press.poll() {
+            HoldPoll::Idle => return false,
+            HoldPoll::Waiting { needs_tick } => return needs_tick,
+            HoldPoll::Due => {}
         }
-        self.long_press = None;
         let Some(Drag::TouchPending { pane, x, y }) = self.drag else {
             return false;
         };
@@ -252,10 +241,10 @@ impl Md3DiffView {
                 ..
             } => {
                 let (dx, dy) = (x - start_x, y - start_y);
-                if dx.hypot(dy) <= TOUCH_SLOP_DP {
+                if dx.hypot(dy) <= HOLD.touch_slop {
                     return Some(EventResponse::Consumed);
                 }
-                self.long_press = None;
+                self.long_press.cancel();
                 if dx.abs() > dy.abs() {
                     // A sideways swipe on the code scrolls it.
                     self.drag = Some(Drag::Pan { last_x: x });
@@ -602,7 +591,7 @@ impl Md3DiffView {
             DomEventKind::PointerMove { .. } => self.pointer_move(event.client_x, event.client_y),
             DomEventKind::PointerUp { .. } | DomEventKind::PointerCancel => {
                 let up = matches!(event.kind, DomEventKind::PointerUp { .. });
-                self.long_press = None;
+                self.long_press.cancel();
                 let menu = std::mem::take(&mut self.touch_menu);
                 let was = self.drag.take()?;
                 Some(match was {

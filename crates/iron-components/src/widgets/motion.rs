@@ -235,6 +235,8 @@ pub struct MotionPlayer {
     kind: MotionKind,
     solver: SpringSolver,
     observed: MotionSettings,
+    /// Motion of the theme, which gives each preset its spring.
+    motion: md3_design::MotionTokens,
     value: f32,
     origin: f32,
     elapsed: f32,
@@ -254,6 +256,7 @@ impl MotionPlayer {
             kind,
             solver: SpringSolver::new(0.0, observed.spring),
             observed,
+            motion: md3_design::MotionTokens::default(),
             value: 0.0,
             origin: 0.0,
             elapsed: observed.duration,
@@ -276,6 +279,11 @@ impl MotionPlayer {
     pub fn target(&self) -> f32 {
         self.controller.settings().target
     }
+    /// Takes the motion of the theme: each spring preset gets the spring it
+    /// has there (the motion scheme and the springs the theme tuned).
+    pub fn set_motion(&mut self, motion: &md3_design::MotionTokens) {
+        self.motion = *motion;
+    }
     /// Advances the animation by `dt` seconds; returns `true` while it is still changing.
     pub fn tick(&mut self, dt: f32) -> bool {
         let s = self.controller.settings();
@@ -293,7 +301,7 @@ impl MotionPlayer {
             };
             self.solver.set_target(s.target);
         }
-        let (k, z) = s.spring.params();
+        let (k, z) = self.motion.spring(s.spring);
         self.solver.stiffness = k;
         self.solver.damping_ratio = z;
         self.observed = s;
@@ -394,7 +402,9 @@ pub struct Md3MotionView {
     kind: MotionKind,
     controller: MotionController,
     player: MotionPlayer,
-    ripple: RippleState,
+    /// The press of the ripple kind: the ripple of the kit, so the theme's
+    /// press effect (wave, highlight, none, custom) applies here too.
+    ripple: iron_controls::widget_kit::ripple::Ripple,
     focused: bool,
     /// Layout style of the motion view.
     pub style: FlexDivStyle,
@@ -421,7 +431,7 @@ impl Md3MotionView {
             kind,
             player: MotionPlayer::new(kind, controller.clone()),
             controller,
-            ripple: RippleState::default(),
+            ripple: Default::default(),
             focused: false,
             style,
             morph_path: Arc::from(""),
@@ -442,7 +452,7 @@ impl Md3MotionView {
     }
     /// Current ripple state.
     pub fn ripple_state(&self) -> RippleState {
-        self.ripple
+        self.ripple.state()
     }
     /// Textual status of the motion.
     pub fn status(&self) -> String {
@@ -496,18 +506,17 @@ impl Md3MotionView {
         }
         let s = self.controller.settings();
         if s.reduced_motion || self.player.system_reduced_motion {
-            let changed = changed || self.ripple.opacity > 0.0;
-            self.ripple = RippleState::default();
-            return changed;
+            let showing = self.ripple.clear();
+            return changed || showing;
         }
         if self.kind != MotionKind::Ripple || !s.playing || !dt.is_finite() || dt <= 0.0 {
             return changed;
         }
-        let before = self.ripple;
-        self.ripple
-            .update((dt as f64 * s.speed as f64).min(60.0) as f32);
         // Holding needs no continuous frames; release itself requests the next frame.
-        changed || self.ripple != before
+        let wave = self
+            .ripple
+            .tick((dt as f64 * s.speed as f64).min(60.0) as f32);
+        changed || wave.repaint
     }
 }
 impl Widget for Md3MotionView {
@@ -542,6 +551,13 @@ impl Widget for Md3MotionView {
     }
     fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
         self.strings = c.strings();
+        self.player.set_motion(&c.motion);
+        if self
+            .ripple
+            .sync(c, &md3_design::app_style::StyleOverride::NONE)
+        {
+            self.retained.mark(Dirty::PAINT);
+        }
         if let Some(reduced) = e.reduced_motion {
             self.set_reduced_motion(reduced);
         }
@@ -582,7 +598,7 @@ impl Widget for Md3MotionView {
             }
             DomEventKind::Blur | DomEventKind::PointerCancel => {
                 self.focused = self.focused && !matches!(e.kind, DomEventKind::Blur);
-                self.ripple = RippleState::default();
+                self.ripple.clear();
                 return EventResponse::Handled;
             }
             _ => {}
@@ -595,8 +611,7 @@ impl Widget for Md3MotionView {
             DomEventKind::PointerDown { .. }
                 if s.playing && r.contains_point(e.client_x, e.client_y) =>
             {
-                self.ripple
-                    .start_press(e.client_x - r.x, e.client_y - r.y, r.width, r.height);
+                self.ripple.press(e.client_x, e.client_y, r);
                 EventResponse::Consumed
             }
             DomEventKind::PointerUp { .. } => {
@@ -610,7 +625,7 @@ impl Widget for Md3MotionView {
                 // A held key presses once; the repeats are taken.
                 if !iron_engine_core::js::events::key_is_repeat() {
                     self.ripple
-                        .start_press(r.width * 0.5, r.height * 0.5, r.width, r.height);
+                        .press(r.x + r.width * 0.5, r.y + r.height * 0.5, r);
                     self.ripple.release();
                 }
                 EventResponse::Consumed
@@ -696,24 +711,23 @@ impl Widget for Md3MotionView {
                     }
                 }
             }
-            MotionKind::Ripple => out.push(GpuPrimitiveInstance {
-                bounds: r.to_array(),
-                clip_bounds: clip,
-                corner_radii: iron_controls::widget_kit::style::corners(
-                    t,
-                    md3_design::tokens::CornerRole::Large,
-                    0.0,
-                ),
-                bg_color: t.scheme().primary_container.to_linear_f32_rgba(),
-                state_color: t.scheme().primary.to_linear_f32_rgba(),
-                ripple_data: [
-                    r.x + self.ripple.origin_x,
-                    r.y + self.ripple.origin_y,
-                    self.ripple.current_radius,
-                    self.ripple.opacity,
-                ],
-                ..Default::default()
-            }),
+            MotionKind::Ripple => {
+                let mut surface = GpuPrimitiveInstance {
+                    bounds: r.to_array(),
+                    clip_bounds: clip,
+                    corner_radii: iron_controls::widget_kit::style::corners(
+                        t,
+                        md3_design::tokens::CornerRole::Large,
+                        0.0,
+                    ),
+                    bg_color: t.scheme().primary_container.to_linear_f32_rgba(),
+                    ..Default::default()
+                };
+                // The press goes through the kit, in the primary color.
+                let press = self.ripple.paint(t, &mut surface, r, t.scheme().primary);
+                out.push(surface);
+                out.extend(press);
+            }
             _ => {}
         }
     }
@@ -774,5 +788,92 @@ mod custom_curve_tests {
         controller.set_curve(MotionCurve::Custom(curve));
         let settings: MotionSettings = controller.settings();
         assert_eq!(settings.curve, MotionCurve::Custom(curve));
+    }
+}
+
+#[cfg(test)]
+mod press_effect_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+    use iron_controls::widget_kit::ripple::{register_press_effect, PressEffectFrame};
+    use md3_design::tokens::{PressEffect, RipplePatch};
+    use md3_design::ThemeOverride;
+
+    const R: LayoutRect = LayoutRect {
+        x: 100.0,
+        y: 200.0,
+        width: 400.0,
+        height: 180.0,
+    };
+
+    /// A ripple view laid out under `theme`, pressed at (130, 240) and
+    /// advanced 50 ms; what it paints.
+    fn pressed(theme: &ThemeManager) -> Vec<GpuPrimitiveInstance> {
+        let mut view = Md3MotionView::new(MotionKind::Ripple, MotionController::default());
+        let ctx = CssContext::new(800.0, 600.0)
+            .with_effects(theme.interaction_effects())
+            .with_motion(theme.motion());
+        view.layout(&mut LayoutEngine::new(), &ctx);
+        view.handle_event(&DomEvent::pointer_down(130.0, 240.0, 0), R);
+        view.tick(0.05);
+        let mut out = Vec::new();
+        view.render(R, R, theme, &mut out);
+        out
+    }
+
+    #[test]
+    fn the_motion_view_press_goes_through_the_kit_ripple() {
+        // The wave: tinted with the primary color, from the press point.
+        let theme = ThemeManager::default();
+        let wave = pressed(&theme);
+        let painted: Vec<_> = wave.iter().filter(|p| p.ripple_tinted()).collect();
+        assert_eq!(painted.len(), 1);
+        let [r, g, b, _] = theme.scheme().primary.to_linear_f32_rgba();
+        assert_eq!(painted[0].state_color, [r, g, b, 0.0]);
+        assert_eq!(
+            (painted[0].ripple_data[0], painted[0].ripple_data[1]),
+            (130.0, 240.0)
+        );
+
+        // The press effect of a scope reaches it: no press at all...
+        let none = theme
+            .derive(&ThemeOverride::new().with_ripple(RipplePatch::NONE.effect(PressEffect::None)));
+        assert!(pressed(&none).iter().all(|p| p.ripple_data == [0.0; 4]));
+
+        // ...a flat highlight centred on the view...
+        let flat = theme.derive(
+            &ThemeOverride::new().with_ripple(RipplePatch::NONE.effect(PressEffect::Highlight)),
+        );
+        let highlight = pressed(&flat);
+        let lit = highlight
+            .iter()
+            .find(|p| p.ripple_tinted())
+            .expect("highlight");
+        assert_eq!((lit.ripple_data[0], lit.ripple_data[1]), (300.0, 290.0));
+        assert!(
+            lit.ripple_data[2] > 1000.0 * R.width * 0.5,
+            "far past the corners"
+        );
+
+        // ...and a registered painter, with the press frame.
+        let seen = Rc::new(Cell::new(None));
+        let log = Rc::clone(&seen);
+        let id = register_press_effect(Rc::new(
+            move |frame: &PressEffectFrame<'_>, out: &mut Vec<GpuPrimitiveInstance>| {
+                log.set(Some((frame.point, frame.rect)));
+                out.push(GpuPrimitiveInstance {
+                    bounds: frame.rect.to_array(),
+                    bg_color: frame.color,
+                    ..Default::default()
+                });
+            },
+        ));
+        let custom = theme.derive(
+            &ThemeOverride::new().with_ripple(RipplePatch::NONE.effect(PressEffect::Custom(id))),
+        );
+        let painted = pressed(&custom);
+        assert_eq!(seen.get(), Some(([130.0, 240.0], R)));
+        assert!(painted.iter().all(|p| !p.ripple_tinted()));
+        assert_eq!(painted.last().map(|p| p.bounds), Some(R.to_array()));
     }
 }

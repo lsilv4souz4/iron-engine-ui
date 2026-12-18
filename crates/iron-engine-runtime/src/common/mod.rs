@@ -10,6 +10,7 @@ pub mod base64;
 pub mod bind_policy;
 pub mod json;
 mod json_read;
+mod json_tree;
 pub mod panic;
 pub mod sha256;
 pub mod stats;

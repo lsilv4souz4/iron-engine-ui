@@ -5,8 +5,11 @@
 //! so composition (CJK, dead keys), soft keyboards, dictation and the emoji
 //! picker never reached the engine. This bridge gives the page something that
 //! the browser knows how to feed: when a text widget takes focus the engine
-//! tells us where its caret is ([`ImeState`]); the `<input>` moves there (so
-//! the input method's candidate window opens at the caret), takes DOM focus
+//! tells us where its caret is and what text it expects ([`ImeState`]); the
+//! `<input>` moves there (so the input method's candidate window opens at the
+//! caret), takes the attributes that match the field (`inputmode`,
+//! `autocomplete`, `enterkeyhint`, `autocapitalize`: the on-screen keyboard
+//! and the autofill the browser offers), takes DOM focus
 //! and translates what it receives into the same events the desktop host
 //! produces (`Ime::Preedit`, `Ime::Commit`, key presses). The rules live in
 //! [`crate::text_input`], where they are unit-tested; this file only wires
@@ -31,8 +34,8 @@
 use crate::text_input::{
     attributes, classify_keydown, classify_keyup, placement, reclaim_on_canvas_focus,
     translate_beforeinput, translate_composition, translate_copy, translate_paste,
-    CanvasFocusSource, ClipboardWrite, CompositionPhase, InputAction, KeyDisposition, KeyInfo,
-    PasteOutcome,
+    CanvasFocusSource, ClipboardWrite, CompositionPhase, InputAction, InputAttributes,
+    KeyDisposition, KeyInfo, PasteOutcome,
 };
 use iron_engine_core::core::conductor::{MainHandle, Priority};
 use iron_host_winit::app::host_job;
@@ -91,7 +94,10 @@ struct Inner {
     /// A posted batch the conductor has not applied yet.
     in_flight: Cell<bool>,
     enabled: Cell<bool>,
+    /// The focused field is secret (from `ImeState`): nothing is copied out.
     password: Cell<bool>,
+    /// The field attributes last written to the input.
+    attributes: Cell<Option<InputAttributes>>,
     /// Whether the engine has a Tab / Shift+Tab focus target (from `ImeState`).
     tab_next: Cell<bool>,
     tab_prev: Cell<bool>,
@@ -440,16 +446,15 @@ impl Inner {
             }
             self.clear_value();
         }
-        let attrs = attributes(state.password);
-        self.password.set(state.password);
+        let attrs = attributes(&state.traits);
+        self.password.set(state.is_secret());
         self.tab_next.set(state.tab_next);
         self.tab_prev.set(state.tab_prev);
-        let _ = self.input.set_attribute("type", attrs.input_type);
-        let _ = self.input.set_attribute("autocomplete", attrs.autocomplete);
-        let _ = self.input.set_attribute(
-            "spellcheck",
-            if attrs.spellcheck { "true" } else { "false" },
-        );
+        // The state arrives on every caret move: the attributes are written
+        // only when the field's traits changed them.
+        if self.attributes.replace(Some(attrs)) != Some(attrs) {
+            self.apply_attributes(&attrs);
+        }
         let _ = self.input.remove_attribute("aria-hidden");
         let rect = self.canvas.get_bounding_client_rect();
         let p = placement(
@@ -470,6 +475,28 @@ impl Inner {
         if !self.is_input_active() {
             focus_quietly(&self.input);
         }
+    }
+
+    /// Writes the attributes that describe the focused field to the input.
+    fn apply_attributes(&self, attrs: &InputAttributes) {
+        let input = &self.input;
+        let _ = input.set_attribute("type", attrs.input_type);
+        match attrs.input_mode {
+            Some(mode) => {
+                let _ = input.set_attribute("inputmode", mode);
+            }
+            None => {
+                let _ = input.remove_attribute("inputmode");
+            }
+        }
+        let _ = input.set_attribute("autocomplete", attrs.autocomplete);
+        let _ = input.set_attribute("enterkeyhint", attrs.enter_key_hint);
+        let _ = input.set_attribute("autocapitalize", attrs.autocapitalize);
+        let _ = input.set_attribute("autocorrect", attrs.autocorrect);
+        let _ = input.set_attribute(
+            "spellcheck",
+            if attrs.spellcheck { "true" } else { "false" },
+        );
     }
 
     fn disable(&self) {
@@ -644,6 +671,7 @@ impl TextBridge {
             in_flight: Cell::new(false),
             enabled: Cell::new(false),
             password: Cell::new(false),
+            attributes: Cell::new(None),
             tab_next: Cell::new(false),
             tab_prev: Cell::new(false),
             composing: Cell::new(false),

@@ -9,7 +9,8 @@
 //! - `DockTabGroup`: Tab group with support for selection, closing, dirty and drag.
 //! - `DockSplitView`: Resizable dividers with normalized proportions.
 //! - `PanelRegistry`: Registry and lifecycle of independent panels.
-//! - `DockDragSession`: Drag docking session with zones and GPU preview.
+//! - `DockPanelDrag`: the payload of a panel drag (a drag session of the
+//!   core), with the drop zones every workspace answers with.
 //!
 //! The `persistence-fs` feature (default on) adds `FileWorkspaceStorage`,
 //! the only part of persistence that touches the file system.
@@ -44,22 +45,22 @@ pub use native_drag::{
     NativePanelFrame,
 };
 pub mod history;
-pub use history::DockHistoryController;
+pub use history::{DockHistoryController, DockHistoryError};
 pub mod persistence;
 pub mod registry;
 pub use native::{NativeCloseOutcome, NativePanelOrigin, NativePanelTransfer};
 #[cfg(feature = "persistence-fs")]
 pub use persistence::FileWorkspaceStorage;
 pub use persistence::{
-    DockPersistenceController, KeyValueWorkspaceStorage, PersistenceAction, PersistenceProblem,
-    PersistenceStatus, WorkspaceStorage,
+    DockPersistenceController, DockPersistenceError, KeyValueWorkspaceStorage, PersistenceAction,
+    PersistenceProblem, PersistenceStatus, WorkspaceStorage,
 };
 pub mod split_view;
 pub mod tab_group;
 pub mod workspace_view;
 
-pub use drag_drop::{DockDragSession, DropCandidate};
-pub use registry::{PanelMetadata, PanelRegistry};
+pub use drag_drop::{DockLanding, DockPanelDrag, DropCandidate};
+pub use registry::{PanelFactoryError, PanelMetadata, PanelRegistry};
 pub use split_view::DockSplitView;
 pub use tab_group::{DockTabGroup, TabAction};
-pub use workspace_view::{DockWorkspaceView, RestoreLayoutError};
+pub use workspace_view::{DockMoveError, DockWorkspaceView, RestoreLayoutError};

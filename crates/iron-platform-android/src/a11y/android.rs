@@ -13,6 +13,7 @@ const CONTENT_ID: i32 = 0x0102_0002;
 
 /// Why the adapter was not created.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum AccessibilityAdapterError {
     /// The activity has not been published in `ndk-context` yet.
     NoActivity,

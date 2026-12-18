@@ -51,7 +51,8 @@ pub enum ModalDismissReason {
     ClickOutside,
 }
 
-/// Where keyboard focus lands when the modal opens.
+/// Where keyboard focus lands when the modal opens. A focusable descendant
+/// marked with `with_autofocus(true)` takes precedence over both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum InitialFocus {
     /// The first focusable action of the content (default).
@@ -142,6 +143,8 @@ pub struct Md3Modal {
     close_button: bool,
     /// Required decision: nothing but the content's own actions closes it.
     required: bool,
+    /// Per-instance changes over the theme's `Dialog` slot.
+    style: iron_controls::widget_kit::style::StyleOverride,
 }
 
 /// Height of the row that holds the close button, in dp.
@@ -189,6 +192,35 @@ fn layout_marked(widget: &dyn Widget) -> bool {
             .any(|child| layout_marked(child.as_ref()))
 }
 impl Md3Modal {
+    /// Requests the focus for the first target of the content marked with
+    /// `with_autofocus(true)`, if any. The request applies after the
+    /// layout, past the focus trap's own choice of the first action (or of
+    /// the dialog itself).
+    ///
+    /// The search asks every widget for its
+    /// [`autofocus_target`](Widget::autofocus_target) alone: the target is
+    /// what takes the focus, and it need not be the widget that names it (a
+    /// range slider names its first thumb, a number field its text field).
+    /// A target that is a widget of the content must be focusable itself; a
+    /// target that is no widget there is a virtual part (a thumb) and
+    /// counts.
+    fn request_marked_focus(&self) {
+        let mut targets = Vec::new();
+        let mut focusable = std::collections::HashMap::new();
+        iron_engine_core::core::widget::walk_semantic(self.content.as_ref(), &mut |w| {
+            focusable.insert(w.id(), w.is_focusable());
+            if let Some(target) = w.autofocus_target() {
+                targets.push(target);
+            }
+        });
+        let marked = targets
+            .into_iter()
+            .find(|target| focusable.get(target).copied().unwrap_or(true));
+        if let Some(id) = marked {
+            iron_engine_core::core::interaction::request_focus_after_layout(id);
+        }
+    }
+
     /// [`layout_marked`] of the content, walked once per mark: the
     /// open modal answered every `layout_clean` by walking its whole content.
     fn content_layout_marked(&self) -> bool {
@@ -256,6 +288,30 @@ impl Md3Modal {
             close_requested,
             close_button: true,
             required: false,
+            style: iron_controls::widget_kit::style::StyleOverride::NONE,
+        }
+    }
+    /// Explicit changes over the theme's `Dialog` slot for this component
+    /// (corner, fill, border, material, elevation).
+    pub fn style(&self) -> &iron_controls::widget_kit::style::StyleOverride {
+        &self.style
+    }
+    /// Per-instance style: what it sets replaces the theme's value for
+    /// this component only; the rest follows the theme. The surface has
+    /// no interaction state: state patches in `style` change nothing.
+    #[must_use]
+    pub fn with_style(mut self, style: iron_controls::widget_kit::style::StyleOverride) -> Self {
+        self.style = style;
+        self
+    }
+    /// Changes the per-instance style and repaints, only if it changed.
+    pub fn set_style(&mut self, style: iron_controls::widget_kit::style::StyleOverride) {
+        if self.style != style {
+            self.style = style;
+            self.retained.mark(
+                iron_engine_core::core::dirty::Dirty::LAYOUT
+                    | iron_engine_core::core::dirty::Dirty::PAINT,
+            );
         }
     }
     /// Shows or hides the close button (X) at the top end of the dialog.
@@ -617,6 +673,8 @@ impl Widget for Md3Modal {
         engine: &mut LayoutEngine,
         ctx: &CssContext,
     ) -> iron_engine_core::layout::NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        self.reveal.set_motion(&ctx.motion);
         let strings = ctx.strings();
         if !std::ptr::eq(strings, self.strings) {
             self.strings = strings;
@@ -648,6 +706,9 @@ impl Widget for Md3Modal {
                 return node;
             }
         }
+        // Opening: a descendant marked `with_autofocus(true)` takes the
+        // initial focus over `initial_focus` (asked after the content's layout).
+        let opening = self.controller.is_open() && self.laid_out_open.get() != Some(true);
         self.laid_out_open.set(Some(self.controller.is_open()));
         let start = engine.slot_cursor();
         if self.visible() {
@@ -691,6 +752,9 @@ impl Widget for Md3Modal {
                 let r = self.content_rect(viewport);
                 self.layout.layout(&mut self.content, r.width, r.height);
             }
+        }
+        if opening && self.visible() {
+            self.request_marked_focus();
         }
         // The content's layout above cleared its marks.
         self.content_marked.set(None);
@@ -869,7 +933,7 @@ impl Widget for Md3Modal {
         let resolved = iron_controls::widget_kit::style::resolve(
             theme,
             md3_design::app_style::StyleSlot::Dialog,
-            &iron_controls::widget_kit::style::StyleOverride::NONE,
+            &self.style,
             r.height,
         );
         out.push(iron_controls::widget_kit::style::paint_surface(

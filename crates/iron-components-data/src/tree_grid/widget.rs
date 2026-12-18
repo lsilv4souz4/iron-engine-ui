@@ -4,11 +4,6 @@ use super::*;
 use iron_engine_core::core::keyboard::vk;
 use iron_engine_core::core::prop::Bind;
 
-/// Local override of the central hover state-layer opacity: a hovered row
-/// keeps 8 % whatever `ThemeManager::state_layers` says. Remove it to follow
-/// the theme.
-const ROW_HOVER_OPACITY: f32 = 0.08;
-
 pub(super) type NodeBool = Rc<dyn Fn(NodeId, bool)>;
 pub(super) type NodeOnly = Rc<dyn Fn(NodeId)>;
 pub(super) type NodeCheck = Rc<dyn Fn(NodeId, CheckState)>;
@@ -28,6 +23,11 @@ pub struct Md3TreeGrid {
     pub(super) on_header: bool,
     pub(super) focus_col: usize,
     pub(super) hovered: Option<usize>,
+    /// State style of the rows set on this grid.
+    pub(super) item_style: iron_controls::widget_kit::style::StyleOverride,
+    /// Style change of the hovered or keyboard-current row (a visible row
+    /// index).
+    pub(super) rows_fade: iron_controls::widget_kit::state_fade::ItemFade<usize>,
     /// Type-ahead over the labels of the tree column.
     pub(super) type_ahead: TypeAhead,
     pub(super) header_ids: Vec<WidgetId>,
@@ -75,6 +75,17 @@ pub struct Md3TreeGrid {
     pub(super) expanded_bind: Option<Bind<Vec<NodeId>>>,
     /// Expanded nodes, sorted, as last written to or read from `expanded_bind`.
     pub(super) expanded_written: Vec<NodeId>,
+    /// Column filters by column id, in the order they were set.
+    pub(super) filters: Vec<(String, crate::data_grid_model::ColumnFilter)>,
+    /// The open cell editor (its holder is the last of `content`).
+    pub(super) editing: Option<TreeEditSession>,
+    pub(super) on_cell_edit: Option<CellEditCallback>,
+    /// The grid's own box (the editor holder is placed inside it).
+    pub(super) grid_rect: LayoutRect,
+    /// Box of the editor's field.
+    pub(super) editor_rect: Option<LayoutRect>,
+    /// The wheel scrolled with the editor open; follow it on the next tick.
+    pub(super) editor_follow: bool,
 }
 
 impl std::fmt::Debug for Md3TreeGrid {
@@ -85,6 +96,53 @@ impl std::fmt::Debug for Md3TreeGrid {
             .field("rows", &self.visible_len())
             .field("sort", &self.sort)
             .finish_non_exhaustive()
+    }
+}
+
+impl Md3TreeGrid {
+    crate::virtual_widgets::item_style_builders!(
+        item_style,
+        with_item_style,
+        set_item_style,
+        "the rows"
+    );
+
+    /// The visible row the keyboard is on while the focus shows.
+    fn current_row(&self) -> Option<usize> {
+        let s = self.shared.borrow();
+        (s.focused && !self.on_header && iron_engine_core::core::interaction::focus_visible())
+            .then_some(s.focus)
+    }
+
+    /// The interaction state the style of the visible row `row` follows.
+    fn row_state(&self, row: usize) -> md3_design::app_style::InteractionState {
+        let (selected, disabled) = {
+            let s = self.shared.borrow();
+            s.rows.get(row).map_or((false, false), |r| {
+                (s.selected.contains(&r.id), s.provider.is_disabled(r.id))
+            })
+        };
+        crate::virtual_widgets::item_state(
+            md3_design::app_style::InteractionState::REST.selected(selected),
+            disabled,
+            self.hovered == Some(row),
+            self.current_row() == Some(row),
+        )
+    }
+
+    /// The row the style change follows: the hovered one, else the
+    /// keyboard-current one.
+    fn hot_row(&self) -> Option<(usize, md3_design::app_style::InteractionState)> {
+        let row = self.hovered.or_else(|| self.current_row())?;
+        Some((row, self.row_state(row)))
+    }
+
+    /// Schedules a tick when the rows have state patches, so their style
+    /// follows a change of hover, focus or selection.
+    fn note_row_state(&mut self) {
+        if self.rows_fade.is_styled() {
+            self.retained.mark(Dirty::PAINT);
+        }
     }
 }
 
@@ -132,6 +190,7 @@ impl Widget for Md3TreeGrid {
         engine: &mut LayoutEngine,
         ctx: &CssContext,
     ) -> iron_engine_core::layout::NodeId {
+        self.shared.borrow_mut().set_motion(&ctx.motion);
         let touch = ctx.size_class() == iron_engine_core::css::WindowSizeClass::Compact;
         if ctx.ui_metrics != self.metrics || touch != self.touch {
             self.touch = touch;
@@ -146,6 +205,13 @@ impl Widget for Md3TreeGrid {
             let offset = self.body().map_or(0.0, VirtualList::scroll_offset);
             self.rebuild(offset);
             self.focus_body();
+        }
+        if self.rows_fade.sync(
+            md3_design::app_style::StyleSlot::DataRow,
+            &self.item_style,
+            ctx,
+        ) {
+            self.retained.mark(Dirty::PAINT);
         }
         let mut style = self.style.clone();
         style.min_height = CssValue::Dp(0.0);
@@ -183,15 +249,17 @@ impl Widget for Md3TreeGrid {
     /// Rows, cells and headers are virtual nodes of the treegrid; the
     /// paginator is a real child.
     fn semantic_children(&self) -> Vec<&dyn Widget> {
-        self.content.get(2).map(AsRef::as_ref).into_iter().collect()
+        self.content.iter().skip(2).map(AsRef::as_ref).collect()
     }
 
     fn visit_semantic_children<'a>(
         &'a self,
         visit: &mut dyn FnMut(&'a dyn Widget) -> std::ops::ControlFlow<()>,
     ) {
-        if let Some(p) = self.content.get(2) {
-            let _ = visit(p.as_ref());
+        for child in self.content.iter().skip(2) {
+            if visit(child.as_ref()).is_break() {
+                return;
+            }
         }
     }
 
@@ -221,6 +289,7 @@ impl Widget for Md3TreeGrid {
             }
             s.chevrons.retain(|_, spring| spring.is_active());
         }
+        self.rows_fade.set_reduced_motion(reduced);
         for child in &mut self.content {
             child.set_reduced_motion(reduced);
         }
@@ -248,6 +317,18 @@ impl Widget for Md3TreeGrid {
             active |= tick_child(child.as_mut(), dt);
         }
         active |= self.drag_tick(dt);
+        if std::mem::take(&mut self.editor_follow) {
+            self.follow_editor();
+        }
+        let hot = if self.rows_fade.is_styled() {
+            self.hot_row()
+        } else {
+            None
+        };
+        if self.rows_fade.tick(|| hot, dt) {
+            self.retained.mark(Dirty::PAINT);
+            active = true;
+        }
         active
     }
 
@@ -296,6 +377,11 @@ impl Widget for Md3TreeGrid {
         // column rects come from the resolved widths and the offset.
         self.compute_h_rects();
         self.ensure_ids();
+        self.grid_rect = boxes.get(&self.id).copied().unwrap_or_default();
+        if let Some(field) = self.editing.as_ref().map(|s| s.field) {
+            self.editor_rect = boxes.get(&field).copied();
+            self.place_editor();
+        }
     }
 
     fn render(
@@ -306,6 +392,7 @@ impl Widget for Md3TreeGrid {
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         let sc = theme.scheme();
+        let row_hover = theme.state_layers().hover;
         let h = self.header_rect;
         out.push(GpuPrimitiveInstance {
             bounds: h.to_array(),
@@ -338,7 +425,34 @@ impl Widget for Md3TreeGrid {
                 .get(visible)
                 .is_some_and(|r| s.selected.contains(&r.id));
             let hovered = self.hovered == Some(visible);
-            if selected || hovered {
+            let mix = self.rows_fade.mix(
+                theme,
+                md3_design::app_style::StyleSlot::DataRow,
+                &self.item_style,
+                row.height,
+                visible,
+                || self.row_state(visible),
+            );
+            if crate::virtual_widgets::item_is_styled(&mix, &self.item_style) {
+                out.push(crate::virtual_widgets::styled_item(
+                    theme,
+                    md3_design::app_style::StyleSlot::DataRow,
+                    &self.item_style,
+                    &mix,
+                    row,
+                    view.intersect(row),
+                    crate::virtual_widgets::ItemRest {
+                        selected,
+                        radii: [0.0; 4],
+                        fill: if selected {
+                            sc.secondary_container
+                        } else {
+                            sc.secondary_container.with_alpha(0)
+                        },
+                        layer: (sc.on_surface, if hovered { row_hover } else { 0.0 }),
+                    },
+                ));
+            } else if selected || hovered {
                 out.push(GpuPrimitiveInstance {
                     bounds: row.to_array(),
                     clip_bounds: view.intersect(row).to_array(),
@@ -348,7 +462,7 @@ impl Widget for Md3TreeGrid {
                         [0.0; 4]
                     },
                     state_color: if hovered {
-                        state_layer(sc.on_surface, ROW_HOVER_OPACITY)
+                        state_layer(sc.on_surface, row_hover)
                     } else {
                         [0.0; 4]
                     },
@@ -362,6 +476,28 @@ impl Widget for Md3TreeGrid {
                 bg_color: sc.outline_variant.to_linear_f32_rgba(),
                 ..Default::default()
             });
+        }
+        drop(s);
+        // The cell being edited, outlined as in the data grid (error color
+        // while the value is refused).
+        if let Some(edit) = &self.editing {
+            let cell = self
+                .row_of(edit.node)
+                .and_then(|row| self.cell_rect(Some(row), edit.col));
+            if let Some(cell) = cell {
+                let color = if edit.error.is_some() {
+                    sc.error
+                } else {
+                    sc.primary
+                };
+                out.push(GpuPrimitiveInstance {
+                    bounds: cell.to_array(),
+                    clip_bounds: view.intersect(cell).to_array(),
+                    border_color: color.to_linear_f32_rgba(),
+                    notch_data: [0.0, 0.0, 2.0, 0.0],
+                    ..Default::default()
+                });
+            }
         }
     }
 
@@ -497,7 +633,48 @@ impl Widget for Md3TreeGrid {
         self.paint_ghost_label(clip, theme, out);
     }
 
+    fn ime_caret_area(&self, _rect: LayoutRect) -> Option<LayoutRect> {
+        self.editor_widget()?.ime_caret_area(self.editor_rect?)
+    }
+
+    fn text_input_traits(&self) -> Option<iron_engine_core::core::text_input::TextInputTraits> {
+        self.editor_widget()?.text_input_traits()
+    }
+
     fn handle_event(&mut self, event: &DomEvent, _rect: LayoutRect) -> EventResponse {
+        // Focus, keys and clicks move the state the row style follows.
+        if !matches!(event.kind, DomEventKind::PointerMove { .. }) {
+            self.note_row_state();
+        }
+        // With the editor open the keys and the text are the editor's, as
+        // in the data grid.
+        if self.editing.is_some() {
+            match event.kind {
+                DomEventKind::KeyDown { .. } => return self.edit_key(event),
+                DomEventKind::TextInput(_)
+                | DomEventKind::ImePreedit(..)
+                | DomEventKind::AccessibilitySetValue(_)
+                | DomEventKind::AccessibilitySetSelection { .. }
+                | DomEventKind::KeyUp { .. } => return self.forward_editor(event),
+                DomEventKind::Blur => {
+                    self.finish_edit();
+                    self.shared.borrow_mut().focused = false;
+                    return EventResponse::Handled;
+                }
+                DomEventKind::Wheel { .. } => self.editor_follow = true,
+                DomEventKind::Click | DomEventKind::PointerDown { .. } => {
+                    // A press outside the editor commits it first.
+                    let inside = self
+                        .editor_rect
+                        .is_some_and(|r| r.contains_point(event.client_x, event.client_y));
+                    if inside {
+                        return self.forward_editor(event);
+                    }
+                    self.finish_edit();
+                }
+                _ => {}
+            }
+        }
         if self.has_horizontal_scroll() {
             if let Some(response) = self.h_thumb_pointer(event) {
                 return response;
@@ -514,8 +691,7 @@ impl Widget for Md3TreeGrid {
                 key_code: vk::Escape,
                 ..
             } if self.drag.is_some() => {
-                self.drag = None;
-                self.retained.mark(Dirty::PAINT);
+                self.abandon_drag();
                 EventResponse::Consumed
             }
             DomEventKind::Wheel { delta_x, delta_y } if self.has_horizontal_scroll() => {
@@ -575,6 +751,7 @@ impl Widget for Md3TreeGrid {
                 let hovered = self.view_row_at(event.client_x, event.client_y);
                 if hovered != self.hovered {
                     self.hovered = hovered;
+                    self.note_row_state();
                     if let Some(body) = self.body_mut() {
                         body.mark_paint();
                     }
@@ -634,11 +811,27 @@ impl Widget for Md3TreeGrid {
         if target == self.id {
             return self.handle_event(event, rect);
         }
+        // The editor holder is the last child while editing: its keys follow
+        // the editing rule, everything else goes to the field.
+        let in_editor = self.editing.is_some()
+            && self.content.last().is_some_and(|h| {
+                iron_engine_core::core::widget::find_widget(h.as_ref(), target).is_some()
+            });
+        if in_editor {
+            if matches!(event.kind, DomEventKind::KeyDown { .. }) {
+                return self.edit_key(event);
+            }
+            return match self.content.last_mut() {
+                Some(holder) => holder.dispatch_event_to_target(target, event, rect),
+                None => EventResponse::Ignored,
+            };
+        }
         // The paginator is a real child; after it acts, the page
         // follows its counter.
-        let in_paginator = self.content.get(2).is_some_and(|p| {
-            iron_engine_core::core::widget::find_widget(p.as_ref(), target).is_some()
-        });
+        let in_paginator = self.paginator().is_some()
+            && self.content.get(2).is_some_and(|p| {
+                iron_engine_core::core::widget::find_widget(p.as_ref(), target).is_some()
+            });
         if in_paginator {
             let response = match self.content.get_mut(2) {
                 Some(p) => p.dispatch_event_to_target(target, event, rect),
@@ -665,6 +858,9 @@ impl Widget for Md3TreeGrid {
                 None => EventResponse::Ignored,
             };
         }
+        // The pointer events of the rows are the grid's, and so is the
+        // question of the drag session, which is asked of whatever part of
+        // the grid lies under the pointer.
         let pointer = matches!(
             event.kind,
             DomEventKind::Click
@@ -672,6 +868,7 @@ impl Widget for Md3TreeGrid {
                 | DomEventKind::PointerLeave
                 | DomEventKind::PointerDown { .. }
                 | DomEventKind::PointerUp { .. }
+                | DomEventKind::DragOver
         );
         let inside = self
             .content
@@ -692,7 +889,9 @@ impl Widget for Md3TreeGrid {
             .with_focused(s.focused)
             .with_multiselectable(s.selection == TreeSelection::Multi)
             .with_busy(!s.pending.is_empty());
-        if s.focused {
+        if let (true, Some(edit)) = (s.focused, self.editing.as_ref()) {
+            node.active_descendant = Some(edit.field);
+        } else if s.focused {
             node.active_descendant = if self.on_header {
                 self.header_ids.get(self.focus_col).copied()
             } else {

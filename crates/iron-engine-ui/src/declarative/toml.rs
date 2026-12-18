@@ -86,7 +86,7 @@ fn parse_impl(text: &str, positions: bool) -> Result<(Json, Positions), TomlErro
         line_start: 0,
         marks: positions.then(BTreeMap::new),
     };
-    if text.len() > super::json::MAX_INPUT {
+    if text.len() > super::json::Json::MAX_INPUT {
         return Err(p.err("input too large"));
     }
     let mut doc = Doc {

@@ -82,7 +82,9 @@ impl Md3TimePicker {
     pub(super) fn on_inner_ring(&self) -> bool {
         self.h24 && self.mode == DialMode::Hours && self.hours_24() >= 12
     }
-    pub(super) fn notify_selected(&self) {
+    /// Keeps the time inside the limits and reports it.
+    pub(super) fn notify_selected(&mut self) {
+        self.apply_time_limits();
         if let Some(cb) = &self.on_time_selected {
             cb(self.hours, self.minutes, self.is_pm);
         }
@@ -120,6 +122,8 @@ impl Md3TimePicker {
                 self.minutes = if val >= 60 { 0 } else { val };
             }
         }
+        // The hand stays on the times the limits allow.
+        self.apply_time_limits();
         true
     }
 }

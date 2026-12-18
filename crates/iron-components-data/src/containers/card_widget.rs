@@ -3,7 +3,29 @@
 use super::*;
 
 impl Widget for Md3Card {
-    iron_engine_core::retained_container!(retained, children);
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
+        Some(self.retained.flags())
+    }
+    fn retained_layout(&self) -> bool {
+        true
+    }
+    fn layout_clean(&self) -> bool {
+        self.retained.clean(&self.children)
+    }
+    fn tick_idle(&self) -> bool {
+        self.retained.idle(&self.children) && self.fade.is_idle(|| self.interaction_state())
+    }
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.fade.set_reduced_motion(reduced);
+        for child in &mut self.children {
+            child.set_reduced_motion(reduced);
+        }
+    }
+    fn tick(&mut self, dt: f32) -> bool {
+        let state = self.interaction_state();
+        let fading = self.fade.tick(|| state, dt);
+        iron_engine_core::core::dirty::tick_children(&mut self.children, dt) | fading
+    }
     fn paint_subtree_cacheable(&self) -> bool {
         true
     }
@@ -12,6 +34,13 @@ impl Widget for Md3Card {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        let state = self.interaction_state();
+        if self
+            .fade
+            .sync(self.style_slot(), &self.style, ctx, || state)
+        {
+            self.retained.mark(Dirty::PAINT);
+        }
         // A clean subtree (no mark, every descendant retained) keeps its nodes.
         let style = self.layout_style();
         let key = RetainedContainer::children_key(&self.children);
@@ -57,11 +86,11 @@ impl Widget for Md3Card {
     }
 
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
-        if !self.hover_lift {
+        if !self.tracks_hover() {
             return EventResponse::Ignored;
         }
         let inside = rect.contains_point(event.client_x, event.client_y);
-        match event.kind {
+        let response = match event.kind {
             DomEventKind::PointerEnter | DomEventKind::PointerMove { .. } => {
                 let prev = self.is_hovered;
                 self.is_hovered = inside;
@@ -80,7 +109,13 @@ impl Widget for Md3Card {
                 }
             }
             _ => EventResponse::Ignored,
+        };
+        // The state style fades in `tick`: the mark has the containers above
+        // visit the card again.
+        if response != EventResponse::Ignored && self.fade.is_styled() {
+            self.retained.mark(Dirty::PAINT);
         }
+        response
     }
 
     fn children(&self) -> &[Box<dyn Widget>] {

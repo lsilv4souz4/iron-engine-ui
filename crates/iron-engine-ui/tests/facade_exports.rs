@@ -70,6 +70,8 @@ exported! {
     Md3Disclosure,
     Md3Divider,
     Md3DocumentEditor,
+    Md3DragSource,
+    Md3DropTarget,
     Md3EmptyState,
     Md3ExpansionPanel,
     Md3Fab,
@@ -84,6 +86,7 @@ exported! {
     Md3InlineAlert,
     Md3Inplace,
     Md3InputGroup,
+    Md3Interaction,
     Md3InternalWindow,
     Md3Kbd,
     Md3LinearProgress,
@@ -323,4 +326,46 @@ fn names_outside_the_prelude_have_a_module_path() {
     use iron_engine_ui::dev::{StateCodec, StateSnapshot};
     #[allow(unused_imports)]
     use iron_engine_ui::widgets::{syntax::Token, Command, Rule, Step};
+}
+
+/// The types of one signature live together: the error a method returns
+/// is reached beside the type that declares the method (R84 audit 2,
+/// finding 7).
+#[test]
+fn the_types_of_one_signature_share_a_module() {
+    use std::any::TypeId;
+    // `TextLayout::set_primary_font` returns `FontLoadError`, and
+    // `TextLayout::set_cache_budget` returns `TextCacheBudgetError`: both
+    // errors are in `text` (the documented path) and in `text::layout`.
+    assert_eq!(
+        TypeId::of::<iron_engine_ui::text::layout::FontLoadError>(),
+        TypeId::of::<iron_engine_ui::text::FontLoadError>()
+    );
+    assert_eq!(
+        TypeId::of::<iron_engine_ui::text::layout::TextCacheBudgetError>(),
+        TypeId::of::<iron_engine_ui::text::TextCacheBudgetError>()
+    );
+    // `WinitApp::take_frame_capture` returns
+    // `Option<Result<FrameImage, FrameCaptureError>>`: all at `window`.
+    #[cfg(feature = "native-host")]
+    {
+        assert_eq!(
+            TypeId::of::<iron_engine_ui::window::FrameImage>(),
+            TypeId::of::<iron_engine_ui::window::app::FrameImage>()
+        );
+        assert_eq!(
+            TypeId::of::<iron_engine_ui::window::PresentedFrameReader>(),
+            TypeId::of::<iron_engine_ui::window::app::PresentedFrameReader>()
+        );
+        assert_eq!(
+            TypeId::of::<iron_engine_ui::window::PresentedFrameReadError>(),
+            TypeId::of::<iron_engine_ui::window::app::PresentedFrameReadError>()
+        );
+    }
+    // `McpHost` (root) returns `McpCaptureError`: also at the root.
+    #[cfg(feature = "mcp")]
+    assert_eq!(
+        TypeId::of::<iron_engine_ui::mcp::McpCaptureError>(),
+        TypeId::of::<iron_engine_ui::mcp::server::McpCaptureError>()
+    );
 }

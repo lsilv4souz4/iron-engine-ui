@@ -3,7 +3,7 @@
 use super::GpuMemoryObservation;
 use crate::HostInstant as Instant;
 use iron_platform::memory::fraction;
-pub use iron_platform::OsMemoryBudgetPolicy;
+pub use iron_platform::{MemoryBudgetError, OsMemoryBudgetPolicy};
 
 /// State of the last OS budget observation.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -57,7 +57,7 @@ impl BudgetState {
     pub(crate) fn configure(
         &mut self,
         policy: Option<OsMemoryBudgetPolicy>,
-    ) -> Result<(), &'static str> {
+    ) -> Result<(), MemoryBudgetError> {
         let policy = policy.map(OsMemoryBudgetPolicy::validate).transpose()?;
         *self = Self {
             policy,
@@ -193,7 +193,7 @@ mod tests {
             ..Default::default()
         }
     }
-    fn state() -> Result<BudgetState, &'static str> {
+    fn state() -> Result<BudgetState, MemoryBudgetError> {
         let mut s = BudgetState::default();
         s.configure(Some(OsMemoryBudgetPolicy {
             minimum_headroom_bytes: 0,
@@ -202,7 +202,8 @@ mod tests {
         Ok(s)
     }
     #[test]
-    fn budget_shrink_growth_hysteresis_and_no_logical_double_count() -> Result<(), &'static str> {
+    fn budget_shrink_growth_hysteresis_and_no_logical_double_count() -> Result<(), MemoryBudgetError>
+    {
         let mut s = state()?;
         let now = Instant::now();
         s.update(sample(700, 1000), now);
@@ -228,7 +229,7 @@ mod tests {
         target_arch = "wasm32",
         ignore = "needs time to pass; the wasm32 clock stays at zero until a host injects one"
     )]
-    fn unavailable_stale_invalid_and_out_of_order_samples() -> Result<(), &'static str> {
+    fn unavailable_stale_invalid_and_out_of_order_samples() -> Result<(), MemoryBudgetError> {
         let mut s = state()?;
         let now = Instant::now();
         assert!(s.pressure(0, now));
@@ -252,7 +253,7 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn nonlocal_zero_budget_headroom_and_overflow() -> Result<(), &'static str> {
+    fn nonlocal_zero_budget_headroom_and_overflow() -> Result<(), MemoryBudgetError> {
         let mut s = state()?;
         let now = Instant::now();
         let mut o = sample(1, 1000);
@@ -283,7 +284,7 @@ mod tests {
     }
     #[test]
     fn minimum_headroom_and_invalid_configuration_preserve_previous_policy(
-    ) -> Result<(), &'static str> {
+    ) -> Result<(), MemoryBudgetError> {
         let mut s = state()?;
         s.configure(Some(OsMemoryBudgetPolicy {
             minimum_headroom_bytes: 200,

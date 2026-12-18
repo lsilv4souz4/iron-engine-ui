@@ -60,6 +60,20 @@ pub enum TabAction {
         /// Drag origin position.
         origin: (i32, i32),
     },
+    /// Starts moving the panel with the keyboard (the "Move Panel" menu
+    /// item, or Ctrl+Shift+M on the focused bar).
+    MoveWithKeyboard(PanelId),
+}
+
+/// Shortcut of the keyboard move of the active tab, shown in its menu.
+pub const MOVE_PANEL_SHORTCUT: &str = "Ctrl+Shift+M";
+/// Key of a tab in the style fade: stable while tabs are closed, added or
+/// moved, unlike its position in the bar.
+fn tab_key(id: &PanelId) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    id.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// Docking tab container.
@@ -86,6 +100,11 @@ pub struct DockTabGroup {
     hovered_tab: Option<PanelId>,
     hovered_close: Option<PanelId>,
     drag_pending: Option<(PanelId, LogicalPoint)>,
+    /// State style of the tabs set on this group.
+    item_style: iron_controls::widget_kit::style::StyleOverride,
+    /// Style change of the hovered, pressed or keyboard-current tab (an
+    /// index into `tabs`).
+    tabs_fade: iron_controls::widget_kit::state_fade::ItemFade<u64>,
     /// Tab action awaiting processing.
     pub pending_action: Option<TabAction>,
     /// Close requests from multi-tab commands ("close others", "close to the
@@ -145,6 +164,8 @@ impl DockTabGroup {
             hovered_tab: None,
             hovered_close: None,
             drag_pending: None,
+            item_style: iron_controls::widget_kit::style::StyleOverride::NONE,
+            tabs_fade: iron_controls::widget_kit::state_fade::ItemFade::default(),
             pending_action: None,
             pending_closes: Vec::new(),
             scroll_offset_x: 0.0,
@@ -157,6 +178,82 @@ impl DockTabGroup {
             retained: RetainedContainer::new(),
             strings: UiStrings::of(Locale::default()),
         }
+    }
+
+    /// Per-instance style of the tabs.
+    pub fn item_style(&self) -> &iron_controls::widget_kit::style::StyleOverride {
+        &self.item_style
+    }
+
+    /// Per-instance style of the tabs: what `style` sets at rest (fill,
+    /// border, corners, elevation) replaces the `DockTab` slot's value (the
+    /// active tab keeps its fill), and its state patches (hovered, pressed,
+    /// focused, selected) go over the theme's, for this group only.
+    #[must_use]
+    pub fn with_item_style(
+        mut self,
+        style: iron_controls::widget_kit::style::StyleOverride,
+    ) -> Self {
+        self.item_style = style;
+        self
+    }
+
+    /// Changes the per-instance style of the tabs and repaints, only if it
+    /// changed.
+    pub fn set_item_style(&mut self, style: iron_controls::widget_kit::style::StyleOverride) {
+        if self.item_style != style {
+            self.item_style = style;
+            self.retained
+                .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
+        }
+    }
+
+    /// The interaction state the style of the tab `id` follows: selected
+    /// when active, pressed from the press on it until the drag starts.
+    fn tab_state(&self, id: &PanelId) -> md3_design::app_style::InteractionState {
+        let active = self.active_tab.as_ref() == Some(id);
+        md3_design::app_style::InteractionState::REST
+            .selected(active)
+            .hovered(self.hovered_tab.as_ref() == Some(id))
+            .pressed(self.drag_pending.as_ref().is_some_and(|(tab, _)| tab == id))
+            .focused(
+                active && self.bar_focused && iron_engine_core::core::interaction::focus_visible(),
+            )
+    }
+
+    /// The tab the style change follows: the pressed one, else the hovered
+    /// one, else the active one while the bar shows the keyboard focus.
+    fn hot_tab(&self) -> Option<(u64, md3_design::app_style::InteractionState)> {
+        let id = self
+            .drag_pending
+            .as_ref()
+            .map(|(tab, _)| tab)
+            .or(self.hovered_tab.as_ref())
+            .or_else(|| {
+                (self.bar_focused && iron_engine_core::core::interaction::focus_visible())
+                    .then_some(self.active_tab.as_ref())
+                    .flatten()
+            })?;
+        self.tabs
+            .contains(id)
+            .then(|| (tab_key(id), self.tab_state(id)))
+    }
+
+    /// The state style of the tab `id`, `height` dp tall.
+    fn tab_mix(
+        &self,
+        theme: &ThemeManager,
+        id: &PanelId,
+        height: f32,
+    ) -> iron_controls::widget_kit::state_fade::StateMix {
+        self.tabs_fade.mix(
+            theme,
+            md3_design::app_style::StyleSlot::DockTab,
+            &self.item_style,
+            height,
+            tab_key(id),
+            || self.tab_state(id),
+        )
     }
 
     /// What an event can change in the bar's paint.
@@ -210,6 +307,7 @@ impl DockTabGroup {
             Md3MenuItem::new("close", self.strings.tab_menu_close).with_shortcut("Ctrl+W"),
             Md3MenuItem::new("close_others", self.strings.tab_menu_close_others),
             Md3MenuItem::new("close_right", self.strings.tab_menu_close_right),
+            Md3MenuItem::new("move", self.strings.tab_menu_move).with_shortcut(MOVE_PANEL_SHORTCUT),
         ];
         let mut menu = Md3ContextMenu::new(menu_items);
         menu.set_ui_metrics(self.metrics);
@@ -487,6 +585,13 @@ impl Widget for DockTabGroup {
         if let Some((_, menu)) = &mut self.context_menu {
             menu.set_ui_metrics(ctx.ui_metrics);
         }
+        if self.tabs_fade.sync(
+            md3_design::app_style::StyleSlot::DockTab,
+            &self.item_style,
+            ctx,
+        ) {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
         // The node is a plain layout style (not a flex style): the bar height
         // it pads with goes in the key; the metrics are in the context.
         let flex = iron_engine_core::css::flexbox::FlexDivStyle::col();
@@ -588,8 +693,33 @@ impl Widget for DockTabGroup {
                     ..StyleOverride::NONE
                 }
             };
-            let tab_look = resolve(theme, StyleSlot::DockTab, &local, tab_r.height);
-            instances.push(paint_surface(theme, &tab_look, tab_r, eff_clip, 1.0));
+            // What the instance sets at rest for the tabs goes over the
+            // role; the fill of the active tab stays, so it still reads.
+            let own = &self.item_style;
+            let local = StyleOverride {
+                corner: own.corner,
+                radii: own.radii,
+                fill: if is_active {
+                    local.fill
+                } else {
+                    own.fill.or(local.fill)
+                },
+                border: own.border,
+                material: own.material,
+                elevation: own.elevation,
+                states: local.states,
+                ripple: own.ripple,
+            };
+            let mut tab_look = resolve(theme, StyleSlot::DockTab, &local, tab_r.height);
+            let mix = self.tab_mix(theme, tab_id, tab_r.height);
+            mix.apply(&mut tab_look);
+            let mut tab = paint_surface(theme, &tab_look, tab_r, eff_clip, 1.0);
+            if !mix.is_empty() {
+                let mut layer = mix.layer_color(s.on_surface).to_linear_f32_rgba();
+                layer[3] *= mix.layer_opacity(0.0).clamp(0.0, 1.0);
+                tab.state_color = layer;
+            }
+            instances.push(tab);
 
             // Material 3 indicator on the bottom edge of the active tab
             if is_active {
@@ -806,6 +936,23 @@ impl Widget for DockTabGroup {
             } else {
                 text_color
             };
+            // A resting fill of the instance style brings the color that
+            // reads over it (the active tab keeps its own fill).
+            let final_color = match self.item_style.fill {
+                Some(fill) if !is_active => {
+                    iron_controls::widget_kit::style::resolve(
+                        theme,
+                        md3_design::app_style::StyleSlot::DockTab,
+                        &iron_controls::widget_kit::style::StyleOverride::NONE.fill(fill),
+                        tab_r.height,
+                    )
+                    .on_fill
+                }
+                _ => final_color,
+            };
+            let final_color = self
+                .tab_mix(theme, tab_id, tab_r.height)
+                .content(final_color);
 
             text_commands.push(TextDrawCommand::styled(
                 display_title,
@@ -851,10 +998,42 @@ impl Widget for DockTabGroup {
         let before = self.paint_key();
         let menu = self.context_menu.is_some();
         let response = self.handle_bar(event, rect);
-        if menu || self.paint_key() != before {
+        let changed = self.paint_key() != before;
+        if menu || changed {
             self.retained.mark(Dirty::PAINT);
         }
+        // Presses and focus move the state the tab style follows, and the
+        // style reaches the titles too.
+        if self.tabs_fade.is_styled()
+            && (changed || !matches!(event.kind, DomEventKind::PointerMove { .. }))
+        {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
         response
+    }
+
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.tabs_fade.set_reduced_motion(reduced);
+        for child in &mut self.active_content {
+            child.set_reduced_motion(reduced);
+        }
+    }
+
+    fn tick(&mut self, dt: f32) -> bool {
+        let mut active = false;
+        for child in &mut self.active_content {
+            active |= iron_engine_core::core::widget::tick_child(child.as_mut(), dt);
+        }
+        let hot = if self.tabs_fade.is_styled() {
+            self.hot_tab()
+        } else {
+            None
+        };
+        if self.tabs_fade.tick(|| hot, dt) {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+            active = true;
+        }
+        active
     }
 }
 
@@ -894,6 +1073,9 @@ impl DockTabGroup {
                             .cloned()
                             .collect();
                         self.pending_closes.extend(requests);
+                    }
+                    "move" => {
+                        self.pending_action = Some(TabAction::MoveWithKeyboard(target_panel));
                     }
                     "close_right" => {
                         if let Some(idx) = self.tabs.iter().position(|p| p == &target_panel) {
@@ -983,7 +1165,9 @@ impl DockTabGroup {
                 let pos = LogicalPoint::new(x, y);
 
                 if let Some((tab_id, origin)) = self.drag_pending.clone() {
-                    if origin.distance_to(pos) >= 4.0 {
+                    if origin.distance_to(pos)
+                        >= iron_engine_core::core::drag_drop::drag_threshold_dp()
+                    {
                         self.drag_pending = None;
                         self.pending_action = Some(TabAction::StartDrag {
                             panel: tab_id,
@@ -1125,7 +1309,17 @@ impl DockTabGroup {
                     return EventResponse::Consumed;
                 }
 
+                // Ctrl+Shift+M on the focused bar moves the active tab with
+                // the keyboard (the workspace starts the move).
+                if ctrl && shift && key_code == vk::M && self.bar_focused {
+                    if let Some(active) = self.active_tab.clone() {
+                        self.pending_action = Some(TabAction::MoveWithKeyboard(active));
+                        return EventResponse::Consumed;
+                    }
+                }
+
                 // Ctrl+W shortcut to close the active tab
+
                 if ctrl && (key_code == vk::W || key_code == vk::F8) {
                     if let Some(active) = self.active_tab.clone() {
                         if self.is_closable(&active) {

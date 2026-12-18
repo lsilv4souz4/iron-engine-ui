@@ -16,8 +16,8 @@ use iron_engine_ui::layout::LayoutEngine;
 use iron_engine_ui::locale::Locale;
 use iron_engine_ui::prelude::*;
 use iron_engine_ui::widgets::{
-    CellEditor, CellValue, Column, GridError, Md3DataGrid, RowProvider, SortDirection, SortKey,
-    VecRowProvider,
+    CellEditor, CellValue, Column, GridError, GridWriteError, Md3DataGrid, RowProvider,
+    SortDirection, SortKey, VecRowProvider,
 };
 
 const W: f32 = 700.0;
@@ -230,7 +230,12 @@ fn d5_a_refused_write_reaches_on_error_and_keeps_the_old_value() {
     assert!(f.edits.borrow().is_empty(), "on_cell_edit only for writes");
     let errors = f.errors.borrow();
     assert_eq!(errors.len(), 1, "{errors:?}");
-    assert_eq!(errors[0], GridError::Write("refused by the store".into()));
+    assert_eq!(
+        errors[0],
+        GridError::Write(GridWriteError::Refused("refused by the store".into()))
+    );
+    // The provider's own text is shown as written, in any language.
+    assert_eq!(errors[0].to_string_in(Locale::PtBr), "refused by the store");
 }
 
 #[test]

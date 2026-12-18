@@ -91,6 +91,7 @@ pub fn search_synonyms(id: &str) -> &'static [&'static str] {
         "sliders" => &["slider", "range"],
         "pickers" => &["date picker", "color picker", "time picker", "calendario"],
         "date_range" => &["date range", "calendario"],
+        "date_limits" => &["calendar", "calendario", "hebrew", "islamic", "min date"],
         "modal" => &["dialog", "dialogo", "alert"],
         "bottom_sheet" => &["bottom sheet", "sheet"],
         "side_sheet" => &["side sheet", "sheet"],
@@ -298,7 +299,7 @@ mod taxonomy_tests {
         expected.sort_unstable();
         assert_eq!(listed, expected);
         // Every page keeps its id: links, probes and telemetry stay valid.
-        assert_eq!(catalog.len(), 91);
+        assert_eq!(catalog.len(), 92);
     }
 
     /// One sentence that fits the home tiles and the page header.

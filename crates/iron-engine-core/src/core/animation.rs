@@ -7,6 +7,7 @@ use crate::core::coords::{LogicalPoint, LogicalSize};
 use md3_design::motion::{
     Interpolate, ReducedMotion, SpringPreset, SpringSolver, REDUCED_MOTION_FADE,
 };
+use md3_design::MotionTokens;
 
 impl Interpolate for LogicalPoint {
     fn interpolate(&self, to: &Self, t: f32) -> Self {
@@ -27,21 +28,59 @@ impl Interpolate for LogicalSize {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpringTrack {
     solver: SpringSolver,
+    preset: SpringPreset,
     current_value: f32,
     target_value: f32,
     is_active: bool,
 }
 
 impl SpringTrack {
-    /// Creates a track that starts at `initial`, using the spring of the given preset.
+    /// Creates a track that starts at `initial`, using the spring of the
+    /// given preset in the Standard scheme. [`Self::set_motion`] gives it the
+    /// spring of the theme.
     pub fn new(initial: f32, preset: SpringPreset) -> Self {
         let solver = SpringSolver::new(initial, preset);
         Self {
             current_value: solver.position,
             target_value: solver.target,
             solver,
+            preset,
             is_active: false,
         }
+    }
+
+    /// Same track with the spring its preset has in `motion`.
+    #[must_use]
+    pub fn with_motion(mut self, motion: &MotionTokens) -> Self {
+        self.set_motion(motion);
+        self
+    }
+
+    /// The preset the track was created with.
+    pub fn preset(&self) -> SpringPreset {
+        self.preset
+    }
+
+    /// Stiffness and damping ratio in use.
+    pub fn spring(&self) -> (f32, f32) {
+        (self.solver.stiffness, self.solver.damping_ratio)
+    }
+
+    /// Takes the spring its preset has in `motion` (the motion scheme and
+    /// the springs the theme tuned). Call it from `layout` with
+    /// `ctx.motion`: it costs two comparisons while the theme stays the same.
+    /// `true` when the parameters changed.
+    pub fn set_motion(&mut self, motion: &MotionTokens) -> bool {
+        let (stiffness, damping_ratio) = motion.spring(self.preset);
+        self.set_spring(stiffness, damping_ratio)
+    }
+
+    /// Changes the stiffness and the damping ratio. A spring in flight keeps
+    /// its position and velocity and continues with the new parameters; a
+    /// spring at rest stays at rest. `true` when a value changed; values that
+    /// are not valid are ignored.
+    pub fn set_spring(&mut self, stiffness: f32, damping_ratio: f32) -> bool {
+        self.solver.set_params(stiffness, damping_ratio)
     }
 
     /// Sets the spring's target value.
@@ -149,7 +188,7 @@ impl MotionPolicySeen {
 }
 
 /// Linear fade of a reduced-motion transition: from `from` towards the
-/// target over [`REDUCED_MOTION_FADE`] seconds.
+/// target over the fade duration of the transition.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct ReducedFade {
     from: f32,
@@ -157,9 +196,14 @@ struct ReducedFade {
 }
 
 impl ReducedFade {
-    /// Value at `elapsed`, and whether the fade is over.
-    fn sample(self, target: f32) -> (f32, bool) {
-        let progress = (self.elapsed / REDUCED_MOTION_FADE).clamp(0.0, 1.0);
+    /// Value at `elapsed` of a fade lasting `duration` seconds, and whether
+    /// the fade is over. A duration of zero is over at once.
+    fn sample(self, target: f32, duration: f32) -> (f32, bool) {
+        let progress = if duration > 0.0 {
+            (self.elapsed / duration).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
         if progress >= 1.0 {
             (target, true)
         } else {
@@ -173,14 +217,21 @@ impl ReducedFade {
 /// exposed opacity is clamped; the underlying physical trajectory is retained.
 ///
 /// Under reduced motion the value no longer jumps by default: it takes
-/// a linear fade of [`REDUCED_MOTION_FADE`] seconds, as the published
-/// [`reduced_motion_policy`] says; `ReducedMotion::JumpToEnd` keeps the jump.
+/// a linear fade, as the published [`reduced_motion_policy`] says;
+/// `ReducedMotion::JumpToEnd` keeps the jump. The fade lasts
+/// [`REDUCED_MOTION_FADE`] seconds until [`Self::set_motion`] gives the
+/// transition the value of the theme.
+///
+/// The spring is the one of the preset in the Standard scheme until
+/// [`Self::set_motion`] (or [`Self::set_spring`]) changes it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InteractiveTransition {
     track: SpringTrack,
     reduced: bool,
     enabled: bool,
     fade: Option<ReducedFade>,
+    /// Seconds the reduced-motion fade lasts.
+    fade_duration: f32,
 }
 impl Default for InteractiveTransition {
     fn default() -> Self {
@@ -195,7 +246,42 @@ impl InteractiveTransition {
             reduced: false,
             enabled: true,
             fade: None,
+            fade_duration: REDUCED_MOTION_FADE,
         }
+    }
+    /// Same transition with the spring and the reduced-motion fade of
+    /// `motion`.
+    #[must_use]
+    pub fn with_motion(mut self, motion: &MotionTokens) -> Self {
+        self.set_motion(motion);
+        self
+    }
+    /// Takes the motion of the theme: the spring its preset has in `motion`
+    /// and the duration of the reduced-motion fade. Call it from `layout`
+    /// with `ctx.motion`; while the theme stays the same it changes nothing.
+    /// A transition in flight continues from its position and velocity.
+    /// `true` when something changed.
+    pub fn set_motion(&mut self, motion: &MotionTokens) -> bool {
+        let spring = self.track.set_motion(motion);
+        let fade = motion.reduced_fade();
+        let fade_changed = fade.is_finite() && fade >= 0.0 && fade != self.fade_duration;
+        if fade_changed {
+            self.fade_duration = fade;
+        }
+        spring || fade_changed
+    }
+    /// Changes the stiffness and the damping ratio of the spring; see
+    /// [`SpringTrack::set_spring`].
+    pub fn set_spring(&mut self, stiffness: f32, damping_ratio: f32) -> bool {
+        self.track.set_spring(stiffness, damping_ratio)
+    }
+    /// Stiffness and damping ratio in use.
+    pub fn spring(&self) -> (f32, f32) {
+        self.track.spring()
+    }
+    /// Seconds the reduced-motion fade lasts.
+    pub fn reduced_fade(&self) -> f32 {
+        self.fade_duration
     }
     /// Turns the transition on or off.
     pub fn set_enabled(&mut self, enabled: bool) {
@@ -252,7 +338,7 @@ impl InteractiveTransition {
             if dt.is_finite() && dt > 0.0 {
                 fade.elapsed += dt;
             }
-            let (value, done) = fade.sample(self.track.target_value);
+            let (value, done) = fade.sample(self.track.target_value, self.fade_duration);
             self.track.current_value = value;
             if done {
                 self.fade = None;

@@ -1,15 +1,17 @@
 //! # Comprehensive Tests of the Docking UI Engine
 //!
-//! Validates the integration of PanelRegistry, DockSplitView, DockTabGroup, DockDragSession
+//! Validates the integration of PanelRegistry, DockSplitView, DockTabGroup, DockPanelDrag
 //! and DockWorkspaceView with the layout engine, ThemeManager and mouse/keyboard interaction.
 
 use iron_engine_core::docking::{DockCommand, DockZone, NodeIndex, PanelId, WorkspaceModel};
 use iron_engine_ui::core::coords::LogicalPoint;
 use iron_engine_ui::core::theme::ThemeManager;
-use iron_engine_ui::core::widget::{render_widget_tree, EventResponse, RenderOutput, Widget};
+use iron_engine_ui::core::widget::{
+    render_widget_tree, EventResponse, RenderOutput, Widget, WidgetId,
+};
 use iron_engine_ui::css::values::CssContext;
 use iron_engine_ui::docking::{
-    DockDragSession, DockSplitView, DockTabGroup, DockWorkspaceView, PanelMetadata, PanelRegistry,
+    DockPanelDrag, DockSplitView, DockTabGroup, DockWorkspaceView, PanelMetadata, PanelRegistry,
 };
 use iron_engine_ui::js::events::DomEvent;
 use iron_engine_ui::layout::engine::{LayoutEngine, LayoutRect};
@@ -115,7 +117,7 @@ fn test_dock_tab_group_interaction_and_drag() {
     );
     assert_eq!(group.active_tab, Some(p2.clone()));
 
-    // 2. Simulates a drag past 4dp to start a DockDragSession
+    // 2. Simulates a drag past the drag threshold to start a panel drag
     let ev_down = DomEvent::pointer_down(150.0, 18.0, 0);
     let _ = group.handle_event(&ev_down, bar_rect);
 
@@ -134,30 +136,35 @@ fn test_dock_tab_group_interaction_and_drag() {
 #[test]
 fn test_dock_drag_session_and_cancellation() {
     let p = PanelId::new("editor");
-    let mut session = DockDragSession::new(p.clone(), "Editor", LogicalPoint::new(100.0, 100.0));
+    let session = DockPanelDrag::new(
+        p.clone(),
+        "Editor",
+        WidgetId(9_400_001),
+        LogicalPoint::new(100.0, 100.0),
+    );
 
     let ws_rect = LayoutRect::new(0.0, 0.0, 1200.0, 800.0);
     let group_rect = LayoutRect::new(100.0, 100.0, 600.0, 400.0);
 
     // Cursor near the outer left edge (< 32dp)
-    session.update_pointer(
+    let candidate = session.calculate_candidate(
         LogicalPoint::new(15.0, 400.0),
         ws_rect,
         &[(NodeIndex(1), group_rect)],
     );
     assert_eq!(
-        session.active_candidate.as_ref().map(|c| c.zone),
+        candidate.as_ref().map(|c| c.zone),
         Some(DockZone::OuterLeft)
     );
 
     // Cursor inside the center of the tab group
-    session.update_pointer(
+    let candidate = session.calculate_candidate(
         LogicalPoint::new(400.0, 300.0),
         ws_rect,
         &[(NodeIndex(1), group_rect)],
     );
     assert_eq!(
-        session.active_candidate.as_ref().map(|c| c.zone),
+        candidate.as_ref().map(|c| c.zone),
         Some(DockZone::CenterTab)
     );
 }
@@ -171,18 +178,19 @@ fn dragging_a_lone_tab_over_its_own_group_offers_no_preview() {
     let ws_rect = LayoutRect::new(0.0, 0.0, 1200.0, 800.0);
     let group_rect = LayoutRect::new(100.0, 100.0, 600.0, 400.0);
     let groups = [(origin, group_rect)];
-    let mut session = DockDragSession::new(
+    let session = DockPanelDrag::new(
         PanelId::new("editor"),
         "Editor",
+        WidgetId(9_400_002),
         LogicalPoint::new(100.0, 100.0),
     )
     .with_origin(origin, 1);
 
-    session.update_pointer(LogicalPoint::new(400.0, 300.0), ws_rect, &groups);
-    assert!(session.active_candidate.is_none(), "centre of own group");
+    let candidate = session.calculate_candidate(LogicalPoint::new(400.0, 300.0), ws_rect, &groups);
+    assert!(candidate.is_none(), "centre of own group");
 
-    session.update_pointer(LogicalPoint::new(120.0, 300.0), ws_rect, &groups);
-    assert!(session.active_candidate.is_none(), "left edge of own group");
+    let candidate = session.calculate_candidate(LogicalPoint::new(120.0, 300.0), ws_rect, &groups);
+    assert!(candidate.is_none(), "left edge of own group");
 }
 
 /// A tab with neighbours can still split its own group, and a
@@ -195,21 +203,19 @@ fn dragging_a_tab_over_its_own_group_keeps_real_splits() {
     let own_rect = LayoutRect::new(100.0, 100.0, 600.0, 400.0);
     let other_rect = LayoutRect::new(800.0, 100.0, 300.0, 400.0);
     let groups = [(origin, own_rect), (other, other_rect)];
-    let mut session = DockDragSession::new(
+    let session = DockPanelDrag::new(
         PanelId::new("editor"),
         "Editor",
+        WidgetId(9_400_003),
         LogicalPoint::new(100.0, 100.0),
     )
     .with_origin(origin, 2);
 
-    session.update_pointer(LogicalPoint::new(120.0, 300.0), ws_rect, &groups);
-    assert_eq!(
-        session.active_candidate.as_ref().map(|c| c.zone),
-        Some(DockZone::Left)
-    );
+    let candidate = session.calculate_candidate(LogicalPoint::new(120.0, 300.0), ws_rect, &groups);
+    assert_eq!(candidate.as_ref().map(|c| c.zone), Some(DockZone::Left));
 
-    session.update_pointer(LogicalPoint::new(950.0, 300.0), ws_rect, &groups);
-    let candidate = session.active_candidate.as_ref();
+    let candidate = session.calculate_candidate(LogicalPoint::new(950.0, 300.0), ws_rect, &groups);
+    let candidate = candidate.as_ref();
     assert_eq!(candidate.map(|c| c.zone), Some(DockZone::CenterTab));
     assert_eq!(candidate.and_then(|c| c.target_group), Some(other));
 }

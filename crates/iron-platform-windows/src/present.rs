@@ -13,7 +13,7 @@
 
 use std::sync::Mutex;
 
-use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::Foundation::{GetLastError, SetLastError, HWND};
 use windows_sys::Win32::Graphics::Gdi::DIB_RGB_COLORS;
 
 /// The last frame of a child, as GDI reads it.
@@ -122,8 +122,75 @@ unsafe extern "system" fn overlay_subclass(
     unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
 }
 
+/// Why [`present_window_rgba`] or [`end_present_window`] failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum WindowPresentError {
+    /// The window handle is null.
+    NullWindow,
+    /// The frame is empty or larger than 16384 pixels on a side.
+    FrameSize {
+        /// Frame width in pixels.
+        width: u32,
+        /// Frame height in pixels.
+        height: u32,
+    },
+    /// The pixel buffer is not `width * height * 4` bytes.
+    PixelCount {
+        /// The bytes the size needs.
+        expected: usize,
+        /// The bytes given.
+        len: usize,
+    },
+    /// The window belongs to another thread.
+    OtherThread,
+    /// A Win32 call failed. A handle that is not (or no longer) a window
+    /// fails `GetWindowThreadProcessId` with `ERROR_INVALID_WINDOW_HANDLE`.
+    Os {
+        /// The call that failed.
+        call: &'static str,
+        /// `GetLastError` right after the call. The last error is cleared
+        /// before each call, so 0 means the call failed without giving a
+        /// reason (GDI, `PrintWindow` and `SetWindowSubclass` do not
+        /// promise one), never a stale code from an earlier call.
+        code: u32,
+    },
+}
+
+impl std::fmt::Display for WindowPresentError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NullWindow => f.write_str("null window handle"),
+            Self::FrameSize { width, height } => {
+                write!(f, "empty or oversized frame ({width}x{height})")
+            }
+            Self::PixelCount { expected, len } => write!(
+                f,
+                "pixels do not match the size ({len} bytes, {expected} expected)"
+            ),
+            Self::OtherThread => f.write_str("the window belongs to another thread"),
+            Self::Os { call, code } => write!(f, "{call} failed (Win32 error {code})"),
+        }
+    }
+}
+
+impl std::error::Error for WindowPresentError {}
+
+fn os_error(call: &'static str) -> WindowPresentError {
+    // SAFETY: reads the calling thread's last-error value; no arguments.
+    let code = unsafe { GetLastError() };
+    WindowPresentError::Os { call, code }
+}
+
+/// Clears the thread's last error before a call that may not set it, so a
+/// failure reads 0 instead of an older call's code.
+fn clear_last_error() {
+    // SAFETY: writes the calling thread's last-error value; no pointers.
+    unsafe { SetLastError(0) };
+}
+
 /// Creates the child that shows pixels over `parent`, with its subclass.
-fn create_overlay(parent: HWND) -> Result<(isize, usize), String> {
+fn create_overlay(parent: HWND) -> Result<(isize, usize), WindowPresentError> {
     use windows_sys::Win32::UI::{
         Shell::SetWindowSubclass,
         WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_CHILD},
@@ -149,23 +216,25 @@ fn create_overlay(parent: HWND) -> Result<(isize, usize), String> {
         )
     };
     if child.is_null() {
-        return Err("CreateWindowExW".to_owned());
+        return Err(os_error("CreateWindowExW"));
     }
     let data = Box::into_raw(Box::new(Mutex::new(Frame {
         width: 0,
         height: 0,
         bgra: Vec::new(),
     }))) as usize;
+    clear_last_error();
     // SAFETY: stable Box allocation and a unique callback/id pair; it is
     // freed by the procedure on WM_NCDESTROY.
     if unsafe { SetWindowSubclass(child, Some(overlay_subclass), data, data) } == 0 {
+        let error = os_error("SetWindowSubclass");
         // SAFETY: registration failed: the OS holds no reference to the Box,
         // and the child is ours to destroy.
         unsafe {
             drop(Box::from_raw(data as *mut Mutex<Frame>));
             DestroyWindow(child);
         }
-        return Err("SetWindowSubclass".to_owned());
+        return Err(error);
     }
     Ok((child as isize, data))
 }
@@ -178,7 +247,7 @@ pub fn present_window_rgba(
     width: u32,
     height: u32,
     rgba: &[u8],
-) -> Result<(), String> {
+) -> Result<(), WindowPresentError> {
     use windows_sys::Win32::{
         Graphics::Gdi::{InvalidateRect, UpdateWindow},
         System::Threading::GetCurrentThreadId,
@@ -187,24 +256,33 @@ pub fn present_window_rgba(
         },
     };
     if window == 0 {
-        return Err("null window handle".to_owned());
+        return Err(WindowPresentError::NullWindow);
     }
     let (Ok(w), Ok(h)) = (i32::try_from(width), i32::try_from(height)) else {
-        return Err("oversized frame".to_owned());
+        return Err(WindowPresentError::FrameSize { width, height });
     };
     if w <= 0 || h <= 0 || w > 16_384 || h > 16_384 {
-        return Err("empty or oversized frame".to_owned());
+        return Err(WindowPresentError::FrameSize { width, height });
     }
-    if rgba.len() != width as usize * height as usize * 4 {
-        return Err("pixels do not match the size".to_owned());
+    let expected = width as usize * height as usize * 4;
+    if rgba.len() != expected {
+        return Err(WindowPresentError::PixelCount {
+            expected,
+            len: rgba.len(),
+        });
     }
     let parent = window as HWND;
     // SAFETY: GetWindowThreadProcessId only reads the handle (0 for an
-    // invalid HWND); a null process-id pointer is allowed.
+    // invalid HWND, with the reason in GetLastError); a null process-id
+    // pointer is allowed.
     let owner = unsafe { GetWindowThreadProcessId(parent, std::ptr::null_mut()) };
+    if owner == 0 {
+        // Not a window (never was, or destroyed): the OS says why.
+        return Err(os_error("GetWindowThreadProcessId"));
+    }
     // SAFETY: no preconditions.
-    if owner == 0 || owner != unsafe { GetCurrentThreadId() } {
-        return Err("the window belongs to another thread".to_owned());
+    if owner != unsafe { GetCurrentThreadId() } {
+        return Err(WindowPresentError::OtherThread);
     }
     let mut registry = overlays();
     let (child, data) = match registry.iter().find(|(p, _, _)| *p == window) {
@@ -240,7 +318,7 @@ pub fn present_window_rgba(
 
 /// Takes away the pixels [`present_window_rgba`] left over `window` (its
 /// child is destroyed). Nothing to do is not an error.
-pub fn end_present_window(window: isize) -> Result<(), String> {
+pub fn end_present_window(window: isize) -> Result<(), WindowPresentError> {
     use windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow;
     let child = overlays()
         .iter()
@@ -250,7 +328,7 @@ pub fn end_present_window(window: isize) -> Result<(), String> {
         // SAFETY: a child created by this module; its WM_NCDESTROY removes
         // the registry entry and frees the frame.
         if unsafe { DestroyWindow(child as HWND) } == 0 {
-            return Err("DestroyWindow".to_owned());
+            return Err(os_error("DestroyWindow"));
         }
     }
     Ok(())
@@ -276,10 +354,56 @@ mod tests {
         assert!(end_present_window(12345).is_ok(), "nothing to end");
     }
 
+    #[test]
+    fn present_errors_carry_their_data_and_text() {
+        let err = present_window_rgba(0, 1, 1, &[0; 4]).err();
+        assert_eq!(err, Some(WindowPresentError::NullWindow));
+        assert_eq!(
+            err.map(|e| e.to_string()).as_deref(),
+            Some("null window handle")
+        );
+        let err = present_window_rgba(1, 0, 1, &[]).err();
+        assert_eq!(
+            err,
+            Some(WindowPresentError::FrameSize {
+                width: 0,
+                height: 1
+            })
+        );
+        assert_eq!(
+            err.map(|e| e.to_string()).as_deref(),
+            Some("empty or oversized frame (0x1)")
+        );
+        let err = present_window_rgba(1, 2, 2, &[0; 4]).err();
+        assert_eq!(
+            err,
+            Some(WindowPresentError::PixelCount {
+                expected: 16,
+                len: 4
+            })
+        );
+        assert_eq!(
+            err.map(|e| e.to_string()).as_deref(),
+            Some("pixels do not match the size (4 bytes, 16 expected)")
+        );
+        assert_eq!(
+            WindowPresentError::OtherThread.to_string(),
+            "the window belongs to another thread"
+        );
+        assert_eq!(
+            WindowPresentError::Os {
+                call: "DestroyWindow",
+                code: 1400
+            }
+            .to_string(),
+            "DestroyWindow failed (Win32 error 1400)"
+        );
+    }
+
     /// The pixels go to a child that covers the client area and leaves the
     /// mouse to the parent; ending destroys it.
     #[test]
-    fn a_child_shows_the_frame_and_goes_away() -> Result<(), String> {
+    fn a_child_shows_the_frame_and_goes_away() -> Result<(), Box<dyn std::error::Error>> {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             CreateWindowExW, DestroyWindow, GetWindowLongW, IsWindow, SendMessageW, GWL_STYLE,
             HTTRANSPARENT, WM_NCHITTEST, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
@@ -304,7 +428,7 @@ mod tests {
             )
         };
         if parent.is_null() {
-            return Err("test window".to_owned());
+            return Err("test window".into());
         }
         let rgba = vec![255u8; 8 * 4 * 4];
         let result = present_window_rgba(parent as isize, 8, 4, &rgba)
@@ -345,7 +469,7 @@ mod tests {
     /// A window destroyed before the call is no longer a window of this
     /// thread: presenting on it must say so instead of reporting a shown frame.
     #[test]
-    fn presenting_on_a_destroyed_window_is_an_error() -> Result<(), String> {
+    fn presenting_on_a_destroyed_window_is_an_error() -> Result<(), Box<dyn std::error::Error>> {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             CreateWindowExW, DestroyWindow, WS_OVERLAPPEDWINDOW,
         };
@@ -369,18 +493,86 @@ mod tests {
             )
         };
         if window.is_null() {
-            return Err("test window".to_owned());
+            return Err("test window".into());
         }
         // SAFETY: the test window is ours and is destroyed exactly once.
         if unsafe { DestroyWindow(window) } == 0 {
-            return Err("DestroyWindow".to_owned());
+            return Err("DestroyWindow".into());
         }
         let rgba = [0u8; 8 * 4 * 4];
         let result = present_window_rgba(window as isize, 8, 4, &rgba);
-        assert!(
-            result.is_err(),
-            "presenting on a destroyed window must fail, got {result:?}"
+        assert_eq!(
+            result,
+            Err(WindowPresentError::Os {
+                call: "GetWindowThreadProcessId",
+                code: windows_sys::Win32::Foundation::ERROR_INVALID_WINDOW_HANDLE,
+            }),
+            "presenting on a destroyed window must fail with the OS error"
         );
+        Ok(())
+    }
+
+    /// A handle that never named a window is not "another thread": the
+    /// error keeps the `GetLastError` value Win32 set, and no child is made.
+    #[test]
+    fn presenting_on_a_never_created_window_keeps_the_win32_error() -> Result<(), &'static str> {
+        let window = crate::capture::never_created_window()
+            .ok_or("no free window handle in the probed range")?;
+        let err = present_window_rgba(window, 2, 1, &[0; 8]).err();
+        assert_eq!(
+            err,
+            Some(WindowPresentError::Os {
+                call: "GetWindowThreadProcessId",
+                code: windows_sys::Win32::Foundation::ERROR_INVALID_WINDOW_HANDLE,
+            })
+        );
+        assert_eq!(
+            err.map(|e| e.to_string()).as_deref(),
+            Some("GetWindowThreadProcessId failed (Win32 error 1400)")
+        );
+        assert!(
+            !overlays().iter().any(|(p, _, _)| *p == window),
+            "no overlay registered for a handle that is not a window"
+        );
+        assert!(end_present_window(window).is_ok(), "nothing to end");
+        Ok(())
+    }
+
+    /// A real window of another thread is refused before anything is made.
+    #[test]
+    fn presenting_on_another_threads_window_is_refused() -> Result<(), Box<dyn std::error::Error>> {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, WS_OVERLAPPEDWINDOW,
+        };
+        const CLASS: [u16; 7] = [83, 84, 65, 84, 73, 67, 0];
+        // SAFETY: predefined STATIC class, hidden test window owned by this
+        // thread; destroyed below.
+        let window = unsafe {
+            CreateWindowExW(
+                0,
+                CLASS.as_ptr(),
+                CLASS.as_ptr(),
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                100,
+                100,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        };
+        if window.is_null() {
+            return Err("test window".into());
+        }
+        let handle = window as isize;
+        let result = std::thread::spawn(move || present_window_rgba(handle, 2, 1, &[0; 8]))
+            .join()
+            .map_err(|_| "presenting thread panicked")?;
+        // SAFETY: the test window is ours and is destroyed exactly once.
+        unsafe { DestroyWindow(window) };
+        assert_eq!(result, Err(WindowPresentError::OtherThread));
         Ok(())
     }
 }

@@ -352,11 +352,7 @@ impl Md3DataGrid {
     /// CSV field separator in the locale: `;` when the comma is the
     /// decimal separator (as spreadsheets expect), otherwise `,`.
     pub fn csv_delimiter(&self) -> char {
-        if self.data.borrow().locale.number_symbols().decimal == ',' {
-            ';'
-        } else {
-            ','
-        }
+        crate::grid_common::csv_delimiter(self.data.borrow().locale)
     }
 
     /// The filtered and sorted rows (all pages, without group
@@ -364,39 +360,22 @@ impl Md3DataGrid {
     /// first row; values in the edit text (which round-trips losslessly through
     /// [`Md3DataGrid::parse_value`]).
     pub fn export_delimited(&self, delimiter: char) -> String {
+        let sheet = self.export_sheet();
         let data = self.data.borrow();
-        let cols: Vec<&Column> = data
-            .grid_cols
-            .iter()
-            .filter_map(|gc| data.columns.get((*gc)?))
-            .collect();
-        let mut lines = Vec::with_capacity(data.order.len() + 1);
-        lines.push(cols.iter().map(|c| c.title.clone()).collect::<Vec<_>>());
-        for r in &data.order {
-            lines.push(
-                cols.iter()
-                    .map(|c| {
-                        cell_edit_text(&data.provider.cell(*r, &c.id), data.locale, &data.calendar)
-                    })
-                    .collect(),
-            );
-        }
-        to_delimited(&lines, delimiter)
+        crate::grid_common::delimited_text(&sheet, delimiter, data.locale, &data.calendar)
     }
 
     /// CSV with UTF-8 BOM and the locale separator (see
     /// [`Md3DataGrid::csv_delimiter`]).
     pub fn export_csv(&self) -> String {
-        format!("\u{feff}{}", self.export_delimited(self.csv_delimiter()))
+        let sheet = self.export_sheet();
+        let data = self.data.borrow();
+        crate::grid_common::csv_text(&sheet, data.locale, &data.calendar)
     }
 
     /// Suggested CSV file name: the grid label or `dados.csv`.
     pub(super) fn csv_file_name(&self) -> String {
-        if self.label.is_empty() {
-            "dados.csv".to_string()
-        } else {
-            format!("{}.csv", self.label)
-        }
+        crate::grid_common::export_file_name(&self.label, "csv")
     }
 
     /// Asks for the file through the native save dialog (without blocking the
@@ -407,31 +386,24 @@ impl Md3DataGrid {
         &self,
         dialogs: &iron_controls::widget_kit::services::FileDialogService,
         on_done: F,
-    ) -> Result<(), String>
+    ) -> Result<(), crate::grid_common::GridExportError>
     where
-        F: FnOnce(Result<Option<std::path::PathBuf>, String>) + Send + 'static,
+        F: FnOnce(Result<Option<std::path::PathBuf>, crate::grid_common::GridExportError>)
+            + Send
+            + 'static,
     {
-        let text = self.export_csv();
-        let name = self.csv_file_name();
-        let options = iron_controls::widget_kit::services::FileDialogOptions::new(
-            self.strings.grid_export_dialog_title,
+        crate::grid_common::save_export(
+            dialogs,
+            crate::grid_common::ExportFile {
+                format: crate::grid_common::GridExportFormat::Csv,
+                title: self.strings.grid_export_dialog_title,
+                filter_name: self.strings.grid_csv_filter_name,
+                extension: "csv",
+                file_name: self.csv_file_name(),
+                bytes: self.export_csv().into_bytes(),
+            },
+            on_done,
         )
-        .with_file_name(name)
-        .with_filter(iron_controls::widget_kit::services::FileFilter::new(
-            self.strings.grid_csv_filter_name,
-            ["csv"],
-        ));
-        dialogs
-            .save_file_async(options, move |result| {
-                on_done(match result {
-                    Ok(Some(path)) => std::fs::write(&path, text.as_bytes())
-                        .map(|_| Some(path))
-                        .map_err(|e| e.to_string()),
-                    Ok(None) => Ok(None),
-                    Err(e) => Err(format!("{e:?}")),
-                });
-            })
-            .map_err(|e| format!("{e:?}"))
     }
 
     /// Keys of a group row: Enter and Space toggle, Right

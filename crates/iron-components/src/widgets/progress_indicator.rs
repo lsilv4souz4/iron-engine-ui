@@ -562,6 +562,9 @@ impl Widget for Md3LinearProgressIndicator {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        self.core.displayed.set_motion(&ctx.motion);
+        self.core.amplitude_motion.set_motion(&ctx.motion);
         // Only a change of the engine's policy is applied here.
         if let Some(reduced) = self.motion_seen.take_change(engine.reduced_motion) {
             self.set_reduced_motion(reduced);
@@ -816,6 +819,9 @@ impl Widget for Md3CircularProgressIndicator {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        self.core.displayed.set_motion(&ctx.motion);
+        self.core.amplitude_motion.set_motion(&ctx.motion);
         // Only a change of the engine's policy is applied here.
         if let Some(reduced) = self.motion_seen.take_change(engine.reduced_motion) {
             self.set_reduced_motion(reduced);

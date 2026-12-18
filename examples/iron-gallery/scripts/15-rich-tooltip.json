@@ -1,0 +1,13 @@
+{
+  "name": "Tooltip: a persistent rich tooltip runs its action",
+  "page": "badges_tooltips",
+  "steps": [
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "focus", "arguments": { "role": "button", "label": "Backup", "label_exact": true } },
+    { "tool": "wait_for", "arguments": { "role": "button", "label": "Turn on", "label_exact": true, "state": "present", "max_frames": 240 } },
+    { "tool": "click", "arguments": { "role": "button", "label": "Turn on", "label_exact": true } },
+    { "tool": "wait_for", "arguments": { "label": "Tooltip action: Turn on", "label_exact": true, "state": "present", "max_frames": 120 } },
+    { "tool": "assert", "arguments": { "role": "button", "label": "Turn on", "label_exact": true, "state": "absent" } },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

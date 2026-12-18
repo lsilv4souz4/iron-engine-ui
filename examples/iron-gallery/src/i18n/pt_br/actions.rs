@@ -315,4 +315,6 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("3 new notifications", "3 novas notificações"),
     ("Offline storage", "Armazenamento offline"),
     ("Marked files stay available offline after the first sync.", "Os arquivos marcados ficam disponíveis sem conexão depois da primeira sincronização."),
+    ("Sizes", "Tamanhos"),
+    ("with_size(ButtonSize): extra small to extra large; small is the default.", "with_size(ButtonSize): de extra pequeno a extra grande; pequeno é o padrão."),
 ];

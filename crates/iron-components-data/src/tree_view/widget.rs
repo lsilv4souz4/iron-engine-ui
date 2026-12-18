@@ -39,6 +39,9 @@ pub struct Md3TreeView {
     pub(super) drag: Option<TreeDragState>,
     /// The click that follows a drop must not select.
     pub(super) suppress_click: bool,
+    /// State style of the rows set on this view (the shared state keeps the
+    /// copy the rows read).
+    pub(super) item_style: iron_controls::widget_kit::style::StyleOverride,
 }
 
 impl std::fmt::Debug for Md3TreeView {
@@ -52,8 +55,61 @@ impl std::fmt::Debug for Md3TreeView {
 }
 
 impl Md3TreeView {
+    /// Per-instance style of the rows.
+    pub fn item_style(&self) -> &iron_controls::widget_kit::style::StyleOverride {
+        &self.item_style
+    }
+
+    /// Per-instance style of the rows: what `style` sets at rest (fill,
+    /// border, corners, elevation) replaces what each row paints by itself,
+    /// and its state patches (hovered, focused, selected, ...) go over the
+    /// theme's, for this view only.
+    #[must_use]
+    pub fn with_item_style(
+        mut self,
+        style: iron_controls::widget_kit::style::StyleOverride,
+    ) -> Self {
+        self.item_style = style;
+        self.shared.borrow_mut().item_style = style;
+        self
+    }
+
+    /// Changes the per-instance style of the rows and repaints, only if it
+    /// changed.
+    pub fn set_item_style(&mut self, style: iron_controls::widget_kit::style::StyleOverride) {
+        if self.item_style != style {
+            self.item_style = style;
+            self.shared.borrow_mut().item_style = style;
+            self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+        }
+    }
+
+    /// Follows the row under the pointer while the rows have state patches,
+    /// and schedules a tick so their style follows the event.
+    fn note_row_state(&mut self, event: &DomEvent) {
+        if !self.shared.borrow().rows_fade.is_styled() {
+            return;
+        }
+        let hovered = match event.kind {
+            DomEventKind::PointerMove { .. } => {
+                let index = self.hit(event.client_x, event.client_y).map(|(i, _)| i);
+                let s = self.shared.borrow();
+                let hovered = index.and_then(|i| s.rows.get(i)).map(|row| row.id);
+                if hovered == s.hovered {
+                    return;
+                }
+                hovered
+            }
+            DomEventKind::PointerLeave => None,
+            _ => self.shared.borrow().hovered,
+        };
+        self.shared.borrow_mut().hovered = hovered;
+        self.retained.mark(Dirty::PAINT);
+    }
+
     /// The events of the tree, whoever the target was.
     fn on_event(&mut self, event: &DomEvent) -> EventResponse {
+        self.note_row_state(event);
         match event.kind {
             DomEventKind::Focus => {
                 self.shared.borrow_mut().focused = true;
@@ -72,8 +128,7 @@ impl Md3TreeView {
             } => self.expand_siblings(),
             DomEventKind::KeyDown { key_code, ctrl, .. } => match KeyCode::from_vk(key_code) {
                 Some(KeyCode::Escape) if self.drag.is_some() => {
-                    self.drag = None;
-                    self.retained.mark(Dirty::PAINT);
+                    self.abandon_drag();
                     EventResponse::Consumed
                 }
                 // Ctrl+A is not a move: it selects, with or without drop.
@@ -86,7 +141,12 @@ impl Md3TreeView {
             DomEventKind::PointerDown { .. }
             | DomEventKind::PointerMove { .. }
             | DomEventKind::PointerUp { .. }
-            | DomEventKind::PointerCancel => self.drag_pointer(event),
+            | DomEventKind::PointerCancel
+            | DomEventKind::DragOver
+            | DomEventKind::DragEnter
+            | DomEventKind::DragLeave
+            | DomEventKind::Drop
+            | DomEventKind::DragEnd { .. } => self.drag_pointer(event),
             DomEventKind::Click if std::mem::take(&mut self.suppress_click) => {
                 EventResponse::Consumed
             }
@@ -161,6 +221,7 @@ impl Widget for Md3TreeView {
         engine: &mut LayoutEngine,
         ctx: &CssContext,
     ) -> iron_engine_core::layout::NodeId {
+        self.shared.borrow_mut().set_motion(&ctx.motion);
         let strings = ctx.strings();
         if !std::ptr::eq(self.strings, strings) {
             self.strings = strings;
@@ -178,6 +239,20 @@ impl Widget for Md3TreeView {
             self.row_height = height;
             let offset = self.scroll_offset();
             self.rebuild_list(offset);
+        }
+        let restyled = {
+            let mut s = self.shared.borrow_mut();
+            let style = s.item_style;
+            let changed = s
+                .rows_fade
+                .sync(md3_design::app_style::StyleSlot::DataRow, &style, ctx);
+            if changed {
+                s.hovered = None;
+            }
+            changed
+        };
+        if restyled {
+            self.retained.mark(Dirty::PAINT);
         }
         let mut style = self.style.clone();
         style.min_height = CssValue::Dp(0.0);
@@ -361,6 +436,7 @@ impl Widget for Md3TreeView {
             spring.set_reduced_motion(reduced);
         }
         s.chevrons.retain(|_, spring| spring.is_active());
+        s.rows_fade.set_reduced_motion(reduced);
     }
 
     fn tick(&mut self, dt: f32) -> bool {
@@ -382,6 +458,19 @@ impl Widget for Md3TreeView {
             active |= tick_child(child.as_mut(), dt);
         }
         active |= self.drag_tick(dt);
+        let fading = {
+            let mut s = self.shared.borrow_mut();
+            let hot = if s.rows_fade.is_styled() {
+                s.hot_row()
+            } else {
+                None
+            };
+            s.rows_fade.tick(|| hot, dt)
+        };
+        if fading {
+            self.retained.mark(Dirty::PAINT);
+            active = true;
+        }
         active
     }
 

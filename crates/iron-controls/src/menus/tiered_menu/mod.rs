@@ -26,9 +26,7 @@ use std::rc::Rc;
 use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
 
-use iron_engine_core::core::accessibility::{
-    AccessibilityRole, AccessibleHasPopup, AccessibleNode,
-};
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 use iron_engine_core::core::anchored::Anchored;
 use iron_engine_core::core::dirty::{Dirty, Retained};
 use iron_engine_core::core::interaction::WidgetHitBox;
@@ -45,16 +43,20 @@ use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::menu::Md3MenuItem;
 use super::menu_cascade::{
-    activate_path, active_id, find_item, focusable, item_node, item_rects, items_at, level_nodes,
-    level_size, paint_cascade, paint_cascade_text, paint_level, paint_level_text, paint_surface,
-    parse_mnemonic, push_popup_hit_boxes, separator_node, toggle, Highlight, LevelPaint,
-    MenuCascade, MenuIds, MenuMetrics, MenuOutcome,
+    activate_path, active_id, cascade_link, find_item, focusable, item_node, item_rects, items_at,
+    level_nodes, level_size, paint_cascade, paint_cascade_text, paint_level, paint_level_text,
+    paint_surface, parse_mnemonic, push_popup_hit_boxes, separator_node, toggle, Highlight,
+    LevelPaint, LevelRoot, MenuCascade, MenuIds, MenuMetrics, MenuOutcome, MENU_NODE,
 };
+use super::menu_cascade::{cascade_hot, row_state, ItemState, MenuRowKey, RowFade, RowStyle};
 use super::menu_nav::search_labels;
 use crate::accordion::{AccordionItem, Md3Accordion};
 use crate::widget_kit::expressive_support::{
     shape, state_layer, styled_label_command, styled_text_width,
 };
+use crate::widget_kit::menu_nodes::{link_trigger, MenuLink};
+use crate::widget_kit::state_fade::StateMix;
+use md3_design::app_style::{InteractionState, StyleSlot};
 
 type ActionCallback = dyn Fn(&str);
 

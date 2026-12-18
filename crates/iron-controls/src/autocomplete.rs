@@ -44,8 +44,11 @@ use iron_engine_core::locale::{fill, Locale, UiStrings};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::inputs::{Md3TextField, TextFieldVariant};
-use super::loading_indicator::Md3LoadingIndicator;
 use super::popup_host::{PopupContent, PopupHost};
+use crate::menus::menu_cascade::RowFade;
+use crate::widget_kit::state_fade::StateMix;
+use crate::widget_kit::style::StyleOverride;
+use md3_design::app_style::{InteractionState, StyleSlot};
 
 /// Height of a suggestion row (dp).
 pub const SUGGESTION_ROW_DP: f32 = 48.0;
@@ -53,6 +56,8 @@ pub const SUGGESTION_ROW_DP: f32 = 48.0;
 pub const SUGGESTION_MAX_ROWS: usize = 6;
 /// Vertical padding inside the panel (dp, each side).
 const PANEL_PADDING: f32 = 8.0;
+/// Side of the loading spinner: the icon of the field's trailing area.
+const SPINNER_DP: f32 = 24.0;
 /// Weight of the matched substring.
 const MATCH_WEIGHT: u16 = 700;
 
@@ -290,9 +295,60 @@ pub struct SuggestionPanel {
     chosen: Option<usize>,
     /// Surface of the last paint (it becomes glass).
     surfaces: crate::widget_kit::glass_chrome::SurfaceMarks,
+    /// Explicit changes over the theme's `Autocomplete` slot (the list);
+    /// its state patches style the options (`MenuItem` slot).
+    style: StyleOverride,
+    /// Style by state of the options, keyed by option index.
+    rows: RowFade<usize>,
 }
 
 impl SuggestionPanel {
+    /// The interaction state option `i` is painted in: the option under the
+    /// pointer and the one the keyboard highlights are hovered; the
+    /// highlighted one also has the focus.
+    fn row_state(&self, i: usize) -> InteractionState {
+        let lit = self.highlighted == Some(i);
+        InteractionState::REST
+            .hovered(lit || self.hovered == Some(i))
+            .focused(lit)
+    }
+
+    /// The hot option for the style by state: the one under the pointer,
+    /// else the highlighted one.
+    fn hot_row(&self) -> Option<(usize, InteractionState)> {
+        if !self.open {
+            return None;
+        }
+        let i = self
+            .hovered
+            .or(self.highlighted)
+            .filter(|i| *i < self.items.len())?;
+        Some((i, self.row_state(i)))
+    }
+
+    /// What the state of option `i` changes.
+    fn row_mix(&self, theme: &ThemeManager, i: usize) -> StateMix {
+        self.rows.mix(
+            theme,
+            StyleSlot::MenuItem,
+            &self.style,
+            SUGGESTION_ROW_DP,
+            i,
+            || self.row_state(i),
+        )
+    }
+
+    /// Whether a [`Self::tick_rows`] would change nothing now.
+    fn rows_idle(&self) -> bool {
+        self.rows.is_idle(|| self.hot_row())
+    }
+
+    /// Advances the style change of the hot option; `true` while it runs.
+    fn tick_rows(&mut self, dt: f32) -> bool {
+        let hot = self.rows.is_styled().then(|| self.hot_row()).flatten();
+        self.rows.tick(|| hot, dt)
+    }
+
     fn new() -> Self {
         Self {
             open: false,
@@ -305,6 +361,8 @@ impl SuggestionPanel {
             metrics: UiMetrics::default(),
             chosen: None,
             surfaces: Default::default(),
+            style: StyleOverride::NONE,
+            rows: RowFade::default(),
         }
     }
 
@@ -362,6 +420,19 @@ impl PopupContent for SuggestionPanel {
     fn is_open(&self) -> bool {
         self.open
     }
+    fn sync_state_style(&mut self, ctx: &CssContext) {
+        let style = self.style;
+        self.rows.sync(StyleSlot::MenuItem, &style, ctx);
+    }
+    fn state_style_idle(&self) -> bool {
+        self.rows_idle()
+    }
+    fn tick_state_style(&mut self, dt: f32) -> bool {
+        self.tick_rows(dt)
+    }
+    fn set_state_style_reduced_motion(&mut self, reduced: bool) {
+        self.rows.set_reduced_motion(reduced);
+    }
     /// The suggestions came from a query the rebuilt field has not made.
     fn carries_open_state(&self) -> bool {
         false
@@ -402,7 +473,7 @@ impl PopupContent for SuggestionPanel {
         let r = crate::widget_kit::style::resolve(
             theme,
             md3_design::app_style::StyleSlot::Autocomplete,
-            &crate::widget_kit::style::StyleOverride::NONE,
+            &self.style,
             self.rect.height,
         );
         self.surfaces.begin(out.len());
@@ -410,15 +481,34 @@ impl PopupContent for SuggestionPanel {
         out.push(crate::widget_kit::style::paint_surface(
             theme, &r, self.rect, clip, 1.0,
         ));
-        for (index, alpha) in [(self.hovered, 20u8), (self.highlighted, 31u8)] {
+        for (pass, (index, alpha)) in [(self.hovered, 20u8), (self.highlighted, 31u8)]
+            .into_iter()
+            .enumerate()
+        {
             if let Some(i) = index.filter(|i| *i < self.items.len()) {
                 let row = self.row_rect(i);
+                let mix = self.row_mix(theme, i);
+                let state_color = if mix.is_empty() {
+                    s.on_surface.with_alpha(alpha).to_linear_f32_rgba()
+                } else {
+                    // An option that is both hovered and highlighted is
+                    // styled once, as the highlighted one: the state sets the
+                    // layer, so two would add up.
+                    if pass == 0 && self.hovered == self.highlighted {
+                        continue;
+                    }
+                    out.extend(mix.part(row, clip, [0.0; 4], None, 1.0));
+                    crate::widget_kit::expressive_support::state_layer(
+                        mix.layer_color(s.on_surface),
+                        mix.layer_opacity(f32::from(alpha) / 255.0),
+                    )
+                };
                 out.push(GpuPrimitiveInstance {
                     bounds: row.to_array(),
                     clip_bounds: clip.to_array(),
                     corner_radii: [0.0; 4],
                     bg_color: [0.0; 4],
-                    state_color: s.on_surface.with_alpha(alpha).to_linear_f32_rgba(),
+                    state_color,
                     border_color: [0.0; 4],
                     ripple_data: [0.0; 4],
                     shadow_data: [0.0; 4],
@@ -438,10 +528,13 @@ impl PopupContent for SuggestionPanel {
         let style = self.metrics.type_style(TypeRole::BodyLarge);
         let mut bold = style;
         bold.weight = MATCH_WEIGHT;
-        let color = s.on_surface.to_linear_f32_rgba();
         let end = (self.first + self.visible_rows()).min(self.items.len());
         for i in self.first..end {
             let row = self.row_rect(i);
+            let color = self
+                .row_mix(theme, i)
+                .content(s.on_surface)
+                .to_linear_f32_rgba();
             let row_clip = clip.intersect(self.rect).intersect(LayoutRect::new(
                 row.x + 16.0,
                 row.y,
@@ -558,13 +651,14 @@ pub struct Md3Autocomplete {
     pending: Option<PendingQuery>,
     /// Id of the newest query; only its answer is applied.
     request: u64,
-    loading: bool,
+    /// A query waits for its answer: the spinner shows in the trailing area.
+    loading: crate::widget_kit::loading::Loading,
+    reduced_motion: bool,
     inbox: Inbox,
     /// Owner of the query running on the compute executor: a new query, or
     /// dropping the field, skips the ones still queued.
     scope: TaskScope,
     wake: Option<Wake>,
-    indicator: Md3LoadingIndicator,
     strings: &'static UiStrings,
     option_ids: Vec<WidgetId>,
     /// The node of the open suggestion list (`ListBox`), which the
@@ -590,7 +684,7 @@ impl std::fmt::Debug for Md3Autocomplete {
             .field("min_length", &self.min_length)
             .field("delay", &self.delay)
             .field("request", &self.request)
-            .field("loading", &self.loading)
+            .field("loading", &self.loading.is_loading())
             .finish_non_exhaustive()
     }
 }
@@ -603,6 +697,29 @@ impl Md3Autocomplete {
         self
     }
 
+    /// Explicit changes over the theme's `Autocomplete` slot of the
+    /// suggestion list; its state patches style the options.
+    pub fn style(&self) -> &StyleOverride {
+        &self.host.popup().style
+    }
+
+    /// Per-instance style of the suggestion list: what it sets replaces the
+    /// theme's value for this component only; the rest follows the theme.
+    #[must_use]
+    pub fn with_style(mut self, style: StyleOverride) -> Self {
+        self.host.popup_mut().style = style;
+        self
+    }
+
+    /// Changes the per-instance style of the suggestion list and repaints,
+    /// only if it changed.
+    pub fn set_style(&mut self, style: StyleOverride) {
+        if self.host.popup().style != style {
+            self.host.popup_mut().style = style;
+            self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+        }
+    }
+
     /// Outlined field without a source, minimum 1 character, 300 ms delay.
     pub fn new(label: impl Into<String>) -> Self {
         Self {
@@ -612,13 +729,11 @@ impl Md3Autocomplete {
             delay: Duration::from_millis(300),
             pending: None,
             request: 0,
-            loading: false,
+            loading: crate::widget_kit::loading::Loading::new(),
+            reduced_motion: false,
             inbox: Arc::new(Mutex::new(Vec::new())),
             scope: TaskScope::new(),
             wake: None,
-            indicator: Md3LoadingIndicator::new(
-                UiStrings::of(Locale::default()).loading_suggestions,
-            ),
             strings: UiStrings::of(Locale::default()),
             option_ids: Vec::new(),
             listbox_id: WidgetId::next(),
@@ -689,11 +804,26 @@ impl Md3Autocomplete {
         self
     }
 
-    /// Sets the supporting text below the field.
-    pub fn with_supporting_text(mut self, text: impl Into<String>) -> Self {
-        let field = std::mem::replace(self.host.anchor_mut(), Md3TextField::new(""));
-        *self.host.anchor_mut() = field.with_supporting_text(text);
-        self
+    crate::field_status_builders!(
+        delegate |this| this.host.anchor(), mut this.host.anchor_mut(), then mark_field
+    );
+    // The validators judge the text of the field.
+    crate::field_status_builders!(
+        validators delegate |this| this.host.anchor(), mut this.host.anchor_mut(), then mark_field
+    );
+    crate::text_input_builders!(delegate |this| this.host.anchor(), mut this.host.anchor_mut());
+    crate::interaction_event_builders!(
+        delegate |this| this.host.anchor(), mut this.host.anchor_mut()
+    );
+    // The initial focus is the field's (`delegate_widget!` forwards its
+    // `autofocus_target` through the popup host).
+    crate::autofocus!(builders delegate |this| this.host.anchor(), mut this.host.anchor_mut());
+
+    /// The field's layout is recorded by this widget: a change made to the
+    /// field outside its events lays both out again.
+    fn mark_field(&mut self) {
+        self.retained
+            .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
     }
 
     /// Sets the leading icon of the field.
@@ -730,12 +860,14 @@ impl Md3Autocomplete {
     /// What the field's layout depends on and a tick may change.
     /// The text by its hash (by its length, a bound value of the
     /// same length was not seen as a change).
-    fn field_shape(&self) -> (u64, bool, bool) {
+    fn field_shape(&self) -> (u64, u64, bool, bool) {
         let field = self.field();
         (
+            // The label, the error, the supporting text, the required marker.
+            field.retained_keys().0,
             iron_engine_core::layout::layout_key(&field.value()),
             field.is_disabled(),
-            self.loading,
+            self.loading.is_loading(),
         )
     }
 
@@ -761,11 +893,11 @@ impl Md3Autocomplete {
     }
     /// A query waits for its delay or its answer.
     pub fn is_pending(&self) -> bool {
-        self.pending.is_some() || self.loading
+        self.pending.is_some() || self.loading.is_loading()
     }
     /// Waiting for an answer (the loading indicator shows).
     pub fn is_loading(&self) -> bool {
-        self.loading
+        self.loading.is_loading()
     }
     /// Current suggestions.
     pub fn suggestions(&self) -> &[Suggestion] {
@@ -838,7 +970,7 @@ impl Md3Autocomplete {
 
     fn cancel_query(&mut self) {
         self.pending = None;
-        self.loading = false;
+        self.loading.set(false);
         // A new id makes any answer in flight stale, and the work still
         // queued for it is skipped.
         self.request += 1;
@@ -892,7 +1024,8 @@ impl Md3Autocomplete {
                 self.apply(&query, items);
             }
             SuggestionSource::Compute(f) => {
-                self.loading = true;
+                self.loading.set(true);
+                self.loading.set_strings(self.strings);
                 let inbox = self.inbox.clone();
                 let wake = self.wake.clone();
                 let q = query.clone();
@@ -906,12 +1039,13 @@ impl Md3Autocomplete {
                     },
                 );
                 if spawned.is_err() {
-                    self.loading = false;
+                    self.loading.set(false);
                 }
                 self.drain_inbox();
             }
             SuggestionSource::Callback(f) => {
-                self.loading = true;
+                self.loading.set(true);
+                self.loading.set_strings(self.strings);
                 f(
                     query.clone(),
                     SuggestionResponder {
@@ -937,7 +1071,7 @@ impl Md3Autocomplete {
         };
         let mut changed = false;
         for (id, items) in answers {
-            if id == self.request && self.loading {
+            if id == self.request && self.loading.is_loading() {
                 let query = self.field().value().trim().to_owned();
                 self.apply(&query, items);
                 changed = true;
@@ -949,7 +1083,7 @@ impl Md3Autocomplete {
     }
 
     fn apply(&mut self, query: &str, items: Vec<Suggestion>) {
-        self.loading = false;
+        self.loading.set(false);
         let count = items.len();
         while self.option_ids.len() < count {
             self.option_ids.push(WidgetId::next());
@@ -1081,7 +1215,7 @@ impl Widget for Md3Autocomplete {
             let field = self.host.anchor();
             !self.retained.flags().needs_tick()
                 && self.pending.is_none()
-                && !self.loading
+                && !self.loading.is_loading()
                 && !self.host.reveal_pending()
                 && field.dirty_flags().is_some()
                 && field.tick_idle()
@@ -1103,12 +1237,18 @@ impl Widget for Md3Autocomplete {
 
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_engine_core::layout::NodeId {
             self.strings = ctx.strings();
-            if self.indicator.label != self.strings.loading_suggestions {
-                self.indicator.label = self.strings.loading_suggestions.to_owned();
-                self.retained.mark(Dirty::PAINT | Dirty::TEXT);
-            }
             if let Some(reduced) = engine.reduced_motion {
-                self.indicator.set_reduced_motion(reduced);
+                self.reduced_motion = reduced;
+            }
+            // The options' style by state. The popup is taken mutably (which
+            // drops its placed copy) only when the answer can change.
+            let ctx_styled = ctx.styled_states.contains(StyleSlot::MenuItem)
+                || !self.host.popup().style.states.is_empty();
+            if ctx_styled != self.host.popup().rows.is_styled() {
+                let panel = self.host.popup_mut();
+                let style = panel.style;
+                panel.rows.sync(StyleSlot::MenuItem, &style, ctx);
+                self.retained.mark(Dirty::PAINT | Dirty::TEXT);
             }
             // The node is the field's. What its layout reads beyond `ctx` (value,
             // disabled state, label, icons...) changes through `handle_event` and
@@ -1119,7 +1259,7 @@ impl Widget for Md3Autocomplete {
                 field.is_disabled(),
                 field.is_readonly(),
                 field.is_focused(),
-                self.loading,
+                self.loading.is_loading(),
             ));
             let style = iron_engine_core::css::flexbox::FlexDivStyle::default();
             if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
@@ -1135,24 +1275,31 @@ impl Widget for Md3Autocomplete {
         }
 
         fn set_reduced_motion(&mut self, reduced: bool) {
-            self.indicator.set_reduced_motion(reduced);
+            self.reduced_motion = reduced;
             self.host.set_reduced_motion(reduced);
             self.retained.mark(Dirty::TICK | Dirty::PAINT);
         }
 
-        fn render_overlay_text(
+        /// The loading spinner, in the icon of the field's trailing area.
+        fn render_overlay(
             &self,
             rect: LayoutRect,
             clip: LayoutRect,
             theme: &ThemeManager,
-            out: &mut Vec<TextDrawCommand>,
+            out: &mut Vec<GpuPrimitiveInstance>,
         ) {
-            if self.loading {
+            if self.loading.is_loading() {
                 let area = self.field().trailing_rect(rect);
-                self.indicator
-                    .render_text(area, clip.intersect(rect), theme, out);
+                let icon = LayoutRect::new(
+                    area.x + (area.width - SPINNER_DP) * 0.5,
+                    area.y + (area.height - SPINNER_DP) * 0.5,
+                    SPINNER_DP,
+                    SPINNER_DP,
+                );
+                self.loading
+                    .paint(icon, theme.scheme().primary, clip.intersect(rect), out);
             }
-            self.host.render_overlay_text(rect, clip, theme, out);
+            self.host.render_overlay(rect, clip, theme, out);
         }
 
         fn tick(&mut self, dt: f32) -> bool {
@@ -1168,10 +1315,11 @@ impl Widget for Md3Autocomplete {
                 }
             }
             // Without a wakeup the answer can only be seen by polling.
-            if self.loading && self.wake.is_none() {
+            if self.loading.is_loading() && self.wake.is_none() {
                 waiting = true;
             }
-            let spinning = self.loading && self.indicator.tick(dt);
+            let spinning = self.loading.tick(dt, self.reduced_motion);
+            // The host also advances the style by state of the options.
             let host = self.host.tick(dt);
             let active = changed || waiting || spinning || host;
             if before != self.field_shape() {
@@ -1214,7 +1362,11 @@ impl Widget for Md3Autocomplete {
                 // The combobox controls its list (`aria-controls`).
                 node.controls = vec![self.listbox_id];
             }
-            Some(node)
+            // Busy while a query waits for its answer.
+            if self.loading.is_loading() && node.description.is_none() {
+                node = node.with_description(Some(self.strings.loading_suggestions.to_owned()));
+            }
+            Some(self.loading.annotate(node))
         }
 
         fn virtual_accessibility_nodes(&self, rect: LayoutRect) -> Vec<AccessibleNode> {
@@ -1224,14 +1376,15 @@ impl Widget for Md3Autocomplete {
             }
             let anchor = self.host.event_anchor(rect);
             // The placed panel by reference, not a copy of every
-            // suggestion. A `ListBox` that holds the options, and only
-            // the rows in the panel's window (the others lay outside it);
-            // their position still counts every suggestion.
+            // suggestion. A `ListBox` under the combobox that holds the
+            // options (nested in it, the APG pattern), and only the rows in
+            // the panel's window (the others lay outside it); their position
+            // still counts every suggestion.
             self.host
                 .with_placed(anchor, self.host.viewport(), |panel| {
                     let n = panel.items.len();
                     let shown = panel.first..(panel.first + panel.visible_rows()).min(n);
-                    let mut listbox = AccessibleNode::new(
+                    let listbox = AccessibleNode::new(
                         self.listbox_id,
                         AccessibilityRole::ListBox,
                         panel.rect(),
@@ -1243,7 +1396,6 @@ impl Widget for Md3Autocomplete {
                         else {
                             continue;
                         };
-                        listbox.controls.push(id);
                         nodes.push(
                             AccessibleNode::new(
                                 id,
@@ -1252,7 +1404,8 @@ impl Widget for Md3Autocomplete {
                             )
                             .with_label(item.label.clone())
                             .with_selected(panel.highlighted == Some(i))
-                            .with_position(i + 1, n),
+                            .with_position(i + 1, n)
+                            .with_virtual_parent(self.listbox_id),
                         );
                     }
                     nodes.insert(start, listbox);
@@ -1275,7 +1428,7 @@ impl Md3Autocomplete {
             field.is_disabled(),
             field.is_readonly(),
             field.is_focused(),
-            self.loading,
+            self.loading.is_loading(),
         ));
         let popup = self.host.popup();
         let painted = iron_engine_core::layout::layout_key(&(

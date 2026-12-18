@@ -47,7 +47,7 @@ fn default_theme_keeps_the_previous_colors_and_metrics() {
 }
 
 #[test]
-fn every_config_field_reaches_the_tokens() -> Result<(), &'static str> {
+fn every_config_field_reaches_the_tokens() -> Result<(), md3_design::UiMetricsError> {
     let mut components = ComponentMetrics::MATERIAL3;
     components.menu.item_height = 40.0;
     let config = DesignConfig::default()
@@ -116,7 +116,7 @@ fn system_preferences_override_without_losing_the_app_choice() {
 }
 
 #[test]
-fn ui_metrics_setters_keep_the_component_tokens() -> Result<(), &'static str> {
+fn ui_metrics_setters_keep_the_component_tokens() -> Result<(), md3_design::UiMetricsError> {
     let mut components = ComponentMetrics::MATERIAL3;
     components.touch_target = 56.0;
     let mut theme = ThemeManager::from_config(DesignConfig::default().with_components(components))?;
@@ -135,7 +135,7 @@ fn ui_metrics_setters_keep_the_component_tokens() -> Result<(), &'static str> {
 }
 
 #[test]
-fn set_ui_metrics_divides_out_the_system_text_factor() -> Result<(), &'static str> {
+fn set_ui_metrics_divides_out_the_system_text_factor() -> Result<(), md3_design::UiMetricsError> {
     let mut theme = ThemeManager::from_config(DesignConfig::default())?;
     theme.set_system_preferences(SystemUiPreferences {
         text_scale_percent: Some(150),
@@ -158,7 +158,7 @@ fn set_ui_metrics_divides_out_the_system_text_factor() -> Result<(), &'static st
 }
 
 #[test]
-fn css_vars_are_unique_and_cover_every_group() -> Result<(), &'static str> {
+fn css_vars_are_unique_and_cover_every_group() -> Result<(), md3_design::UiMetricsError> {
     let vars = DesignTokens::resolve(&DesignConfig::default())?.to_css_vars();
     let names: HashSet<&str> = vars.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(names.len(), vars.len(), "duplicated variable");
@@ -282,4 +282,30 @@ fn motion_policy_can_override_the_system_request() {
     theme.set_system_preferences(system_off);
     assert!(!theme.reduced_motion());
     assert_eq!(theme.reduced_motion_policy(), ReducedMotion::JumpToEnd);
+}
+
+#[test]
+fn a_bad_text_scale_is_a_named_metrics_error() {
+    use md3_design::{
+        DesignConfig, DesignTokens, ThemeManager, UiDensity, UiMetrics, UiMetricsError,
+    };
+    let err = UiMetricsError::TextScaleOutOfRange { text_scale: 4.0 };
+    assert_eq!(UiMetrics::new(4.0, UiDensity::Standard), Err(err));
+    assert_eq!(
+        err.to_string(),
+        "Text scale must be finite and within 0.5..=3.0"
+    );
+    let nan = UiMetrics::default().with_text_scale(f32::NAN);
+    assert!(matches!(
+        nan,
+        Err(UiMetricsError::TextScaleOutOfRange { text_scale }) if text_scale.is_nan()
+    ));
+    let config = DesignConfig::default().with_text_scale(0.1);
+    let expected = Err(UiMetricsError::TextScaleOutOfRange { text_scale: 0.1 });
+    assert_eq!(config.validate(), expected);
+    assert_eq!(DesignTokens::resolve(&config).map(|_| ()), expected);
+    assert_eq!(ThemeManager::from_config(config).map(|_| ()), expected);
+    let mut theme = ThemeManager::default();
+    assert_eq!(theme.set_text_scale(0.1), expected);
+    let _: &dyn std::error::Error = &err;
 }

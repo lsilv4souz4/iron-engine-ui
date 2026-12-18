@@ -806,6 +806,18 @@ impl TelemetryRecorder {
         });
     }
 
+    /// A component asked the host for feedback of `kind`
+    /// ([`request_feedback`](crate::core::feedback::request_feedback)). The
+    /// record is not user input: the time of the last input stays as it was.
+    pub fn feedback(&self, kind: crate::core::feedback::FeedbackKind) {
+        let now = Instant::now();
+        self.with(|s| {
+            let last_input = s.last_input;
+            s.push_event(now, InputKind::Feedback { kind }, None, false);
+            s.last_input = last_input;
+        });
+    }
+
     /// An action from an assistive technology (screen reader click, focus...).
     pub fn accessibility_action(&self, target: Option<TelemetryTarget>, handled: bool) {
         let now = Instant::now();

@@ -256,11 +256,22 @@ fn a_settled_file_drop_zone_is_clean_idle_and_lays_out_again_after_a_drop() {
     let mut host = Host::new(column_of(Md3FileDropZone::default()));
     host.assert_settled("file drop zone");
     host.change::<Md3FileDropZone>(|z| {
+        use iron_engine_ui::core::drag_drop::{end_host_drag, start_host_drag};
+        use iron_engine_ui::core::file_drop::FileDropBatcher;
         let rect = LayoutRect::new(0.0, 0.0, W, 120.0);
-        let mut drop = event(DomEventKind::FileDrop("C:/docs/report.pdf".into()));
+        // The files of the system arrive as a drag session's payload.
+        let mut files = FileDropBatcher::default();
+        files.push("C:/docs/report.pdf", LogicalPoint::new(10.0, 10.0));
+        let batch = files.take().unwrap_or_default();
+        assert!(start_host_drag(
+            LogicalPoint::new(10.0, 10.0),
+            batch.drag_start()
+        ));
+        let mut drop = event(DomEventKind::Drop);
         drop.client_x = 10.0;
         drop.client_y = 10.0;
         z.handle_event(&drop, rect);
+        assert!(end_host_drag());
         assert_eq!(z.dropped_files().len(), 1);
     });
     host.expect_layout_then_settle("file drop zone after a drop");

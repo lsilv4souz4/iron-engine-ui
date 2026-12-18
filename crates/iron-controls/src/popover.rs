@@ -38,21 +38,21 @@ use iron_engine_core::core::anchored::{
     AnchorAlign, AnchorSide, Anchored, PhysicalSide, Placement,
 };
 use iron_engine_core::core::animation::InteractiveTransition;
-use iron_engine_core::core::interaction::{WidgetHitBox, request_focus_after_layout};
+use iron_engine_core::core::interaction::{request_focus_after_layout, WidgetHitBox};
 use iron_engine_core::core::keyboard::{FocusRestore, KeyCode};
 use iron_engine_core::core::subtree::SubtreeLayout;
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{
-    EventResponse, FlexContainer, TextDrawCommand, Widget, WidgetId, find_widget, walk_semantic,
+    find_widget, walk_semantic, EventResponse, FlexContainer, TextDrawCommand, Widget, WidgetId,
 };
 use iron_engine_core::core::{graph::Signal, reactive::WidgetWakeBinding};
 use iron_engine_core::css::flexbox::FlexDivStyle;
 use iron_engine_core::css::values::CssContext;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
-use iron_engine_core::layout::AlignItems;
 use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_engine_core::scene::Affine2;
+use iron_engine_core::layout::AlignItems;
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::scene::Affine2;
 use md3_design::motion::SpringPreset;
 
 use super::popup_host::{POPUP_DISMISS_Z, POPUP_Z};
@@ -251,6 +251,9 @@ pub struct Md3Popover<A> {
     /// The accessible name's source when it is a signal or a
     /// computed value.
     label_bind: Option<iron_engine_core::core::prop::Bind<String>>,
+    /// Opening moves the focus into the content (`None`: yes, except for
+    /// the hover trigger).
+    focus_on_open: Option<bool>,
 }
 
 impl<A: std::fmt::Debug> std::fmt::Debug for Md3Popover<A> {
@@ -348,6 +351,7 @@ impl<A: Widget> Md3Popover<A> {
             laid: false,
             controller_watch: None,
             label_bind: None,
+            focus_on_open: None,
         }
         .watching_controller()
     }
@@ -393,6 +397,16 @@ impl<A: Widget> Md3Popover<A> {
     /// Sets how the popover opens (click, hover or manual).
     pub fn with_trigger(mut self, trigger: PopoverTrigger) -> Self {
         self.trigger = trigger;
+        self
+    }
+
+    /// Whether opening moves the focus into the content (its first
+    /// focusable widget, or the surface). The default is yes for the click
+    /// and manual triggers and no for the hover trigger. A popover that
+    /// opens on its own, such as a rich tooltip with actions, says no: the
+    /// focus stays on the trigger and Tab moves into the content.
+    pub fn with_focus_on_open(mut self, focus: bool) -> Self {
+        self.focus_on_open = Some(focus);
         self
     }
 
@@ -517,6 +531,13 @@ impl<A: Widget> Md3Popover<A> {
         &mut self.anchor
     }
 
+    /// Gives the popover up and keeps the trigger as it is: a widget that
+    /// wraps a popover builds a new one (another content, other ids) around
+    /// the same trigger without losing what was set on it.
+    pub fn into_anchor(self) -> A {
+        self.anchor
+    }
+
     /// Whether the popover is open (not counting the animated exit).
     pub fn is_open(&self) -> bool {
         self.controller.is_open()
@@ -620,7 +641,10 @@ impl<A: Widget> Md3Popover<A> {
             self.update_flags();
             self.restore = FocusRestore::new();
             self.restore.save(Some(self.anchor.id()));
-            if self.trigger != PopoverTrigger::Hover && !self.flags.passive.get() {
+            let focus = self
+                .focus_on_open
+                .unwrap_or(self.trigger != PopoverTrigger::Hover);
+            if focus && !self.flags.passive.get() {
                 request_focus_after_layout(self.first_focusable());
             }
             if let Some(callback) = self.on_open.clone() {
@@ -864,6 +888,8 @@ impl<A: Widget + 'static> Widget for Md3Popover<A> {
             self.frame.set_wakeup_notifier(wakeup);
         }
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_engine_core::layout::NodeId {
+            // The springs of the theme (and of a `ThemeScope`).
+            self.reveal.set_motion(&ctx.motion);
             // Rebuilt by the app while open (own controller, same trigger
             // id): open again as it was, with no entrance animation.
             if self.own_controller {

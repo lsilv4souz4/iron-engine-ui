@@ -19,7 +19,8 @@ fn geist() -> bool {
 }
 
 #[test]
-fn roles_resolve_size_weight_and_line_height_from_the_type_scale() -> Result<(), &'static str> {
+fn roles_resolve_size_weight_and_line_height_from_the_type_scale(
+) -> Result<(), Box<dyn std::error::Error>> {
     let m = UiMetrics::default();
     let title = m.type_style(TypeRole::TitleMedium);
     assert_eq!(

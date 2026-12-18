@@ -184,10 +184,12 @@ fn the_save_dialog_writes_the_workbook() -> Result<(), String> {
     let (tx, rx) = std::sync::mpsc::channel();
     g.export_xlsx_to_file(&dialogs, move |r| {
         let _ = tx.send(r);
-    })?;
+    })
+    .map_err(|e| e.to_string())?;
     let saved = rx
         .recv_timeout(std::time::Duration::from_secs(10))
-        .map_err(|e| e.to_string())??;
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
     assert_eq!(saved.as_deref(), Some(path.as_path()));
     let written = std::fs::read(&path).map_err(|e| e.to_string())?;
     assert_eq!(written, bytes);
@@ -197,10 +199,12 @@ fn the_save_dialog_writes_the_workbook() -> Result<(), String> {
     let (tx, rx) = std::sync::mpsc::channel();
     g.export_xlsx_to_file(&dialogs, move |r| {
         let _ = tx.send(r);
-    })?;
+    })
+    .map_err(|e| e.to_string())?;
     let cancelled = rx
         .recv_timeout(std::time::Duration::from_secs(10))
-        .map_err(|e| e.to_string())??;
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
     assert_eq!(cancelled, None);
     // The column menu offers the item.
     let frame = Frame::draw(&mut root, W, H);

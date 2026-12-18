@@ -101,8 +101,10 @@ fn selected_toggle_and_filter_chip_keep_their_state_fill() {
         StyleSlot::IconButton,
         SlotPatch::default().with_surface(SurfacePatch::default().with_fill(FillRole::Container)),
     );
-    let off = Md3IconButton::new("M0 0", "t").toggleable(None, false);
-    let on = Md3IconButton::new("M0 0", "t").toggleable(None, true);
+    let off = Md3IconButton::new("M0 0", "t").toggleable(None);
+    let on = Md3IconButton::new("M0 0", "t")
+        .toggleable(None)
+        .with_selected(true);
     let (off, on) = (paint(&off, rect(), &themed), paint(&on, rect(), &themed));
     assert_eq!(off.bg_color, linear(themed.scheme().surface_container));
     assert_ne!(on.bg_color, off.bg_color, "selected toggle keeps its fill");

@@ -44,8 +44,8 @@ use protocol::{decorate_modern, method_known, unknown_method_text, LEGACY_LATEST
 pub use protocol::{Era, RequestHeaders};
 #[path = "server/chord.rs"]
 mod chord;
+use chord::key_chord;
 pub(crate) use chord::typed_text;
-pub use chord::{parse_chord, parse_key_chord};
 #[cfg(test)]
 #[path = "server/label_tests.rs"]
 mod label_tests;
@@ -1230,7 +1230,7 @@ impl McpServer {
                     .get("keys")
                     .and_then(Json::as_str)
                     .ok_or("keys is required")?;
-                let (code, mods) = parse_key_chord(keys)?;
+                let (code, mods) = key_chord(keys).map_err(|e| e.to_string())?;
                 self.focus_target(host, "press_keys", args)?;
                 let mut taken = if mods.shift || mods.alt {
                     host.inject_key_with(code, mods)

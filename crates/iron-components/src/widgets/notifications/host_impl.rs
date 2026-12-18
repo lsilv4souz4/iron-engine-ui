@@ -21,10 +21,14 @@ impl Md3ToastHost {
             pressed: None,
             focused: None,
             reduced: false,
+            motion: md3_design::MotionTokens::default(),
             last_rect: Cell::new(LayoutRect::default()),
             strings: UiStrings::of(Locale::default()),
             rtl: false,
             retained: iron_engine_core::core::dirty::RetainedContainer::new(),
+            style: StyleOverride::NONE,
+            toast_fade: ItemFade::default(),
+            parts_fade: ItemFade::default(),
         };
         host.sync(false);
         host.register_waker();
@@ -256,6 +260,7 @@ impl Md3ToastHost {
 
     pub(super) fn new_spring(&self, initial: f32, preset: SpringPreset) -> ExpressiveSpring {
         let mut s = ExpressiveSpring::new(initial, preset, 0.01);
+        s.set_motion(&self.motion);
         s.set_reduced_motion(self.reduced);
         s
     }
@@ -281,6 +286,9 @@ impl Md3ToastHost {
                     v.announced_count = active.count;
                     if announce_new {
                         announce(announcement(&active), active.notification.severity.live());
+                        iron_controls::widget_kit::feedback::status(
+                            active.notification.severity.tone(),
+                        );
                     }
                 }
                 if v.data.notification.message != active.notification.message {
@@ -290,6 +298,9 @@ impl Md3ToastHost {
             } else {
                 if announce_new {
                     announce(announcement(&active), active.notification.severity.live());
+                    iron_controls::widget_kit::feedback::status(
+                        active.notification.severity.tone(),
+                    );
                 }
                 let mut enter = self.new_spring(0.0, SpringPreset::DefaultSpatial);
                 enter.set_target(1.0);
@@ -372,12 +383,102 @@ impl Md3ToastHost {
         }
     }
 
+    iron_controls::style_override_builders!();
+
+    /// The interaction state of the toast `nid`: hovered, or focused while
+    /// the focus shows.
+    pub(super) fn toast_state(&self, nid: NotificationId) -> InteractionState {
+        InteractionState::REST
+            .hovered(self.hovered.is_some_and(|(id, _)| id == nid))
+            .focused(
+                self.focused == Some(nid) && iron_engine_core::core::interaction::focus_visible(),
+            )
+    }
+
+    /// The toast under the pointer, else the one with the focus, with its
+    /// state.
+    pub(super) fn hot_toast(&self) -> Option<(NotificationId, InteractionState)> {
+        let nid = self.hovered.map(|(id, _)| id).or(self.focused)?;
+        let state = self.toast_state(nid);
+        (!state.is_rest()).then_some((nid, state))
+    }
+
+    /// The interaction state of the action or of the close button of the
+    /// toast `nid`.
+    pub(super) fn part_state(&self, nid: NotificationId, part: Part) -> InteractionState {
+        InteractionState::REST
+            .hovered(self.hovered == Some((nid, Some(part))))
+            .pressed(self.pressed == Some((nid, part)))
+    }
+
+    /// The part under the pointer or pressed, with its state.
+    pub(super) fn hot_part(&self) -> Option<((NotificationId, Part), InteractionState)> {
+        let key = self.pressed.or(match self.hovered {
+            Some((nid, Some(part))) => Some((nid, part)),
+            _ => None,
+        })?;
+        Some((key, self.part_state(key.0, key.1)))
+    }
+
+    /// The state style of a part `height` dp tall.
+    pub(super) fn part_mix(
+        &self,
+        theme: &ThemeManager,
+        nid: NotificationId,
+        part: Part,
+        height: f32,
+    ) -> StateMix {
+        self.parts_fade.mix(
+            theme,
+            StyleSlot::ToolbarItem,
+            &self.style,
+            height,
+            (nid, part),
+            || self.part_state(nid, part),
+        )
+    }
+
+    /// The color of the text or icon of a part: `base` (already faded by
+    /// the enter animation), or the content color of its state style.
+    pub(super) fn part_content(
+        &self,
+        theme: &ThemeManager,
+        v: &ToastView,
+        part: Part,
+        height: f32,
+        base: Argb,
+    ) -> Argb {
+        let mix = self.part_mix(theme, v.data.id, part, height);
+        if mix.is_empty() {
+            return base;
+        }
+        let styled = mix.content(base.with_alpha(255));
+        if styled == base.with_alpha(255) {
+            base
+        } else {
+            with_opacity(styled, v.enter.value().clamp(0.0, 1.0))
+        }
+    }
+
+    /// Routes an event to the toast at `index` and, under a state style,
+    /// marks the host for what the event changed (the style fades in `tick`).
     pub(super) fn handle_toast_event(
         &mut self,
         index: usize,
         event: &DomEvent,
         t: LayoutRect,
     ) -> EventResponse {
+        let response = self.toast_event(index, event, t);
+        if response != EventResponse::Ignored
+            && (self.toast_fade.is_styled() || self.parts_fade.is_styled())
+        {
+            self.retained
+                .mark(iron_engine_core::core::dirty::Dirty::PAINT);
+        }
+        response
+    }
+
+    fn toast_event(&mut self, index: usize, event: &DomEvent, t: LayoutRect) -> EventResponse {
         let Some(view) = self.views.get(index) else {
             return EventResponse::Ignored;
         };
@@ -495,20 +596,20 @@ impl Md3ToastHost {
     }
 
     /// What the toast paints: the slot of the theme (the severity picks the
-    /// fill and content while the slot stays untouched), the content color
-    /// and the action color, both faded by the enter animation.
+    /// fill and content while the slot stays untouched) with the style of
+    /// the toast's interaction state on top, the content color and the
+    /// action color, both faded by the enter animation.
     pub(super) fn look(
         &self,
         v: &ToastView,
         theme: &ThemeManager,
         height: f32,
     ) -> (md3_design::app_style::ResolvedSlot, Argb, Argb) {
-        use iron_controls::widget_kit::style::{resolve, with_variant, StyleOverride, VariantMode};
-        use md3_design::app_style::StyleSlot;
+        use iron_controls::widget_kit::style::{resolve, with_variant, VariantMode};
         let a = v.enter.value().clamp(0.0, 1.0);
         let (c, on, act) = toast_colors(v.data.notification.severity, theme.scheme());
-        let slot = resolve(theme, StyleSlot::Toast, &StyleOverride::NONE, height);
-        let (look, moved) = with_variant(
+        let slot = resolve(theme, StyleSlot::Toast, &self.style, height);
+        let (mut look, moved) = with_variant(
             theme,
             StyleSlot::Toast,
             &slot,
@@ -522,6 +623,14 @@ impl Md3ToastHost {
         } else {
             (on, act)
         };
+        let nid = v.data.id;
+        let mix = self
+            .toast_fade
+            .mix(theme, StyleSlot::Toast, &self.style, height, nid, || {
+                self.toast_state(nid)
+            });
+        mix.apply(&mut look);
+        let (on, act) = (mix.content(on), mix.content(act));
         (look, with_opacity(on, a), with_opacity(act, a))
     }
 }

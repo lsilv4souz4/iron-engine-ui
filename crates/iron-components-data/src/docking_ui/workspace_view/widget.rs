@@ -16,8 +16,12 @@ pub struct DockWorkspaceView {
     pub model: WorkspaceModel,
     /// Panel registry.
     pub registry: PanelRegistry,
-    /// Ongoing drag session, if any.
-    pub drag_session: Option<DockDragSession>,
+    /// The panel this workspace drags, while a tab is dragged out of it
+    /// (the payload of the core drag session; see [`Self::panel_drag`]).
+    pub(super) tab_drag: Option<DockPanelDrag>,
+    /// A panel of this workspace dropped on another workspace, for the host
+    /// to move ([`crate::docking_ui::host::take_pending_dock_move`]).
+    pub(super) pending_dock_move: Option<crate::docking_ui::host::PendingDockMove>,
     pub(super) last_rect: LayoutRect,
     /// Widgets of the workspace tree.
     pub tree_widget: Vec<Box<dyn Widget>>,
@@ -26,6 +30,9 @@ pub struct DockWorkspaceView {
     /// Drop targets in hit order: floating windows from the top of the
     /// stack down, then the docked root. The first match is the visible one.
     pub(super) group_rects: Vec<(NodeIndex, LayoutRect)>,
+    /// The widget of each tab group in `group_rects`: the drop target of
+    /// the group's zones.
+    pub(super) group_widgets: Vec<(NodeIndex, WidgetId)>,
     /// Pending undock to a native window: panel id, title and position.
     pub pending_undock_to_native:
         Option<(iron_engine_core::docking::PanelId, String, LogicalPoint)>,
@@ -49,6 +56,11 @@ pub struct DockWorkspaceView {
     /// The app language of the last layout, for the screen-reader notices
     /// sent from events.
     pub(super) locale: std::cell::Cell<iron_engine_core::locale::Locale>,
+    /// The model's answers to the docking of a dragged panel, kept for the
+    /// drag ([`native_api::DockTrials`]).
+    pub(super) dock_trials: std::cell::RefCell<super::native_api::DockTrials>,
+    /// The places this workspace offers to a keyboard move of a panel.
+    pub(super) keyboard_places: std::cell::RefCell<super::keyboard_move::KeyboardPlaces>,
 }
 
 impl Widget for DockWorkspaceView {
@@ -213,7 +225,7 @@ impl Widget for DockWorkspaceView {
     }
 
     fn active_capture_widget(&self) -> Option<WidgetId> {
-        if self.drag_session.is_some() {
+        if self.tab_drag.is_some() {
             return Some(self.id);
         }
         for win in &self.floating_windows {
@@ -231,6 +243,9 @@ impl Widget for DockWorkspaceView {
         hits: &mut Vec<WidgetHitBox>,
         boxes: &mut HashMap<WidgetId, LayoutRect>,
     ) {
+        // The places of a keyboard move are boxes of the frame (no hit box:
+        // the pointer never lands on them).
+        self.collect_keyboard_places(boxes);
         let clip = clip.intersect(rect);
         for (index, win) in self.floating_windows.iter().enumerate() {
             let r = LayoutRect::new(
@@ -307,12 +322,6 @@ impl Widget for DockWorkspaceView {
             };
             win.render(win_rect, clip, theme, instances);
         }
-
-        // 2. Overlay of the drag in progress, drawn on top of all panels and windows
-        if let Some(drag) = &self.drag_session {
-            let mut dummy_texts = Vec::new();
-            drag.render_overlay(rect, theme, instances, &mut dummy_texts);
-        }
     }
 
     fn render_overlay_text(
@@ -388,12 +397,6 @@ impl Widget for DockWorkspaceView {
                 }
             }
         }
-
-        // 2. Text of the drag overlay on top of everything
-        if let Some(drag) = &self.drag_session {
-            let mut dummy_instances = Vec::new();
-            drag.render_overlay(rect, theme, &mut dummy_instances, text_commands);
-        }
     }
 
     fn ordered_paint(
@@ -429,12 +432,6 @@ impl Widget for DockWorkspaceView {
             win.render(r, clip, theme, &mut p);
             win.render_text(r, clip, theme, &mut t);
             win.ordered_paint(r, clip, theme, &p, &t, false, out);
-        }
-        if let Some(drag) = &self.drag_session {
-            let mut p = Vec::new();
-            let mut t = Vec::new();
-            drag.render_overlay(rect, theme, &mut p, &mut t);
-            iron_engine_core::scene::paint::append_paint(out, &p, &t);
         }
     }
     fn on_child_event_handled(&mut self, _rect: LayoutRect) {
@@ -499,28 +496,14 @@ impl DockWorkspaceView {
         }
         hasher.finish()
     }
-    /// What only the paint reads: the drag in progress (its overlay).
-    fn paint_key(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        self.drag_session.is_some().hash(&mut hasher);
-        if let Some(drag) = &self.drag_session {
-            for value in [drag.current_pos.x, drag.current_pos.y] {
-                value.to_bits().hash(&mut hasher);
-            }
-            format!("{:?}", drag.active_candidate).hash(&mut hasher);
-        }
-        hasher.finish()
-    }
-    /// Runs an entry point and marks what it changed: the layout
-    /// (docked tree, windows) or only the paint (the drag overlay).
+    /// Runs an entry point and marks what it changed: the layout (docked
+    /// tree, windows). A panel drag paints nothing here: the session paints
+    /// the drop zone and the chip.
     fn marking<R>(&mut self, run: impl FnOnce(&mut Self) -> R) -> R {
-        let (layout, paint) = (self.layout_key(), self.paint_key());
+        let layout = self.layout_key();
         let result = run(self);
         if self.layout_key() != layout {
             self.retained.mark(Dirty::ALL);
-        } else if self.paint_key() != paint {
-            self.retained.mark(Dirty::PAINT);
         }
         result
     }
@@ -643,6 +626,45 @@ impl DockWorkspaceView {
         event: &DomEvent,
         rect: LayoutRect,
     ) -> EventResponse {
+        // A place of a keyboard move of a panel.
+        if let Some(place) = self.keyboard_place(target) {
+            return self.keyboard_place_event(&place, event);
+        }
+        match event.kind {
+            // A drop zone of this workspace (itself or one of its groups).
+            DomEventKind::DragEnter | DomEventKind::DragLeave | DomEventKind::Drop
+                if target == self.id || self.group_widgets.iter().any(|(_, id)| *id == target) =>
+            {
+                return self
+                    .panel_drag_event(event)
+                    .unwrap_or(EventResponse::Ignored);
+            }
+            // Asked under the pointer: a target inside answers first, then
+            // this workspace. Its own panel is not offered to what it holds
+            // (a workspace nested in one of its panels).
+            DomEventKind::DragOver => {
+                let own = self.tab_drag.is_some();
+                let inner = if target == self.id || own {
+                    EventResponse::Ignored
+                } else {
+                    self.dispatch_to_children(target, event, rect)
+                };
+                return match self.panel_drag_event(event) {
+                    Some(answer) if inner == EventResponse::Ignored => answer,
+                    _ => inner,
+                };
+            }
+            _ => {}
+        }
+        self.dispatch_to_children(target, event, rect)
+    }
+
+    fn dispatch_to_children(
+        &mut self,
+        target: WidgetId,
+        event: &DomEvent,
+        rect: LayoutRect,
+    ) -> EventResponse {
         fn owns(widget: &dyn Widget, id: WidgetId) -> bool {
             widget.id() == id
                 || widget
@@ -694,6 +716,15 @@ impl DockWorkspaceView {
     fn handle_event_inner(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
         self.last_rect = rect;
 
+        // The keyboard walk of a drag asks every widget: the places of
+        // this workspace answer for a panel moved by keyboard.
+        if matches!(event.kind, DomEventKind::DragOver)
+            && iron_engine_core::core::drag_drop::drag_mode()
+                == Some(iron_engine_core::core::drag_drop::DragMode::Keyboard)
+        {
+            return self.answer_keyboard_survey();
+        }
+
         // 0. Global keyboard shortcuts for workspace navigation
         if let DomEventKind::KeyDown {
             key_code,
@@ -713,7 +744,15 @@ impl DockWorkspaceView {
             }
         }
 
-        // 1. Dispatch first to the floating windows (top of the Z-order first)
+        // 1. The panel this workspace drags hears the pointer and the end of
+        // the session before anything else.
+        if self.tab_drag.is_some() {
+            if let Some(response) = self.panel_drag_source_event(event) {
+                return response;
+            }
+        }
+
+        // 2. Dispatch first to the floating windows (top of the Z-order first)
         let num_floating = self.floating_windows.len();
         for i in (0..num_floating).rev() {
             let win_rect = {
@@ -744,104 +783,6 @@ impl DockWorkspaceView {
                 if let DomEventKind::PointerUp { .. } = event.kind {
                     self.sync_state_to_model();
                 }
-                return EventResponse::Consumed;
-            }
-        }
-
-        let (pos, is_cancel) = match event.kind {
-            DomEventKind::PointerDown { x, y, .. } => (LogicalPoint::new(x, y), false),
-            DomEventKind::PointerMove { x, y } => (LogicalPoint::new(x, y), false),
-            DomEventKind::PointerUp { x, y, .. } => (LogicalPoint::new(x, y), false),
-            DomEventKind::PointerCancel => (LogicalPoint::new(0.0, 0.0), true),
-            _ => (LogicalPoint::new(0.0, 0.0), false),
-        };
-
-        // 2. Handle the active drag (drag and drop)
-        if let Some(drag) = &mut self.drag_session {
-            match event.kind {
-                DomEventKind::PointerMove { .. } => {
-                    drag.update_pointer(pos, self.last_rect, &self.group_rects);
-                    return EventResponse::Consumed;
-                }
-                DomEventKind::PointerUp { .. } => {
-                    let cand = drag.active_candidate.clone();
-                    let source = drag.panel.clone();
-                    let title = drag.panel_title.clone();
-                    let start_pos = drag.start_pos;
-                    let curr_pos = drag.current_pos;
-                    self.drag_session = None;
-
-                    if let Some(c) = cand {
-                        let docked = source.clone();
-                        if self.apply_noted(DockCommand::DockPanel {
-                            source_panel: source,
-                            target_group: c.target_group,
-                            zone: c.zone,
-                        }) {
-                            // Announced only once the model accepted the dock.
-                            self.announce_panel_docked(&docked);
-                        }
-                        self.rebuild_widget_tree();
-                    } else {
-                        let dx = curr_pos.x - start_pos.x;
-                        let dy = curr_pos.y - start_pos.y;
-                        if dx * dx + dy * dy > 225.0 {
-                            // A native undock only when the host opens
-                            // native windows; otherwise nothing would take the
-                            // request and it would block restore and undo.
-                            if !self.last_rect.contains_point(curr_pos.x, curr_pos.y)
-                                && iron_engine_core::core::host_window::native_windows_supported()
-                            {
-                                // Dropped outside the main window -> undock to a secondary native window
-                                self.pending_undock_to_native = Some((source, title, curr_pos));
-                            } else {
-                                // Dropped inside the free area -> floating MDI window
-                                // Floating bounds are relative to the
-                                // workspace, while the pointer is in window
-                                // coordinates. Keep the window inside the area.
-                                let ws = self.last_rect;
-                                let (width, height) = (
-                                    400.0f32.min(ws.width.max(1.0)),
-                                    300.0f32.min(ws.height.max(1.0)),
-                                );
-                                let max_x = (ws.width - width - 10.0).max(10.0);
-                                let max_y = (ws.height - height - 10.0).max(10.0);
-                                self.apply_noted(DockCommand::FloatPanel {
-                                    panel: source,
-                                    bounds: iron_engine_core::docking::model::DockRect {
-                                        x: (curr_pos.x - ws.x - 100.0).clamp(10.0, max_x),
-                                        y: (curr_pos.y - ws.y - 20.0).clamp(10.0, max_y),
-                                        width,
-                                        height,
-                                    },
-                                });
-                                // The creation applies the content
-                                // minimum too, as `resize_floating` does later.
-                                if let Some(window) = self.model.floating.last() {
-                                    let id = window.id;
-                                    let _ = self.model.resize_floating(id, width, height);
-                                }
-                                self.rebuild_widget_tree();
-                            }
-                        }
-                    }
-                    return EventResponse::Consumed;
-                }
-                DomEventKind::PointerCancel => {
-                    self.drag_session = None;
-                    return EventResponse::Consumed;
-                }
-                DomEventKind::KeyDown {
-                    key_code: iron_controls::widget_kit::expressive_support::KEY_ESCAPE,
-                    ..
-                } => {
-                    self.drag_session = None;
-                    return EventResponse::Consumed;
-                }
-                _ => {}
-            }
-            if is_cancel {
-                self.drag_session = None;
                 return EventResponse::Consumed;
             }
         }

@@ -52,7 +52,7 @@ fn draw(root: &mut Box<dyn Widget>, theme: &ThemeManager) -> Drawn {
 }
 
 fn theme(config: DesignConfig) -> Result<ThemeManager, String> {
-    ThemeManager::from_config(config).map_err(str::to_string)
+    ThemeManager::from_config(config).map_err(|e| e.to_string())
 }
 
 fn rect_of(root: &mut Box<dyn Widget>, theme: &ThemeManager) -> Result<LayoutRect, String> {

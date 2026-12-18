@@ -111,7 +111,8 @@ fn animation_ticks_once_per_refresh_when_the_loop_spins() {
 }
 
 #[test]
-fn denied_frame_neither_ticks_nor_schedules_a_timer_until_admitted() -> Result<(), &'static str> {
+fn denied_frame_neither_ticks_nor_schedules_a_timer_until_admitted(
+) -> Result<(), Box<dyn std::error::Error>> {
     let diagnostics = UiDiagnostics::new(64);
     let (view, motion) = animated();
     let mut app = WinitApp::new("Deferred", 800, 600)
@@ -162,7 +163,7 @@ fn denied_frame_neither_ticks_nor_schedules_a_timer_until_admitted() -> Result<(
 }
 
 #[test]
-fn a_waiter_without_frames_in_flight_is_not_deferred() -> Result<(), &'static str> {
+fn a_waiter_without_frames_in_flight_is_not_deferred() -> Result<(), Box<dyn std::error::Error>> {
     let (view, motion) = animated();
     let mut app = WinitApp::new("Stale", 800, 600)
         .with_gpu_frame_policy(iron_gpu_wgpu::GpuFramePolicy {

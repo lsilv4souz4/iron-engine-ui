@@ -109,8 +109,8 @@ fn a_file_drop_zone_changed_through_its_setters_paints_as_from_scratch() {
     assert!(Md3FileDropZone::default().retains_paint());
     let build = || page_of(Md3FileDropZone::default());
     let changes: Vec<Change<Md3FileDropZone>> = vec![
-        ("drag over", |z| z.set_drag_over(true)),
-        ("drag out", |z| z.set_drag_over(false)),
+        ("drag over", |z| z.set_over(true)),
+        ("drag out", |z| z.set_over(false)),
         ("dropped list", |z| {
             z.set_dropped_files(vec!["R53 photo.png".into(), "R53 note.txt".into()]);
         }),
@@ -284,8 +284,8 @@ fn a_text_field_changed_through_its_setters_paints_as_from_scratch() {
             f.set_value("");
             f.set_placeholder("R53 type");
         }),
-        ("error", |f| f.set_error_text(Some("R53 error".into()))),
-        ("error cleared", |f| f.set_error_text(None)),
+        ("error", |f| f.set_error(Some("R53 error".into()))),
+        ("error cleared", |f| f.set_error(None)),
         ("supporting", |f| {
             f.set_supporting_text(Some("R53 support".into()))
         }),

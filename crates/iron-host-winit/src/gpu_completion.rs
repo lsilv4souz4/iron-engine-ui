@@ -213,7 +213,7 @@ impl GpuCompletionService {
         permit: iron_gpu_wgpu::GpuFramePermit,
         queue: &wgpu::Queue,
         mut encoder: wgpu::CommandEncoder,
-    ) -> Result<wgpu::SubmissionIndex, &'static str> {
+    ) -> Result<wgpu::SubmissionIndex, crate::GpuCompletionError> {
         permit.attach(&mut encoder);
         let index = queue.submit([encoder.finish()]);
         // A closed mailbox means the device failed. Do not fabricate completion
@@ -221,7 +221,7 @@ impl GpuCompletionService {
         // A queued notification polls the latest submission when it runs,
         // including this one.
         if !self.notify() {
-            return Err("GPU completion worker unavailable");
+            return Err(crate::GpuCompletionError::WorkerUnavailable);
         }
         Ok(index)
     }

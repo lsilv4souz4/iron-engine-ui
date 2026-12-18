@@ -4,9 +4,9 @@
 use crate::encoding::{decode_value, encode_value};
 use crate::pending_copy::PendingCopy;
 use iron_platform::{
-    storage::check_key, Clipboard, ColorScheme, KeyValueStorage, NativeWindowHandle, PlatformError,
-    PlatformResult, PreferencesSubscription, StorageProvider, SystemPreferences,
-    SystemPreferencesProvider, UrlOpener, WakeFn,
+    storage::check_key, Clipboard, ColorScheme, Feedback, FeedbackKind, KeyValueStorage,
+    NativeWindowHandle, PlatformError, PlatformResult, PreferencesSubscription, StorageProvider,
+    SystemPreferences, SystemPreferencesProvider, UrlOpener, WakeFn,
 };
 use js_sys::{Function, Reflect};
 use std::cell::RefCell;
@@ -340,6 +340,48 @@ impl UrlOpener for BrowserUrlOpener {
             .open_with_url_and_target_and_features(url, "_blank", "noopener,noreferrer")
             .map(|_| ())
             .map_err(|e| js_error("window.open", &e))
+    }
+}
+
+// --------------------------------------------------------------- feedback
+
+/// Haptics through `navigator.vibrate`, with the patterns of
+/// [`vibration_pattern`](crate::feedback_map::vibration_pattern). Browsers
+/// without the Vibration API (Safari, Firefox on the desktop) answer
+/// `Unsupported`; where it exists the browser ignores the call until the
+/// user has interacted with the page, and on a device with no motor nothing
+/// is felt. The page has no interface sounds of the system.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BrowserFeedback;
+
+/// The navigator, when it has `vibrate`.
+fn vibrating_navigator() -> Option<web_sys::Navigator> {
+    let navigator = web_sys::window()?.navigator();
+    Reflect::has(&navigator, &JsValue::from_str("vibrate"))
+        .unwrap_or(false)
+        .then_some(navigator)
+}
+
+impl Feedback for BrowserFeedback {
+    fn feedback_platform(&self) -> &'static str {
+        crate::PLATFORM_NAME
+    }
+
+    fn supports_haptics(&self) -> bool {
+        vibrating_navigator().is_some()
+    }
+
+    fn haptic(&self, kind: FeedbackKind) -> PlatformResult<()> {
+        let navigator = vibrating_navigator()
+            .ok_or_else(|| PlatformError::unsupported("haptics", crate::PLATFORM_NAME))?;
+        let pattern = js_sys::Array::new();
+        for step in crate::feedback_map::vibration_pattern(kind) {
+            pattern.push(&JsValue::from_f64(f64::from(*step)));
+        }
+        // `false` means the browser refused it (no user gesture yet, or the
+        // page is hidden): not an error.
+        let _ = navigator.vibrate_with_pattern(&pattern);
+        Ok(())
     }
 }
 

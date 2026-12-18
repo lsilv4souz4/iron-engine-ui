@@ -388,7 +388,11 @@ impl Playground {
         let mut select = Md3Select::new(label, options.to_vec());
         let _ = select.set_selected_index(value.try_get());
         self.properties
-            .add_child(select.with_on_change(move |index| value.set(index)));
+            .add_child(select.with_on_change(move |selected| {
+                if let Some(&index) = selected.first() {
+                    value.set(index);
+                }
+            }));
         self
     }
 

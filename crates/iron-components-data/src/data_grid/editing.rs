@@ -18,10 +18,12 @@ impl Md3DataGrid {
     /// Reads the edit text of a cell of column `column` (like paste
     /// and CSV import): through the column's editor or, without an editor,
     /// through the value type of the first row.
-    pub fn parse_value(&self, column: &str, text: &str) -> Result<CellValue, String> {
+    pub fn parse_value(&self, column: &str, text: &str) -> Result<CellValue, CellValueParseError> {
         let dc = self
             .dc_of(column)
-            .ok_or_else(|| fill(self.strings.grid_unknown_column_template, &[column]))?;
+            .ok_or_else(|| CellValueParseError::UnknownColumn {
+                column: column.to_owned(),
+            })?;
         let data = self.data.borrow();
         let editor = match self.columns.get(dc).and_then(|c| c.editor.clone()) {
             Some(e) => e,
@@ -118,48 +120,13 @@ impl Md3DataGrid {
         }
         let value = self.cell_value(row, &column.id);
         let (locale, calendar) = self.locale_pair();
-        let text = cell_edit_text(&value, locale, &calendar);
-        let (widget, field): (Box<dyn Widget>, WidgetId) = match &editor {
-            CellEditor::Number | CellEditor::Integer => {
-                let digits = if editor == CellEditor::Integer { 0 } else { 6 };
-                let mut f =
-                    Md3NumberField::new(column.title.clone(), value.as_f64().unwrap_or(0.0))
-                        .with_format(
-                            NumberFormat::for_locale(locale)
-                                .with_grouping(None)
-                                .with_fraction_digits(0, digits),
-                        );
-                f.as_cell_editor(&text);
-                let id = f.id();
-                (Box::new(f), id)
-            }
-            CellEditor::Select(options) => {
-                let mut s = Md3Select::new(column.title.clone(), options.clone());
-                let _ = s.set_selected_index(options.iter().position(|o| *o == text));
-                let id = s.id;
-                (Box::new(s), id)
-            }
-            _ => {
-                let mut f = Md3TextField::new(column.title.clone()).with_value(text);
-                f.set_inline(true);
-                let id = f.id;
-                (Box::new(f), id)
-            }
-        };
+        let (widget, field) =
+            crate::grid_common::build_cell_editor(&column, &editor, &value, locale, &calendar);
         let cell = self
             .cell_rect(r, self.focus_col)
             .map(|c| self.clip_to_band(self.focus_col, c))
             .unwrap_or_default();
-        let g = self.grid_rect;
-        let mut holder = FlexContainer::row().with_child_box(widget);
-        holder.style.position = iron_engine_core::css::LayoutPosition::Absolute;
-        holder.style.inset_left = CssValue::Dp(cell.x - g.x);
-        holder.style.inset_top = CssValue::Dp(cell.y - g.y);
-        holder.style.width = CssValue::Dp(cell.width.max(48.0));
-        holder.style.height = CssValue::Dp(cell.height.max(24.0));
-        holder.style.align_items = Some(iron_engine_core::layout::AlignItems::Center);
-        holder.style.padding_left = CssValue::Dp(8.0);
-        holder.style.padding_right = CssValue::Dp(8.0);
+        let holder = crate::grid_common::editor_holder(widget, cell, self.grid_rect);
         self.content.push(Box::new(holder));
         self.data.borrow_mut().editing_cell = Some((row, dc));
         self.invalidate_rows();
@@ -216,43 +183,26 @@ impl Md3DataGrid {
             return;
         };
         let g = self.grid_rect;
-        if let Some(holder) = self
-            .content
-            .last_mut()
-            .and_then(|h| h.as_any_mut().downcast_mut::<FlexContainer>())
-        {
-            holder.style.inset_left = CssValue::Dp(cell.x - g.x);
-            holder.style.inset_top = CssValue::Dp(cell.y - g.y);
-            holder.mark_dirty(Dirty::LAYOUT | Dirty::PAINT);
+        if let Some(holder) = self.content.last_mut() {
+            crate::grid_common::place_editor_holder(holder.as_mut(), cell, g);
         }
         self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
     }
 
     pub(super) fn editor_widget(&self) -> Option<&dyn Widget> {
         self.editing.as_ref()?;
-        Some(self.content.last()?.children().first()?.as_ref())
+        crate::grid_common::holder_editor(self.content.last()?.as_ref())
     }
 
     pub(super) fn editor_text(&self) -> String {
-        let Some(w) = self.editor_widget() else {
-            return String::new();
-        };
-        if let Some(f) = w.as_any().downcast_ref::<Md3TextField>() {
-            return f.value().to_owned();
-        }
-        if let Some(f) = w.as_any().downcast_ref::<Md3NumberField>() {
-            return f.text().to_string();
-        }
-        if let Some(s) = w.as_any().downcast_ref::<Md3Select>() {
-            return s.selected_text().unwrap_or_default().to_string();
-        }
-        String::new()
+        self.editor_widget()
+            .map(crate::grid_common::editor_text)
+            .unwrap_or_default()
     }
 
     pub(super) fn select_open(&self) -> bool {
         self.editor_widget()
-            .and_then(|w| w.as_any().downcast_ref::<Md3Select>())
-            .is_some_and(|s| s.is_open())
+            .is_some_and(crate::grid_common::editor_select_open)
     }
 
     /// Reads, validates and writes the editor's value. `false` (and the editor stays
@@ -267,20 +217,15 @@ impl Md3DataGrid {
         };
         let text = self.editor_text();
         let (locale, calendar) = self.locale_pair();
-        let parsed = parse_cell_text(&session.editor, &text, locale, &calendar)
-            .and_then(|v| column.validate(&v).map(|_| v));
+        let parsed =
+            crate::grid_common::parse_edit(&column, &session.editor, &text, locale, &calendar);
         match parsed {
             Err(message) => {
                 if let Some(s) = self.editing.as_mut() {
                     s.error = Some(message.clone());
                 }
-                if let Some(f) = self
-                    .content
-                    .last_mut()
-                    .and_then(|h| h.children_mut().first_mut())
-                    .and_then(|w| w.as_any_mut().downcast_mut::<Md3TextField>())
-                {
-                    f.set_error_text(Some(message.clone()));
+                if let Some(holder) = self.content.last_mut() {
+                    crate::grid_common::show_editor_error(holder.as_mut(), &message);
                 }
                 announce(
                     fill(
@@ -432,13 +377,12 @@ impl Md3DataGrid {
         // Values change: the cached matches are stale.
         self.filter_cache = None;
         let mut applied = Vec::with_capacity(batch.len());
-        let mut failure: Option<String> = None;
-        let missing = self.strings.grid_row_missing;
+        let mut failure: Option<GridWriteError> = None;
         {
             let mut data = self.data.borrow_mut();
             let mut write = |(key, e): &(u64, CellEdit)| {
                 let Some(row) = resolve_row(data.provider.as_ref(), *key, e.row) else {
-                    failure.get_or_insert_with(|| missing.to_string());
+                    failure.get_or_insert(GridWriteError::RowMissing);
                     return;
                 };
                 let (from, to) = if undo {
@@ -457,7 +401,7 @@ impl Md3DataGrid {
                         },
                     )),
                     Err(message) => {
-                        failure.get_or_insert(message);
+                        failure.get_or_insert(GridWriteError::Refused(message));
                     }
                 }
             };
@@ -467,9 +411,8 @@ impl Md3DataGrid {
                 batch.iter().for_each(&mut write);
             }
         }
-        if let Some(message) = failure {
-            let message = super::provider::localize_provider_error(&message, self.ui_locale);
-            self.report_error(GridError::Write(message));
+        if let Some(error) = failure {
+            self.report_error(GridError::Write(error));
         }
         let reorder = self.touches_order(&applied);
         self.after_edit(&applied, reorder);
@@ -626,25 +569,20 @@ impl Md3DataGrid {
 
     /// Keyboard with the editor open.
     pub(super) fn edit_key(&mut self, event: &DomEvent) -> EventResponse {
-        let shift = matches!(event.kind, DomEventKind::KeyDown { shift: true, .. });
-        match KeyCode::from_event(event) {
-            Some(KeyCode::Escape) => {
-                if self.select_open() {
-                    return self.forward_editor(event);
-                }
+        use crate::grid_common::EditKey;
+        match crate::grid_common::edit_key(event, self.select_open()) {
+            EditKey::Menu => self.forward_editor(event),
+            EditKey::Cancel => {
                 self.cancel_edit();
                 EventResponse::Consumed
             }
-            Some(KeyCode::Enter) => {
-                if self.select_open() {
-                    return self.forward_editor(event);
-                }
+            EditKey::Commit => {
                 self.commit_edit();
                 EventResponse::Consumed
             }
-            Some(KeyCode::Tab) => {
+            EditKey::Move { back } => {
                 if self.commit_edit() {
-                    if let Some((r, c)) = self.next_editable(shift) {
+                    if let Some((r, c)) = self.next_editable(back) {
                         self.anchor = None;
                         self.focus_cell_at(r, c);
                         self.begin_edit();
@@ -652,7 +590,7 @@ impl Md3DataGrid {
                 }
                 EventResponse::Consumed
             }
-            _ => {
+            EditKey::Field => {
                 let r = self.forward_editor(event);
                 if r == EventResponse::Ignored {
                     EventResponse::Consumed

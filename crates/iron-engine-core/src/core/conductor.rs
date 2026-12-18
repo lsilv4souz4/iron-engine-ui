@@ -127,6 +127,40 @@ pub trait MainContext: Any {
     fn set_reduced_motion_policy(&mut self, _policy: md3_design::motion::ReducedMotion) -> bool {
         false
     }
+    /// Duration and easing tokens, duration scale and tuned springs of the
+    /// app theme (`ThemeManager::set_motion_spec`). Redraws every window if
+    /// it changed. The default implementation ignores the request and
+    /// returns `false`.
+    fn set_motion_spec(&mut self, _spec: md3_design::motion::MotionSpec) -> bool {
+        false
+    }
+    /// Pins a color role of the app theme to an exact color with `Some`, or
+    /// gives it back to the generated scheme with `None`
+    /// (`ThemeManager::set_color`). `true` when the pin changed; every
+    /// window is redrawn if a color in use changed with it (under high
+    /// contrast the pins are kept but not applied). The default
+    /// implementation ignores the request and returns `false`.
+    fn set_color(
+        &mut self,
+        _role: md3_design::ColorRole,
+        _color: Option<md3_design::color::Argb>,
+    ) -> bool {
+        false
+    }
+    /// Sets an application token of the app theme with `Some`, or removes it
+    /// with `None` (`ThemeManager::set_token`). Redraws every window if it
+    /// changed. The default implementation ignores the request and returns
+    /// `false`.
+    fn set_token(&mut self, _name: &'static str, _value: Option<md3_design::TokenValue>) -> bool {
+        false
+    }
+    /// The state layer switch and the press ripple of the app theme
+    /// (`ThemeManager::set_interaction_effects`). Redraws every window if it
+    /// changed. The default implementation ignores the request and returns
+    /// `false`.
+    fn set_interaction_effects(&mut self, _effects: md3_design::InteractionEffects) -> bool {
+        false
+    }
     /// Text and layout direction of the interface (right-to-left mirrors
     /// rows, arrows and anchored positions). Every window is laid out and
     /// redrawn once if it changed; nothing runs while it stays the same.
@@ -604,6 +638,47 @@ impl MainContext for HeadlessHost {
             return false;
         }
         self.theme.set_reduced_motion_policy(policy);
+        self.redraw_all = true;
+        true
+    }
+    fn set_motion_spec(&mut self, spec: md3_design::motion::MotionSpec) -> bool {
+        let before = self.theme.revision();
+        self.theme.set_motion_spec(spec);
+        if self.theme.revision() == before {
+            return false;
+        }
+        self.redraw_all = true;
+        true
+    }
+    fn set_color(
+        &mut self,
+        role: md3_design::ColorRole,
+        color: Option<md3_design::color::Argb>,
+    ) -> bool {
+        let (pins, revision) = (self.theme.colors(), self.theme.revision());
+        self.theme.set_color(role, color);
+        if self.theme.colors() == pins {
+            return false;
+        }
+        // A pin that is not applied (high contrast) changes no pixel.
+        self.redraw_all |= self.theme.revision() != revision;
+        true
+    }
+    fn set_token(&mut self, name: &'static str, value: Option<md3_design::TokenValue>) -> bool {
+        let before = self.theme.revision();
+        self.theme.set_token(name, value);
+        if self.theme.revision() == before {
+            return false;
+        }
+        self.redraw_all = true;
+        true
+    }
+    fn set_interaction_effects(&mut self, effects: md3_design::InteractionEffects) -> bool {
+        let before = self.theme.revision();
+        self.theme.set_interaction_effects(effects);
+        if self.theme.revision() == before {
+            return false;
+        }
         self.redraw_all = true;
         true
     }

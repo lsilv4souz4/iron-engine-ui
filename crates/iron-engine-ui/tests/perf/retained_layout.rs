@@ -475,7 +475,7 @@ fn keyed_height_nodes_stay_clean_until_their_inputs_change() {
     );
 
     if let Some(field) = root.children_mut()[7].downcast_mut::<Md3TextField>() {
-        field.set_error_text(Some(String::from(
+        field.set_error(Some(String::from(
             "Invalid value: check the field and try again",
         )));
     }

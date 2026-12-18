@@ -65,6 +65,7 @@ use iron_engine_core::core::accessibility::{
 };
 use iron_engine_core::core::anchored::{AnchorAlign, AnchorSide};
 use iron_engine_core::core::dirty::{Dirty, Retained, RetainedContainer};
+use iron_engine_core::core::drag_drop::{drag_target, drag_threshold_dp, release_unrouted_drag};
 use iron_engine_core::core::keyboard::KeyCode;
 use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
 use iron_engine_core::core::theme::ThemeManager;
@@ -82,8 +83,8 @@ use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use crate::data_grid_model::{
     cell_edit_text, editor_for_value, parse_cell_text, parse_delimited, resolve_widths,
-    to_delimited, Accumulator, Aggregate, CellEdit, CellEditor, ColumnFilter, ColumnPin,
-    ColumnState, ColumnStateEntry, EditHistory, FilterKind, PreparedFilter, TextMatch,
+    to_delimited, Accumulator, Aggregate, CellEdit, CellEditor, CellValueParseError, ColumnFilter,
+    ColumnPin, ColumnState, ColumnStateEntry, EditHistory, FilterKind, PreparedFilter, TextMatch,
     WidthRequest,
 };
 use crate::paginator::Md3Paginator;
@@ -92,7 +93,6 @@ use iron_controls::inputs::{Md3Select, Md3TextField};
 use iron_controls::list::ListSelection;
 use iron_controls::menus::menu::Md3MenuItem;
 use iron_controls::menus::menu_button::Md3MenuButton;
-use iron_controls::number_field::Md3NumberField;
 use iron_controls::popover::{Md3Popover, PopoverController, PopoverTrigger};
 use iron_controls::selection::{CheckState, Md3Checkbox};
 use iron_controls::skeleton::Md3Skeleton;
@@ -125,6 +125,7 @@ mod view_model;
 mod widget;
 mod xlsx;
 
+pub use crate::grid_common::{GridExportError, GridExportFormat};
 use cards::*;
 pub use cards::{DataGridView, CARD_GAP_DP, CARD_MIN_DP};
 pub use cell::*;
@@ -133,6 +134,7 @@ pub use column::*;
 use filters::*;
 pub use grouping::PreparedGrouping;
 pub use provider::*;
+pub use row_drag::GridRowDrag;
 pub use sort::*;
 pub(crate) use style::*;
 use view_model::*;
@@ -147,8 +149,6 @@ pub(crate) const CELL_PAD: f32 = 16.0;
 const MENU_DP: f32 = 40.0;
 /// Half width of the header edge strip that resizes.
 const RESIZE_GRIP: f32 = 5.0;
-/// Distance that turns a press on the header into a drag.
-const DRAG_SLOP: f32 = 6.0;
 /// Step of keyboard resizing.
 const KEY_RESIZE_STEP: f32 = 16.0;
 /// Thickness of the horizontal scrollbar.
@@ -209,23 +209,115 @@ enum GridCommand {
     SortBy(usize),
 }
 
-/// Failure reported by [`Md3DataGrid::with_on_error`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Failure reported by [`Md3DataGrid::with_on_error`]. The grid announces
+/// it in its layout language; [`to_string_in`](Self::to_string_in) gives the
+/// full message in any language and [`source`](std::error::Error::source)
+/// the underlying error.
+///
+/// Clones share the clipboard error. Two errors are equal when the variant
+/// and the underlying error's text match.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum GridError {
-    /// Reading or writing the clipboard failed. The message is the
-    /// clipboard error in the grid's layout language.
-    Clipboard(String),
-    /// The CSV or XLSX export failed (dialog, writing or download).
-    Export(String),
-    /// The provider refused to write a cell (edit, paste, fill, undo
-    /// or redo), or the row of a stored edit no longer exists. The message
-    /// is the provider's, in the grid's layout language when it is one of
-    /// the known ones ([`localize_provider_error`]).
-    Write(String),
+    /// Reading or writing the clipboard failed.
+    Clipboard(std::sync::Arc<iron_controls::widget_kit::services::ServiceError>),
+    /// The CSV or XLSX export from the grid's menu failed: refused before
+    /// the save dialog opened, or later on the dialog thread (writing the
+    /// chosen file, a dialog that fails late), reported on the next tick.
+    /// A canceled dialog is not an error.
+    Export(GridExportError),
+    /// A cell could not be written (edit, paste, fill, undo or redo).
+    Write(GridWriteError),
 }
+
+impl GridError {
+    /// Message in the requested language: the underlying error's
+    /// `to_string_in`.
+    pub fn to_string_in(&self, locale: Locale) -> String {
+        match self {
+            Self::Clipboard(e) => e.to_string_in(locale),
+            Self::Export(e) => e.to_string_in(locale),
+            Self::Write(e) => e.to_string_in(locale),
+        }
+    }
+}
+
+impl std::fmt::Display for GridError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.to_string_in(Locale::default()))
+    }
+}
+
+impl std::error::Error for GridError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Clipboard(e) => Some(e.as_ref()),
+            Self::Export(e) => Some(e),
+            Self::Write(e) => Some(e),
+        }
+    }
+}
+
+impl PartialEq for GridError {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Clipboard(a), Self::Clipboard(b)) => a.to_string() == b.to_string(),
+            (Self::Export(a), Self::Export(b)) => a == b,
+            (Self::Write(a), Self::Write(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for GridError {}
+
+/// Why a cell edit was not written ([`GridError::Write`]); the cell keeps
+/// the value it had.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum GridWriteError {
+    /// The row of a stored edit (undo, redo) no longer exists.
+    RowMissing,
+    /// The provider refused the value ([`RowProvider::set_cell`]). The
+    /// message is the provider's; the known ones of [`VecRowProvider`]
+    /// are translated ([`localize_provider_error`]), any other is shown as
+    /// written.
+    Refused(String),
+}
+
+impl GridWriteError {
+    /// Message in the requested language (`grid_row_missing` and the
+    /// provider keys of `UiStrings`).
+    pub fn to_string_in(&self, locale: Locale) -> String {
+        match self {
+            Self::RowMissing => UiStrings::of(locale).grid_row_missing.to_string(),
+            Self::Refused(message) => localize_provider_error(message, locale),
+        }
+    }
+}
+
+impl std::fmt::Display for GridWriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.to_string_in(Locale::default()))
+    }
+}
+
+impl std::error::Error for GridWriteError {}
 
 /// Maximum wait of the deferred Ctrl+V for the `paste` event, in seconds.
 pub const PASTE_WAIT_SECS: f32 = 0.5;
+
+/// What the save-dialog thread sends back to the UI thread after a menu
+/// export (a canceled dialog sends nothing).
+enum ExportOutcome {
+    /// The file was written.
+    Saved(std::path::PathBuf),
+    /// Writing the file, or a dialog that failed late.
+    Failed(GridExportError),
+}
+
+/// Export outcomes sent from the save-dialog thread to the UI thread.
+type ExportInbox = std::sync::Arc<std::sync::Mutex<Vec<ExportOutcome>>>;
 
 /// Callback of [`Md3DataGrid::with_on_error`].
 pub type GridErrorCallback = Rc<dyn Fn(&GridError)>;
@@ -380,6 +472,12 @@ pub struct Md3DataGrid {
     focus_col: usize,
     focused: bool,
     hovered: Option<usize>,
+    /// State style of the rows set on this grid.
+    item_style: iron_controls::widget_kit::style::StyleOverride,
+    /// State style of the cards (card view) set on this grid.
+    card_style: iron_controls::widget_kit::style::StyleOverride,
+    /// Style change of the hovered or keyboard-current row or card.
+    items_fade: iron_controls::widget_kit::state_fade::ItemFade<usize>,
     /// Ids of the headers per data column; the last one is the checkbox's.
     header_ids: Vec<WidgetId>,
     row_ids: HashMap<u64, WidgetId>,
@@ -451,6 +549,12 @@ pub struct Md3DataGrid {
     /// Pending Ctrl+V: clipboard text at the moment of the key and time
     /// waited, in seconds.
     paste_wait: Option<(String, f32)>,
+    /// Export outcomes the save-dialog thread sends back (the file written,
+    /// or writing it failed); `tick` announces and reports them on the UI
+    /// thread.
+    export_outcomes: ExportInbox,
+    /// Host wake, so a failure on the dialog thread is seen without polling.
+    export_wake: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
     /// The wheel scrolled with the editor open; reposition it on the next tick.
     editor_follow: bool,
     /// Anchor of the range selection: (view row, 1 onward; column).
@@ -596,6 +700,83 @@ impl Md3DataGrid {
     }
 
     with_id_builder!();
+    crate::virtual_widgets::item_style_builders!(
+        item_style,
+        with_item_style,
+        set_item_style,
+        "the rows"
+    );
+    crate::virtual_widgets::item_style_builders!(
+        card_style,
+        with_card_style,
+        set_card_style,
+        "the cards of the card view"
+    );
+
+    /// The slot and the instance style of the items in the current view:
+    /// cards or rows.
+    fn item_slot(
+        &self,
+    ) -> (
+        md3_design::app_style::StyleSlot,
+        &iron_controls::widget_kit::style::StyleOverride,
+    ) {
+        if self.built_cards {
+            (
+                md3_design::app_style::StyleSlot::DataGridCard,
+                &self.card_style,
+            )
+        } else {
+            (md3_design::app_style::StyleSlot::DataRow, &self.item_style)
+        }
+    }
+
+    /// The row or card (view index) the keyboard is on while the focus shows.
+    fn current_item(&self) -> Option<usize> {
+        if !self.focused || !iron_engine_core::core::interaction::focus_visible() {
+            return None;
+        }
+        if self.built_cards {
+            Some(self.card_focus)
+        } else {
+            self.focus_row.checked_sub(1)
+        }
+    }
+
+    /// The interaction state the style of the row or card `view` follows.
+    fn item_state(&self, view: usize) -> md3_design::app_style::InteractionState {
+        md3_design::app_style::InteractionState::REST
+            .selected(self.is_row_selected(view))
+            .hovered(self.hovered == Some(view))
+            .focused(self.current_item() == Some(view))
+    }
+
+    /// The row or card the style change follows: the hovered one, else the
+    /// keyboard-current one.
+    fn hot_item(&self) -> Option<(usize, md3_design::app_style::InteractionState)> {
+        let view = self.hovered.or_else(|| self.current_item())?;
+        Some((view, self.item_state(view)))
+    }
+
+    /// The state style of the row or card `view`, `height` dp tall.
+    fn item_mix(
+        &self,
+        theme: &ThemeManager,
+        view: usize,
+        height: f32,
+    ) -> iron_controls::widget_kit::state_fade::StateMix {
+        let (slot, local) = self.item_slot();
+        self.items_fade
+            .mix(theme, slot, local, height, view, || self.item_state(view))
+    }
+
+    /// Schedules a tick when the rows or cards have state patches, so their
+    /// style follows a change of hover, focus or selection.
+    fn note_item_state(&mut self) {
+        if self.items_fade.is_styled() {
+            self.retained.mark(Dirty::PAINT);
+        }
+    }
 
     /// Like [`Md3DataGrid::new`], with the provider already boxed.
     pub fn from_box(columns: Vec<Column>, provider: Box<dyn RowProvider>) -> Self {
@@ -653,6 +834,9 @@ impl Md3DataGrid {
             focus_col: 0,
             focused: false,
             hovered: None,
+            item_style: iron_controls::widget_kit::style::StyleOverride::NONE,
+            card_style: iron_controls::widget_kit::style::StyleOverride::NONE,
+            items_fade: iron_controls::widget_kit::state_fade::ItemFade::default(),
             header_ids,
             row_ids: HashMap::new(),
             cell_ids: HashMap::new(),
@@ -709,6 +893,8 @@ impl Md3DataGrid {
             on_error: None,
             deferred_paste: cfg!(target_arch = "wasm32"),
             paste_wait: None,
+            export_outcomes: ExportInbox::default(),
+            export_wake: None,
             editor_follow: false,
             footer_rect: LayoutRect::default(),
             footer_id: WidgetId::next(),
@@ -1013,11 +1199,65 @@ impl Md3DataGrid {
         self.paste_wait.is_some()
     }
 
+    /// The `on_done` of the menu's exports: the outcome on the dialog thread
+    /// goes to the inbox and wakes the host; `tick` announces a written file
+    /// and reports a failure. A canceled dialog sends nothing.
+    pub(super) fn export_reporter(
+        &self,
+    ) -> impl FnOnce(Result<Option<std::path::PathBuf>, GridExportError>) + Send + 'static {
+        let inbox = std::sync::Arc::clone(&self.export_outcomes);
+        let wake = self.export_wake.clone();
+        move |outcome| {
+            let outcome = match outcome {
+                Ok(Some(path)) => ExportOutcome::Saved(path),
+                Ok(None) => return,
+                Err(error) => ExportOutcome::Failed(error),
+            };
+            if let Ok(mut outcomes) = inbox.lock() {
+                outcomes.push(outcome);
+            }
+            if let Some(wake) = wake {
+                wake();
+            }
+        }
+    }
+
+    /// Announces the files the dialog thread wrote and reports its
+    /// failures; true when any outcome arrived.
+    pub(super) fn drain_export_outcomes(&mut self) -> bool {
+        let outcomes = match self.export_outcomes.lock() {
+            Ok(mut outcomes) => std::mem::take(&mut *outcomes),
+            Err(_) => return false,
+        };
+        let any = !outcomes.is_empty();
+        for outcome in outcomes {
+            match outcome {
+                ExportOutcome::Saved(path) => {
+                    let name = path
+                        .file_name()
+                        .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy());
+                    announce(
+                        fill(self.strings.grid_export_saved_template, &[&name]),
+                        AccessibleLive::Polite,
+                    );
+                }
+                ExportOutcome::Failed(error) => self.report_error(GridError::Export(error)),
+            }
+        }
+        any
+    }
+
+    fn has_export_outcomes(&self) -> bool {
+        self.export_outcomes
+            .lock()
+            .is_ok_and(|outcomes| !outcomes.is_empty())
+    }
+
     fn report_error(&self, error: GridError) {
         let text = match &error {
             GridError::Clipboard(_) => self.strings.grid_clipboard_failed.to_string(),
             GridError::Export(_) => self.strings.grid_export_failed.to_string(),
-            GridError::Write(message) => message.clone(),
+            GridError::Write(e) => e.to_string_in(self.ui_locale),
         };
         announce(text, AccessibleLive::Assertive);
         if let Some(cb) = &self.on_error {
@@ -1037,7 +1277,7 @@ impl Md3DataGrid {
             Ok(text) => {
                 self.paste_text(&text);
             }
-            Err(e) => self.report_error(GridError::Clipboard(e.to_string_in(self.ui_locale))),
+            Err(e) => self.report_error(GridError::Clipboard(std::sync::Arc::new(e))),
         }
     }
 
@@ -1347,6 +1587,134 @@ impl Md3DataGrid {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A write failure on the save-dialog thread reaches `with_on_error`
+    /// on the UI thread, at the next tick, and wakes the host.
+    #[test]
+    fn an_export_failure_on_the_dialog_thread_reaches_on_error() {
+        use iron_engine_core::core::widget::Widget;
+        let provider = VecRowProvider::new(["k"], vec![vec![CellValue::Integer(1)]]);
+        let errors = Rc::new(RefCell::new(Vec::new()));
+        let sink = Rc::clone(&errors);
+        let mut grid = Md3DataGrid::new(vec![Column::new("k", "K")], provider)
+            .with_on_error(move |e| sink.borrow_mut().push(e.clone()));
+        let woken = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = std::sync::Arc::clone(&woken);
+        grid.set_wakeup_notifier(std::sync::Arc::new(move || {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }));
+        let reporter = grid.export_reporter();
+        let failure = GridExportError::Io {
+            format: crate::grid_common::GridExportFormat::Csv,
+            path: "denied.csv".into(),
+            source: std::sync::Arc::new(std::io::Error::from(std::io::ErrorKind::PermissionDenied)),
+        };
+        let sent = failure.clone();
+        let joined = std::thread::spawn(move || reporter(Err(sent))).join();
+        assert!(joined.is_ok());
+        assert_eq!(woken.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(
+            !grid.tick_idle(),
+            "a waiting failure keeps the grid ticking"
+        );
+        grid.tick(0.016);
+        assert_eq!(&*errors.borrow(), &[GridError::Export(failure)]);
+        assert!(grid.tick_idle() || !grid.has_export_outcomes());
+        // A canceled dialog is not an error, and says nothing.
+        let _ = iron_engine_core::core::accessibility::take_announcements();
+        let reporter = grid.export_reporter();
+        reporter(Ok(None));
+        grid.tick(0.016);
+        assert_eq!(errors.borrow().len(), 1);
+        assert!(iron_engine_core::core::accessibility::take_announcements().is_empty());
+        // A written file is announced by its name.
+        let reporter = grid.export_reporter();
+        let joined = std::thread::spawn(move || {
+            reporter(Ok(Some(
+                std::path::PathBuf::from("reports").join("sales.csv"),
+            )))
+        })
+        .join();
+        assert!(joined.is_ok());
+        grid.tick(0.016);
+        let said = iron_engine_core::core::accessibility::take_announcements();
+        assert!(
+            said.iter()
+                .any(|a| a.text.contains("sales.csv") && !a.text.contains("reports")),
+            "{said:?}"
+        );
+        assert_eq!(errors.borrow().len(), 1, "a written file is not an error");
+    }
+
+    /// `GridError` is a whole error: `Display`, `source()` and
+    /// `to_string_in`, with the nested error translated in the same
+    /// language and named, not flattened to text.
+    #[test]
+    fn grid_error_names_its_source_and_translates_it() {
+        use iron_controls::widget_kit::services::ServiceError;
+        use std::error::Error as _;
+        let locales = [
+            Locale::PtBr,
+            Locale::EnUs,
+            Locale::EsEs,
+            Locale::DeDe,
+            Locale::FrFr,
+            Locale::JaJp,
+        ];
+        let clipboard = GridError::Clipboard(std::sync::Arc::new(ServiceError::Clipboard(
+            "denied".into(),
+        )));
+        let dialog = GridExportError::Dialog {
+            format: crate::grid_common::GridExportFormat::Xlsx,
+            source: std::sync::Arc::new(ServiceError::Unsupported("save".into())),
+        };
+        let export = GridError::Export(dialog.clone());
+        let missing = GridError::Write(GridWriteError::RowMissing);
+        let refused = GridError::Write(GridWriteError::Refused("locked".into()));
+        for error in [&clipboard, &export, &missing, &refused] {
+            assert_eq!(error.to_string(), error.to_string_in(Locale::default()));
+        }
+        assert_eq!(
+            clipboard.source().map(ToString::to_string),
+            Some(ServiceError::Clipboard("denied".into()).to_string())
+        );
+        assert!(export.source().is_some());
+        assert!(missing.source().is_some());
+        for locale in locales {
+            let strings = UiStrings::of(locale);
+            let service = ServiceError::Unsupported("save".into()).to_string_in(locale);
+            assert_eq!(
+                export.to_string_in(locale),
+                fill(
+                    strings.grid_export_dialog_template,
+                    &["XLSX", service.as_str()]
+                )
+            );
+            assert_eq!(dialog.to_string_in(locale), export.to_string_in(locale));
+            assert_eq!(missing.to_string_in(locale), strings.grid_row_missing);
+            assert_eq!(refused.to_string_in(locale), "locked");
+        }
+        let io = GridExportError::Io {
+            format: crate::grid_common::GridExportFormat::Csv,
+            path: "out.csv".into(),
+            source: std::sync::Arc::new(std::io::Error::other("disk full")),
+        };
+        assert_eq!(
+            io.to_string_in(Locale::PtBr),
+            fill(
+                UiStrings::of(Locale::PtBr).grid_export_write_template,
+                &["CSV", "out.csv", "disk full"]
+            )
+        );
+        assert_ne!(io.to_string_in(Locale::PtBr), io.to_string_in(Locale::EnUs));
+        // A provider message the grid knows is translated where it is shown.
+        let read_only =
+            GridWriteError::Refused(UiStrings::of(Locale::default()).grid_read_only.to_string());
+        assert_eq!(
+            read_only.to_string_in(Locale::PtBr),
+            UiStrings::of(Locale::PtBr).grid_read_only
+        );
+    }
 
     /// Visible order of a grid of `rows` rows with many repeated
     /// keys, sorted by `k` ascending and `t` descending.

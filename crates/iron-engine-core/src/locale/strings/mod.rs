@@ -117,6 +117,9 @@ pub struct UiStrings {
     // DataGrid: status messages
     /// Used in data_grid.rs:2800 (state announcement).
     pub grid_export_failed: &'static str,
+    /// A menu export wrote its file (announced politely); `{0}` is the
+    /// file name.
+    pub grid_export_saved_template: &'static str,
     /// Used in data_grid.rs:2819 (state announcement).
     pub grid_all_columns_visible: &'static str,
     /// Used in data_grid.rs:2904 (state announcement).
@@ -344,10 +347,16 @@ pub struct UiStrings {
     pub show_password: &'static str,
     /// Used in inputs.rs:741 (state announcement).
     pub field_required: &'static str,
+    /// Error shown under a field validated as an e-mail address.
+    pub field_invalid_email: &'static str,
     /// Used in inputs.rs:2109 (default field label).
     pub select_placeholder: &'static str,
     /// Used in inputs.rs:2448 (accessibility).
     pub no_selection: &'static str,
+    /// Summary of a multiple select whose labels do not fit ({0} = count).
+    pub select_selected_template: &'static str,
+    /// Placeholder of the filter field of a select.
+    pub select_filter_placeholder: &'static str,
 
     // In-place editing
     /// Used in inplace.rs:103 (accessibility).
@@ -644,6 +653,28 @@ pub struct UiStrings {
     pub date_hint_month: &'static str,
     /// Letters for the year in the date input hint ("aaaa" in pt-BR).
     pub date_hint_year: &'static str,
+    /// The typed date is before the earliest date the field allows.
+    pub date_before_min: &'static str,
+    /// The typed date is after the latest date the field allows.
+    pub date_after_max: &'static str,
+    /// The typed date is one the field does not allow (an unavailable day, or a range across one).
+    pub date_unavailable: &'static str,
+    /// The typed time is before the earliest time the field allows.
+    pub time_before_min: &'static str,
+    /// The typed time is after the latest time the field allows.
+    pub time_after_max: &'static str,
+    /// The typed minutes are not on the field's minute step.
+    pub time_off_step: &'static str,
+    /// The typed text is not a date in the locale's short format.
+    pub date_format_invalid: &'static str,
+    /// A segmented button got a segment count outside the allowed range; `{0}` and `{1}` are the bounds, `{2}` the count given.
+    pub segmented_count_template: &'static str,
+    /// A selection index has no item; `{0}` is the index, `{1}` the item count.
+    pub select_index_template: &'static str,
+    /// Accessible label of the date picker button that switches to typing the date.
+    pub date_input_mode: &'static str,
+    /// Accessible label of the date picker button that switches back to the calendar.
+    pub date_calendar_mode: &'static str,
 
     // Texts that used to be fixed in pt-BR (progress, motion, counts)
     /// Progress status: `{0}` value, `{1}` state.
@@ -788,6 +819,46 @@ pub struct UiStrings {
     pub restore_invalid_template: &'static str,
     /// RestoreLayoutError::UnavailablePanel ({0} = id).
     pub restore_unavailable_template: &'static str,
+    /// DockMoveError::WorkspaceMissing ({0} = workspace id).
+    pub dock_move_workspace_missing_template: &'static str,
+    /// DockMoveError::TargetInsideSource.
+    pub dock_move_target_inside_source: &'static str,
+    /// DockMoveError::AlreadyInTarget ({0} = panel id).
+    pub dock_move_already_in_target_template: &'static str,
+    /// DockMoveError::MetadataMissing ({0} = panel id).
+    pub dock_move_metadata_missing_template: &'static str,
+    /// DockMoveError::NotInSource ({0} = panel id).
+    pub dock_move_not_in_source_template: &'static str,
+    /// DockMoveError::Source ({0} = model error).
+    pub dock_move_source_template: &'static str,
+    /// DockMoveError::Destination ({0} = model error).
+    pub dock_move_destination_template: &'static str,
+    /// DockPersistenceError::InvalidName.
+    pub dock_persistence_invalid_name: &'static str,
+    /// DockPersistenceError::DataDirUnavailable.
+    pub dock_persistence_data_dir_unavailable: &'static str,
+    /// DockPersistenceError::Storage ({0} = platform error).
+    pub dock_persistence_storage_template: &'static str,
+    /// DockPersistenceError::AlreadyAttached.
+    pub dock_persistence_already_attached: &'static str,
+    /// DockPersistenceError::ControllerInUse.
+    pub dock_persistence_controller_in_use: &'static str,
+    /// DockPersistenceError::WorkerShuttingDown.
+    pub dock_persistence_worker_shutting_down: &'static str,
+    /// DockHistoryError::AlreadyAttached.
+    pub dock_history_already_attached: &'static str,
+    /// DockHistoryError::ControllerInUse.
+    pub dock_history_controller_in_use: &'static str,
+    /// PanelFactoryError::AlreadyRegistered ({0} = panel id).
+    pub panel_factory_registered_template: &'static str,
+    /// PanelFactoryError::FactoryMissing ({0} = panel id).
+    pub panel_factory_missing_template: &'static str,
+    /// PanelFactoryError::IdentityMismatch ({0} = requested id, {1} = returned id).
+    pub panel_factory_identity_template: &'static str,
+    /// GridExportError::Dialog ({0} = format, {1} = dialog error).
+    pub grid_export_dialog_template: &'static str,
+    /// GridExportError::Io ({0} = format, {1} = file, {2} = write error).
+    pub grid_export_write_template: &'static str,
     /// Accessible value of Md3Rating ({0} = value, {1} = maximum).
     pub rating_value_template: &'static str,
     /// Used in rich_text (rich text accessibility).
@@ -1339,10 +1410,52 @@ pub struct UiStrings {
     pub heatmap_columns_one: &'static str,
     /// Count phrase of `heatmap_summary_parts` for a count other than 1: {0} columns.
     pub heatmap_columns_other: &'static str,
+    /// Hint of a drag source: how to pick it up with the keyboard.
+    pub drag_source_hint: &'static str,
+    /// Announced when a payload is picked up with the keyboard; `{0}` is its label.
+    pub drag_picked_up_template: &'static str,
+    /// Announced when the keyboard walk lands on a drop target; `{0}` is its label.
+    pub drag_over_target_template: &'static str,
+    /// Announced when a keyboard drag drops; `{0}` is the payload label.
+    pub drag_dropped_template: &'static str,
+    /// Announced when a keyboard drag is cancelled; `{0}` is the payload label.
+    pub drag_cancelled_template: &'static str,
+    /// Name of a dragged payload or a drop target that has no label.
+    pub drag_item: &'static str,
     /// Which counts take the singular forms (`*_one`): `"one"`,
     /// only 1; `"zero-one"`, 0 and 1 (French, the CLDR rule `i = 0,1`, so
     /// also 1.5). Read it through [`UiStrings::is_singular`].
     pub plural_rule: &'static str,
+    /// Tab context menu item that starts moving the panel with the keyboard.
+    pub tab_menu_move: &'static str,
+    /// Keyboard move of a panel: the place that adds it as a tab of a group; `{0}` is the panel shown there.
+    pub dock_place_tab_template: &'static str,
+    /// Keyboard move of a panel: the place left of a group; `{0}` is the panel shown there.
+    pub dock_place_left_template: &'static str,
+    /// Keyboard move of a panel: the place right of a group; `{0}` is the panel shown there.
+    pub dock_place_right_template: &'static str,
+    /// Keyboard move of a panel: the place above a group; `{0}` is the panel shown there.
+    pub dock_place_above_template: &'static str,
+    /// Keyboard move of a panel: the place below a group; `{0}` is the panel shown there.
+    pub dock_place_below_template: &'static str,
+    /// Keyboard move of a panel: the left edge of the workspace.
+    pub dock_place_outer_left: &'static str,
+    /// Keyboard move of a panel: the right edge of the workspace.
+    pub dock_place_outer_right: &'static str,
+    /// Keyboard move of a panel: the top edge of the workspace.
+    pub dock_place_outer_top: &'static str,
+    /// Keyboard move of a panel: the bottom edge of the workspace.
+    pub dock_place_outer_bottom: &'static str,
+    /// Keyboard move of a panel: a workspace with no panels.
+    pub dock_place_empty: &'static str,
+    /// Keyboard move of a panel: a floating window in the workspace.
+    pub dock_place_float: &'static str,
+    /// Keyboard move of a panel: a window of its own.
+    pub dock_place_new_window: &'static str,
+    /// Announced when a panel moves into a floating window; `{0}` is its title.
+    pub panel_floated_template: &'static str,
+    /// Announced when a panel moves into a window of its own; `{0}` is its title.
+    pub panel_torn_off_template: &'static str,
 }
 
 impl UiStrings {
@@ -1422,6 +1535,7 @@ impl UiStrings {
             grid_export_dialog_title,
             grid_csv_filter_name,
             grid_export_failed,
+            grid_export_saved_template,
             grid_all_columns_visible,
             grid_column_visibility_template,
             grid_verb_hidden,
@@ -1519,8 +1633,11 @@ impl UiStrings {
             hide_password,
             show_password,
             field_required,
+            field_invalid_email,
             select_placeholder,
             no_selection,
+            select_selected_template,
+            select_filter_placeholder,
             edit_template,
             edit_text_field,
             strength_empty,
@@ -1647,6 +1764,17 @@ impl UiStrings {
             date_hint_day,
             date_hint_month,
             date_hint_year,
+            date_before_min,
+            date_after_max,
+            date_unavailable,
+            time_before_min,
+            time_after_max,
+            time_off_step,
+            date_format_invalid,
+            segmented_count_template,
+            select_index_template,
+            date_input_mode,
+            date_calendar_mode,
             progress_status_template,
             progress_indeterminate_value,
             motion_ripple_status_template,
@@ -1716,6 +1844,26 @@ impl UiStrings {
             restore_interaction,
             restore_invalid_template,
             restore_unavailable_template,
+            dock_move_workspace_missing_template,
+            dock_move_target_inside_source,
+            dock_move_already_in_target_template,
+            dock_move_metadata_missing_template,
+            dock_move_not_in_source_template,
+            dock_move_source_template,
+            dock_move_destination_template,
+            dock_persistence_invalid_name,
+            dock_persistence_data_dir_unavailable,
+            dock_persistence_storage_template,
+            dock_persistence_already_attached,
+            dock_persistence_controller_in_use,
+            dock_persistence_worker_shutting_down,
+            dock_history_already_attached,
+            dock_history_controller_in_use,
+            panel_factory_registered_template,
+            panel_factory_missing_template,
+            panel_factory_identity_template,
+            grid_export_dialog_template,
+            grid_export_write_template,
             rating_value_template,
             rich_text_label,
             link_open_hint,
@@ -1988,7 +2136,28 @@ impl UiStrings {
             heatmap_rows_other,
             heatmap_columns_one,
             heatmap_columns_other,
+            drag_source_hint,
+            drag_picked_up_template,
+            drag_over_target_template,
+            drag_dropped_template,
+            drag_cancelled_template,
+            drag_item,
             plural_rule,
+            tab_menu_move,
+            dock_place_tab_template,
+            dock_place_left_template,
+            dock_place_right_template,
+            dock_place_above_template,
+            dock_place_below_template,
+            dock_place_outer_left,
+            dock_place_outer_right,
+            dock_place_outer_top,
+            dock_place_outer_bottom,
+            dock_place_empty,
+            dock_place_float,
+            dock_place_new_window,
+            panel_floated_template,
+            panel_torn_off_template,
         } = *self;
         vec![
             ("dialog", dialog),
@@ -2020,6 +2189,7 @@ impl UiStrings {
             ("grid_export_dialog_title", grid_export_dialog_title),
             ("grid_csv_filter_name", grid_csv_filter_name),
             ("grid_export_failed", grid_export_failed),
+            ("grid_export_saved_template", grid_export_saved_template),
             ("grid_all_columns_visible", grid_all_columns_visible),
             (
                 "grid_column_visibility_template",
@@ -2123,8 +2293,11 @@ impl UiStrings {
             ("hide_password", hide_password),
             ("show_password", show_password),
             ("field_required", field_required),
+            ("field_invalid_email", field_invalid_email),
             ("select_placeholder", select_placeholder),
             ("no_selection", no_selection),
+            ("select_selected_template", select_selected_template),
+            ("select_filter_placeholder", select_filter_placeholder),
             ("edit_template", edit_template),
             ("edit_text_field", edit_text_field),
             ("strength_empty", strength_empty),
@@ -2251,6 +2424,17 @@ impl UiStrings {
             ("date_hint_day", date_hint_day),
             ("date_hint_month", date_hint_month),
             ("date_hint_year", date_hint_year),
+            ("date_before_min", date_before_min),
+            ("date_after_max", date_after_max),
+            ("date_unavailable", date_unavailable),
+            ("time_before_min", time_before_min),
+            ("time_after_max", time_after_max),
+            ("time_off_step", time_off_step),
+            ("date_format_invalid", date_format_invalid),
+            ("segmented_count_template", segmented_count_template),
+            ("select_index_template", select_index_template),
+            ("date_input_mode", date_input_mode),
+            ("date_calendar_mode", date_calendar_mode),
             ("progress_status_template", progress_status_template),
             ("progress_indeterminate_value", progress_indeterminate_value),
             (
@@ -2338,6 +2522,77 @@ impl UiStrings {
             ("restore_interaction", restore_interaction),
             ("restore_invalid_template", restore_invalid_template),
             ("restore_unavailable_template", restore_unavailable_template),
+            (
+                "dock_move_workspace_missing_template",
+                dock_move_workspace_missing_template,
+            ),
+            (
+                "dock_move_target_inside_source",
+                dock_move_target_inside_source,
+            ),
+            (
+                "dock_move_already_in_target_template",
+                dock_move_already_in_target_template,
+            ),
+            (
+                "dock_move_metadata_missing_template",
+                dock_move_metadata_missing_template,
+            ),
+            (
+                "dock_move_not_in_source_template",
+                dock_move_not_in_source_template,
+            ),
+            ("dock_move_source_template", dock_move_source_template),
+            (
+                "dock_move_destination_template",
+                dock_move_destination_template,
+            ),
+            (
+                "dock_persistence_invalid_name",
+                dock_persistence_invalid_name,
+            ),
+            (
+                "dock_persistence_data_dir_unavailable",
+                dock_persistence_data_dir_unavailable,
+            ),
+            (
+                "dock_persistence_storage_template",
+                dock_persistence_storage_template,
+            ),
+            (
+                "dock_persistence_already_attached",
+                dock_persistence_already_attached,
+            ),
+            (
+                "dock_persistence_controller_in_use",
+                dock_persistence_controller_in_use,
+            ),
+            (
+                "dock_persistence_worker_shutting_down",
+                dock_persistence_worker_shutting_down,
+            ),
+            (
+                "dock_history_already_attached",
+                dock_history_already_attached,
+            ),
+            (
+                "dock_history_controller_in_use",
+                dock_history_controller_in_use,
+            ),
+            (
+                "panel_factory_registered_template",
+                panel_factory_registered_template,
+            ),
+            (
+                "panel_factory_missing_template",
+                panel_factory_missing_template,
+            ),
+            (
+                "panel_factory_identity_template",
+                panel_factory_identity_template,
+            ),
+            ("grid_export_dialog_template", grid_export_dialog_template),
+            ("grid_export_write_template", grid_export_write_template),
             ("rating_value_template", rating_value_template),
             ("rich_text_label", rich_text_label),
             ("link_open_hint", link_open_hint),
@@ -2610,7 +2865,28 @@ impl UiStrings {
             ("heatmap_rows_other", heatmap_rows_other),
             ("heatmap_columns_one", heatmap_columns_one),
             ("heatmap_columns_other", heatmap_columns_other),
+            ("drag_source_hint", drag_source_hint),
+            ("drag_picked_up_template", drag_picked_up_template),
+            ("drag_over_target_template", drag_over_target_template),
+            ("drag_dropped_template", drag_dropped_template),
+            ("drag_cancelled_template", drag_cancelled_template),
+            ("drag_item", drag_item),
             ("plural_rule", plural_rule),
+            ("tab_menu_move", tab_menu_move),
+            ("dock_place_tab_template", dock_place_tab_template),
+            ("dock_place_left_template", dock_place_left_template),
+            ("dock_place_right_template", dock_place_right_template),
+            ("dock_place_above_template", dock_place_above_template),
+            ("dock_place_below_template", dock_place_below_template),
+            ("dock_place_outer_left", dock_place_outer_left),
+            ("dock_place_outer_right", dock_place_outer_right),
+            ("dock_place_outer_top", dock_place_outer_top),
+            ("dock_place_outer_bottom", dock_place_outer_bottom),
+            ("dock_place_empty", dock_place_empty),
+            ("dock_place_float", dock_place_float),
+            ("dock_place_new_window", dock_place_new_window),
+            ("panel_floated_template", panel_floated_template),
+            ("panel_torn_off_template", panel_torn_off_template),
         ]
     }
 }

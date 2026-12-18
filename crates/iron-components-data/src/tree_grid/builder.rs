@@ -38,6 +38,7 @@ impl Md3TreeGrid {
             h: None,
             variable: None,
             page: None,
+            editing: None,
         };
         let shared = Rc::new(RefCell::new(TreeShared::new(provider, metrics)));
         let mut grid = Self {
@@ -53,6 +54,8 @@ impl Md3TreeGrid {
             on_header: false,
             focus_col: tree,
             hovered: None,
+            item_style: iron_controls::widget_kit::style::StyleOverride::NONE,
+            rows_fade: iron_controls::widget_kit::state_fade::ItemFade::default(),
             type_ahead: TypeAhead::default(),
             header_ids,
             row_ids: HashMap::new(),
@@ -82,6 +85,12 @@ impl Md3TreeGrid {
             drop: None,
             drag: None,
             suppress_click: false,
+            filters: Vec::new(),
+            editing: None,
+            on_cell_edit: None,
+            grid_rect: LayoutRect::default(),
+            editor_rect: None,
+            editor_follow: false,
         };
         grid.shared.borrow_mut().refresh();
         grid.rebuild(0.0);

@@ -63,6 +63,18 @@
 //! runs from the palette list. Covered by a test
 //! (`revision_9_shortcut_routing`).
 //!
+//! ## Drag and drop
+//!
+//! While a drag session ([`crate::core::drag_drop`]) is active the manager
+//! of the source's window routes it: every pointer move still reaches the
+//! capturing widget and, in addition, the widget under the pointer is asked
+//! with `DragOver`; the release delivers `Drop` to the target and `DragEnd`
+//! to the source; Escape, a cancelled pointer and a window that loses the
+//! focus or is hidden ([`InteractionManager::window_deactivated`]) cancel
+//! it. In a keyboard drag the manager takes the keys (see
+//! [`InteractionManager::drag_over`] and the module above). Without a
+//! session none of this runs: the input path reads one thread-local flag.
+//!
 //! [`key_event_focus`] says who had focus at the start of the event (the menu
 //! bar uses it to give focus back); if no one had it, leaving the bar requests
 //! [`request_focus_clear`] and focus returns to no widget.
@@ -75,10 +87,12 @@ use crate::core::widget::{EventResponse, Widget, WidgetId};
 use crate::js::events::DomEvent;
 use crate::layout::engine::LayoutRect;
 
+mod drag;
 mod focus;
 mod focus_request;
 mod hit;
 mod keyboard;
+pub(crate) mod outside_press;
 mod pointer;
 mod spatial;
 pub use focus::focus_visible;
@@ -93,6 +107,7 @@ pub use focus_request::{
     request_text_commit, take_text_commit_request,
 };
 pub use hit::HitGeometry;
+pub use outside_press::{outside_press_watches, watch_outside_press, OutsidePressWatch};
 pub use spatial::{spatial_target, SpatialDirection};
 
 /// Computed bounding box of a widget for dispatch and hit testing.
@@ -268,6 +283,21 @@ pub struct InteractionManager {
     disabled_cursor: Option<crate::core::cursor::CursorIcon>,
     /// Unhandled arrows move focus by geometry.
     spatial_navigation: bool,
+    /// The drag session this manager routes (0: none); see
+    /// [`crate::core::drag_drop`].
+    drag_session: u64,
+    /// The pointer of the routed drag is over another window.
+    drag_elsewhere: bool,
+    /// The host found the pointer of the routed drag over no window of the
+    /// app.
+    drag_outside: bool,
+    /// The last pointer position of the routed drag, in this window's
+    /// logical coordinates (outside the window too, while it is captured).
+    drag_pointer: LogicalPoint,
+    /// The window's area, from the host
+    /// ([`InteractionManager::set_window_bounds`]): a drag past it is
+    /// outside the window.
+    window_bounds: Option<LayoutRect>,
 }
 
 /// Where the focus left by request and where it went (see
@@ -456,6 +486,11 @@ impl InteractionManager {
             cursor: crate::core::cursor::CursorIcon::Default,
             disabled_cursor: None,
             spatial_navigation: false,
+            drag_session: 0,
+            drag_elsewhere: false,
+            drag_outside: false,
+            drag_pointer: LogicalPoint::default(),
+            window_bounds: None,
         }
     }
 
@@ -578,6 +613,9 @@ impl InteractionManager {
         box_map: &HashMap<WidgetId, LayoutRect>,
     ) -> EventResponse {
         crate::js::events::set_pointer_is_touch(self.touch_input);
+        if crate::core::drag_drop::drag_active() {
+            self.cancel_drag(root, box_map);
+        }
         let gesture = self.gesture_capture.take();
         // A pressed widget may never have requested capture. It still needs cancel.
         let pressed = match self.pointer_state {

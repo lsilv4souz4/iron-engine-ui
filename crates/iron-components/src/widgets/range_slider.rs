@@ -14,21 +14,34 @@
 //! thumb and receives their events through `dispatch_event_to_target`. This way Tab
 //! visits both and a click focuses the thumb it is about to move.
 //!
+//! Like [`Md3Slider`] it takes its colors from the `Slider` (thumbs),
+//! `SliderTrack` and `SliderTick` style slots and its sizes from the theme's
+//! `ComponentMetrics::slider`, shows its ticks and value labels as
+//! [`SliderTicks`] and [`SliderValueLabel`] say, and keeps the same error,
+//! required and interaction-event API. The press of the interaction events
+//! is the drag of either thumb: `with_on_press_change(true)` when it starts.
+//!
 //! [`Md3Slider`]: super::Md3Slider
+//! [`SliderTicks`]: super::slider::SliderTicks
+//! [`SliderValueLabel`]: super::slider::SliderValueLabel
 
-use iron_controls::widget_kit::expressive_support::baseline_offset;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use iron_controls::widget_kit::field_status::FieldStatus;
+use iron_controls::widget_kit::interaction_events::{InteractionEvents, InteractionSnapshot};
+use iron_controls::widget_kit::state_fade::{ItemFade, StateMix};
+use iron_controls::widget_kit::style::StyleOverride;
 use iron_engine_core::layout::NodeId;
+use md3_design::app_style::{InteractionState, StyleSlot};
+use md3_design::SliderMetrics;
 
 use iron_engine_core::core::accessibility::{
     AccessibilityRole, AccessibleNode, AccessibleOrientation, AccessibleRange,
 };
 use iron_engine_core::core::dirty::{Dirty, Retained};
 use iron_engine_core::core::interaction::WidgetHitBox;
-use iron_engine_core::core::metrics::TypeRole;
 use iron_engine_core::core::prop::{Bind, Prop};
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
@@ -40,18 +53,15 @@ use iron_engine_core::locale::{Locale, NumberFormat, UiStrings};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::expressive_support::{
-    key_code, shape, styled_text_width, KEY_DOWN, KEY_END, KEY_HOME, KEY_LEFT, KEY_PAGE_DOWN,
-    KEY_PAGE_UP, KEY_RIGHT, KEY_UP,
+    key_code, KEY_DOWN, KEY_END, KEY_HOME, KEY_LEFT, KEY_PAGE_DOWN, KEY_PAGE_UP, KEY_RIGHT, KEY_UP,
 };
 use super::slider::{
-    slider_colors, vertical_style, Formatter, SliderOrientation, TrackAxis, TrackPaint,
-    SLIDER_HANDLE_HEIGHT, SLIDER_HANDLE_PRESSED_WIDTH, SLIDER_HANDLE_WIDTH,
+    paint_value_label, paint_value_label_text, slider_display_builders, value_label_box,
+    vertical_style, Formatter, PartFades, SliderColors, SliderDisplay, SliderOrientation,
+    TrackAxis, TrackPaint,
 };
 
-const LABEL_HEIGHT: f32 = 44.0;
-const LABEL_MIN_WIDTH: f32 = 48.0;
-
-type RangeCallback = Rc<dyn Fn((f32, f32))>;
+type RangeCallback = iron_controls::widget_kit::callback::Callback<dyn Fn((f32, f32))>;
 
 /// Slider with two thumbs (minimum and maximum of a range).
 pub struct Md3RangeSlider {
@@ -59,13 +69,17 @@ pub struct Md3RangeSlider {
     /// Widget identifier.
     pub id: WidgetId,
     thumb_ids: [WidgetId; 2],
-    /// Accessible name of the control.
-    pub name: String,
+    // The name and the disabled state are private and changed through
+    // setters that mark.
+    name: String,
+    /// Accessible description, read after the name. Not painted.
+    accessible_description: Option<String>,
     /// `None` uses the localized default handle names.
     thumb_labels: Option<[String; 2]>,
     strings: &'static UiStrings,
-    /// Whether the control is disabled.
-    pub disabled: bool,
+    disabled: bool,
+    /// The initial focus ([`with_autofocus`](Self::with_autofocus)).
+    autofocus: iron_controls::widget_kit::autofocus::Autofocus,
     values: [f32; 2],
     min: f32,
     max: f32,
@@ -75,8 +89,8 @@ pub struct Md3RangeSlider {
     active: usize,
     dragging: bool,
     focused: bool,
-    on_change: Option<RangeCallback>,
-    on_release: Option<RangeCallback>,
+    on_change: RangeCallback,
+    on_release: RangeCallback,
     formatter: Option<Formatter>,
     number_format: Option<NumberFormat>,
     values_bind: Option<Bind<(f32, f32)>>,
@@ -84,9 +98,31 @@ pub struct Md3RangeSlider {
     /// Widget rectangle in the last frame (thumb events arrive with
     /// the thumb rectangle).
     last_rect: Cell<LayoutRect>,
+    /// Thumb whose side of the track the pointer is on.
+    hovered: Option<usize>,
+    /// Per-instance state styles over the theme's `Slider` slot.
+    style: StyleOverride,
+    /// Style of each thumb's interaction state; the fade follows the thumb
+    /// that is dragged, hovered or focused.
+    thumbs_fade: ItemFade<usize>,
+    /// The same for the inactive track and the tick marks, which follow the
+    /// thumb in use (or the state of the whole control).
+    parts: PartFades,
+    /// Tick marks and value labels.
+    display: SliderDisplay,
     retained: Retained,
     /// Text direction of the last layout (horizontal mirrored in RTL).
     rtl: bool,
+    /// The pointer is over the control (either thumb's half of the track).
+    pointer_over: bool,
+    /// The pointer left one thumb's half; the next tick settles it, unless
+    /// it entered the other half first.
+    leave_pending: bool,
+    /// The interaction events reported to the app (hover, focus, press,
+    /// long press, double click) and the signals they are published to.
+    interaction: InteractionEvents,
+    /// The error and the required flag.
+    status: FieldStatus,
 }
 
 impl std::fmt::Debug for Md3RangeSlider {
@@ -130,9 +166,11 @@ impl Md3RangeSlider {
             id: WidgetId::next(),
             thumb_ids: [WidgetId::next(), WidgetId::next()],
             name: name.into(),
+            accessible_description: None,
             thumb_labels: None,
             strings: UiStrings::of(Locale::default()),
             disabled: false,
+            autofocus: iron_controls::widget_kit::autofocus::Autofocus::NONE,
             values: [min, max],
             min,
             max,
@@ -142,15 +180,24 @@ impl Md3RangeSlider {
             active: 0,
             dragging: false,
             focused: false,
-            on_change: None,
-            on_release: None,
+            on_change: RangeCallback::none(),
+            on_release: RangeCallback::none(),
             formatter: None,
             number_format: None,
             values_bind: None,
             disabled_bind: None,
             last_rect: Cell::new(LayoutRect::new(0.0, 0.0, 0.0, 0.0)),
+            hovered: None,
+            style: StyleOverride::NONE,
+            thumbs_fade: ItemFade::default(),
+            parts: PartFades::default(),
+            display: SliderDisplay::default(),
             retained: Retained::new(),
             rtl: false,
+            pointer_over: false,
+            leave_pending: false,
+            interaction: InteractionEvents::NONE,
+            status: FieldStatus::new(),
         };
         slider.values = slider.normalize(values);
         slider.values_bind = values_bind.map(|b| b.marking(slider.retained.handle(), Dirty::PAINT));
@@ -158,6 +205,166 @@ impl Md3RangeSlider {
     }
 
     with_id_builder!();
+    iron_controls::style_override_builders!();
+    slider_display_builders!();
+    // As on the slider: no line under it and no error colors of its own;
+    // the status reaches the `error` style state and assistive technology.
+    iron_controls::field_status_builders!(field status, retained retained, no_supporting);
+    iron_controls::autofocus!(builders field autofocus);
+    iron_controls::interaction_event_builders!(field interaction);
+
+    /// The interaction state the style of thumb `thumb` follows: hovered
+    /// with the pointer on its side of the track, `dragged` and pressed
+    /// while it is dragged, focused when it holds the visible focus; with
+    /// the error of the control.
+    fn thumb_state(&self, thumb: usize) -> InteractionState {
+        if self.disabled {
+            return self.status.state(InteractionState::REST.disabled(true));
+        }
+        let dragged = self.dragging && self.active == thumb;
+        self.status.state(
+            InteractionState::REST
+                .hovered(self.hovered == Some(thumb))
+                .pressed(dragged)
+                .dragged(dragged)
+                .focused(
+                    self.focused
+                        && self.active == thumb
+                        && iron_engine_core::core::interaction::focus_visible(),
+                ),
+        )
+    }
+
+    /// The interaction state the inactive track and the ticks follow: that
+    /// of the thumb in use, else the control's own (disabled, error).
+    fn track_state(&self) -> InteractionState {
+        match self.hot_thumb() {
+            Some(thumb) => self.thumb_state(thumb),
+            None => self
+                .status
+                .state(InteractionState::REST.disabled(self.disabled)),
+        }
+    }
+
+    /// Hovered, pressed (a thumb is dragged) and focused (a thumb has the
+    /// focus), for the interaction events.
+    fn snapshot(&self) -> InteractionSnapshot {
+        InteractionSnapshot::new(self.pointer_over, self.dragging, self.focused)
+    }
+
+    /// Follows the pointer over the whole control for the interaction
+    /// events. Crossing from one thumb's half to the other leaves one hit box
+    /// and enters the other: the leave waits for the next tick, so that is
+    /// not reported as the pointer leaving the control.
+    fn track_pointer(&mut self, event: &DomEvent, rect: LayoutRect) {
+        match event.kind {
+            DomEventKind::PointerEnter => {
+                self.pointer_over = true;
+                self.leave_pending = false;
+            }
+            DomEventKind::PointerMove { .. } => {
+                self.pointer_over = rect.contains_point(event.client_x, event.client_y);
+                self.leave_pending &= self.pointer_over;
+            }
+            DomEventKind::PointerLeave if self.pointer_over => {
+                self.leave_pending = true;
+                self.retained.mark(Dirty::TICK);
+            }
+            DomEventKind::PointerCancel => {
+                self.pointer_over = false;
+                self.leave_pending = false;
+            }
+            _ => {}
+        }
+    }
+
+    /// Track and handle sizes, from the theme of the last layout.
+    pub fn geometry(&self) -> SliderMetrics {
+        self.metrics.components().slider
+    }
+
+    /// Accessible name of the control.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// A new accessible name (not painted; read by assistive technology).
+    pub fn set_name(&mut self, name: impl Into<String>) {
+        let name = name.into();
+        if self.name != name {
+            self.name = name;
+            self.retained.mark(Dirty::PAINT);
+        }
+    }
+
+    /// Accessible description, read after the name (for example the
+    /// supporting text of a settings row). Not painted.
+    pub fn with_accessible_description(mut self, description: impl Into<String>) -> Self {
+        let description = description.into();
+        self.accessible_description = (!description.is_empty()).then_some(description);
+        self
+    }
+
+    /// Whether the control is disabled.
+    pub fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
+    /// Disables or enables the control (repaints it). A bound disabled
+    /// source keeps writing its own value.
+    pub fn set_disabled(&mut self, disabled: bool) {
+        if self.disabled != disabled {
+            self.disabled = disabled;
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+    }
+
+    /// Whether the value label of thumb `thumb` shows now (see
+    /// [`Self::with_value_label`]): every thumb with
+    /// [`SliderValueLabel::Always`](super::slider::SliderValueLabel::Always),
+    /// else the thumb in use while it is dragged or, with `OnFocus`, focused.
+    pub fn shows_value_label(&self, thumb: usize) -> bool {
+        let label = self.display.value_label;
+        if label == super::slider::SliderValueLabel::Always {
+            return true;
+        }
+        thumb == self.active && label.shows(self.dragging, self.focused && !self.disabled)
+    }
+
+    /// The thumb that is dragged, hovered or shows the focus.
+    fn hot_thumb(&self) -> Option<usize> {
+        if self.disabled {
+            return None;
+        }
+        let focus = self.focused && iron_engine_core::core::interaction::focus_visible();
+        if self.dragging || (self.hovered.is_none() && focus) {
+            Some(self.active)
+        } else {
+            self.hovered
+        }
+    }
+
+    /// Follows the thumb under the pointer for the style by state. The event
+    /// answers stay as they are; the paint is marked only when a state style
+    /// could show the change.
+    fn track_hover(&mut self, event: &DomEvent, rect: LayoutRect) {
+        if !self.thumbs_fade.is_styled() && !self.parts.is_styled() {
+            // Nothing reads the hovered thumb.
+            self.hovered = None;
+            return;
+        }
+        let hovered = match event.kind {
+            DomEventKind::PointerEnter | DomEventKind::PointerMove { .. } => (!self.disabled
+                && rect.contains_point(event.client_x, event.client_y))
+            .then(|| self.nearest(rect, event.client_x, event.client_y)),
+            DomEventKind::PointerLeave | DomEventKind::PointerCancel | DomEventKind::Blur => None,
+            _ => return,
+        };
+        if hovered != self.hovered {
+            self.hovered = hovered;
+            self.retained.mark(Dirty::PAINT);
+        }
+    }
 
     /// Discrete steps, as in [`super::Md3Slider::with_steps`].
     pub fn with_steps(mut self, steps: u32) -> Self {
@@ -185,7 +392,7 @@ impl Md3RangeSlider {
 
     with_disabled_prop_builder!(
         /// Disables (or enables) the control, with a fixed or reactive value.
-        bind_mark Dirty::PAINT
+        bind_mark Dirty::PAINT, mark Dirty::PAINT
     );
 
     /// Accessible names of the thumbs (default "Mínimo" and "Máximo").
@@ -196,13 +403,13 @@ impl Md3RangeSlider {
 
     /// Sets the callback invoked on every change of the values.
     pub fn with_on_change(mut self, callback: impl Fn((f32, f32)) + 'static) -> Self {
-        self.on_change = Some(Rc::new(callback));
+        self.on_change.set(Rc::new(callback));
         self
     }
 
     /// Once per drag release and on every keyboard change.
     pub fn with_on_release(mut self, callback: impl Fn((f32, f32)) + 'static) -> Self {
-        self.on_release = Some(Rc::new(callback));
+        self.on_release.set(Rc::new(callback));
         self
     }
 
@@ -344,7 +551,7 @@ impl Md3RangeSlider {
     fn axis(&self, rect: LayoutRect) -> TrackAxis {
         // In RTL the horizontal axis starts at the right edge; the painting
         // and the hit box use the same axis, so they follow.
-        TrackAxis::new(rect, self.orientation).mirrored(self.rtl)
+        TrackAxis::new(rect, self.orientation, self.geometry()).mirrored(self.rtl)
     }
 
     fn thumb_dist(&self, rect: LayoutRect, thumb: usize) -> f32 {
@@ -373,13 +580,19 @@ impl Md3RangeSlider {
         }
     }
 
-    /// Value label of the active thumb during the drag.
+    /// Value label of the thumb in use (the one dragged or focused).
     pub fn value_label_rect(&self, rect: LayoutRect) -> LayoutRect {
-        let style = self.metrics.type_style(TypeRole::LabelMedium);
-        let text = self.formatted_value(self.active);
-        let width = (styled_text_width(&text, &style) + 24.0).max(LABEL_MIN_WIDTH);
-        self.axis(rect)
-            .label_rect(self.thumb_dist(rect, self.active), width)
+        self.thumb_label_rect(rect, self.active)
+    }
+
+    /// Value label of thumb `thumb`.
+    pub fn thumb_label_rect(&self, rect: LayoutRect, thumb: usize) -> LayoutRect {
+        value_label_box(
+            &self.axis(rect),
+            &self.metrics,
+            self.thumb_dist(rect, thumb),
+            &self.formatted_value(thumb),
+        )
     }
 
     /// Thumb nearest to the point (tie: the one on the point's side).
@@ -419,16 +632,12 @@ impl Md3RangeSlider {
         if let Some(bind) = &self.values_bind {
             bind.write(self.values());
         }
-        if let Some(cb) = &self.on_change {
-            cb(self.values());
-        }
+        self.on_change.call(self.values());
         true
     }
 
     fn release(&self) {
-        if let Some(cb) = &self.on_release {
-            cb(self.values());
-        }
+        self.on_release.call(self.values());
     }
 
     fn keyboard_delta(&self, page: bool) -> f32 {
@@ -442,6 +651,7 @@ impl Md3RangeSlider {
 
     fn sync_props(&mut self) -> bool {
         let mut changed = Bind::sync(self.disabled_bind.as_ref(), &mut self.disabled);
+        changed |= self.status.sync();
         if let Some(values) = self.values_bind.as_ref().and_then(Bind::take) {
             let next = self.normalize(values);
             if next != self.values {
@@ -456,27 +666,36 @@ impl Md3RangeSlider {
     }
 
     fn handle_width(&self, thumb: usize) -> f32 {
-        if self.dragging && self.active == thumb {
-            SLIDER_HANDLE_PRESSED_WIDTH
-        } else {
-            SLIDER_HANDLE_WIDTH
-        }
+        self.geometry()
+            .handle_width_for(self.dragging && self.active == thumb)
     }
 }
 
 impl Widget for Md3RangeSlider {
-    iron_engine_core::retained_leaf!(retained);
+    // Keyboard focus goes to the thumbs; the initial focus to the first.
+    iron_controls::autofocus!(widget field autofocus, target |this| this.thumb_ids[0]);
+    iron_controls::interactive_leaf!(retained, interaction);
 
     fn id(&self) -> WidgetId {
         self.id
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.autofocus.on_layout(self.thumb_ids[0], !self.disabled);
         self.sync_props();
         self.metrics = ctx.ui_metrics;
         self.strings = ctx.strings();
         self.rtl = ctx.is_rtl();
-        let thickness = SLIDER_HANDLE_HEIGHT.max(self.metrics.components().touch_target);
+        let state = self.track_state();
+        let restyled = self.thumbs_fade.sync(StyleSlot::Slider, &self.style, ctx)
+            | self.parts.sync(ctx, || state);
+        if restyled {
+            self.retained.mark(Dirty::PAINT);
+        }
+        let thickness = self
+            .geometry()
+            .handle_height
+            .max(self.metrics.components().touch_target);
         let style = match self.orientation {
             SliderOrientation::Vertical => vertical_style(thickness, &self.metrics),
             SliderOrientation::Horizontal => {
@@ -507,7 +726,34 @@ impl Widget for Md3RangeSlider {
         theme: &ThemeManager,
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        let colors = slider_colors(self.disabled, theme.scheme(), &theme.state_layers());
+        let geometry = self.geometry();
+        // What the theme or the instance sets for the state of each thumb:
+        // the fill and border are the handle's; the content color of the
+        // thumb in use (or of the first one) is the active track's. The
+        // inactive track and the ticks follow their own slots.
+        let mix = |thumb: usize| {
+            self.thumbs_fade.mix(
+                theme,
+                StyleSlot::Slider,
+                &self.style,
+                geometry.handle_height,
+                thumb,
+                || self.thumb_state(thumb),
+            )
+        };
+        let mixes: [StateMix; 2] = [mix(0), mix(1)];
+        let lead = mixes
+            .get(self.hot_thumb().unwrap_or(0))
+            .unwrap_or(&StateMix::NONE);
+        let (track, tick) = self.parts.mixes(theme, geometry, || self.track_state());
+        let colors = SliderColors::styled(
+            self.disabled,
+            theme,
+            &self.style,
+            geometry,
+            lead,
+            (&track, &tick),
+        );
         let d0 = self.thumb_dist(rect, 0);
         let d1 = self.thumb_dist(rect, 1);
         let handles = [(d0, self.handle_width(0)), (d1, self.handle_width(1))];
@@ -517,11 +763,15 @@ impl Widget for Md3RangeSlider {
             handles: &handles,
             active: (d0, d1),
             steps: self.steps,
+            ticks: self.display.ticks,
             colors: &colors,
             inside: theme
                 .tokens()
                 .shape
                 .radius(md3_design::tokens::CornerRole::Minimal, 0.0),
+            theme,
+            style: &self.style,
+            mixes: &mixes,
         }
         .paint(out);
     }
@@ -533,17 +783,11 @@ impl Widget for Md3RangeSlider {
         theme: &ThemeManager,
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        if !self.dragging {
-            return;
+        for thumb in 0..2 {
+            if self.shows_value_label(thumb) {
+                paint_value_label(self.thumb_label_rect(rect, thumb), clip, theme, out);
+            }
         }
-        out.push(shape(
-            self.value_label_rect(rect),
-            clip,
-            [LABEL_HEIGHT * 0.5; 4],
-            theme.scheme().inverse_surface,
-            md3_design::color::Argb::TRANSPARENT,
-            0.0,
-        ));
     }
 
     fn render_overlay_text(
@@ -553,21 +797,18 @@ impl Widget for Md3RangeSlider {
         theme: &ThemeManager,
         out: &mut Vec<TextDrawCommand>,
     ) {
-        if !self.dragging {
-            return;
+        for thumb in 0..2 {
+            if self.shows_value_label(thumb) {
+                paint_value_label_text(
+                    &self.metrics,
+                    self.formatted_value(thumb),
+                    self.thumb_label_rect(rect, thumb),
+                    clip,
+                    theme,
+                    out,
+                );
+            }
         }
-        let style = self.metrics.type_style(TypeRole::LabelMedium);
-        let text = self.formatted_value(self.active);
-        let label = self.value_label_rect(rect);
-        let x = label.x + (label.width - styled_text_width(&text, &style)) * 0.5;
-        out.push(TextDrawCommand::styled(
-            text,
-            x,
-            label.y + label.height * 0.5 + baseline_offset(style.size),
-            &style,
-            theme.scheme().inverse_on_surface.to_linear_f32_rgba(),
-            clip.intersect(label).to_array(),
-        ));
     }
 
     /// The thumbs have hit boxes of their own; the widget itself does not.
@@ -629,11 +870,22 @@ impl Widget for Md3RangeSlider {
     }
 
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        if self.interaction.intercepts(event) {
+            return EventResponse::Consumed;
+        }
         self.last_rect.set(rect);
+        self.track_hover(event, rect);
+        self.track_pointer(event, rect);
         let response = self.route(event, rect);
         if response != EventResponse::Ignored {
             self.retained.mark(Dirty::PAINT);
         }
+        self.interaction.observe(
+            event,
+            self.snapshot(),
+            self.disabled,
+            Some(self.retained.flags()),
+        );
         response
     }
 
@@ -644,30 +896,71 @@ impl Widget for Md3RangeSlider {
             .filter(|_| self.dragging)
     }
 
+    /// The thumbs take the focus: a focus trap around the slider holds
+    /// them.
+    fn visit_focus_parts(&self, visit: &mut dyn FnMut(WidgetId)) {
+        for id in self.thumb_ids {
+            visit(id);
+        }
+    }
+
     fn is_focusable(&self) -> bool {
         false
     }
 
-    fn tick(&mut self, _dt: f32) -> bool {
-        self.sync_props()
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.thumbs_fade.set_reduced_motion(reduced);
+        self.parts.set_reduced_motion(reduced);
+    }
+
+    fn tick(&mut self, dt: f32) -> bool {
+        let changed = self.sync_props();
+        if std::mem::take(&mut self.leave_pending) {
+            // The pointer left without entering the other thumb's half.
+            self.pointer_over = false;
+            self.interaction.sync(self.snapshot());
+        }
+        let hot = if self.thumbs_fade.is_styled() {
+            self.hot_thumb()
+                .map(|thumb| (thumb, self.thumb_state(thumb)))
+        } else {
+            None
+        };
+        let mut fading = self.thumbs_fade.tick(|| hot, dt);
+        if self.parts.is_styled() {
+            fading |= self.parts.tick(self.track_state(), dt);
+        }
+        if fading {
+            self.retained.mark(Dirty::PAINT);
+        }
+        let hold = self.interaction.tick(self.disabled);
+        changed || fading || hold.waiting
     }
 
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.interaction.set_wake(&wake);
         Bind::wake(self.values_bind.as_ref(), &wake);
         Bind::wake(self.disabled_bind.as_ref(), &wake);
+        self.status.set_wake(&wake);
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
         Some(
-            AccessibleNode::new(self.id, AccessibilityRole::Group, rect)
-                .with_label(self.name.clone())
-                .with_disabled(self.disabled),
+            self.status.annotate(
+                AccessibleNode::new(self.id, AccessibilityRole::Group, rect)
+                    .with_label(self.name.clone())
+                    .with_description(self.accessible_description.clone())
+                    .with_disabled(self.disabled),
+            ),
         )
     }
 
     fn virtual_accessibility_nodes(&self, rect: LayoutRect) -> Vec<AccessibleNode> {
         let axis = self.axis(rect);
-        let touch = SLIDER_HANDLE_HEIGHT.max(self.metrics.components().touch_target);
+        let touch = self
+            .geometry()
+            .handle_height
+            .max(self.metrics.components().touch_target);
         self.thumb_ids
             .iter()
             .enumerate()
@@ -682,7 +975,7 @@ impl Widget for Md3RangeSlider {
                     range = range.with_step(f64::from(step));
                 }
                 let d = self.thumb_dist(rect, thumb);
-                AccessibleNode::new(
+                let node = AccessibleNode::new(
                     *id,
                     AccessibilityRole::Slider,
                     axis.bar(d - touch * 0.5, d + touch * 0.5, touch),
@@ -701,10 +994,14 @@ impl Widget for Md3RangeSlider {
                     .to_owned(),
                 })
                 .with_value(self.formatted_value(thumb))
+                .with_description(self.accessible_description.clone())
                 .with_range(range)
                 .with_focusable(!self.disabled)
                 .with_focused(self.focused && self.active == thumb && !self.disabled)
-                .with_disabled(self.disabled)
+                .with_disabled(self.disabled);
+                // Each thumb is an input of the range: required and invalid
+                // reach it as they reach the group.
+                self.status.annotate(node)
             })
             .collect()
     }

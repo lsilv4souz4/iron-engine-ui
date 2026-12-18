@@ -1,5 +1,6 @@
 //! Selectable surface with real child layout, keyboard activation and focus feedback.
 use crate::prelude::*;
+use iron_controls::widget_kit::interaction_events::{InteractionEvents, InteractionSnapshot};
 use iron_engine_core::core::dirty::{Dirty, Retained};
 use iron_engine_core::core::keyboard::vk;
 use iron_engine_core::core::prop::{Bind, Prop, Watch};
@@ -39,6 +40,12 @@ pub struct Md3SelectableTile {
     style: FlexDivStyle,
     /// Retained layout; the tile wraps `inner`, which keeps its own record.
     retained: Retained,
+    /// The interaction events reported to the app (hover, focus, press,
+    /// long press, double click) and the signals they are published to.
+    interaction: InteractionEvents,
+    /// Hover and press, followed only for the interaction events (the tile
+    /// paints neither).
+    pointer: iron_controls::widget_kit::expressive_support::InteractionFlags,
 }
 impl std::fmt::Debug for Md3SelectableTile {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -67,6 +74,8 @@ impl Md3SelectableTile {
             label: label.into(),
             selected_watch: watch_selected(&selected, &retained),
             selected_fixed: true,
+            interaction: InteractionEvents::NONE,
+            pointer: Default::default(),
             selected,
             activation: None,
             focused: false,
@@ -143,6 +152,60 @@ impl Md3SelectableTile {
         self
     }
 }
+impl Md3SelectableTile {
+    iron_controls::interaction_event_builders!(field interaction);
+
+    /// The component's own tick, besides the hold of the interaction events.
+    fn tick_inner(&mut self, dt: f32) -> bool {
+        let changed = self.selected_watch.take();
+        let disabled = Bind::sync(self.disabled_bind.as_ref(), &mut self.disabled);
+        let child = iron_engine_core::core::widget::tick_child(&mut self.inner, dt);
+        changed || disabled || child
+    }
+
+    /// The component's own handling of an event, before the interaction
+    /// events are reported.
+    fn handle_event_inner(&mut self, e: &DomEvent, r: LayoutRect) -> EventResponse {
+        if self.disabled {
+            return EventResponse::Ignored;
+        }
+        match e.kind {
+            DomEventKind::Focus => {
+                self.focused = true;
+                self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+                EventResponse::Handled
+            }
+            DomEventKind::Blur => {
+                self.focused = false;
+                self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+                EventResponse::Handled
+            }
+            DomEventKind::Click if r.contains_point(e.client_x, e.client_y) => {
+                iron_controls::widget_kit::feedback::toggle();
+                if let Some(callback) = &self.activation {
+                    callback();
+                }
+                EventResponse::Consumed
+            }
+            DomEventKind::KeyDown {
+                key_code: vk::Enter | vk::Space,
+                ..
+            } => {
+                // A held Enter or Space activates once; the system's
+                // repeats are taken (they would reach a parent) but do nothing.
+                if !iron_engine_core::js::events::key_is_repeat() {
+                    iron_controls::widget_kit::feedback::toggle();
+                    if let Some(callback) = &self.activation {
+                        callback();
+                    }
+                }
+                EventResponse::Consumed
+            }
+            _ => EventResponse::Ignored,
+        }
+    }
+}
+
 impl Widget for Md3SelectableTile {
     fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
@@ -158,7 +221,8 @@ impl Widget for Md3SelectableTile {
     /// reads no signal (a `Cell`, a plain flag) is never reported changed, so
     /// such a tile keeps ticking every frame, as before.
     fn tick_idle(&self) -> bool {
-        !self.retained.flags().needs_tick()
+        self.interaction.is_idle()
+            && !self.retained.flags().needs_tick()
             && (self.selected_fixed || self.selected_watch.reads_signals())
             && !self.selected_watch.is_pending()
             && !self.disabled_bind.as_ref().is_some_and(Bind::has_pending)
@@ -262,53 +326,31 @@ impl Widget for Md3SelectableTile {
             ));
         }
     }
-    fn handle_event(&mut self, e: &DomEvent, r: LayoutRect) -> EventResponse {
-        if self.disabled {
-            return EventResponse::Ignored;
+    fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        if self.interaction.intercepts(event) {
+            return EventResponse::Consumed;
         }
-        match e.kind {
-            DomEventKind::Focus => {
-                self.focused = true;
-                self.retained.mark(Dirty::PAINT | Dirty::TEXT);
-                EventResponse::Handled
-            }
-            DomEventKind::Blur => {
-                self.focused = false;
-                self.retained.mark(Dirty::PAINT | Dirty::TEXT);
-                EventResponse::Handled
-            }
-            DomEventKind::Click if r.contains_point(e.client_x, e.client_y) => {
-                if let Some(callback) = &self.activation {
-                    callback();
-                }
-                EventResponse::Consumed
-            }
-            DomEventKind::KeyDown {
-                key_code: vk::Enter | vk::Space,
-                ..
-            } => {
-                // A held Enter or Space activates once; the system's
-                // repeats are taken (they would reach a parent) but do nothing.
-                if !iron_engine_core::js::events::key_is_repeat() {
-                    if let Some(callback) = &self.activation {
-                        callback();
-                    }
-                }
-                EventResponse::Consumed
-            }
-            _ => EventResponse::Ignored,
-        }
+        self.pointer.track(event, rect, self.disabled);
+        let response = self.handle_event_inner(event, rect);
+        self.interaction.observe(
+            event,
+            InteractionSnapshot::new(self.pointer.hovered, self.pointer.pressed, self.focused),
+            self.disabled,
+            Some(self.retained.flags()),
+        );
+        response
     }
     fn set_wakeup_notifier(&mut self, wakeup: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.interaction.set_wake(&wakeup);
         self.selected_watch.set_wake(wakeup.clone());
         Bind::wake(self.disabled_bind.as_ref(), &wakeup);
         self.inner.set_wakeup_notifier(wakeup);
     }
     fn tick(&mut self, dt: f32) -> bool {
-        let changed = self.selected_watch.take();
-        let disabled = Bind::sync(self.disabled_bind.as_ref(), &mut self.disabled);
-        let child = iron_engine_core::core::widget::tick_child(&mut self.inner, dt);
-        changed || disabled || child
+        // The component's own tick applies a bound `disabled` first.
+        let active = self.tick_inner(dt);
+        let hold = self.interaction.tick(self.disabled);
+        active || hold.waiting
     }
     fn accessibility_node(&self, r: LayoutRect) -> Option<AccessibleNode> {
         Some(

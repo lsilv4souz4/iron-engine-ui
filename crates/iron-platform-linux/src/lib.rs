@@ -54,7 +54,8 @@ pub fn services() -> PlatformServices {
         storage: Arc::new(DataDirStorage::new(OsFamily::Linux)),
         window: rest.clone(),
         process: linux,
-        menu: rest,
+        menu: rest.clone(),
+        feedback: rest,
     }
 }
 

@@ -31,6 +31,41 @@ impl TreeRowWidget {
     }
 }
 
+impl TreeRowWidget {
+    /// The state style of this row, `height` dp tall, in a tree view (a
+    /// treegrid styles its rows itself).
+    fn state_mix(
+        &self,
+        s: &TreeShared,
+        theme: &ThemeManager,
+        height: f32,
+    ) -> iron_controls::widget_kit::state_fade::StateMix {
+        if self.in_grid {
+            return iron_controls::widget_kit::state_fade::StateMix::NONE;
+        }
+        s.rows_fade.mix(
+            theme,
+            md3_design::app_style::StyleSlot::DataRow,
+            &s.item_style,
+            height,
+            self.node,
+            || s.row_state(self.node),
+        )
+    }
+}
+
+impl TreeRowWidget {
+    /// The instance style of the rows; none for the rows of a tree grid,
+    /// which paints its own.
+    fn item_style(&self, s: &TreeShared) -> iron_controls::widget_kit::style::StyleOverride {
+        if self.in_grid {
+            iron_controls::widget_kit::style::StyleOverride::NONE
+        } else {
+            s.item_style
+        }
+    }
+}
+
 impl std::fmt::Debug for TreeRowWidget {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TreeRowWidget")
@@ -90,11 +125,35 @@ impl Widget for TreeRowWidget {
         };
         let scheme = theme.scheme();
         let clip = clip.intersect(rect);
-        if s.selected.contains(&row.id) && !self.in_grid {
+        let mix = self.state_mix(&s, theme, rect.height);
+        let local = self.item_style(&s);
+        let inset_height = (rect.height - 4.0).max(0.0);
+        let pill = [inset_height * 0.5; 4];
+        if crate::virtual_widgets::item_is_styled(&mix, &local) {
+            let selected = s.selected.contains(&row.id);
+            out.push(crate::virtual_widgets::styled_item(
+                theme,
+                md3_design::app_style::StyleSlot::DataRow,
+                &local,
+                &mix,
+                rect.inset(4.0, 2.0),
+                clip,
+                crate::virtual_widgets::ItemRest {
+                    selected,
+                    radii: pill,
+                    fill: if selected {
+                        scheme.secondary_container
+                    } else {
+                        scheme.secondary_container.with_alpha(0)
+                    },
+                    layer: (scheme.on_surface, 0.0),
+                },
+            ));
+        } else if s.selected.contains(&row.id) && !self.in_grid {
             out.push(GpuPrimitiveInstance {
                 bounds: rect.inset(4.0, 2.0).to_array(),
                 clip_bounds: clip.to_array(),
-                corner_radii: [(rect.height - 4.0).max(0.0) * 0.5; 4], // geometry: pill of the inset row highlight
+                corner_radii: pill,
                 bg_color: scheme.secondary_container.to_linear_f32_rgba(),
                 ..Default::default()
             });
@@ -134,7 +193,28 @@ impl Widget for TreeRowWidget {
         } else {
             scheme.on_surface
         }
-        .with_alpha(alpha)
+        .with_alpha(alpha);
+        let mix = self.state_mix(&s, theme, rect.height);
+        let local = self.item_style(&s);
+        let ink = if crate::virtual_widgets::item_is_styled(&mix, &local) {
+            crate::virtual_widgets::item_look(
+                theme,
+                md3_design::app_style::StyleSlot::DataRow,
+                &local,
+                &mix,
+                rect.height,
+                &crate::virtual_widgets::ItemRest {
+                    selected,
+                    radii: [0.0; 4],
+                    fill: scheme.secondary_container,
+                    layer: (scheme.on_surface, 0.0),
+                },
+                ink,
+            )
+            .content
+        } else {
+            ink
+        }
         .to_linear_f32_rgba();
         let variant = scheme
             .on_surface_variant

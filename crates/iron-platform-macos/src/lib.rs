@@ -21,9 +21,12 @@
 //!   `recommendedMaxWorkingSetSize`).
 //! * System menu bar: the app's menus become `NSMenu` between the
 //!   application menu and the default Window menu.
+//! * Feedback: the user's alert sound (`NSBeep`) for warnings and errors; no
+//!   haptics.
 
 mod clipboard;
 mod dialogs;
+mod feedback;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod labels;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -63,7 +66,8 @@ pub fn services() -> PlatformServices {
         storage: Arc::new(DataDirStorage::new(OsFamily::MacOs)),
         window: mac.clone(),
         process: mac.clone(),
-        menu: mac,
+        menu: mac.clone(),
+        feedback: mac,
     }
 }
 

@@ -22,7 +22,7 @@
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
-use md3_design::app_style::StyleSlot;
+use md3_design::app_style::{InteractionState, StyleOverride, StyleSlot};
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
 
@@ -44,6 +44,8 @@ use super::expressive_support::{
     ExpressiveSpring, InteractionFlags, KEY_DOWN, KEY_END, KEY_HOME, KEY_LEFT, KEY_RIGHT, KEY_UP,
 };
 use super::rtl_support::{mirror_rect, mirror_rects};
+use iron_controls::widget_kit::state_fade::{ItemFade, StateFade, StateMix};
+use iron_controls::widget_kit::style::{OwnLook, VariantMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 /// Toolbar orientation.
@@ -137,6 +139,14 @@ pub struct Md3FloatingToolbar {
     on_action: Option<ActionCallback>,
     on_toggle: Option<ToggleCallback>,
     on_fab: Option<FabCallback>,
+    /// Per-instance changes over the theme's `ToolbarItem` slot for the
+    /// actions; its state patches also go to the FAB (slot `Fab`).
+    item_style: StyleOverride,
+    /// Style of the interaction state of each action; the fade follows the
+    /// action under the pointer or the keyboard.
+    fade: ItemFade<usize>,
+    /// Style of the interaction state of the FAB (the theme's `Fab` slot).
+    fab_fade: StateFade,
     /// Retained layout (the size is the style; the expansion spring marks it).
     retained: Retained,
     /// Glass on the navigation layer, read from the layout context.
@@ -181,12 +191,101 @@ impl Md3FloatingToolbar {
             on_action: None,
             on_toggle: None,
             on_fab: None,
+            item_style: StyleOverride::NONE,
+            fade: ItemFade::default(),
+            fab_fade: StateFade::default(),
             retained: Retained::new(),
             glass: false,
         }
     }
 
     with_id_builder!();
+    /// Per-instance style of the actions (the state patches also reach the FAB).
+    pub fn item_style(&self) -> &StyleOverride {
+        &self.item_style
+    }
+    /// Per-instance style of the actions (the state patches also reach the FAB): what it sets at rest replaces what
+    /// each one paints by itself, and its state patches (hovered, pressed,
+    /// focused, selected, disabled) go over the theme's `ToolbarItem` slot,
+    /// for this component only.
+    #[must_use]
+    pub fn with_item_style(mut self, style: StyleOverride) -> Self {
+        self.item_style = style;
+        self
+    }
+    /// Changes the per-instance style of the actions (the state patches also reach the FAB) and repaints, only if it
+    /// changed.
+    pub fn set_item_style(&mut self, style: StyleOverride) {
+        if self.item_style != style {
+            self.item_style = style;
+            self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+        }
+    }
+
+    /// Pointer and keyboard flags of `slot` (an action, or the FAB after
+    /// the actions).
+    fn slot_flags(&self, slot: usize) -> InteractionFlags {
+        InteractionFlags {
+            hovered: self.hovered == Some(slot),
+            pressed: self.pressed == Some(slot),
+            focused: self.focused && self.focus == slot,
+        }
+    }
+
+    /// The interaction state of action `i`; a toggle that is on is selected.
+    fn action_state(&self, i: usize) -> InteractionState {
+        let on = self.actions.get(i).is_some_and(|a| a.toggle == Some(true));
+        self.slot_flags(i)
+            .interaction(!self.slot_enabled(i), InteractionState::REST.selected(on))
+    }
+
+    /// The interaction state of the FAB.
+    fn fab_state(&self) -> InteractionState {
+        self.slot_flags(self.actions.len())
+            .interaction(self.disabled, InteractionState::REST)
+    }
+
+    /// The slot the pointer or the keyboard is on.
+    fn hot_slot(&self) -> Option<usize> {
+        let focus = (self.focused && iron_engine_core::core::interaction::focus_visible())
+            .then_some(self.focus);
+        self.pressed.or(self.hovered).or(focus)
+    }
+
+    /// What action `i` paints in a box `height` dp tall: its own `fill` and
+    /// `content`, with the theme's `ToolbarItem` slot, the instance style and
+    /// the style of its interaction state on top.
+    fn action_look(
+        &self,
+        theme: &ThemeManager,
+        i: usize,
+        height: f32,
+        fill: Argb,
+        content: Argb,
+    ) -> (OwnLook, StateMix) {
+        let slot = StyleSlot::ToolbarItem;
+        let mix = self.fade.mix(theme, slot, &self.item_style, height, i, || {
+            self.action_state(i)
+        });
+        let own = OwnLook::flat(fill, [height * 0.5; 4], content);
+        let on = self.actions.get(i).is_some_and(|a| a.toggle == Some(true));
+        let mode = VariantMode::of(!self.slot_enabled(i), on);
+        (
+            own.styled(theme, slot, &self.item_style, mode, height, &mix),
+            mix,
+        )
+    }
+
+    /// The state style of the FAB for a box `height` dp tall.
+    fn fab_mix(&self, theme: &ThemeManager, height: f32) -> StateMix {
+        self.fab_fade.mix(
+            theme,
+            StyleSlot::Fab,
+            &self.item_style.states_only(),
+            height,
+            || self.fab_state(),
+        )
+    }
 
     /// Sets the toolbar orientation.
     pub fn with_orientation(mut self, orientation: ToolbarOrientation) -> Self {
@@ -583,7 +682,8 @@ impl Widget for Md3FloatingToolbar {
             };
         }
         match fab {
-            Some(r) => iron_engine_core::core::widget::FocusRing::slot(theme, r, StyleSlot::Fab),
+            Some(r) => iron_engine_core::core::widget::FocusRing::slot(theme, r, StyleSlot::Fab)
+                .outside(theme),
             None => iron_engine_core::core::widget::FocusRing::Own,
         }
     }
@@ -595,11 +695,25 @@ impl Widget for Md3FloatingToolbar {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        self.expand.set_motion(&ctx.motion);
         self.metrics = ctx.ui_metrics;
         self.rtl = ctx.is_rtl();
         if ctx.is_glass(md3_design::StyleSlot::FloatingToolbar) != self.glass {
             self.glass = ctx.is_glass(md3_design::StyleSlot::FloatingToolbar);
             self.retained.mark(Dirty::ALL);
+        }
+        let fab_state = self.fab_state();
+        if self
+            .fade
+            .sync(StyleSlot::ToolbarItem, &self.item_style, ctx)
+            | self
+                .fab_fade
+                .sync(StyleSlot::Fab, &self.item_style.states_only(), ctx, || {
+                    fab_state
+                })
+        {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
         }
         // Only a change of the engine's policy is applied here.
         if let Some(reduced) = self.motion_seen.take_change(engine.reduced_motion) {
@@ -655,18 +769,22 @@ impl Widget for Md3FloatingToolbar {
                 break;
             }
             let (fill, content) = self.colors(s, &theme.state_layers(), i);
-            if fill.a() > 0 {
-                out.push(shape(r, inner, [r.height * 0.5; 4], fill, none, 0.0));
+            let (look, mix) = self.action_look(theme, i, r.height, fill, content);
+            let (border, border_width) = look.border.unwrap_or((none, 0.0));
+            if look.fill.a() > 0 || border_width > 0.0 {
+                let mut p = shape(r, inner, look.radii, look.fill, border, border_width);
+                if look.is_raised() {
+                    p = p.with_elevation(look.elevation);
+                }
+                out.push(p);
             }
-            let opacity = InteractionFlags {
-                hovered: self.hovered == Some(i),
-                pressed: self.pressed == Some(i),
-                focused: self.focused && self.focus == i,
-            }
-            .opacity_with(!self.slot_enabled(i), &theme.state_layers());
+            let opacity = mix.layer_opacity(
+                self.slot_flags(i)
+                    .opacity_with(!self.slot_enabled(i), &theme.state_layers()),
+            );
             if opacity > 0.0 {
-                let mut p = shape(r, inner, [r.height * 0.5; 4], none, none, 0.0);
-                p.state_color = state_layer(content, opacity);
+                let mut p = shape(r, inner, look.radii, none, none, 0.0);
+                p.state_color = state_layer(mix.layer_color(look.content), opacity);
                 out.push(p);
             }
         }
@@ -681,17 +799,20 @@ impl Widget for Md3FloatingToolbar {
             } else {
                 fill
             };
-            let corner = theme.slot(StyleSlot::Fab, r.height).radii.to_array();
-            out.push(shape(r, clip, corner, fill, none, 0.0));
-            let opacity = InteractionFlags {
-                hovered: self.hovered == Some(slot),
-                pressed: self.pressed == Some(slot),
-                focused: self.focused && self.focus == slot,
-            }
-            .opacity_with(self.disabled, &theme.state_layers());
+            // The FAB keeps its own fill and paints flat; the state style
+            // of the `Fab` slot goes on top.
+            let mix = self.fab_mix(theme, r.height);
+            let radii = theme.slot(StyleSlot::Fab, r.height).radii.to_array();
+            let look = mix.over(OwnLook::flat(fill, radii, content));
+            let corner = look.radii;
+            out.push(look.shape(r, clip));
+            let opacity = mix.layer_opacity(
+                self.slot_flags(slot)
+                    .opacity_with(self.disabled, &theme.state_layers()),
+            );
             if opacity > 0.0 {
                 let mut p = shape(r, clip, corner, none, none, 0.0);
-                p.state_color = state_layer(content, opacity);
+                p.state_color = state_layer(mix.layer_color(mix.content(content)), opacity);
                 out.push(p);
             }
         }
@@ -712,7 +833,11 @@ impl Widget for Md3FloatingToolbar {
             if inner.is_empty() {
                 break;
             }
-            let (_, content) = self.colors(s, &theme.state_layers(), i);
+            let (fill, content) = self.colors(s, &theme.state_layers(), i);
+            let content = self
+                .action_look(theme, i, r.height, fill, content)
+                .0
+                .content;
             let Some(action_icon) = self.actions.get(i).map(|a| a.icon) else {
                 continue;
             };
@@ -733,6 +858,7 @@ impl Widget for Md3FloatingToolbar {
             } else {
                 content
             };
+            let content = self.fab_mix(theme, r.height).content(content);
             let b = centered(r, icon, icon);
             out.push(TextDrawCommand::icon(
                 f.icon,
@@ -853,6 +979,8 @@ impl Widget for Md3FloatingToolbar {
 
     fn set_reduced_motion(&mut self, reduced: bool) {
         self.expand.set_reduced_motion(reduced);
+        self.fade.set_reduced_motion(reduced);
+        self.fab_fade.set_reduced_motion(reduced);
         self.expand
             .set_target(if self.expanded { 1.0 } else { 0.0 });
         self.retained.mark(Dirty::ALL);
@@ -867,7 +995,20 @@ impl Widget for Md3FloatingToolbar {
         if self.expand.value() != before {
             self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
         }
-        animating
+        let hot = if self.fade.is_styled() {
+            self.hot_slot()
+                .filter(|i| *i < self.actions.len() && self.slot_enabled(*i))
+                .map(|i| (i, self.action_state(i)))
+        } else {
+            None
+        };
+        let fab = self.fab_fade.is_styled().then(|| self.fab_state());
+        let fading =
+            self.fade.tick(|| hot, dt) | self.fab_fade.tick(|| fab.unwrap_or_default(), dt);
+        if fading {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+        animating | fading
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {

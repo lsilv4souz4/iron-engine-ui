@@ -15,9 +15,13 @@
 
 use std::rc::Rc;
 
+use iron_controls::widget_kit::state_fade::{ItemFade, StateMix};
+use iron_controls::widget_kit::style::{OwnLook, StyleOverride, VariantMode};
 use iron_engine_core::layout::NodeId;
+use md3_design::app_style::{InteractionState, StyleSlot};
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
+use md3_design::tokens::Elevation;
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleCurrent, AccessibleNode};
 use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
@@ -174,6 +178,12 @@ pub struct Md3Stepper {
     interactive: bool,
     on_change: Option<Rc<dyn Fn(usize)>>,
     on_finish: Option<Rc<dyn Fn()>>,
+    /// Per-instance state styles over the theme's `StepperStep` slot, for
+    /// every step.
+    style: StyleOverride,
+    /// Style of each step's interaction state; the fade follows the step
+    /// that is hovered, pressed or focused.
+    items_fade: ItemFade<usize>,
     retained: RetainedContainer,
     strings: &'static UiStrings,
 }
@@ -235,6 +245,8 @@ impl Md3Stepper {
             interactive: true,
             on_change: None,
             on_finish: None,
+            style: StyleOverride::NONE,
+            items_fade: ItemFade::default(),
             retained: RetainedContainer::new(),
             strings: UiStrings::of(Locale::default()),
         };
@@ -243,6 +255,82 @@ impl Md3Stepper {
     }
 
     with_id_builder!();
+    iron_controls::style_override_builders!();
+
+    /// Hover, press and focus of step `index`.
+    fn step_flags(&self, index: usize) -> InteractionFlags {
+        InteractionFlags {
+            hovered: self.hovered == Some(index),
+            pressed: self.pressed == Some(index),
+            focused: self.focused && self.focus_index == index,
+        }
+    }
+
+    /// The interaction state the style of step `index` follows: `selected`
+    /// for the current step, `error` for a step with an error.
+    fn step_interaction(&self, index: usize) -> InteractionState {
+        self.step_flags(index).interaction(
+            self.disabled,
+            InteractionState::REST
+                .selected(index == self.active)
+                .error(self.error.get(index).copied().unwrap_or(false)),
+        )
+    }
+
+    /// The step that is pressed, hovered or shows the focus, with its state.
+    fn hot_step(&self) -> Option<(usize, InteractionState)> {
+        if !self.accepts_input() {
+            return None;
+        }
+        let focus = InteractionFlags {
+            focused: self.focused,
+            ..InteractionFlags::default()
+        }
+        .focus_shown();
+        let index = self
+            .pressed
+            .or(self.hovered)
+            .or(focus.then_some(self.focus_index))?;
+        Some((index, self.step_interaction(index)))
+    }
+
+    /// What the theme and the instance set for the state of step `index`:
+    /// the fill and border are the circle's, the content color is its number
+    /// or mark, the state layer is the header's.
+    fn step_mix(&self, theme: &ThemeManager, index: usize) -> StateMix {
+        self.items_fade.mix(
+            theme,
+            StyleSlot::StepperStep,
+            &self.style,
+            STEP_CIRCLE_DP,
+            index,
+            || self.step_interaction(index),
+        )
+    }
+
+    /// The circle of step `index` and the color of what is drawn in it, with
+    /// the state style `mix` over the step's own colors.
+    fn circle_look(&self, theme: &ThemeManager, index: usize, mix: &StateMix) -> OwnLook {
+        let (container, content) = self.circle_colors(theme.scheme(), &theme.state_layers(), index);
+        OwnLook {
+            fill: container,
+            border: None,
+            elevation: Elevation::Level0,
+            radii: [STEP_CIRCLE_DP * 0.5; 4],
+            content,
+        }
+        .styled(
+            theme,
+            StyleSlot::StepperStep,
+            &self.style,
+            VariantMode::of(
+                self.disabled,
+                index == self.active || self.error.get(index).copied().unwrap_or(false),
+            ),
+            STEP_CIRCLE_DP,
+            mix,
+        )
+    }
 
     /// Sets the orientation of the stepper (builder).
     pub fn with_orientation(mut self, orientation: StepperOrientation) -> Self {
@@ -628,6 +716,9 @@ impl Md3Stepper {
 
     fn user_go(&mut self, index: usize) -> EventResponse {
         if self.can_go_to(index) {
+            if index != self.active {
+                iron_controls::widget_kit::feedback::selection();
+            }
             self.go_to(index);
             self.focus_index = self.active;
             self.retained.mark(Dirty::PAINT);
@@ -679,6 +770,10 @@ impl Widget for Md3Stepper {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        for spring in self.check.iter_mut().chain(&mut self.fill) {
+            spring.set_motion(&ctx.motion);
+        }
         self.strings = ctx.strings();
         if self.metrics != ctx.ui_metrics {
             self.metrics = ctx.ui_metrics;
@@ -687,6 +782,12 @@ impl Widget for Md3Stepper {
         if self.rtl != ctx.is_rtl() {
             self.rtl = ctx.is_rtl();
             self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+        }
+        if self
+            .items_fade
+            .sync(StyleSlot::StepperStep, &self.style, ctx)
+        {
+            self.retained.mark(Dirty::PAINT);
         }
         if let Some(reduced) = engine.reduced_motion {
             for s in self.check.iter_mut().chain(self.fill.iter_mut()) {
@@ -771,27 +872,34 @@ impl Widget for Md3Stepper {
             }
         }
         for (i, header) in self.header_rects(rect).into_iter().enumerate() {
-            let opacity = InteractionFlags {
-                hovered: self.hovered == Some(i),
-                pressed: self.pressed == Some(i),
-                focused: self.focused && self.focus_index == i,
-            }
-            .opacity_with(self.disabled || !self.interactive, &theme.state_layers());
+            let mix = self.step_mix(theme, i);
+            let opacity = mix.layer_opacity(
+                InteractionFlags {
+                    hovered: self.hovered == Some(i),
+                    pressed: self.pressed == Some(i),
+                    focused: self.focused && self.focus_index == i,
+                }
+                .opacity_with(self.disabled || !self.interactive, &theme.state_layers()),
+            );
             if opacity > 0.0 {
                 let mut p = shape(header, clip, [12.0; 4], none, none, 0.0);
-                p.state_color = state_layer(s.on_surface, opacity);
+                p.state_color = state_layer(mix.layer_color(s.on_surface), opacity);
                 out.push(p);
             }
-            let (container, _) = self.circle_colors(s, &theme.state_layers(), i);
-            let circle = self.circle_in(header);
-            out.push(shape(
-                circle,
+            let look = self.circle_look(theme, i, &mix);
+            let (outline, width) = look.border.unwrap_or((none, 0.0));
+            let mut p = shape(
+                self.circle_in(header),
                 clip,
-                [STEP_CIRCLE_DP * 0.5; 4],
-                container,
-                none,
-                0.0,
-            ));
+                look.radii,
+                look.fill,
+                outline,
+                width,
+            );
+            if look.elevation != Elevation::Level0 {
+                p = p.with_elevation(look.elevation);
+            }
+            out.push(p);
         }
     }
 
@@ -808,7 +916,7 @@ impl Widget for Md3Stepper {
         let sub = self.metrics.type_style(TypeRole::BodySmall);
         for (i, header) in self.header_rects(rect).into_iter().enumerate() {
             let circle = self.circle_in(header);
-            let (_, content) = self.circle_colors(s, &theme.state_layers(), i);
+            let content = self.circle_look(theme, i, &self.step_mix(theme, i)).content;
             let t = self.check_progress(i).clamp(0.0, 1.0);
             if self.state(i) == StepState::Error {
                 let mark = "!";
@@ -1060,6 +1168,7 @@ impl Widget for Md3Stepper {
         for content in self.parked.iter_mut().flatten() {
             content.set_reduced_motion(reduced);
         }
+        self.items_fade.set_reduced_motion(reduced);
         self.retained.mark(Dirty::PAINT);
     }
 
@@ -1077,6 +1186,12 @@ impl Widget for Md3Stepper {
         for s in self.check.iter_mut().chain(self.fill.iter_mut()) {
             active |= s.tick(dt);
         }
+        let hot = if self.items_fade.is_styled() {
+            self.hot_step()
+        } else {
+            None
+        };
+        active |= self.items_fade.tick(|| hot, dt);
         if active {
             self.retained.mark(Dirty::PAINT);
         }

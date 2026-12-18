@@ -8,6 +8,7 @@ pub const MAX_FRAME_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Why a transport refused or lost a frame.
+#[non_exhaustive]
 pub enum TransportError {
     /// The peer is gone.
     Disconnected,

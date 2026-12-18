@@ -548,7 +548,7 @@ fn imm_v9_floating_label_is_one_line_in_a_narrow_field() -> Result<(), String> {
     use iron_engine_ui::text::layout::TextLayout;
     let label = "Buscar na biblioteca";
     for (scale, width) in [(2.0_f32, 140.0_f32), (1.0, 100.0), (1.0, 40.0)] {
-        let metrics = UiMetrics::new(scale, UiDensity::Standard).map_err(str::to_owned)?;
+        let metrics = UiMetrics::new(scale, UiDensity::Standard).map_err(|e| e.to_string())?;
         let style = metrics.type_style(TypeRole::BodySmall);
         let mut f = Md3TextField::new(label);
         let r = layout(&mut f, width, metrics)?;
@@ -610,7 +610,7 @@ fn imm_v9_floating_label_is_one_line_in_a_narrow_field() -> Result<(), String> {
 #[test]
 fn imm_v9_resting_label_is_one_line() -> Result<(), String> {
     use iron_engine_ui::text::layout::TextLayout;
-    let metrics = UiMetrics::new(2.0, UiDensity::Standard).map_err(str::to_owned)?;
+    let metrics = UiMetrics::new(2.0, UiDensity::Standard).map_err(|e| e.to_string())?;
     let style = metrics.type_style(TypeRole::BodyLarge);
     let mut f = Md3TextField::filled("Buscar na biblioteca");
     let r = layout(&mut f, 140.0, metrics)?;

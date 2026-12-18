@@ -303,7 +303,7 @@ impl Md3SettingsPage {
             .collect();
         let nav = Md3List::new(s.settings_label, titles)
             .with_selection(ListSelection::Single)
-            .with_selected(&[0])
+            .with_selected_indices(vec![0])
             .with_on_click(move |index| {
                 state.query.set_if_changed(String::new());
                 state.stack.set_if_changed(Vec::new());
@@ -659,8 +659,10 @@ fn build_row(item: &SettingItem, state: PageState) -> Slot {
             let mut select = Md3Select::new(item.title.clone(), options.iter().cloned())
                 .with_accessible_description(description)
                 .with_search_highlight(state.query)
-                .with_on_change(move |index| {
-                    picked.set_if_changed(index);
+                .with_on_change(move |selected| {
+                    if let Some(&index) = selected.first() {
+                        picked.set_if_changed(index);
+                    }
                 });
             let _ = select.set_selected_index(Some(selected.get_untracked()));
             let mut column: Vec<Box<dyn Widget>> = vec![Box::new(

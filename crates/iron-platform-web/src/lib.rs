@@ -18,6 +18,7 @@
 //! | `Clipboard::set_text` | `navigator.clipboard.writeText` | asynchronous: the promise is not awaited |
 //! | `Clipboard::get_text` | cache of the app's last copy or of the last `paste` event | the browser has no synchronous read; see `install_paste_listener` |
 //! | `UrlOpener` | `window.open(url, '_blank', 'noopener,noreferrer')` | the trait validates the URL first |
+//! | `Feedback::haptic` (`BrowserFeedback`) | `navigator.vibrate` | absent (Safari, desktop Firefox) = `Unsupported`; no interface sounds |
 //! | `SpeechRecognizer` (`BrowserSpeechRecognizer`) | `SpeechRecognition` / `webkitSpeechRecognition` | Chrome and Edge; absent (Firefox) = `Unsupported`; no microphone level |
 //! | `BrowserHistory` (`WebBrowserHistory`) | `history.pushState` / `replaceState` / `go`, `history.state`, `popstate`, `document.title`, `performance.timeOrigin` | `window.open(address, '_blank', 'noopener')` for new tabs |
 //! | `ClusterRasterizer` (`CanvasClusterRasterizer`) | Canvas 2D `measureText` / `fillText` / `getImageData` | emoji (color) and scripts without an embedded face (CJK, ...) drawn with the browser's own fonts |
@@ -46,6 +47,7 @@ mod canvas_text;
 #[cfg(target_arch = "wasm32")]
 pub use canvas_text::CanvasClusterRasterizer;
 mod encoding;
+pub mod feedback_map;
 mod pending_copy;
 pub mod semantics_plan;
 pub use encoding::{decode_value, encode_value};
@@ -64,7 +66,7 @@ mod browser;
 #[cfg(target_arch = "wasm32")]
 pub use browser::{
     install_paste_listener, store_clipboard_text, take_pending_copy, BrowserClipboard,
-    BrowserDialogs, BrowserPreferences, BrowserUrlOpener, LocalStorageProvider,
+    BrowserDialogs, BrowserFeedback, BrowserPreferences, BrowserUrlOpener, LocalStorageProvider,
 };
 
 // The session history (History API, `popstate`).
@@ -109,6 +111,7 @@ pub fn services() -> PlatformServices {
         services.url = Arc::new(BrowserUrlOpener);
         services.dialogs = Arc::new(BrowserDialogs);
         services.storage = Arc::new(LocalStorageProvider);
+        services.feedback = Arc::new(BrowserFeedback);
     }
     services
 }

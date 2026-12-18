@@ -2,17 +2,6 @@
 
 use super::*;
 
-/// Local overrides of the central state-layer opacities: the mega menu titles
-/// keep these values whatever `ThemeManager::state_layers` says. Remove them to
-/// follow the theme.
-///
-/// Open title (its menu is showing).
-const TITLE_OPEN_OPACITY: f32 = 0.12;
-/// Hovered title.
-const TITLE_HOVER_OPACITY: f32 = 0.08;
-/// Keyboard-focused title.
-const TITLE_FOCUS_OPACITY: f32 = 0.10;
-
 // ------------------------------------------------------------------ MegaMenu
 /// Mega menu: category bar and an overlay with columns (see the module).
 pub struct Md3MegaMenu {
@@ -43,8 +32,14 @@ pub struct Md3MegaMenu {
     pub(super) glass: bool,
     /// Floating surfaces of the last overlay paint (they become glass).
     surfaces: crate::widget_kit::glass_chrome::SurfaceMarks,
-    /// Explicit changes over the theme's `MegaMenu` slot (the title strip).
+    /// Explicit changes over the theme's `MegaMenu` slot (the title strip);
+    /// its state patches style the titles and the panel rows (`MenuItem`
+    /// slot).
     style: crate::widget_kit::style::StyleOverride,
+    /// Style by state of the titles of the bar, keyed by title index.
+    titles: RowFade<usize>,
+    /// Style by state of the panel rows, keyed by (column, row).
+    rows: RowFade<MenuRowKey>,
 }
 
 impl std::fmt::Debug for Md3MegaMenu {
@@ -58,6 +53,17 @@ impl std::fmt::Debug for Md3MegaMenu {
 }
 
 impl Md3MegaMenu {
+    /// The link of the open title `open` to its panel: the panel's `Menu`
+    /// node (the one `virtual_accessibility_nodes` publishes) and the lit
+    /// item.
+    fn panel_link(&self, open: usize) -> MenuLink {
+        let active = match (self.open, self.cursor) {
+            (Some(o), Some((c, i))) if o == open => Some(self.ids.id(&[o, c, i])),
+            _ => None,
+        };
+        MenuLink::new(self.ids.id(&[open, MENU_NODE]), active)
+    }
+
     crate::style_override_builders!();
 
     /// Creates the mega menu from the given categories.
@@ -72,6 +78,8 @@ impl Md3MegaMenu {
             glass: false,
             surfaces: Default::default(),
             style: Default::default(),
+            titles: RowFade::default(),
+            rows: RowFade::default(),
             categories,
             focus: 0,
             focused: false,
@@ -169,6 +177,60 @@ impl Md3MegaMenu {
         MenuMetrics::new(self.metrics)
     }
 
+    /// The interaction state title `i` is painted in: the open title is
+    /// `selected`; a title with nothing to open is only `disabled`.
+    fn title_state(&self, i: usize) -> InteractionState {
+        let base = InteractionState::REST.selected(self.open == Some(i));
+        if !self.enabled(i) {
+            return base.disabled(true);
+        }
+        // The title the keyboard is on, while the focus shows, is hovered
+        // and focused; the one under the pointer is hovered.
+        let key = self.key_title() == Some(i);
+        base.hovered(key || self.hovered_title == Some(i))
+            .focused(key)
+    }
+
+    /// The title with keyboard focus, while the focus shows.
+    fn key_title(&self) -> Option<usize> {
+        (self.focused && iron_engine_core::core::interaction::focus_visible()).then_some(self.focus)
+    }
+
+    /// The hot title for the style by state: the one under the pointer, else
+    /// the one with keyboard focus.
+    fn hot_title(&self) -> Option<(usize, InteractionState)> {
+        let i = self
+            .hovered_title
+            .filter(|&i| self.enabled(i))
+            .or(self.key_title())?;
+        Some((i, self.title_state(i)))
+    }
+
+    /// What the state of title `i` changes, on a title `height` dp tall.
+    fn title_mix(&self, theme: &ThemeManager, i: usize, height: f32) -> StateMix {
+        self.titles
+            .mix(theme, StyleSlot::MenuItem, &self.style, height, i, || {
+                self.title_state(i)
+            })
+    }
+
+    /// The state of the highlighted panel row: hovered, and focused when the
+    /// keyboard put the highlight there (the focus shows).
+    fn cursor_state() -> ItemState {
+        ItemState {
+            hovered: true,
+            focus_visible: iron_engine_core::core::interaction::focus_visible(),
+            pressed: false,
+        }
+    }
+
+    /// The hot panel row for the style by state: the highlighted item.
+    fn hot_row(&self) -> Option<(MenuRowKey, InteractionState)> {
+        let (c, i) = self.cursor?;
+        let item = self.column_items(c).get(i)?;
+        Some(((c, i), row_state(item, Self::cursor_state())))
+    }
+
     fn touched(&self) {
         self.retained.mark(Dirty::PAINT.union(Dirty::TEXT));
     }
@@ -218,6 +280,14 @@ impl Widget for Md3MegaMenu {
         self.strings = ctx.strings();
         self.rtl = ctx.is_rtl();
         self.glass = ctx.is_glass(md3_design::StyleSlot::Menu);
+        if let Some(reduced) = engine.reduced_motion {
+            self.set_reduced_motion(reduced);
+        }
+        if self.titles.sync(StyleSlot::MenuItem, &self.style, ctx)
+            | self.rows.sync(StyleSlot::MenuItem, &self.style, ctx)
+        {
+            self.touched();
+        }
         let height = self.metrics.row_height(40.0, 20.0, 10.0) + BAR_INSET * 2.0;
         let mut style = FlexDivStyle::row()
             .with_width(CssValue::Percent(100.0))
@@ -254,20 +324,26 @@ impl Widget for Md3MegaMenu {
         out.push(crate::widget_kit::style::paint_surface(
             theme, &strip, rect, inner, 1.0,
         ));
+        let levels = theme.state_layers();
         for (i, r) in self.title_rects(rect).into_iter().enumerate() {
             let radius = [r.height * 0.5; 4];
+            // The theme's opacities: an open title (its menu is showing)
+            // over a hovered one over the keyboard-focused one.
             let opacity = if self.open == Some(i) {
-                TITLE_OPEN_OPACITY
+                crate::widget_kit::state_layer::activated_opacity(&levels)
             } else if self.hovered_title == Some(i) && self.enabled(i) {
-                TITLE_HOVER_OPACITY
+                levels.hover
             } else if self.focused && self.focus == i {
-                TITLE_FOCUS_OPACITY
+                levels.focus
             } else {
                 0.0
             };
+            let mix = self.title_mix(theme, i, r.height);
+            out.extend(mix.part(r, inner, radius, None, 1.0));
+            let opacity = mix.layer_opacity(opacity);
             if opacity > 0.0 {
                 let mut p = shape(r, inner, radius, none, none, 0.0);
-                p.state_color = state_layer(s.on_surface, opacity);
+                p.state_color = state_layer(mix.layer_color(s.on_surface), opacity);
                 out.push(p);
             }
             if self.focused && self.focus == i && self.open.is_none() {
@@ -299,11 +375,13 @@ impl Widget for Md3MegaMenu {
             let Some(cat) = self.categories.get(i) else {
                 continue;
             };
-            let color = if self.enabled(i) {
-                on_strip
-            } else {
-                on_strip.with_alpha(97)
-            };
+            let color = self
+                .title_mix(theme, i, r.height)
+                .content(if self.enabled(i) {
+                    on_strip
+                } else {
+                    on_strip.with_alpha(97)
+                });
             out.push(styled_label_command(
                 &parse_mnemonic(&cat.label).text,
                 r.x + TITLE_PAD,
@@ -362,6 +440,7 @@ impl Widget for Md3MegaMenu {
             return;
         };
         let mm = self.mm();
+        let local = self.style.states_only();
         paint_surface(
             g.panel,
             clip,
@@ -388,6 +467,11 @@ impl Widget for Md3MegaMenu {
                     // a translucent or glass panel.
                     style: Default::default(),
                     container: false,
+                    rows: RowStyle {
+                        fade: &self.rows,
+                        local: &local,
+                        depth: c,
+                    },
                 },
                 &mm,
                 theme,
@@ -410,6 +494,7 @@ impl Widget for Md3MegaMenu {
         };
         let s = theme.scheme();
         let mm = self.mm();
+        let local = self.style.states_only();
         let heading = self.metrics.type_style(TypeRole::TitleSmall);
         let columns = self
             .open
@@ -430,7 +515,7 @@ impl Widget for Md3MegaMenu {
                 self.column_items(c),
                 LevelPaint {
                     rect: *list,
-                    hovered: None,
+                    hovered: self.cursor.filter(|(cc, _)| *cc == c).map(|(_, i)| i),
                     open_child: None,
                     show_mnemonics: false,
                     elevated: false,
@@ -439,6 +524,11 @@ impl Widget for Md3MegaMenu {
                     rtl: self.rtl,
                     style: Default::default(),
                     container: false,
+                    rows: RowStyle {
+                        fade: &self.rows,
+                        local: &local,
+                        depth: c,
+                    },
                 },
                 &mm,
                 theme,
@@ -487,8 +577,21 @@ impl Widget for Md3MegaMenu {
         response
     }
 
-    fn tick(&mut self, _dt: f32) -> bool {
-        false
+    fn tick(&mut self, dt: f32) -> bool {
+        if !self.titles.is_styled() {
+            return false;
+        }
+        let (hot_title, hot_row) = (self.hot_title(), self.hot_row());
+        let fading = self.titles.tick(|| hot_title, dt) | self.rows.tick(|| hot_row, dt);
+        if fading {
+            self.touched();
+        }
+        fading
+    }
+
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.titles.set_reduced_motion(reduced);
+        self.rows.set_reduced_motion(reduced);
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
@@ -513,15 +616,16 @@ impl Widget for Md3MegaMenu {
             .filter_map(|(i, r)| {
                 let id = self.title_ids.get(i).copied()?;
                 let cat = self.categories.get(i)?;
-                Some(
+                // The open title controls its panel (`aria-controls`).
+                let link = (self.open == Some(i)).then(|| self.panel_link(i));
+                Some(link_trigger(
                     AccessibleNode::new(id, AccessibilityRole::MenuItem, r)
                         .with_label(parse_mnemonic(&cat.label).text)
-                        .with_has_popup(AccessibleHasPopup::Menu)
-                        .with_expanded(self.open == Some(i))
                         .with_disabled(!self.enabled(i))
                         .with_focusable(self.enabled(i))
                         .with_position(i + 1, size),
-                )
+                    link,
+                ))
             })
             .collect();
         let (Some(open), Some(g)) = (self.open, self.geometry(rect, self.viewport.get())) else {
@@ -531,22 +635,28 @@ impl Widget for Md3MegaMenu {
         let Some(category) = self.categories.get(open) else {
             return out;
         };
+        // The panel is a `Menu` beside its title (APG menu bar), a `Group`
+        // per column inside it and the column's items inside their group.
+        let menu_id = self.panel_link(open).menu;
         out.push(
-            AccessibleNode::new(
-                self.ids.id(&[open, usize::MAX]),
-                AccessibilityRole::Menu,
-                g.panel,
-            )
-            .with_label(parse_mnemonic(&category.label).text),
+            AccessibleNode::new(menu_id, AccessibilityRole::Menu, g.panel)
+                .with_label(parse_mnemonic(&category.label).text),
         );
         for (c, (column, (head, list))) in category.columns.iter().zip(&g.columns).enumerate() {
+            let group_id = self.ids.id(&[open, c, usize::MAX]);
+            // The group covers its title and its items.
+            let top = head.y.min(list.y);
+            let left = head.x.min(list.x);
+            let bottom = (head.y + head.height).max(list.y + list.height);
+            let right = (head.x + head.width).max(list.x + list.width);
             out.push(
                 AccessibleNode::new(
-                    self.ids.id(&[open, c, usize::MAX]),
+                    group_id,
                     AccessibilityRole::Group,
-                    *head,
+                    LayoutRect::new(left, top, right - left, bottom - top),
                 )
-                .with_label(column.title.clone()),
+                .with_label(column.title.clone())
+                .with_virtual_parent(menu_id),
             );
             let n = column.items.iter().filter(|i| !i.is_separator()).count();
             let mut pos = 0;
@@ -557,11 +667,16 @@ impl Widget for Md3MegaMenu {
                 .enumerate()
             {
                 if item.is_separator() {
-                    out.push(separator_node(self.ids.id(&[open, c, i]), r));
+                    out.push(
+                        separator_node(self.ids.id(&[open, c, i]), r).with_virtual_parent(group_id),
+                    );
                     continue;
                 }
                 pos += 1;
-                out.push(item_node(item, self.ids.id(&[open, c, i]), r, pos, n, None));
+                out.push(
+                    item_node(item, self.ids.id(&[open, c, i]), r, pos, n, None)
+                        .with_virtual_parent(group_id),
+                );
             }
         }
         out

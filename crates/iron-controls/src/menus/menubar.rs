@@ -37,9 +37,7 @@ use std::rc::Rc;
 use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
 
-use iron_engine_core::core::accessibility::{
-    AccessibilityRole, AccessibleHasPopup, AccessibleNode,
-};
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 use iron_engine_core::core::anchored::Anchored;
 use iron_engine_core::core::dirty::{Dirty, Retained};
 use iron_engine_core::core::interaction::{
@@ -60,27 +58,20 @@ use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::menu::{Md3MenuItem, MenuItemKind};
 use super::menu_cascade::{
-    activate_path, active_id, find_item, find_item_mut, level_nodes, level_size, paint_cascade,
-    paint_cascade_text, parse_mnemonic, push_popup_hit_boxes, toggle_by_id, Highlight, MenuCascade,
-    MenuIds, MenuMetrics, MenuOutcome,
+    activate_path, active_id, cascade_hot, cascade_link, find_item, find_item_mut, level_nodes,
+    level_size, paint_cascade, paint_cascade_text, parse_mnemonic, push_popup_hit_boxes,
+    toggle_by_id, Highlight, LevelRoot, MenuCascade, MenuIds, MenuMetrics, MenuOutcome, MenuRowKey,
+    RowFade,
 };
 use super::menu_nav::search_labels;
 use super::native_menu;
 use crate::widget_kit::expressive_support::{
     activation_code, shape, state_layer, styled_label_command, styled_text_width, ActivationKey,
 };
+use crate::widget_kit::menu_nodes::link_trigger;
+use crate::widget_kit::state_fade::StateMix;
 use iron_platform::{NativeCheck, NativeMenu, NativeMenuItem};
-
-/// Local overrides of the central state-layer opacities: the menu bar titles
-/// keep these values whatever `ThemeManager::state_layers` says. Remove them to
-/// follow the theme.
-///
-/// Open title (its menu is showing).
-const TITLE_OPEN_OPACITY: f32 = 0.12;
-/// Hovered title.
-const TITLE_HOVER_OPACITY: f32 = 0.08;
-/// Keyboard-focused title.
-const TITLE_FOCUS_OPACITY: f32 = 0.10;
+use md3_design::app_style::{InteractionState, StyleSlot};
 
 type ActionCallback = dyn Fn(&str);
 
@@ -164,8 +155,13 @@ pub struct Md3MenuBar {
     glass: bool,
     /// Floating surfaces of the last overlay paint (they become glass).
     surfaces: crate::widget_kit::glass_chrome::SurfaceMarks,
-    /// Explicit changes over the theme's `MenuBar` slot (the strip).
+    /// Explicit changes over the theme's `MenuBar` slot (the strip); its
+    /// state patches style the titles and the menu rows (`MenuItem` slot).
     style: crate::widget_kit::style::StyleOverride,
+    /// Style by state of the titles of the bar, keyed by title index.
+    titles: RowFade<usize>,
+    /// Style by state of the rows of the open menu.
+    rows: RowFade<MenuRowKey>,
 }
 
 impl std::fmt::Debug for Md3MenuBar {
@@ -269,6 +265,8 @@ impl Md3MenuBar {
             glass: false,
             surfaces: Default::default(),
             style: Default::default(),
+            titles: RowFade::default(),
+            rows: RowFade::default(),
         }
     }
 
@@ -434,6 +432,61 @@ impl Md3MenuBar {
         let size = level_size(&menu.items, &mm);
         let first = Anchored::MENU.resolve(title, size, viewport, self.rtl).rect;
         self.cascade.place(&menu.items, first, viewport, &mm)
+    }
+
+    /// The interaction state title `i` is painted in: the open title is
+    /// `selected`; a title with no enabled item is only `disabled`.
+    fn title_state(&self, i: usize) -> InteractionState {
+        let base = InteractionState::REST.selected(self.open == Some(i));
+        if !self.enabled(i) {
+            return base.disabled(true);
+        }
+        // The title the keyboard is on, while the focus shows, is hovered
+        // and focused; the one under the pointer is hovered.
+        let key = self.key_title() == Some(i);
+        base.hovered(key || self.hovered_title == Some(i))
+            .focused(key)
+    }
+
+    /// The title with keyboard focus, while the focus shows.
+    fn key_title(&self) -> Option<usize> {
+        (self.focused && iron_engine_core::core::interaction::focus_visible()).then_some(self.focus)
+    }
+
+    /// The hot title for the style by state: the one under the pointer, else
+    /// the one with keyboard focus.
+    fn hot_title(&self) -> Option<(usize, InteractionState)> {
+        let i = self
+            .hovered_title
+            .filter(|&i| self.enabled(i))
+            .or(self.key_title())?;
+        Some((i, self.title_state(i)))
+    }
+
+    /// What the state of title `i` changes, on a title `height` dp tall.
+    fn title_mix(&self, theme: &ThemeManager, i: usize, height: f32) -> StateMix {
+        self.titles
+            .mix(theme, StyleSlot::MenuItem, &self.style, height, i, || {
+                self.title_state(i)
+            })
+    }
+
+    /// Advances the style changes of the hot title and of the hot menu row;
+    /// `true` while one runs.
+    fn tick_styles(&mut self, dt: f32) -> bool {
+        if !self.titles.is_styled() {
+            return false;
+        }
+        let hot_title = self.hot_title();
+        let hot_row = self
+            .open
+            .and_then(|open| self.menus.get(open))
+            .and_then(|menu| cascade_hot(&menu.items, &self.cascade));
+        let fading = self.titles.tick(|| hot_title, dt) | self.rows.tick(|| hot_row, dt);
+        if fading {
+            self.touched();
+        }
+        fading
     }
 
     fn enabled(&self, i: usize) -> bool {
@@ -825,6 +878,14 @@ impl Widget for Md3MenuBar {
         self.rtl = ctx.is_rtl();
         self.glass = ctx.is_glass(md3_design::StyleSlot::Menu);
         self.cascade.rtl = self.rtl;
+        if let Some(reduced) = engine.reduced_motion {
+            self.set_reduced_motion(reduced);
+        }
+        if self.titles.sync(StyleSlot::MenuItem, &self.style, ctx)
+            | self.rows.sync(StyleSlot::MenuItem, &self.style, ctx)
+        {
+            self.touched();
+        }
         // With the menus in the system bar the in-window bar takes no space.
         let native = self.is_native_menu();
         self.sync_native();
@@ -872,21 +933,27 @@ impl Widget for Md3MenuBar {
             theme, &strip, rect, inner, 1.0,
         ));
         let style = self.label_style();
+        let levels = theme.state_layers();
         for (i, r) in self.title_rects(rect).into_iter().enumerate() {
             let radius = [r.height * 0.5; 4];
             let lit = self.open == Some(i);
+            // The theme's opacities: an open title (its menu is showing)
+            // over a hovered one over the keyboard-focused one.
             let opacity = if lit {
-                TITLE_OPEN_OPACITY
+                crate::widget_kit::state_layer::activated_opacity(&levels)
             } else if self.hovered_title == Some(i) && self.enabled(i) {
-                TITLE_HOVER_OPACITY
+                levels.hover
             } else if self.focused && self.focus == i {
-                TITLE_FOCUS_OPACITY
+                levels.focus
             } else {
                 0.0
             };
+            let mix = self.title_mix(theme, i, r.height);
+            out.extend(mix.part(r, inner, radius, None, 1.0));
+            let opacity = mix.layer_opacity(opacity);
             if opacity > 0.0 {
                 let mut p = shape(r, inner, radius, none, none, 0.0);
-                p.state_color = state_layer(s.on_surface, opacity);
+                p.state_color = state_layer(mix.layer_color(s.on_surface), opacity);
                 out.push(p);
             }
             if self.focused && self.focus == i && self.open.is_none() {
@@ -907,7 +974,7 @@ impl Widget for Md3MenuBar {
                         LayoutRect::new(x, y, styled_text_width(&ch, &style).max(1.0), 1.0),
                         inner,
                         [0.0; 4],
-                        s.on_surface,
+                        mix.content(s.on_surface),
                         none,
                         0.0,
                     ));
@@ -940,11 +1007,13 @@ impl Widget for Md3MenuBar {
             let Some(menu) = self.menus.get(i) else {
                 continue;
             };
-            let color = if self.enabled(i) {
-                on_strip
-            } else {
-                on_strip.with_alpha(97)
-            };
+            let color = self
+                .title_mix(theme, i, r.height)
+                .content(if self.enabled(i) {
+                    on_strip
+                } else {
+                    on_strip.with_alpha(97)
+                });
             out.push(styled_label_command(
                 &parse_mnemonic(&menu.label).text,
                 r.x + TITLE_PAD,
@@ -1011,7 +1080,8 @@ impl Widget for Md3MenuBar {
             0,
             self.show_mnemonics,
             |_| true,
-            &crate::widget_kit::style::StyleOverride::NONE,
+            &self.style.states_only(),
+            &self.rows,
             &mm,
             theme,
             clip,
@@ -1032,7 +1102,18 @@ impl Widget for Md3MenuBar {
         };
         let mm = self.mm();
         let rects = self.placed_levels(rect, clip);
-        paint_cascade_text(&menu.items, &self.cascade, &rects, 0, &mm, theme, clip, out);
+        paint_cascade_text(
+            &menu.items,
+            &self.cascade,
+            &rects,
+            0,
+            &self.style.states_only(),
+            &self.rows,
+            &mm,
+            theme,
+            clip,
+            out,
+        );
     }
 
     fn collect_overlay_hit_boxes(
@@ -1125,19 +1206,25 @@ impl Widget for Md3MenuBar {
             }
             self.touched();
         }
+        let fading = self.tick_styles(dt);
         let Some(open) = self.open else {
-            return false;
+            return fading;
         };
         if !self.cascade.has_pending() {
-            return false;
+            return fading;
         }
         let Some(menu) = self.menus.get(open) else {
-            return false;
+            return fading;
         };
         // Borrowed beside the cascade, not copied per tick.
         let active = self.cascade.tick(&menu.items, dt);
         self.touched();
-        active
+        active || fading
+    }
+
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.titles.set_reduced_motion(reduced);
+        self.rows.set_reduced_motion(reduced);
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
@@ -1168,15 +1255,18 @@ impl Widget for Md3MenuBar {
             .filter_map(|(i, r)| {
                 let id = self.title_ids.get(i).copied()?;
                 let menu = self.menus.get(i)?;
-                Some(
+                // The open title controls its menu (`aria-controls`).
+                let link = (self.open == Some(i))
+                    .then(|| cascade_link(&self.cascade, &self.ids, &[i]))
+                    .flatten();
+                Some(link_trigger(
                     AccessibleNode::new(id, AccessibilityRole::MenuItem, r)
                         .with_label(parse_mnemonic(&menu.label).text)
-                        .with_has_popup(AccessibleHasPopup::Menu)
-                        .with_expanded(self.open == Some(i))
                         .with_disabled(!self.enabled(i))
                         .with_focusable(self.enabled(i))
                         .with_position(i + 1, size),
-                )
+                    link,
+                ))
             })
             .collect();
         if let Some((open, menu)) = self.open.and_then(|o| self.menus.get(o).map(|m| (o, m))) {
@@ -1190,6 +1280,7 @@ impl Widget for Md3MenuBar {
                 &self.ids,
                 &[open],
                 &label,
+                LevelRoot::Menu,
                 &mut out,
             );
         }

@@ -52,7 +52,7 @@ struct ComApartment {
 }
 
 impl ComApartment {
-    fn enter() -> Result<Self, String> {
+    fn enter() -> windows::core::Result<Self> {
         // SAFETY: no reserved pointer; the result decides whether a matching
         // CoUninitialize is owed by this thread.
         let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
@@ -63,7 +63,7 @@ impl ComApartment {
             // without taking ownership of the initialization.
             Ok(Self { initialized: false })
         } else {
-            Err(format!("CoInitializeEx failed: {hr}"))
+            Err(windows::core::Error::from_hresult(hr))
         }
     }
 }
@@ -281,29 +281,111 @@ fn run_pick(
     Ok(paths)
 }
 
+/// Why a file dialog could not be shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FileDialogError {
+    /// COM could not be initialized on the calling thread.
+    ComInit(windows::core::Error),
+    /// The dialog failed: creation, configuration or reading the answer.
+    Dialog(windows::core::Error),
+}
+
+impl std::fmt::Display for FileDialogError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ComInit(error) => write!(f, "CoInitializeEx failed: {}", error.code()),
+            Self::Dialog(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for FileDialogError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::ComInit(error) | Self::Dialog(error) => Some(error),
+        }
+    }
+}
+
+/// Why [`reveal_in_explorer`] could not show a path.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum ShellRevealError {
+    /// The path is empty.
+    EmptyPath,
+    /// The path could not be made absolute.
+    Absolute {
+        /// The path as given.
+        path: PathBuf,
+        /// What the system answered.
+        source: std::io::Error,
+    },
+    /// Nothing exists at the path.
+    NotFound {
+        /// The absolute path.
+        path: PathBuf,
+    },
+    /// COM could not be initialized on the calling thread.
+    ComInit(windows::core::Error),
+    /// The Shell could not make an item id of the path (`ILCreateFromPathW`).
+    ItemId {
+        /// The absolute path.
+        path: PathBuf,
+    },
+    /// `SHOpenFolderAndSelectItems` failed.
+    Shell(windows::core::Error),
+}
+
+impl std::fmt::Display for ShellRevealError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::EmptyPath => f.write_str("empty path"),
+            Self::Absolute { source, .. } => source.fmt(f),
+            Self::NotFound { path } => write!(f, "{} does not exist", path.display()),
+            Self::ComInit(error) => write!(f, "CoInitializeEx failed: {}", error.code()),
+            Self::ItemId { path } => write!(f, "ILCreateFromPathW failed for {}", path.display()),
+            Self::Shell(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for ShellRevealError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Absolute { source, .. } => Some(source),
+            Self::ComInit(error) | Self::Shell(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
 /// Shows an open dialog for files or folders, one or many, and
 /// blocks until it closes. An empty vector means the user canceled.
 pub fn show_pick_dialog(
     request: &NativeFileDialog,
     folders: bool,
     multiple: bool,
-) -> Result<Vec<PathBuf>, String> {
-    let _apartment = ComApartment::enter()?;
-    run_pick(request, folders, multiple).map_err(|error| error.to_string())
+) -> Result<Vec<PathBuf>, FileDialogError> {
+    let _apartment = ComApartment::enter().map_err(FileDialogError::ComInit)?;
+    run_pick(request, folders, multiple).map_err(FileDialogError::Dialog)
 }
 
 /// Opens Explorer on the folder of `path` with the item selected
 /// (`SHOpenFolderAndSelectItems`). A folder path opens its parent with the
 /// folder selected.
-pub fn reveal_in_explorer(path: &Path) -> Result<(), String> {
+pub fn reveal_in_explorer(path: &Path) -> Result<(), ShellRevealError> {
     if path.as_os_str().is_empty() {
-        return Err("empty path".to_owned());
+        return Err(ShellRevealError::EmptyPath);
     }
-    let absolute = std::path::absolute(path).map_err(|error| error.to_string())?;
+    let absolute = std::path::absolute(path).map_err(|source| ShellRevealError::Absolute {
+        path: path.to_path_buf(),
+        source,
+    })?;
     if !absolute.exists() {
-        return Err(format!("{} does not exist", absolute.display()));
+        return Err(ShellRevealError::NotFound { path: absolute });
     }
-    let _apartment = ComApartment::enter()?;
+    let _apartment = ComApartment::enter().map_err(ShellRevealError::ComInit)?;
     let wide = HSTRING::from(shell_path(&absolute).as_os_str());
     // SAFETY: `wide` is a NUL-terminated path alive for the call. The
     // returned ITEMIDLIST is owned by us and freed with ILFree below, after
@@ -311,15 +393,12 @@ pub fn reveal_in_explorer(path: &Path) -> Result<(), String> {
     unsafe {
         let pidl = ILCreateFromPathW(&wide);
         if pidl.is_null() {
-            return Err(format!(
-                "ILCreateFromPathW failed for {}",
-                absolute.display()
-            ));
+            return Err(ShellRevealError::ItemId { path: absolute });
         }
         // cidl = 0: `pidl` itself is the item to select in its parent folder.
         let result = SHOpenFolderAndSelectItems(pidl, None, 0);
         ILFree(Some(pidl));
-        result.map_err(|error| error.to_string())
+        result.map_err(ShellRevealError::Shell)
     }
 }
 
@@ -328,9 +407,9 @@ pub fn reveal_in_explorer(path: &Path) -> Result<(), String> {
 pub fn show_file_dialog(
     kind: FileDialogKind,
     request: &NativeFileDialog,
-) -> Result<Option<PathBuf>, String> {
-    let _apartment = ComApartment::enter()?;
-    run(request, kind).map_err(|error| error.to_string())
+) -> Result<Option<PathBuf>, FileDialogError> {
+    let _apartment = ComApartment::enter().map_err(FileDialogError::ComInit)?;
+    run(request, kind).map_err(FileDialogError::Dialog)
 }
 
 #[cfg(test)]
@@ -370,6 +449,86 @@ mod tests {
         let missing = dir.join("iron-not-there-yet-7f3a.txt");
         assert_eq!(initial_folder(&missing), Some(dir.as_path()));
         assert_eq!(initial_folder(Path::new("name-only.txt")), None);
+    }
+
+    #[test]
+    fn reveal_errors_name_the_path_and_keep_the_text() {
+        let err = reveal_in_explorer(Path::new("")).err();
+        assert!(matches!(err, Some(ShellRevealError::EmptyPath)));
+        assert_eq!(err.map(|e| e.to_string()).as_deref(), Some("empty path"));
+        let missing = std::env::temp_dir().join("iron-reveal-missing-5c1e");
+        let err = reveal_in_explorer(&missing).err();
+        assert!(matches!(&err, Some(ShellRevealError::NotFound { path }) if *path == missing));
+        assert_eq!(
+            err.map(|e| e.to_string()),
+            Some(format!("{} does not exist", missing.display()))
+        );
+        let shell = ShellRevealError::Shell(windows::core::Error::from_hresult(
+            windows::Win32::Foundation::E_FAIL,
+        ));
+        assert!(std::error::Error::source(&shell).is_some());
+    }
+
+    /// Every input here fails before COM or the Shell is reached, so no
+    /// Explorer window opens.
+    #[test]
+    fn reveal_fails_before_opening_anything() -> std::io::Result<()> {
+        // A relative path is made absolute against the working directory,
+        // then found missing.
+        let relative = Path::new("iron-reveal-relative-missing-91d2");
+        let expected = std::env::current_dir()?.join(relative);
+        assert!(!expected.exists());
+        let err = reveal_in_explorer(relative).err();
+        assert!(
+            matches!(&err, Some(ShellRevealError::NotFound { path })
+                if *path == expected && path.is_absolute()),
+            "{err:?}"
+        );
+        assert_eq!(
+            err.map(|e| e.to_string()),
+            Some(format!("{} does not exist", expected.display()))
+        );
+        // An absolute path under a folder that does not exist either.
+        let missing = std::env::temp_dir()
+            .join("iron-reveal-missing-dir-91d2")
+            .join("file.txt");
+        let err = reveal_in_explorer(&missing).err();
+        assert!(
+            matches!(&err, Some(ShellRevealError::NotFound { path }) if *path == missing),
+            "{err:?}"
+        );
+        // A NUL inside the path: the system cannot make it absolute, and the
+        // error keeps the path as given and the OS answer as its source.
+        let nul = Path::new("iron\0reveal");
+        let err = reveal_in_explorer(nul).err();
+        let Some(ShellRevealError::Absolute { path, source }) = &err else {
+            return Err(std::io::Error::other(format!(
+                "expected Absolute, got {err:?}"
+            )));
+        };
+        assert_eq!(path, nul);
+        assert_eq!(source.kind(), std::io::ErrorKind::InvalidInput);
+        let err = err.as_ref().map(|e| e as &dyn std::error::Error);
+        assert_eq!(
+            err.map(ToString::to_string),
+            Some(source.to_string()),
+            "Display is the OS answer"
+        );
+        assert!(err.and_then(std::error::Error::source).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn dialog_errors_keep_the_hresult() {
+        let hr = windows::Win32::Foundation::E_FAIL;
+        let err = FileDialogError::ComInit(windows::core::Error::from_hresult(hr));
+        assert!(matches!(&err, FileDialogError::ComInit(e) if e.code() == hr));
+        assert_eq!(err.to_string(), format!("CoInitializeEx failed: {hr}"));
+        let err = FileDialogError::Dialog(windows::core::Error::from_hresult(hr));
+        assert_eq!(
+            err.to_string(),
+            windows::core::Error::from_hresult(hr).to_string()
+        );
     }
 
     #[test]

@@ -182,9 +182,17 @@ fn the_autocomplete_publishes_the_visible_rows_in_a_listbox_it_controls() {
         .find(|n| n.role == AccessibilityRole::ListBox)
         .expect("a ListBox container");
     let ids: Vec<_> = options.iter().map(|o| o.id).collect();
-    assert_eq!(listbox.controls, ids, "the list holds the options");
     let combo = a.accessibility_node(r).unwrap();
     assert_eq!(combo.controls, vec![listbox.id], "the combobox controls it");
+    // The tree nests the options in the list box, the list box under the
+    // combobox (the APG pattern).
+    let q = A11yQuery::of_widget(&a, r);
+    q.assert_tree_valid().unwrap();
+    assert_eq!(
+        q.tree.children[&listbox.id], ids,
+        "the list holds the options"
+    );
+    assert!(q.tree.children[&a.id()].contains(&listbox.id));
 }
 
 #[test]

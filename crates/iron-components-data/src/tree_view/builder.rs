@@ -36,6 +36,7 @@ impl Md3TreeView {
             reduced: false,
             wake: None,
             retained: RetainedContainer::new(),
+            item_style: iron_controls::widget_kit::style::StyleOverride::NONE,
             drop: None,
             drag: None,
             suppress_click: false,

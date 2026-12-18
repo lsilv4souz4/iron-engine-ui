@@ -28,17 +28,25 @@ impl Md3SearchBar {
         } else {
             s.surface_container_high
         };
-        out.push(shape(view, clip, [radius; 4], container, none, 0.0));
-        let inner = clip.intersect(view);
-        let opacity = InteractionFlags {
-            hovered: self.hovered.is_some() && !expanded,
-            pressed: false,
-            focused: self.focused && !expanded,
+        let (look, mix) = self.look(theme, header.height, container, radius, s.on_surface);
+        let (border, border_width) = look.border.unwrap_or((none, 0.0));
+        let mut surface = shape(view, clip, look.radii, look.fill, border, border_width);
+        if look.elevation != md3_design::tokens::Elevation::Level0 {
+            surface = surface.with_elevation(look.elevation);
         }
-        .opacity_with(self.disabled, &theme.state_layers());
+        out.push(surface);
+        let inner = clip.intersect(view);
+        let opacity = mix.layer_opacity(
+            InteractionFlags {
+                hovered: self.hovered.is_some() && !expanded,
+                pressed: false,
+                focused: self.focused && !expanded,
+            }
+            .opacity_with(self.disabled, &theme.state_layers()),
+        );
         if opacity > 0.0 {
-            let mut p = shape(header, inner, [radius; 4], none, none, 0.0);
-            p.state_color = state_layer(s.on_surface, opacity);
+            let mut p = shape(header, inner, look.radii, none, none, 0.0);
+            p.state_color = state_layer(mix.layer_color(look.content), opacity);
             out.push(p);
         }
         let mut buttons: Vec<(Part, LayoutRect)> = self.trailing(header, expanded);
@@ -131,12 +139,16 @@ impl Md3SearchBar {
         let style = self.metrics.type_style(TypeRole::BodyLarge);
         let icon = self.sizes().icon_size;
         let inner = clip.intersect(header);
+        // The fill and the corner do not change the content color.
         let ink = |c: Argb| {
-            if self.disabled {
+            let own = if self.disabled {
                 disabled_content_with(s.on_surface, &theme.state_layers())
             } else {
                 c
-            }
+            };
+            self.look(theme, header.height, Argb::TRANSPARENT, 0.0, own)
+                .0
+                .content
         };
         let lead = self.leading_rect(header);
         let lead_icon = if expanded && self.variant == SearchViewVariant::FullScreen {

@@ -143,10 +143,10 @@ pub use crate::widgets::{
     Notification, NotificationAction, NotificationCallback, NotificationController,
     NotificationDuration, NotificationId, NotificationResult, ObserveHud, PaletteItem, PaletteRow,
     PaletteSource, PanelMenuSection, PopoverController, PopoverTrigger, PopupContent, PopupHost,
-    PreviewMode, SkeletonShape, SliderOrientation, SplitPaneAxis, Step, StepState, StepperMode,
-    StepperOrientation, Suggestion, SuggestionPanel, SuggestionResponder, SuggestionSource,
-    ToastPosition, ToolbarArrangement, ToolbarIcon, ToolbarItem, ToolbarItemKind, ToolbarSlot,
-    VirtualItemProvider, VirtualList, WindowControl,
+    PreviewMode, SkeletonShape, SliderOrientation, SliderTicks, SliderValueLabel, SplitPaneAxis,
+    Step, StepState, StepperMode, StepperOrientation, Suggestion, SuggestionPanel,
+    SuggestionResponder, SuggestionSource, ToastPosition, ToolbarArrangement, ToolbarIcon,
+    ToolbarItem, ToolbarItemKind, ToolbarSlot, VirtualItemProvider, VirtualList, WindowControl,
 };
 #[cfg(feature = "components-data")]
 pub use crate::widgets::{

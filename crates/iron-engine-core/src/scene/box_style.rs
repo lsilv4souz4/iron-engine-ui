@@ -683,6 +683,12 @@ impl BoxStyle {
             base.border_color = border.color.to_linear_f32_rgba();
             border_flag = border.style.shader_flag();
         }
+        // A tinted ripple keeps its flag in the primitive that draws it.
+        let ripple_flag = if base.ripple_tinted() {
+            GpuPrimitiveInstance::RIPPLE_TINTED
+        } else {
+            0
+        };
         let shell = GpuPrimitiveInstance {
             bounds: base.bounds,
             clip_bounds: base.clip_bounds,
@@ -723,7 +729,10 @@ impl BoxStyle {
             if let Some(color) = fill {
                 base.bg_color = color.to_linear_f32_rgba();
             }
-            out.push(base.with_paint_mode(GpuPrimitiveInstance::MODE_CLASSIC, border_flag));
+            out.push(base.with_paint_mode(
+                GpuPrimitiveInstance::MODE_CLASSIC,
+                border_flag | ripple_flag,
+            ));
             return;
         }
         // MD3 elevation of the widget, on its own below the layers.
@@ -782,11 +791,17 @@ impl BoxStyle {
                 GpuPrimitiveInstance {
                     bg_color: [s[0], s[1], s[2], s[3]],
                     border_color: base.border_color,
+                    // The tint of a tinted ripple stays where the shader
+                    // reads it; its alpha is zero, the layer being the fill.
+                    state_color: [s[0], s[1], s[2], 0.0],
                     ripple_data: base.ripple_data,
                     notch_data: base.notch_data,
                     ..shell
                 }
-                .with_paint_mode(GpuPrimitiveInstance::MODE_CLASSIC, border_flag),
+                .with_paint_mode(
+                    GpuPrimitiveInstance::MODE_CLASSIC,
+                    border_flag | ripple_flag,
+                ),
             );
         }
     }

@@ -11,6 +11,7 @@ use iron_engine_core::layout::engine::LayoutRect;
 
 use super::menu::{Md3MenuItem, MenuItemKind};
 use super::menu_cascade::*;
+use crate::widget_kit::menu_nodes::MenuLink;
 
 /// Stable virtual ids per path (accessibility nodes).
 #[derive(Debug, Default)]
@@ -96,8 +97,21 @@ pub(crate) fn separator_node(id: WidgetId, rect: LayoutRect) -> AccessibleNode {
     AccessibleNode::new(id, AccessibilityRole::Separator, rect).with_focusable(false)
 }
 
-/// Nodes of the open levels: one `Menu` per level and its items (without the
-/// separators). `prefix` separates the cascades of the same widget.
+/// Where the first open level of a cascade sits in the tree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LevelRoot {
+    /// A `Menu` node of its own under the widget (a trigger button, or a
+    /// menu bar, beside the title that opens it).
+    Menu,
+    /// The widget's own node is the menu: the items go directly under it.
+    Widget,
+}
+
+/// Nodes of the open levels (APG menu and menu bar): one `Menu` per level
+/// with its items nested inside it; a deeper level's `Menu` sits beside the
+/// item that opens it, inside the level above (`menuitem` children are
+/// presentational, so a menu is never inside its item). `prefix` separates
+/// the cascades of the same widget; `root` places the first level.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn level_nodes(
     cascade: &MenuCascade,
@@ -107,29 +121,28 @@ pub(crate) fn level_nodes(
     ids: &MenuIds,
     prefix: &[usize],
     label: &str,
+    root: LevelRoot,
     out: &mut Vec<AccessibleNode>,
 ) {
+    // The node the current level's items nest in (`None`: the widget).
+    let nest = |node: AccessibleNode, parent: Option<WidgetId>| match parent {
+        Some(p) => node.with_virtual_parent(p),
+        None => node,
+    };
+    let mut parent = None;
     for (depth, rect) in rects.iter().enumerate().take(cascade.levels.len()) {
         let path = cascade.path(depth);
         let mut key = prefix.to_vec();
         key.extend_from_slice(&path);
-        let mut menu_key = key.clone();
-        menu_key.push(MENU_NODE);
-        let parent_label = if depth == 0 {
-            label.to_owned()
-        } else {
-            let parent_items = items_at(roots, &cascade.path(depth - 1));
-            cascade
-                .levels
-                .get(depth)
-                .and_then(|l| parent_items.get(l.parent))
-                .map(|i| parse_mnemonic(&i.label).text)
-                .unwrap_or_default()
-        };
-        out.push(
-            AccessibleNode::new(ids.id(&menu_key), AccessibilityRole::Menu, *rect)
-                .with_label(parent_label),
-        );
+        if depth > 0 || root == LevelRoot::Menu {
+            let menu_id = level_menu_id(ids, &key);
+            out.push(nest(
+                AccessibleNode::new(menu_id, AccessibilityRole::Menu, *rect)
+                    .with_label(level_label(cascade, roots, depth, label)),
+                parent,
+            ));
+            parent = Some(menu_id);
+        }
         let items = items_at(roots, &path);
         let size = items.iter().filter(|i| !i.is_separator()).count();
         let child = cascade.levels.get(depth + 1).map(|l| l.parent);
@@ -140,22 +153,72 @@ pub(crate) fn level_nodes(
             if item.is_separator() {
                 let mut sep_key = key.clone();
                 sep_key.push(i);
-                out.push(separator_node(ids.id(&sep_key), r.intersect(*rect)));
+                out.push(nest(
+                    separator_node(ids.id(&sep_key), r.intersect(*rect)),
+                    parent,
+                ));
                 continue;
             }
             pos += 1;
             let mut item_key = key.clone();
             item_key.push(i);
-            out.push(item_node(
-                item,
-                ids.id(&item_key),
-                r.intersect(*rect),
-                pos,
-                size,
-                Some(child == Some(i)),
+            out.push(nest(
+                item_node(
+                    item,
+                    ids.id(&item_key),
+                    r.intersect(*rect),
+                    pos,
+                    size,
+                    Some(child == Some(i)),
+                ),
+                parent,
             ));
         }
     }
+}
+
+/// Name of the `Menu` node of level `depth`: `label` for the first level,
+/// the label of the item that opens it for the others.
+fn level_label(cascade: &MenuCascade, roots: &[Md3MenuItem], depth: usize, label: &str) -> String {
+    if depth == 0 {
+        return label.to_owned();
+    }
+    let parent_items = items_at(roots, &cascade.path(depth - 1));
+    cascade
+        .levels
+        .get(depth)
+        .and_then(|l| parent_items.get(l.parent))
+        .map(|i| parse_mnemonic(&i.label).text)
+        .unwrap_or_default()
+}
+
+/// Id of the `Menu` node of the level whose items have the key `key`
+/// (`prefix` + index path): the one [`level_nodes`] publishes and the
+/// trigger controls.
+fn level_menu_id(ids: &MenuIds, key: &[usize]) -> WidgetId {
+    let mut menu_key = key.to_vec();
+    menu_key.push(MENU_NODE);
+    ids.id(&menu_key)
+}
+
+/// The link the trigger of the open cascade under `prefix` publishes (a
+/// menu bar title, a tiered menu's button): it controls the first level's
+/// `Menu` node (published by [`level_nodes`] with [`LevelRoot::Menu`]) and
+/// carries the lit item. `None` while the cascade is closed.
+pub(crate) fn cascade_link(
+    cascade: &MenuCascade,
+    ids: &MenuIds,
+    prefix: &[usize],
+) -> Option<MenuLink> {
+    if !cascade.is_open() {
+        return None;
+    }
+    let mut key = prefix.to_vec();
+    key.extend_from_slice(&cascade.path(0));
+    Some(MenuLink::new(
+        level_menu_id(ids, &key),
+        active_id(cascade, ids, prefix),
+    ))
 }
 
 /// Id of the lit item at the deepest level (active descendant).

@@ -1,6 +1,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::widgets::Md3RadioGroup;
+use iron_controls::inputs::Md3TextField;
 use iron_engine_core::core::accessibility::{take_announcements, AccessibleLive};
 use iron_engine_core::core::graph::Signal;
 use iron_engine_core::core::interaction::take_deferred_focus_request;
@@ -44,6 +46,13 @@ fn texts(widget: &dyn Widget, out: &mut Vec<String>) {
     }
     if let Some(button) = widget.as_any().downcast_ref::<Md3Button>() {
         out.push(button.label().to_owned());
+    }
+    // An input with a line of its own shows the error there.
+    if let Some(group) = widget.as_any().downcast_ref::<Md3RadioGroup>() {
+        out.extend(group.error().map(str::to_owned));
+    }
+    if let Some(field) = widget.as_any().downcast_ref::<Md3TextField>() {
+        out.extend(field.error().map(str::to_owned));
     }
     for child in widget.children() {
         texts(child.as_ref(), out);

@@ -124,7 +124,7 @@ impl Md3TreeGrid {
                 .siblings_of(s.focus)
                 .into_iter()
                 .filter_map(|i| s.rows.get(i))
-                .filter(|r| r.branch && !s.expanded.contains(&r.id))
+                .filter(|r| r.branch && !s.is_open(r.id))
                 .map(|r| r.id)
                 .collect();
             siblings
@@ -171,7 +171,7 @@ impl Md3TreeGrid {
             let Some(row) = s.rows.get(s.focus) else {
                 return false;
             };
-            (s.focus, row, s.expanded.contains(&row.id))
+            (s.focus, row, s.is_open(row.id))
         };
         if right {
             if row.branch && !expanded {
@@ -289,9 +289,25 @@ impl Md3TreeGrid {
             }
             KeyCode::Home => self.focus_at(row, 0),
             KeyCode::End => self.focus_at(row, last_col),
+            // F2, or Enter on an editable cell, opens the editor (the data
+            // grid's keys); Enter elsewhere activates the row.
+            KeyCode::F2 if row.is_some() => {
+                self.begin_edit();
+            }
             KeyCode::Enter => match row {
                 None => self.toggle_sort(col),
-                Some(r) => self.activate(r),
+                Some(r) => {
+                    let editable = !self.row_nav
+                        && !shift
+                        && self
+                            .visible_node(r)
+                            .is_some_and(|node| self.is_editable_cell(node, col));
+                    if editable {
+                        self.begin_edit();
+                    } else {
+                        self.activate(r);
+                    }
+                }
             },
             // Ctrl+A selects every row; Shift+Space extends the
             // range from the anchor (multi selection only).

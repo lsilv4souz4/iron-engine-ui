@@ -293,6 +293,14 @@ impl Widget for Md3ChatMarker {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        for dot in &mut self.dots {
+            iron_controls::widget_kit::expressive_support::sync_spring(
+                dot,
+                SpringPreset::FastSpatial,
+                &ctx.motion,
+            );
+        }
         if let Some(reduced) = engine.reduced_motion {
             self.set_reduced_motion(reduced);
         }

@@ -37,7 +37,11 @@ impl CssVarRegistry {
     }
 
     /// Overwrites the design variables with `tokens`; custom variables stay.
+    /// The `--app-*` variables belong to the application tokens of the theme
+    /// (`ThemeManager::set_token`): the ones `tokens` no longer has are
+    /// removed.
     pub fn sync_design_tokens(&mut self, tokens: &DesignTokens) {
+        self.variables.retain(|name, _| !name.starts_with("--app-"));
         self.variables.extend(tokens.to_css_vars());
     }
 

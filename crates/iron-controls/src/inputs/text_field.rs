@@ -7,6 +7,9 @@ use md3_design::color::{Argb, DynamicScheme};
 use iron_engine_core::core::dirty::{Dirty, Retained};
 use iron_engine_core::core::metrics::{TypeRole, TypeStyle};
 use iron_engine_core::core::prop::{Bind, Prop};
+use iron_engine_core::core::text_input::{
+    AutofillHint, EnterAction, KeyboardKind, TextInputTraits,
+};
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{EventResponse, WidgetId};
 use iron_engine_core::css::flexbox::FlexDivStyle;
@@ -25,6 +28,10 @@ use iron_engine_core::text::layout::{CaretAffinity, TextCaret, TextLayout};
 use super::*;
 use crate::widget_kit::expressive_support::ExpressiveSpring;
 use md3_design::motion::SpringPreset;
+
+/// How far inside the trailing action the spinner of an asynchronous
+/// validator sits, in dp (the room kept for it beside the action).
+const VALIDATION_SPINNER_STEP: f32 = 40.0;
 
 /// The value of a field as drawn while an input method composes:
 /// the composition sits at the caret and pushes the rest of the value after
@@ -188,11 +195,15 @@ impl LineLayout for FieldLayout {
 /// `on_change`, `on_submit` and `on_blur`. The caret blinks on a conductor
 /// timer only while focused. What the field draws is read through
 /// getters and changed through setters that mark (`set_value`,
-/// `set_cursor_pos`, `set_error_text`...).
+/// `set_cursor_pos`, `set_error`...).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Md3TextField {
     /// Explicit changes over the theme's `TextField` / `TextFieldFilled` slot.
     style: crate::widget_kit::style::StyleOverride,
+    /// Change between the styles of two interaction states.
+    fade: crate::widget_kit::state_fade::StateFade,
+    /// The pointer is over the field.
+    hovered: bool,
     metrics: iron_engine_core::core::metrics::UiMetrics,
     /// The layout direction of the last layout. In RTL the leading
     /// icon, label, notch and prefix sit at the right, the trailing action,
@@ -204,6 +215,8 @@ pub struct Md3TextField {
     fresh: bool,
     /// Whether the field is disabled.
     disabled: bool,
+    /// The initial focus ([`with_autofocus`](Self::with_autofocus)).
+    autofocus: crate::widget_kit::autofocus::Autofocus,
     /// Whether the field is read-only.
     is_readonly: bool,
     text_run: WidgetId,
@@ -220,12 +233,15 @@ pub struct Md3TextField {
     value: String,
     /// Placeholder shown when the value is empty.
     placeholder: String,
-    /// Error message shown below the field, if any.
-    error_text: Option<String>,
+    /// The error, the required flag and the supporting text, with the
+    /// result of the field's own validation.
+    status: crate::widget_kit::field_status::FieldStatus,
+    /// The app's validators ([`with_validator`](Self::with_validator),
+    /// [`with_async_validator`](Self::with_async_validator)) and their runs;
+    /// their message goes in the status's own-validation slot.
+    validation: crate::widget_kit::field_validation::FieldValidation,
     /// Whether the field has focus.
     is_focused: bool,
-    /// Whether the field is required.
-    is_required: bool,
     /// Whether the value is validated as an email address.
     validate_as_email: bool,
     /// Pattern the whole value must match, with the message shown when it does not.
@@ -270,8 +286,6 @@ pub struct Md3TextField {
     prefix: String,
     /// Text after the value (`BodyLarge`, e.g. "kg").
     suffix: String,
-    /// Help text under the body (replaced by `error_text`).
-    supporting_text: Option<String>,
     /// Search text whose matches are marked in the label and the
     /// supporting text (the field paints every frame).
     search: Option<iron_engine_core::core::graph::Signal<String>>,
@@ -287,6 +301,13 @@ pub struct Md3TextField {
     inline: bool,
     trailing_id: WidgetId,
     strings: &'static UiStrings,
+    /// The interaction events reported to the app (hover and focus) and the
+    /// signals they are published to.
+    interaction: crate::widget_kit::interaction_events::InteractionEvents,
+    /// What the app set over the derived text-input traits.
+    input_traits: crate::widget_kit::text_input::TextInputOverrides,
+    /// The keyboard the installed key filter asks for (digits only).
+    filter_keyboard: Option<KeyboardKind>,
     /// Focus progress of the Filled active indicator (0 = 1 dp, 1 = 2 dp).
     indicator: ExpressiveSpring,
     /// Label float progress of the label-inside layout (0 = resting).
@@ -341,6 +362,71 @@ impl KeyFilter {
 }
 
 impl Md3TextField {
+    crate::interaction_event_builders!(field interaction, hover_focus);
+    crate::text_input_builders!(field input_traits);
+
+    /// The interaction events of the field, for a component that wraps it
+    /// (`interaction_event_builders!(delegate ..)`).
+    pub fn interaction_events(&self) -> &crate::widget_kit::interaction_events::InteractionEvents {
+        &self.interaction
+    }
+
+    /// The interaction events of the field, to set a callback or the
+    /// signals from a component that wraps it.
+    pub fn interaction_events_mut(
+        &mut self,
+    ) -> &mut crate::widget_kit::interaction_events::InteractionEvents {
+        &mut self.interaction
+    }
+
+    /// The field takes text now: enabled, editable and focused. The one
+    /// gate of [`Widget::ime_caret_area`](iron_engine_core::core::widget::Widget::ime_caret_area)
+    /// and of the text-input traits.
+    pub fn edits_text(&self) -> bool {
+        !self.disabled && !self.is_readonly && self.is_focused
+    }
+
+    /// The text-input traits the field derives from its own configuration,
+    /// before what the app set (see [`with_keyboard`](Self::with_keyboard)):
+    /// a password is secret with the password keyboard, a sensitive field
+    /// is secret, an e-mail field takes the e-mail keyboard and autofill, a
+    /// digits-only key filter the number or decimal keyboard, and a field
+    /// with a submit callback labels Enter as done.
+    pub fn derived_text_input_traits(&self) -> TextInputTraits {
+        let mut traits = if self.is_password {
+            TextInputTraits::password()
+        } else {
+            TextInputTraits::new().with_secret(self.sensitive.on)
+        };
+        if !self.is_password {
+            if self.validate_as_email {
+                traits = traits
+                    .with_keyboard(KeyboardKind::Email)
+                    .with_autofill(AutofillHint::Email);
+            } else if let Some(keyboard) = self.filter_keyboard {
+                traits = traits.with_keyboard(keyboard);
+            }
+        }
+        if self.hooks.on_submit.is_some() {
+            traits = traits.with_enter(EnterAction::Done);
+        }
+        traits
+    }
+
+    /// The traits reported to the host while the field edits text: the
+    /// derived ones, changed by `adjust` (a wrapper that knows more: a
+    /// number field, a search box), with what the app set on top. `None`
+    /// while the field takes no text.
+    pub fn text_input_traits_with(
+        &self,
+        adjust: impl FnOnce(TextInputTraits) -> TextInputTraits,
+    ) -> Option<TextInputTraits> {
+        self.edits_text().then(|| {
+            self.input_traits
+                .apply(adjust(self.derived_text_input_traits()))
+        })
+    }
+
     /// M3 text field input text, placeholder and IME pre-edit: body-large.
     fn input_style(&self) -> TypeStyle {
         self.metrics.type_style(TypeRole::BodyLarge)
@@ -423,6 +509,7 @@ impl Md3TextField {
             rtl: false,
             fresh: true,
             disabled: false,
+            autofocus: crate::widget_kit::autofocus::Autofocus::NONE,
             is_readonly: false,
             text_run: WidgetId::next(),
             text_fragment_ids: Default::default(),
@@ -433,9 +520,12 @@ impl Md3TextField {
             label: label.into(),
             value: String::new(),
             placeholder: String::new(),
-            error_text: None,
+            status: crate::widget_kit::field_status::FieldStatus::new(),
+            validation: crate::widget_kit::field_validation::FieldValidation::new(),
             is_focused: false,
-            is_required: false,
+            interaction: crate::widget_kit::interaction_events::InteractionEvents::NONE,
+            input_traits: crate::widget_kit::text_input::TextInputOverrides::NONE,
+            filter_keyboard: None,
             validate_as_email: false,
             pattern: None,
             is_password: false,
@@ -460,7 +550,6 @@ impl Md3TextField {
             max_width: iron_engine_core::css::MaxWidth::dp(320.0),
             prefix: String::new(),
             suffix: String::new(),
-            supporting_text: None,
             search: None,
             max_length: None,
             counted_length: None,
@@ -472,6 +561,8 @@ impl Md3TextField {
             float: ExpressiveSpring::new(0.0, SpringPreset::FastSpatial, 0.001),
             motion_ready: false,
             style: crate::widget_kit::style::StyleOverride::NONE,
+            fade: Default::default(),
+            hovered: false,
             marks: Retained::new(),
             search_repaint: SearchRepaint::default(),
         }
@@ -484,7 +575,7 @@ impl Md3TextField {
     fn layout_key(&self) -> u64 {
         iron_engine_core::layout::layout_key(&(
             &self.label,
-            self.support_text(),
+            self.status.layout_key(),
             self.max_length,
             self.label_inside(),
             self.plain_hint(),
@@ -507,8 +598,9 @@ impl Md3TextField {
             &self.preedit_text,
             self.preedit_cursor,
             self.show_password,
-            &self.error_text,
+            self.status.is_invalid(),
             self.blink.visible(),
+            self.validation.is_validating(),
         ))
     }
 
@@ -547,11 +639,27 @@ impl Md3TextField {
 
     /// A new text value; the caret and the selection are left as they are
     /// (they are clamped when used). Repaints the field.
+    ///
+    /// A field whose own validation had rejected the old value validates the
+    /// new one, so a value put back by the app or by the component that owns
+    /// the field (a number restored on blur) does not stay marked invalid.
+    /// A field whose app validators already ran (a blur or a submit) runs
+    /// them again on the new value. A field with no validation error and no
+    /// validator run yet is not validated by this.
     pub fn set_value(&mut self, value: impl Into<String>) {
         let value = value.into();
         if self.value != value {
             self.value = value;
             self.marks.mark(Dirty::PAINT);
+            self.revalidate_if_invalid();
+        }
+    }
+
+    /// Validates the value again when the field's own validation holds an
+    /// error for the value it replaced, or when its validators already ran.
+    fn revalidate_if_invalid(&mut self) {
+        if !self.validity().valid() || self.validation.is_armed() {
+            self.revalidate_on(crate::widget_kit::field_validation::ValidationTrigger::Value);
         }
     }
 
@@ -583,30 +691,81 @@ impl Md3TextField {
         }
     }
 
-    /// Error message shown below the field, if any.
-    pub fn error_text(&self) -> Option<&str> {
-        self.error_text.as_deref()
+    /// The message of the component that owns the field
+    /// ([`set_validation_error`](Self::set_validation_error)), else the one
+    /// of the field's own validation (a required field left empty, a value
+    /// that is not an e-mail address, a pattern that does not match).
+    pub fn validation_error(&self) -> Option<&str> {
+        self.status.owner_error().or(self.status.validation_error())
     }
 
-    /// Shows an error under the field, or clears it (the support row may
-    /// change height: lays the field out again).
-    pub fn set_error_text(&mut self, error: Option<String>) {
-        if self.error_text != error {
-            self.error_text = error;
-            self.marks.mark(Dirty::LAYOUT | Dirty::PAINT);
+    /// The error recorded by the component that owns this field
+    /// ([`set_validation_error`](Self::set_validation_error)).
+    pub fn owner_error(&self) -> Option<&str> {
+        self.status.owner_error()
+    }
+
+    /// Records an error found by the component that owns this field (a date
+    /// that does not parse, a number out of range), or clears it. It has a
+    /// slot of its own, apart from the app's [`set_error`](Self::set_error)
+    /// and from the field's own validation: none erases another, the app's
+    /// message shows first, then this one, and clearing it uncovers the
+    /// field's own result as it was.
+    pub fn set_validation_error(&mut self, error: Option<String>) {
+        if self.status.set_owner_error(error) {
+            self.marks
+                .mark(crate::widget_kit::field_status::STATUS_DIRTY);
         }
     }
 
-    /// Help text under the body (replaced by the error while one is shown).
-    pub fn supporting_text(&self) -> Option<&str> {
-        self.supporting_text.as_deref()
+    /// The label as shown: with the required marker after it on a required
+    /// field.
+    pub fn shown_label(&self) -> std::borrow::Cow<'_, str> {
+        self.status.label(&self.label)
     }
 
-    /// A new help text, or none (lays the field out again).
-    pub fn set_supporting_text(&mut self, text: Option<String>) {
-        if self.supporting_text != text {
-            self.supporting_text = text;
-            self.marks.mark(Dirty::LAYOUT | Dirty::PAINT);
+    /// The required check of a component that edits its own text and shows
+    /// its status through this field: `filled` says whether it has a value.
+    /// A required field left empty gets the localized error; see
+    /// [`FieldStatus::check_required`](crate::widget_kit::field_status::FieldStatus::check_required).
+    pub fn check_required(&mut self, filled: bool, strings: &UiStrings) {
+        if self.status.check_required(filled, strings) {
+            self.marks
+                .mark(crate::widget_kit::field_status::STATUS_DIRTY);
+        }
+    }
+
+    /// Applies what the reactive sources of the status changed, for a
+    /// component that paints through this field without ticking it; `true`
+    /// when the status changed.
+    pub fn sync_status(&mut self) -> bool {
+        let changed = self.status.sync();
+        if changed {
+            self.marks
+                .mark(crate::widget_kit::field_status::STATUS_DIRTY);
+        }
+        changed
+    }
+
+    /// Hands the host's wake to the reactive sources of the status, for a
+    /// component that does not forward `set_wakeup_notifier` to this field.
+    pub fn set_status_wake(&self, wake: &std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.status.set_wake(wake);
+    }
+
+    /// Records the result of the field's own validation. A missing required
+    /// value is recorded as the required check, which the status clears when
+    /// the field becomes optional.
+    fn set_validation(&mut self, validity: ValidityState, message: Option<String>) {
+        self.validity = validity;
+        let changed = if validity.value_missing {
+            self.status.set_value_missing(message)
+        } else {
+            self.status.set_validation(!validity.valid(), message)
+        };
+        if changed {
+            self.marks
+                .mark(crate::widget_kit::field_status::STATUS_DIRTY);
         }
     }
 
@@ -621,6 +780,8 @@ impl Md3TextField {
         if self.disabled != disabled {
             self.disabled = disabled;
             self.marks.mark(Dirty::LAYOUT | Dirty::PAINT);
+            // A disabled field reports no hover and no focus.
+            self.interaction.sync(self.interaction_snapshot());
         }
     }
 
@@ -649,20 +810,85 @@ impl Md3TextField {
         if self.is_focused != focused {
             self.is_focused = focused;
             self.marks.mark(Dirty::PAINT);
+            self.interaction.sync(self.interaction_snapshot());
         }
     }
 
-    /// Whether the field is required.
-    pub fn is_required(&self) -> bool {
-        self.is_required
+    /// Whether the theme or the instance has a state style for the field (as
+    /// of the last `layout` or [`Self::sync_state_style`]). A wrapper that
+    /// paints the field's shape repaints on a state change only when it is
+    /// `true`.
+    pub fn has_state_style(&self) -> bool {
+        self.fade.is_styled()
     }
 
-    /// Makes the field required or optional (checked by the validation).
-    pub fn set_required(&mut self, required: bool) {
-        if self.is_required != required {
-            self.is_required = required;
+    /// Whether the pointer is over the field.
+    pub fn is_hovered(&self) -> bool {
+        self.hovered
+    }
+
+    /// Tells the field the pointer is over it or not, for a widget that
+    /// paints its shape through the field and owns the hover area. Only the
+    /// style of the hovered state reads it.
+    pub fn set_hovered(&mut self, hovered: bool) {
+        if self.hovered != hovered {
+            self.hovered = hovered;
+            self.note_tick_state();
+            self.interaction.sync(self.interaction_snapshot());
+        }
+    }
+
+    /// Hovered and focused now, for the interaction events. The field has
+    /// no pressed state: a press places the caret.
+    pub(crate) fn interaction_snapshot(
+        &self,
+    ) -> crate::widget_kit::interaction_events::InteractionSnapshot {
+        let live = !self.disabled;
+        crate::widget_kit::interaction_events::InteractionSnapshot::new(
+            live && self.hovered,
+            false,
+            live && self.is_focused,
+        )
+    }
+
+    /// The interaction state the style by state answers to: hovered, focused
+    /// (the field has the focus), disabled and error
+    /// ([`is_invalid`](Self::is_invalid)).
+    pub fn interaction_state(&self) -> md3_design::app_style::InteractionState {
+        let live = !self.disabled;
+        md3_design::app_style::InteractionState::REST
+            .hovered(live && self.hovered)
+            .focused(live && self.is_focused)
+            .disabled(self.disabled)
+            .error(self.status.is_invalid())
+    }
+
+    /// Records whether the theme of `ctx` or the instance has state patches
+    /// for the field's slot. The field's own `layout` calls it; a wrapper
+    /// that paints its shape through the field without laying it out calls
+    /// it from its `layout`.
+    pub fn sync_state_style(&mut self, ctx: &iron_engine_core::css::values::CssContext) {
+        let state = self.interaction_state();
+        if self
+            .fade
+            .sync(self.shape_slot(), &self.style, ctx, || state)
+        {
             self.marks.mark(Dirty::PAINT);
+            self.note_tick_state();
         }
+    }
+
+    /// What the theme or the instance sets for the current interaction
+    /// state, for a body `height` dp tall; empty when nothing is set.
+    pub fn state_mix(
+        &self,
+        theme: &ThemeManager,
+        height: f32,
+    ) -> crate::widget_kit::state_fade::StateMix {
+        self.fade
+            .mix(theme, self.shape_slot(), &self.style, height, || {
+                self.interaction_state()
+            })
     }
 
     /// Whether the value is validated as an email address.
@@ -708,16 +934,22 @@ impl Md3TextField {
         }
     }
 
-    /// Current validity state.
-    pub fn validity(&self) -> &ValidityState {
-        &self.validity
+    /// Current validity state. `value_missing` follows the status: it is
+    /// `false` once the field is optional, whatever the last validation
+    /// found.
+    pub fn validity(&self) -> ValidityState {
+        ValidityState {
+            value_missing: self.validity.value_missing && self.status.is_value_missing(),
+            ..self.validity
+        }
     }
 
     /// A validity state set by the owner (the field's own validation sets
     /// it too); an invalid state paints the error colors.
     pub fn set_validity(&mut self, validity: ValidityState) {
-        if self.validity != validity {
-            self.validity = validity;
+        if self.validity() != validity {
+            let message = self.status.validation_error().map(str::to_owned);
+            self.set_validation(validity, message);
             self.marks.mark(Dirty::PAINT);
         }
     }
@@ -1037,11 +1269,9 @@ impl Md3TextField {
         crate::search_highlight::query_ranges(self.search, text)
     }
 
-    /// Help text under the body; an error replaces it while present.
-    pub fn with_supporting_text(mut self, text: impl Into<String>) -> Self {
-        self.supporting_text = Some(text.into());
-        self
-    }
+    crate::field_status_builders!(field status, retained marks);
+    crate::autofocus!(builders field autofocus);
+    crate::field_status_builders!(validators field validation, flags |this| this.marks.handle());
 
     /// Maximum length in graphemes: longer input is cut, and the "n/max"
     /// counter shows under the body.
@@ -1062,10 +1292,7 @@ impl Md3TextField {
 
     /// Supporting row text: the error, else the supporting text.
     pub fn support_text(&self) -> Option<&str> {
-        self.error_text
-            .as_deref()
-            .or(self.supporting_text.as_deref())
-            .filter(|s| !s.is_empty())
+        self.status.support_text()
     }
 
     /// The trailing action is visible now (Clear only with text).
@@ -1227,10 +1454,18 @@ impl Md3TextField {
     /// is checked here too).
     fn tick_idle_state(&self) -> bool {
         !self.blink.armed()
+            && self.validation.is_idle()
             && !self.indicator.is_active()
             && !self.float.is_active()
+            && self.fade.is_idle(|| self.interaction_state())
             && !self.value_bind.as_ref().is_some_and(Bind::has_pending)
             && !self.disabled_bind.as_ref().is_some_and(Bind::has_pending)
+    }
+
+    /// The value already holds `max_length` graphemes.
+    fn is_full(&self) -> bool {
+        self.max_length
+            .is_some_and(|max| iron_engine_core::text::grapheme_count(&self.value) >= max)
     }
 
     /// Cuts an insertion to the room left under `max_length`.
@@ -1313,7 +1548,12 @@ impl Md3TextField {
 
     /// Accepts only the characters allowed by `filter`. Regex filters
     /// are not supported yet.
-    pub fn with_key_filter(self, filter: KeyFilter) -> Self {
+    pub fn with_key_filter(mut self, filter: KeyFilter) -> Self {
+        self.filter_keyboard = match filter {
+            KeyFilter::Int => Some(KeyboardKind::Number),
+            KeyFilter::Num => Some(KeyboardKind::Decimal),
+            KeyFilter::Alpha | KeyFilter::Alphanum | KeyFilter::Chars(_) => None,
+        };
         self.with_input_filter(InputFilter::chars(move |c| filter.allows(c)))
     }
 
@@ -1340,28 +1580,73 @@ impl Md3TextField {
     /// Re-runs validation after an edit. An optional field that became empty
     /// has nothing to validate, so a previous error is cleared.
     fn revalidate(&mut self) {
-        if self.is_required || !self.value.is_empty() {
-            self.validate_value();
+        self.revalidate_on(crate::widget_kit::field_validation::ValidationTrigger::Edit);
+    }
+
+    /// [`revalidate`](Self::revalidate) at the moment `trigger`: the
+    /// built-in rules, then the app's validators.
+    fn revalidate_on(&mut self, trigger: crate::widget_kit::field_validation::ValidationTrigger) {
+        if self.status.is_required() || !self.value.is_empty() {
+            self.validate_builtin();
         } else {
-            self.validity = ValidityState::default();
-            self.error_text = None;
+            self.set_validation(ValidityState::default(), None);
+        }
+        self.run_validators(trigger);
+    }
+
+    /// Validates the value now (the built-in rules, then the app's
+    /// validators): what a blur and a value set by assistive technology run.
+    fn validate_value(&mut self, trigger: crate::widget_kit::field_validation::ValidationTrigger) {
+        self.validate_builtin();
+        self.run_validators(trigger);
+    }
+
+    /// Runs the app's validators over the value, after the built-in result
+    /// was recorded for it.
+    fn run_validators(&mut self, trigger: crate::widget_kit::field_validation::ValidationTrigger) {
+        let value = std::mem::take(&mut self.value);
+        let changed = self.validation.check(&value, trigger, &mut self.status);
+        self.value = value;
+        self.note_validators(changed);
+    }
+
+    /// Mirrors the validators' result in the validity state and marks a
+    /// change.
+    fn note_validators(&mut self, changed: bool) {
+        self.validity.custom_error = self.validation.rejects();
+        if changed {
+            self.marks.mark(
+                crate::widget_kit::field_validation::VALIDATION_DIRTY
+                    .union(crate::widget_kit::field_status::STATUS_DIRTY),
+            );
         }
     }
-    fn validate_value(&mut self) {
+
+    /// Sends a text whose delay ended to the asynchronous validator and
+    /// applies an answer that arrived (from `tick`, which calls `on_submit`
+    /// for a held submit).
+    fn poll_validation(&mut self) -> crate::widget_kit::field_validation::ValidationPoll {
+        let poll = self.validation.poll(&mut self.status);
+        self.note_validators(poll.changed);
+        poll
+    }
+
+    /// Validates the value now with the built-in rules: required, e-mail,
+    /// pattern.
+    fn validate_builtin(&mut self) {
         if self.validate_as_email {
             self.validate_email();
         } else if self.pattern.is_some() {
             self.validate_pattern();
         } else {
-            self.validity = ValidityState {
-                value_missing: self.is_required && self.value.trim().is_empty(),
+            let validity = ValidityState {
+                value_missing: self.status.is_required() && self.value.trim().is_empty(),
                 ..Default::default()
             };
-            self.error_text = if self.validity.value_missing {
-                Some(self.strings.field_required.into())
-            } else {
-                None
-            };
+            let message = validity
+                .value_missing
+                .then(|| self.strings.field_required.to_owned());
+            self.set_validation(validity, message);
         }
     }
     /// Sets the placeholder text.
@@ -1432,6 +1717,11 @@ impl Md3TextField {
     /// Applies pending changes of reactive properties; true when something changed.
     fn sync_props(&mut self) -> bool {
         let mut changed = Bind::sync(self.disabled_bind.as_ref(), &mut self.disabled);
+        if changed {
+            // A disabled field reports no hover and no focus.
+            self.interaction.sync(self.interaction_snapshot());
+        }
+        changed |= self.status.sync();
         if let Some(value) = self.value_bind.as_ref().and_then(Bind::take) {
             if value != self.value {
                 self.value = value;
@@ -1440,6 +1730,7 @@ impl Md3TextField {
                     .min(iron_engine_core::text::grapheme_count(&self.value));
                 self.selection_anchor = None;
                 self.preedit_text = None;
+                self.revalidate_if_invalid();
                 changed = true;
             }
         }
@@ -1556,18 +1847,19 @@ impl Md3TextField {
         }
     }
 
-    /// Sets whether the field is required.
-    pub fn with_required(mut self, required: bool) -> Self {
-        self.is_required = required;
-        self
-    }
-
     /// Validates the value as an email address, updating the error state; returns `true` when valid.
     pub fn validate_email(&mut self) -> bool {
         self.validate_as_email = true;
-        let (st, err) = Html5FormValidator::validate_email(&self.value, self.is_required);
-        self.validity = st;
-        self.error_text = err.map(|s| s.to_string());
+        let (st, _) = Html5FormValidator::validate_email(&self.value, self.status.is_required());
+        // The message is the localized one, whatever the validator words.
+        let message = if st.valid() {
+            None
+        } else if st.value_missing {
+            Some(self.strings.field_required.to_owned())
+        } else {
+            Some(self.strings.field_invalid_email.to_owned())
+        };
+        self.set_validation(st, message);
         self.marks.mark(Dirty::LAYOUT | Dirty::PAINT);
         st.valid()
     }
@@ -1582,7 +1874,7 @@ impl Md3TextField {
     /// let mut cep = Md3TextField::new("CEP").with_pattern(r"\d{5}-\d{3}", "Use 00000-000")?;
     /// cep.set_value("0131");
     /// assert!(!cep.validate_pattern());
-    /// assert_eq!(cep.error_text(), Some("Use 00000-000"));
+    /// assert_eq!(cep.error(), Some("Use 00000-000"));
     /// # Ok::<(), iron_engine_core::html5::pattern::PatternError>(())
     /// ```
     pub fn with_pattern(
@@ -1597,24 +1889,25 @@ impl Md3TextField {
     /// Validates the value against the pattern of [`with_pattern`](Self::with_pattern)
     /// (and `required`), updating the error state; returns `true` when valid.
     pub fn validate_pattern(&mut self) -> bool {
-        let missing = self.is_required && self.value.trim().is_empty();
+        let missing = self.status.is_required() && self.value.trim().is_empty();
         let mismatch = !self.value.is_empty()
             && self
                 .pattern
                 .as_ref()
                 .is_some_and(|(p, _)| !p.matches(&self.value));
-        self.validity = ValidityState {
+        let validity = ValidityState {
             value_missing: missing,
             pattern_mismatch: mismatch,
             ..Default::default()
         };
-        self.error_text = if missing {
+        let message = if missing {
             Some(self.strings.field_required.into())
         } else if mismatch {
             self.pattern.as_ref().map(|(_, m)| m.clone())
         } else {
             None
         };
+        self.set_validation(validity, message);
         self.marks.mark(Dirty::LAYOUT | Dirty::PAINT);
         self.validity.valid()
     }
@@ -1655,7 +1948,7 @@ impl Md3TextField {
     /// floating.
     fn label_line(&self, style: &TypeStyle, room: f32) -> String {
         iron_engine_core::text::layout::ellipsize_weighted(
-            self.label.lines().next().unwrap_or_default(),
+            self.shown_label().lines().next().unwrap_or_default(),
             style.size,
             style.weight,
             room,
@@ -1664,7 +1957,11 @@ impl Md3TextField {
     /// The floating label of the outlined variant as shown in a field
     /// `width` dp wide: one line inside the 16 dp padding of each side.
     fn floating_label_line(&self, width: f32) -> String {
-        crate::widget_kit::field_notch::floating_label_line(&self.label, &self.label_style(), width)
+        crate::widget_kit::field_notch::floating_label_line(
+            &self.shown_label(),
+            &self.label_style(),
+            width,
+        )
     }
     /// The gap the floating label cuts in the top outline of the
     /// outlined variant: 4 dp each side of the label, never past the
@@ -1676,7 +1973,7 @@ impl Md3TextField {
         }
         crate::widget_kit::field_notch::outline_notch(
             rect,
-            &self.label,
+            &self.shown_label(),
             &self.label_style(),
             self.rtl,
         )
@@ -1736,11 +2033,27 @@ impl Md3TextField {
         if self.inline {
             return 0.0;
         }
-        if self.trailing_action.is_some() {
-            52.0
-        } else {
-            16.0
+        // An asynchronous validator keeps room for its spinner too.
+        match (self.trailing_action.is_some(), self.validation.has_async()) {
+            (true, true) => 52.0 + VALIDATION_SPINNER_STEP,
+            (true, false) | (false, true) => 52.0,
+            (false, false) => 16.0,
         }
+    }
+
+    /// The 48 dp area of the spinner of an asynchronous validator: the
+    /// trailing action's, or the one just inside it when the field has a
+    /// trailing action (mirrored in RTL).
+    fn spinner_area(&self, rect: LayoutRect) -> LayoutRect {
+        let mut area = self.trailing_rect(rect);
+        if self.trailing_action.is_some() {
+            area.x += if self.rtl {
+                VALIDATION_SPINNER_STEP
+            } else {
+                -VALIDATION_SPINNER_STEP
+            };
+        }
+        area
     }
     fn affix_width(&self, text: &str) -> f32 {
         if text.is_empty() {
@@ -1927,7 +2240,7 @@ impl Md3TextField {
     pub fn resolve_border_color(&self, s: &DynamicScheme, idle: Argb) -> Argb {
         if self.disabled {
             s.on_surface.with_alpha(97)
-        } else if self.error_text.is_some() || !self.validity.valid() {
+        } else if self.status.is_invalid() {
             s.error
         } else if self.is_focused {
             s.primary
@@ -1943,7 +2256,7 @@ impl Md3TextField {
     pub fn resolve_label_color(&self, s: &DynamicScheme) -> Argb {
         if self.disabled {
             s.on_surface.with_alpha(97)
-        } else if self.error_text.is_some() || !self.validity.valid() {
+        } else if self.status.is_invalid() {
             s.error
         } else if self.is_focused {
             s.primary
@@ -1956,7 +2269,7 @@ impl Md3TextField {
     pub fn resolve_indicator_color(&self, s: &DynamicScheme) -> Argb {
         if self.disabled {
             s.on_surface.with_alpha(97)
-        } else if self.error_text.is_some() || !self.validity.valid() {
+        } else if self.status.is_invalid() {
             s.error
         } else if self.is_focused {
             s.primary
@@ -2015,6 +2328,7 @@ impl Md3TextField {
         let r =
             crate::widget_kit::style::resolve(theme, self.shape_slot(), &self.style, body.height);
         let base_w = r.border.map_or(0.0, |b| b.1);
+        let mix = self.state_mix(theme, body.height);
         match self.variant {
             // Nothing is painted: the box around the field has the frame.
             TextFieldVariant::Plain => {}
@@ -2024,13 +2338,21 @@ impl Md3TextField {
                 if focused {
                     border_col = focus.color(border_col);
                 }
-                let border_w = if focused {
+                let mut border_w = if focused {
                     focus.width
                 } else if self.is_focused {
                     base_w * 2.0
                 } else {
                     base_w
                 };
+                // A state patch goes over what the field paints for its
+                // state: its border replaces the color and the width.
+                let mut r = r;
+                if !mix.is_empty() {
+                    r.border = Some((border_col, border_w));
+                    mix.apply(&mut r);
+                    (border_col, border_w) = r.border.unwrap_or((Argb::TRANSPARENT, 0.0));
+                }
                 let (notch_start, notch_end) = notch.unwrap_or((0.0, 0.0));
                 // The slot's fill, material and elevation paint too (an
                 // Outlined field is transparent unless the theme or the
@@ -2051,6 +2373,7 @@ impl Md3TextField {
                 // elevation of the theme and the instance.
                 let mut surface = r;
                 surface.fill = container;
+                mix.apply(&mut surface);
                 instances.push(crate::widget_kit::style::paint_surface(
                     theme, &surface, body, clip, 1.0,
                 ));
@@ -2086,7 +2409,8 @@ impl Md3TextField {
             return Vec::new();
         }
         // One line, cut with an ellipsis: the bytes of the label it shows.
-        let shown = |text: &str| 0..crate::search_highlight::visible_len(&self.label, text);
+        let label = self.shown_label();
+        let shown = |text: &str| 0..crate::search_highlight::visible_len(&label, text);
         let body = self.body_rect(rect);
         if self.label_inside() {
             // Resting: BodyLarge centred in the body; floated: BodySmall
@@ -2179,45 +2503,38 @@ impl Md3TextField {
         let Some(text) = self.support_text() else {
             return Vec::new();
         };
+        use crate::widget_kit::field_status::{place_support_lines, support_color, SupportLine};
         let style = self.supporting_style();
-        let line_h = self.metrics.text_height(16.0);
         let reserved = self.max_length.map_or(0.0, |max| {
             TextLayout::shape(&format!("{max}/{max}"), style.size).width + 16.0
         });
-        let color = if self.error_text.is_some() {
-            s.error
-        } else if self.disabled {
-            s.on_surface.with_alpha(97)
-        } else {
-            s.on_surface_variant
-        }
-        .to_linear_f32_rgba();
+        let color = support_color(s, self.status.is_invalid(), self.disabled).to_linear_f32_rgba();
         let clip = clip.intersect(rect).to_array();
-        iron_engine_core::text::layout::wrap_line_ranges(
+        let line = SupportLine {
             text,
-            style.size,
-            (rect.width - 32.0 - reserved).max(1.0),
-        )
-        .iter()
-        .enumerate()
-        .map(|(line, range)| {
-            let text = text.get(range.clone()).unwrap_or_default().to_owned();
-            crate::search_highlight::DrawnLine {
-                x: self.start_x(rect, 16.0, &text, &style),
-                text,
-                range: range.clone(),
-                baseline: top + (line as f32 + 1.0) * line_h,
+            invalid: self.status.is_invalid(),
+            disabled: self.disabled,
+            rtl: self.rtl,
+            reserved,
+            inset: crate::widget_kit::field_status::SUPPORT_INSET,
+        };
+        place_support_lines(self.metrics, &line, rect, top)
+            .into_iter()
+            .map(|placed| crate::search_highlight::DrawnLine {
+                x: placed.x,
+                text: placed.text,
+                range: placed.range,
+                baseline: placed.baseline,
                 style,
                 color,
                 clip,
-            }
-        })
-        .collect()
+            })
+            .collect()
     }
 
     /// Search matches of the supporting text (none while an error shows).
     fn support_marks(&self) -> Vec<std::ops::Range<usize>> {
-        match (&self.error_text, self.support_text()) {
+        match (self.status.error(), self.support_text()) {
             (None, Some(text)) => self.search_marks(text),
             _ => Vec::new(),
         }
@@ -2379,12 +2696,14 @@ impl Md3TextField {
 
         // Typed value
         let ink = self.field_ink(theme, rect);
-        let value_color = if self.disabled {
-            s.on_surface.with_alpha(97)
-        } else {
-            ink
-        }
-        .to_linear_f32_rgba();
+        let value_color = self
+            .state_mix(theme, body.height)
+            .content(if self.disabled {
+                s.on_surface.with_alpha(97)
+            } else {
+                ink
+            })
+            .to_linear_f32_rgba();
         let origin = line.origin();
         if let Some(composed) = &line.composed {
             // The composition at the caret, in the primary color,
@@ -2447,7 +2766,7 @@ impl Md3TextField {
                 Some(TrailingAction::Icon { icon, .. }) => icon,
                 None => "",
             };
-            let color = if !self.disabled && self.error_text.is_some() {
+            let color = if !self.disabled && self.status.is_invalid() {
                 s.error
             } else {
                 muted
@@ -2461,5 +2780,28 @@ impl Md3TextField {
                 icon_clip,
             ));
         }
+    }
+}
+
+/// The plumbing a sibling component drives on a wrapped text field (a text
+/// area shows its status through one, a number field takes Enter itself),
+/// kept out of the field's app-facing methods.
+impl crate::widget_kit::field_validation::ValidatedField for Md3TextField {
+    fn status_mut(&mut self) -> &mut crate::widget_kit::field_status::FieldStatus {
+        self.marks
+            .mark(crate::widget_kit::field_status::STATUS_DIRTY);
+        &mut self.status
+    }
+
+    fn run_validation(&mut self, trigger: crate::widget_kit::field_validation::ValidationTrigger) {
+        self.revalidate_on(trigger);
+    }
+
+    fn validation(&self) -> &crate::widget_kit::field_validation::FieldValidation {
+        &self.validation
+    }
+
+    fn validation_spinner_area(&self, rect: LayoutRect) -> LayoutRect {
+        self.spinner_area(rect)
     }
 }

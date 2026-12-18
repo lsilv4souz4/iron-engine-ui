@@ -232,3 +232,77 @@ pub(crate) fn open_url(url: &str) -> PlatformResult<()> {
     }
     Ok(())
 }
+
+/// Plays one UIKit feedback generator. The generator is created for the
+/// call: UIKit keeps the Taptic Engine awake only around `prepare`, which a
+/// one-shot does not need.
+pub(crate) fn haptic(generator: crate::feedback::Generator) -> PlatformResult<()> {
+    use crate::feedback::Generator;
+    let _mtm = main_thread("haptics")?;
+    // SAFETY: documented UIKit classes and messages (iOS 10), on the main
+    // thread; the arguments are the `NSInteger` raw values of the UIKit
+    // enums; each generator is retained by `objc2` until the end of its arm.
+    unsafe {
+        match generator {
+            Generator::Selection => {
+                let made: Retained<AnyObject> =
+                    msg_send![class!(UISelectionFeedbackGenerator), new];
+                let _: () = msg_send![&made, selectionChanged];
+            }
+            Generator::Impact(style) => {
+                let made: Retained<AnyObject> = msg_send![
+                    msg_send![class!(UIImpactFeedbackGenerator), alloc],
+                    initWithStyle: style
+                ];
+                let _: () = msg_send![&made, impactOccurred];
+            }
+            Generator::Notification(kind) => {
+                let made: Retained<AnyObject> =
+                    msg_send![class!(UINotificationFeedbackGenerator), new];
+                let _: () = msg_send![&made, notificationOccurred: kind];
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Writes the `UITextInputTraits` values of the handle's view and, with
+/// `reload`, has UIKit read them again for the keyboard on screen.
+/// `Unsupported` when the view does not store them (it
+/// does not answer the setters).
+pub(crate) fn set_keyboard_traits(
+    handle: NativeWindowHandle,
+    traits: crate::text_input::KeyboardTraits,
+    reload: bool,
+) -> PlatformResult<()> {
+    let mtm = main_thread("text_input_hints")?;
+    let view = view(mtm, handle);
+    let content_type = traits.content_type.map(NSString::from_str);
+    // SAFETY: documented `NSObject`, `UITextInputTraits` and `UIResponder`
+    // messages, on the main thread, sent only after the view says it answers
+    // the setters; the arguments are the `NSInteger` raw values of the UIKit
+    // enums, a `BOOL` and an `NSString` (or nil) retained for the call.
+    unsafe {
+        let stores: bool = msg_send![view, respondsToSelector: objc2::sel!(setKeyboardType:)];
+        let stores_all: bool =
+            msg_send![view, respondsToSelector: objc2::sel!(setTextContentType:)];
+        if !(stores && stores_all) {
+            return Err(PlatformError::unsupported(
+                "text_input_hints",
+                iron_platform::OsFamily::Ios.name(),
+            ));
+        }
+        let _: () = msg_send![view, setKeyboardType: traits.keyboard];
+        let _: () = msg_send![view, setReturnKeyType: traits.return_key];
+        let _: () = msg_send![view, setAutocapitalizationType: traits.autocapitalization];
+        let _: () = msg_send![view, setAutocorrectionType: traits.autocorrection];
+        let _: () = msg_send![view, setSpellCheckingType: traits.spell_checking];
+        let _: () = msg_send![view, setSecureTextEntry: traits.secure];
+        let _: () = msg_send![view, setTextContentType: content_type.as_deref()];
+        if reload {
+            // The keyboard on screen takes the new values.
+            let _: () = msg_send![view, reloadInputViews];
+        }
+    }
+    Ok(())
+}

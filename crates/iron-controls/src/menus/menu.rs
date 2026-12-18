@@ -23,10 +23,12 @@ use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 
 use super::menu_cascade::{
-    item_node, level_size, paint_item, paint_item_text, paint_surface, parse_mnemonic,
-    separator_node, toggle, ItemState, MenuIds, MenuMetrics, MENU_NODE,
+    item_node, level_size, paint_item, paint_item_text, paint_surface, parse_mnemonic, row_state,
+    separator_node, toggle, ItemState, MenuIds, MenuMetrics, MenuRowKey, RowFade, RowStyle,
+    MENU_NODE,
 };
 use super::menu_nav::{edge, focusable, menu_key, step, LetterHit, MenuKey, MenuTypeAhead};
+use md3_design::app_style::{InteractionState, StyleSlot};
 
 // Standard-density defaults. Widgets read the theme's value through
 // `UiMetrics::components()` (IronDesign `ComponentMetrics`).
@@ -244,6 +246,9 @@ pub struct Md3ContextMenu {
     surfaces: crate::widget_kit::glass_chrome::SurfaceMarks,
     /// Explicit changes over the theme's `Menu` slot (the submenus take them).
     style: crate::widget_kit::style::StyleOverride,
+    /// Style by state of the rows ([`StyleSlot::MenuItem`]), of this menu
+    /// and of its open submenus; kept by the root menu.
+    rows: RowFade<MenuRowKey>,
     /// Open at its point across the app's rebuild (`popup_carry`).
     carry: crate::widget_kit::popup_carry::OpenCarry,
     retained: Retained,
@@ -381,6 +386,7 @@ impl Md3ContextMenu {
             glass: false,
             surfaces: Default::default(),
             style: Default::default(),
+            rows: RowFade::default(),
             carry: crate::widget_kit::popup_carry::OpenCarry::new("context menu"),
             retained: Retained::new(),
             measured: MenuMeasure::default(),
@@ -566,6 +572,7 @@ impl Md3ContextMenu {
         if !self.items.get(index).is_some_and(focusable) {
             return false;
         }
+        crate::widget_kit::feedback::tap();
         self.selected_id = toggle(&mut self.items, index);
         self.dismiss();
         true
@@ -968,15 +975,22 @@ impl Md3ContextMenu {
     }
 
     /// Nodes of this level's items (typed roles, `toggled`, position
-    /// without separators, `has_popup` + `expanded`) and, for each open submenu,
-    /// a `Menu` node (key `path + MENU_NODE`) followed by its items. The
+    /// without separators, `has_popup` + `expanded`), nested in `parent`
+    /// (`None`: directly under the widget, whose own node is the menu), and,
+    /// for the open submenu, a `Menu` node (key `path + MENU_NODE`) beside the
+    /// item that opens it with its items nested inside it (APG menu). The
     /// key of an item is the index path leading to it. Does not depend on layout.
-    pub fn push_tree_nodes(
+    pub(crate) fn push_tree_nodes(
         &self,
+        parent: Option<WidgetId>,
         path: &mut Vec<usize>,
         id_of: &mut dyn FnMut(&[usize]) -> WidgetId,
         out: &mut Vec<AccessibleNode>,
     ) {
+        let nest = |node: AccessibleNode| match parent {
+            Some(p) => node.with_virtual_parent(p),
+            None => node,
+        };
         let bounds = self.bounds();
         let size = self.items.iter().filter(|i| !i.is_separator()).count();
         let open = self.submenu.as_ref().map(|(i, _)| *i);
@@ -986,21 +1000,21 @@ impl Md3ContextMenu {
                 path.push(i);
                 let id = id_of(path);
                 path.pop();
-                out.push(separator_node(id, rect.intersect(bounds)));
+                out.push(nest(separator_node(id, rect.intersect(bounds))));
                 continue;
             }
             pos += 1;
             path.push(i);
             let id = id_of(path);
             path.pop();
-            out.push(item_node(
+            out.push(nest(item_node(
                 item,
                 id,
                 rect.intersect(bounds),
                 pos,
                 size,
                 Some(open == Some(i)),
-            ));
+            )));
         }
         if let Some((i, sub)) = &self.submenu {
             path.push(*i);
@@ -1012,13 +1026,42 @@ impl Md3ContextMenu {
                 .get(*i)
                 .map(|it| parse_mnemonic(&it.label).text)
                 .unwrap_or_default();
-            out.push(
+            out.push(nest(
                 AccessibleNode::new(menu_id, AccessibilityRole::Menu, sub.bounds())
                     .with_label(label),
-            );
-            sub.push_tree_nodes(path, id_of, out);
+            ));
+            sub.push_tree_nodes(Some(menu_id), path, id_of, out);
             path.pop();
         }
+    }
+}
+
+/// The tree of a menu opened by another widget (a menu button, a
+/// breadcrumb's overflow, a message's actions): the `Menu` node has the key
+/// `[MENU_NODE]`; an item's key is the index path leading to it.
+impl crate::widget_kit::menu_nodes::MenuNodes for Md3ContextMenu {
+    fn menu_link(
+        &self,
+        id_of: &mut dyn FnMut(&[usize]) -> WidgetId,
+    ) -> crate::widget_kit::menu_nodes::MenuLink {
+        let menu = id_of(&[MENU_NODE]);
+        let active = self.active_path().map(|p| id_of(&p));
+        crate::widget_kit::menu_nodes::MenuLink::new(menu, active)
+    }
+
+    fn push_menu_nodes(
+        &self,
+        label: &str,
+        id_of: &mut dyn FnMut(&[usize]) -> WidgetId,
+        out: &mut Vec<AccessibleNode>,
+    ) -> crate::widget_kit::menu_nodes::MenuLink {
+        let link = self.menu_link(id_of);
+        let mut node = AccessibleNode::new(link.menu, AccessibilityRole::Menu, self.bounds())
+            .with_label(self.label.clone().unwrap_or_else(|| label.to_owned()));
+        node.active_descendant = link.active_descendant;
+        out.push(node);
+        self.push_tree_nodes(Some(link.menu), &mut Vec::new(), id_of, out);
+        link
     }
 }
 
@@ -1028,6 +1071,7 @@ impl Md3ContextMenu {
     fn paint(
         &self,
         style: &crate::widget_kit::style::StyleOverride,
+        rows: RowStyle<'_>,
         rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
@@ -1054,21 +1098,131 @@ impl Md3ContextMenu {
         let lead = mm.lead(&self.items);
         let open = self.submenu.as_ref().map(|(i, _)| *i);
         for (i, (item, r)) in self.items.iter().zip(self.item_rects()).enumerate() {
-            let lit = self.hovered_index == Some(i);
-            let st = ItemState {
-                hovered: lit || open == Some(i),
-                focus_visible: lit && self.keyboard,
-                pressed: self.pressed == Some(i),
-            };
+            let st = self.item_state(i, open);
+            let mix = rows.mix(theme, item, r.height, i, st);
             paint_item(
-                item, r, lead, &mm, theme, item_clip, st, self.rtl, instances,
+                item, r, lead, &mm, theme, item_clip, st, self.rtl, &mix, instances,
             );
         }
 
         // The open submenu paints above its parent, clipped by the same viewport.
         if let Some((_, sub)) = &self.submenu {
-            sub.paint(style, sub.bounds(), clip, theme, instances);
+            sub.paint(style, rows.deeper(), sub.bounds(), clip, theme, instances);
             self.surfaces.absorb(&sub.surfaces);
+        }
+    }
+
+    /// The state row `i` is painted in; `open` is the row whose submenu is
+    /// open (it stays lit).
+    fn item_state(&self, i: usize, open: Option<usize>) -> ItemState {
+        let lit = self.hovered_index == Some(i);
+        ItemState {
+            hovered: lit || open == Some(i),
+            focus_visible: lit && self.keyboard,
+            pressed: self.pressed == Some(i),
+        }
+    }
+
+    /// The hot row for the style by state, `depth` levels below the root:
+    /// the lit row of the deepest open menu that has one.
+    fn hot_row(&self, depth: usize) -> Option<(MenuRowKey, InteractionState)> {
+        if !self.is_open {
+            return None;
+        }
+        let deeper = self
+            .submenu
+            .as_ref()
+            .and_then(|(_, sub)| sub.hot_row(depth + 1));
+        if deeper.is_some() {
+            return deeper;
+        }
+        let i = self.hovered_index?;
+        let item = self.items.get(i)?;
+        let open = self.submenu.as_ref().map(|(i, _)| *i);
+        Some(((depth, i), row_state(item, self.item_state(i, open))))
+    }
+
+    /// Records whether the rows have state patches in the theme of `ctx` or
+    /// on the instance. The menu's own `layout` does it; an owner that paints
+    /// the menu without laying it out (a popup host) calls it from its own.
+    pub(crate) fn sync_rows(&mut self, ctx: &CssContext) {
+        if self.rows.sync(StyleSlot::MenuItem, &self.style, ctx) {
+            self.touch(Dirty::PAINT | Dirty::TEXT);
+        }
+    }
+
+    /// Whether a [`Self::tick_rows`] would change nothing now.
+    pub(crate) fn rows_idle(&self) -> bool {
+        self.rows.is_idle(|| self.hot_row(0))
+    }
+
+    /// Advances the style change of the hot row; `true` while it runs (the
+    /// menu is marked for paint).
+    pub(crate) fn tick_rows(&mut self, dt: f32) -> bool {
+        let hot = self.rows.is_styled().then(|| self.hot_row(0)).flatten();
+        let fading = self.rows.tick(|| hot, dt);
+        if fading {
+            self.touch(Dirty::PAINT | Dirty::TEXT);
+        }
+        fading
+    }
+
+    /// The reduced-motion policy for the style change of the rows.
+    pub(crate) fn set_rows_reduced_motion(&mut self, reduced: bool) {
+        self.rows.set_reduced_motion(reduced);
+    }
+
+    /// Texts of the menu and of its open submenus.
+    fn paint_text(
+        &self,
+        rows: RowStyle<'_>,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        text_commands: &mut Vec<TextDrawCommand>,
+    ) {
+        if !self.is_open {
+            return;
+        }
+        let mm = self.mm();
+        let eff_clip = clip.intersect(rect).intersect(self.bounds());
+        let lead = mm.lead(&self.items);
+        let open = self.submenu.as_ref().map(|(i, _)| *i);
+        // The labels as the rows were measured, not wrapped again.
+        let measured = self.row_heights();
+        for (i, ((item, r), lines)) in self
+            .items
+            .iter()
+            .zip(self.item_rects())
+            .zip(measured.lines.iter())
+            .enumerate()
+        {
+            let mix = rows.mix(theme, item, r.height, i, self.item_state(i, open));
+            paint_item_text(
+                item,
+                r,
+                lead,
+                &mm,
+                theme,
+                eff_clip,
+                self.rtl,
+                Some(lines.as_slice()),
+                &mix,
+                text_commands,
+            );
+        }
+
+        if let Some((_, sub)) = &self.submenu {
+            sub.paint_text(rows.deeper(), sub.bounds(), clip, theme, text_commands);
+        }
+    }
+
+    /// The style by state of this menu's rows, as the root of its submenus.
+    fn row_style(&self) -> RowStyle<'_> {
+        RowStyle {
+            fade: &self.rows,
+            local: &self.style,
+            depth: 0,
         }
     }
 }
@@ -1086,6 +1240,11 @@ impl Widget for Md3ContextMenu {
     fn tick_idle(&self) -> bool {
         !self.retained.flags().needs_tick()
             && self.submenu.as_ref().is_none_or(|(_, sub)| sub.tick_idle())
+            && self.rows_idle()
+    }
+
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.set_rows_reduced_motion(reduced);
     }
 
     /// Runs the safe-triangle delay of this level and of the open
@@ -1114,10 +1273,11 @@ impl Widget for Md3ContextMenu {
             }
         };
         let deeper = self.submenu.as_mut().is_some_and(|(_, sub)| sub.tick(dt));
-        if !waiting {
+        let fading = self.tick_rows(dt);
+        if !waiting && !fading {
             self.retained.flags().settle_tick();
         }
-        waiting || deeper
+        waiting || deeper || fading
     }
 
     fn id(&self) -> WidgetId {
@@ -1168,7 +1328,7 @@ impl Widget for Md3ContextMenu {
         let mut out = Vec::new();
         if self.is_open {
             let ids = &self.node_ids;
-            self.push_tree_nodes(&mut Vec::new(), &mut |k| ids.id(k), &mut out);
+            self.push_tree_nodes(None, &mut Vec::new(), &mut |k| ids.id(k), &mut out);
         }
         out
     }
@@ -1200,6 +1360,10 @@ impl Widget for Md3ContextMenu {
         }
         self.rtl = rtl;
         self.glass = glass;
+        if let Some(reduced) = engine.reduced_motion {
+            self.set_rows_reduced_motion(reduced);
+        }
+        self.sync_rows(ctx);
         let bounds = self.bounds();
         // The node is a leaf of the menu's size: that size is the whole layout.
         let key_style = iron_engine_core::css::flexbox::FlexDivStyle::default()
@@ -1228,7 +1392,7 @@ impl Widget for Md3ContextMenu {
         theme: &ThemeManager,
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        self.paint(&self.style, rect, clip, theme, instances);
+        self.paint(&self.style, self.row_style(), rect, clip, theme, instances);
     }
 
     fn render_text(
@@ -1238,36 +1402,7 @@ impl Widget for Md3ContextMenu {
         theme: &ThemeManager,
         text_commands: &mut Vec<TextDrawCommand>,
     ) {
-        if !self.is_open {
-            return;
-        }
-        let mm = self.mm();
-        let eff_clip = clip.intersect(rect).intersect(self.bounds());
-        let lead = mm.lead(&self.items);
-        // The labels as the rows were measured, not wrapped again.
-        let rows = self.row_heights();
-        for ((item, r), lines) in self
-            .items
-            .iter()
-            .zip(self.item_rects())
-            .zip(rows.lines.iter())
-        {
-            paint_item_text(
-                item,
-                r,
-                lead,
-                &mm,
-                theme,
-                eff_clip,
-                self.rtl,
-                Some(lines.as_slice()),
-                text_commands,
-            );
-        }
-
-        if let Some((_, sub)) = &self.submenu {
-            sub.render_text(sub.bounds(), clip, theme, text_commands);
-        }
+        self.paint_text(self.row_style(), rect, clip, theme, text_commands);
     }
 
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {

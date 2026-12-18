@@ -545,6 +545,9 @@ impl<A: Widget + 'static> Widget for Md3ConfirmPopup<A> {
     fn ime_caret_area(&self, rect: LayoutRect) -> Option<LayoutRect> {
         self.popover.ime_caret_area(rect)
     }
+    fn text_input_traits(&self) -> Option<iron_engine_core::core::text_input::TextInputTraits> {
+        self.popover.text_input_traits()
+    }
     fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
         self.popover.prepare_layout(boxes)
     }

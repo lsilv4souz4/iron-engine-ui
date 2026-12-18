@@ -331,6 +331,7 @@ match retry_blocking(policy, token, download) {
     Ok(bytes) => println!("{} bytes", bytes.len()),
     Err(RetryError::Exhausted { attempts, last }) => println!("{attempts} attempts: {last}"),
     Err(RetryError::Cancelled { .. }) => println!("cancelled"),
+    Err(other) => println!("{other}"),
 }
 ```
 

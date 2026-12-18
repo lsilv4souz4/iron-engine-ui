@@ -116,7 +116,7 @@ fn fixtures() -> Vec<(&'static str, Box<dyn Widget>)> {
         ),
     ];
     let mut error = Md3TextField::new("Erro").with_value("email inválido");
-    error.set_error_text(Some(
+    error.set_error(Some(
         "Mensagem longa de validação que deve respeitar a largura disponível.".into(),
     ));
     let mut password = Md3TextField::new("Senha").with_value("secret👩‍💻");
@@ -911,7 +911,7 @@ fn focusable_controls_publish_semantics_and_disabled_ones_do_not_react() -> Resu
 
 #[test]
 fn existing_components_keep_finite_geometry_identity_and_semantics_through_interactions(
-) -> Result<(), &'static str> {
+) -> Result<(), Box<dyn std::error::Error>> {
     for dark in [false, true] {
         for width in [24.0, 80.0, 160.0, 320.0, 640.0] {
             let mut theme =

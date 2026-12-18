@@ -1,8 +1,8 @@
 //! The bundle of platform services injected into the host.
 
 use crate::{
-    Clipboard, NativeDialogs, NativeMenuBar, NativeWindowQueries, OsMemoryBudget, ProcessMetrics,
-    StorageProvider, SystemPreferencesProvider, UrlOpener,
+    Clipboard, Feedback, NativeDialogs, NativeMenuBar, NativeWindowQueries, OsMemoryBudget,
+    ProcessMetrics, StorageProvider, SystemPreferencesProvider, UrlOpener,
 };
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -95,6 +95,8 @@ pub struct PlatformServices {
     pub process: Arc<dyn ProcessMetrics>,
     /// System menu bar (only macOS has one).
     pub menu: Arc<dyn NativeMenuBar>,
+    /// Haptics and interface sounds.
+    pub feedback: Arc<dyn Feedback>,
 }
 
 impl std::fmt::Debug for PlatformServices {

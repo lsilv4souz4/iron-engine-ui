@@ -64,7 +64,10 @@ impl DamageHarness {
             output,
         })
     }
-    fn renderer(&self, budget: u64) -> Result<iron_engine_ui::render::OrderedRenderer, String> {
+    fn renderer(
+        &self,
+        budget: u64,
+    ) -> Result<iron_engine_ui::render::OrderedRenderer, iron_engine_ui::render::RenderError> {
         iron_engine_ui::render::OrderedRenderer::new(
             &self.device,
             wgpu::TextureFormat::Rgba8Unorm,

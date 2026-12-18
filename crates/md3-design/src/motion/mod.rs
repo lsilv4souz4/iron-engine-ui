@@ -13,6 +13,7 @@
 
 pub mod bezier;
 pub mod calendar;
+pub mod calendars;
 pub mod carousel;
 pub mod decay;
 pub mod ease;
@@ -29,11 +30,13 @@ pub mod spring;
 pub mod stagger;
 pub mod timedial;
 pub mod timeline;
+pub mod tokens;
 pub mod trace;
 pub mod tween;
 
 pub use bezier::CubicBezier;
 pub use calendar::{CalendarDate, CalendarEngine, MonthGrid};
+pub use calendars::{CalendarFields, CalendarKind, CalendarSystem, SystemDate};
 pub use carousel::{CarouselEngine, CarouselItemKeyline};
 pub use decay::{DecaySolver, DEFAULT_DECAY_VELOCITY_THRESHOLD, DEFAULT_FRICTION};
 pub use ease::{Ease, EaseCurve, EaseMode, EasePathError, JitterTaper, StepPosition, WiggleShape};
@@ -61,4 +64,5 @@ pub use timeline::{
     global_time_scale, set_global_time_scale, At, Playable, PlayableInspect, TimeTarget, Timeline,
     TimelineDefaults,
 };
+pub use tokens::{DurationToken, EasingToken, MotionSpec};
 pub use tween::{Tween, DEFAULT_TWEEN_DURATION};

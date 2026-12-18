@@ -55,7 +55,28 @@ impl InteractionManager {
     }
 
     /// Tab belongs to traversal; Ctrl+Tab and Alt+Tab keep their shortcut meaning.
+    /// While a drag session is active its keys come first (Escape cancels;
+    /// a keyboard drag takes Tab, the arrows, Enter and Space).
     pub fn dispatch_keyboard_event(
+        &mut self,
+        event: &DomEvent,
+        root: &mut Box<dyn Widget>,
+        boxes: &[WidgetHitBox],
+        box_map: &HashMap<WidgetId, LayoutRect>,
+    ) -> EventResponse {
+        if crate::core::drag_drop::drag_active() {
+            if let Some(response) = self.drag_key(event, root, box_map) {
+                return response;
+            }
+        }
+        let response = self.keyboard_event(event, root, boxes, box_map);
+        if crate::core::drag_drop::drag_active() {
+            self.drag_after_key(root);
+        }
+        response
+    }
+
+    fn keyboard_event(
         &mut self,
         event: &DomEvent,
         root: &mut Box<dyn Widget>,

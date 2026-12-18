@@ -1,10 +1,11 @@
 //! A reusable backdrop surface. The host composes the background before its children.
 use crate::prelude::*;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
-use iron_engine_core::scene::material::{GLASS_CLEAR_DIM, GlassTuning};
+use iron_engine_core::scene::material::{GlassTuning, GLASS_CLEAR_DIM};
 use md3_design::app_style::{BorderRole, StyleSlot};
 
-/// Time the interaction light of glass takes to fade, seconds.
+/// Time the interaction light of glass takes to fade, seconds, in the
+/// Material 3 table: the `Long1` duration token, which the theme can change.
 pub const GLASS_GLOW_FADE_S: f32 = 0.45;
 
 #[derive(Debug)]
@@ -31,6 +32,8 @@ pub struct Md3Material {
     /// Current interaction light (0 at rest) and its centre, dp from the
     /// top-left corner.
     glow: f32,
+    /// Seconds the glow takes to fade: the `Long1` duration of the theme.
+    glow_fade: f32,
     glow_center: [f32; 2],
     /// Rectangle of the last paint, to place the press point.
     painted: std::cell::Cell<LayoutRect>,
@@ -50,6 +53,7 @@ impl Md3Material {
             interactive: false,
             reduced_motion: false,
             glow: 0.0,
+            glow_fade: GLASS_GLOW_FADE_S,
             glow_center: [0.0; 2],
             painted: std::cell::Cell::new(LayoutRect::default()),
         }
@@ -308,6 +312,9 @@ impl Widget for Md3Material {
         engine: &mut iron_engine_core::layout::LayoutEngine,
         ctx: &CssContext,
     ) -> iron_engine_core::layout::NodeId {
+        self.glow_fade = ctx
+            .motion
+            .duration(md3_design::motion::DurationToken::Long1);
         self.container.layout(engine, ctx)
     }
     // The container (a `FlexContainer`) is already retained; the material only passes it through.
@@ -326,7 +333,11 @@ impl Widget for Md3Material {
     fn tick(&mut self, dt: f32) -> bool {
         let children = iron_engine_core::core::widget::tick_child(&mut self.container, dt);
         if self.glow > 0.0 {
-            self.glow = (self.glow - dt.max(0.0) / GLASS_GLOW_FADE_S).max(0.0);
+            self.glow = if self.glow_fade > 0.0 {
+                (self.glow - dt.max(0.0) / self.glow_fade).max(0.0)
+            } else {
+                0.0
+            };
         }
         children || self.glow > 0.0
     }

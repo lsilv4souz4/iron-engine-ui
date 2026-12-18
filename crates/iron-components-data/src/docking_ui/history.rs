@@ -14,6 +14,7 @@
 use iron_engine_core::core::graph::Signal;
 use iron_engine_core::core::widget::WidgetId;
 use iron_engine_core::docking::LayoutChangeReason;
+use iron_engine_core::locale::{Locale, UiStrings};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -36,6 +37,37 @@ pub(crate) struct ControllerState {
     /// tick, so a workspace at rest is visited and serves it.
     pub(crate) marks: Option<iron_engine_core::core::dirty::DirtyFlags>,
 }
+
+/// Why a layout history could not be attached to a workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DockHistoryError {
+    /// The workspace already has a layout history.
+    AlreadyAttached,
+    /// The controller is bound to another workspace.
+    ControllerInUse,
+}
+
+impl DockHistoryError {
+    /// Message in the requested language (`dock_history_*` keys of
+    /// `UiStrings`).
+    pub fn to_string_in(&self, locale: Locale) -> String {
+        let strings = UiStrings::of(locale);
+        match self {
+            Self::AlreadyAttached => strings.dock_history_already_attached,
+            Self::ControllerInUse => strings.dock_history_controller_in_use,
+        }
+        .to_string()
+    }
+}
+
+impl std::fmt::Display for DockHistoryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.to_string_in(Locale::default()))
+    }
+}
+
+impl std::error::Error for DockHistoryError {}
 
 /// UI-thread handle to the layout history of one workspace
 /// ([`DockWorkspaceView::attach_history`](super::DockWorkspaceView::attach_history)).
@@ -142,5 +174,22 @@ trait UntrackedOr<T> {
 impl<T: Clone + 'static> UntrackedOr<T> for Signal<T> {
     fn get_untracked_or(&self, fallback: T) -> T {
         self.try_get_untracked().unwrap_or(fallback)
+    }
+}
+
+#[cfg(test)]
+mod dock_history_error_tests {
+    use super::DockHistoryError;
+
+    #[test]
+    fn dock_history_error_keeps_its_wording() {
+        assert_eq!(
+            DockHistoryError::AlreadyAttached.to_string(),
+            "Workspace already has a layout history"
+        );
+        assert_eq!(
+            DockHistoryError::ControllerInUse.to_string(),
+            "History controller already bound to another workspace"
+        );
     }
 }

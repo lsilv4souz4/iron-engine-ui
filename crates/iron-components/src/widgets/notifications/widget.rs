@@ -4,11 +4,6 @@ use super::*;
 use iron_controls::widget_kit::expressive_support::baseline_offset;
 use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
 
-/// Local override of the central focus state-layer opacity: the
-/// focused toast keeps 10 % whatever `ThemeManager::state_layers` says. Remove
-/// it to follow the theme.
-const TOAST_FOCUS_OPACITY: f32 = 0.10;
-
 impl Widget for Md3ToastHost {
     fn focus_ring_of(
         &self,
@@ -63,6 +58,14 @@ impl Widget for Md3ToastHost {
         false
     }
 
+    /// The toasts take the focus under ids of their own: a focus trap
+    /// around the host holds them.
+    fn visit_focus_parts(&self, visit: &mut dyn FnMut(WidgetId)) {
+        for v in self.views.iter().filter(|v| !v.leaving) {
+            visit(v.toast_id);
+        }
+    }
+
     fn children(&self) -> &[Box<dyn Widget>] {
         &self.content
     }
@@ -83,6 +86,14 @@ impl Widget for Md3ToastHost {
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.strings = ctx.strings();
+        // The springs of the theme (and of a `ThemeScope`).
+        if self.motion != ctx.motion {
+            self.motion = ctx.motion;
+            for v in &mut self.views {
+                v.enter.set_motion(&ctx.motion);
+                v.offset.set_motion(&ctx.motion);
+            }
+        }
         if self.metrics != ctx.ui_metrics {
             // The wrapped messages were measured with the old metrics.
             for v in &self.views {
@@ -90,6 +101,14 @@ impl Widget for Md3ToastHost {
             }
         }
         self.metrics = ctx.ui_metrics;
+        let toasts = self.toast_fade.sync(StyleSlot::Toast, &self.style, ctx);
+        let parts = self
+            .parts_fade
+            .sync(StyleSlot::ToolbarItem, &self.style, ctx);
+        if toasts || parts {
+            self.retained
+                .mark(iron_engine_core::core::dirty::Dirty::PAINT);
+        }
         if self.rtl != ctx.is_rtl() {
             self.rtl = ctx.is_rtl();
             self.retained
@@ -178,7 +197,7 @@ impl Widget for Md3ToastHost {
                     Argb::TRANSPARENT,
                     0.0,
                 );
-                p.state_color = state_layer(content, TOAST_FOCUS_OPACITY);
+                p.state_color = state_layer(content, theme.state_layers().focus);
                 out.push(p);
             }
             for (part, bounds, color) in [
@@ -192,7 +211,16 @@ impl Widget for Md3ToastHost {
                     focused: false,
                 }
                 .opacity_with(false, &theme.state_layers());
-                if opacity > 0.0 {
+                let mix = self.part_mix(theme, v.data.id, part, bounds.height);
+                if !mix.is_empty() {
+                    out.extend(mix.part(
+                        bounds,
+                        clip.intersect(t),
+                        [bounds.height * 0.5; 4],
+                        Some((color, opacity)),
+                        v.enter.value().clamp(0.0, 1.0),
+                    ));
+                } else if opacity > 0.0 {
                     let r = bounds.height * 0.5;
                     let mut p = shape(
                         bounds,
@@ -285,7 +313,8 @@ impl Widget for Md3ToastHost {
                     r.x + 12.0,
                     r.y + r.height * 0.5 + baseline_offset(label.size),
                     &label,
-                    action.to_linear_f32_rgba(),
+                    self.part_content(theme, v, Part::Action, r.height, action)
+                        .to_linear_f32_rgba(),
                     text_clip,
                 ));
             }
@@ -295,7 +324,8 @@ impl Widget for Md3ToastHost {
                     r.x + (r.width - CLOSE_ICON as f32) * 0.5,
                     r.y + (r.height - CLOSE_ICON as f32) * 0.5,
                     CLOSE_ICON,
-                    color,
+                    self.part_content(theme, v, Part::Close, r.height, content)
+                        .to_linear_f32_rgba(),
                     text_clip,
                 ));
             }
@@ -399,6 +429,8 @@ impl Widget for Md3ToastHost {
     fn set_reduced_motion(&mut self, reduced: bool) {
         self.retained.mark(Dirty::PAINT);
         self.reduced = reduced;
+        self.toast_fade.set_reduced_motion(reduced);
+        self.parts_fade.set_reduced_motion(reduced);
         for v in &mut self.views {
             v.enter.set_reduced_motion(reduced);
             v.offset.set_reduced_motion(reduced);
@@ -430,6 +462,20 @@ impl Widget for Md3ToastHost {
         }
         // Without a host the deadline is checked here (and only here).
         let polling = !self.views.is_empty() && self.controller.poll_timeouts();
+        // The hot toast and part are looked up only when a state style
+        // could show them.
+        let hot = self
+            .toast_fade
+            .is_styled()
+            .then(|| self.hot_toast())
+            .flatten();
+        active |= self.toast_fade.tick(|| hot, dt);
+        let hot = self
+            .parts_fade
+            .is_styled()
+            .then(|| self.hot_part())
+            .flatten();
+        active |= self.parts_fade.tick(|| hot, dt);
         active || changed || polling
     }
 

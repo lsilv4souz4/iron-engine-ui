@@ -57,7 +57,7 @@ impl GpuProfiler {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         max_in_flight: usize,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, GpuProfilerError> {
         Self::new_with_memory(
             device,
             queue,
@@ -71,9 +71,9 @@ impl GpuProfiler {
         queue: &wgpu::Queue,
         max_in_flight: usize,
         memory: super::GpuMemoryTracker,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, GpuProfilerError> {
         if !(1..=64).contains(&max_in_flight) {
-            return Err("GPU profile slots must be 1..=64".into());
+            return Err(GpuProfilerError::SlotCount { max_in_flight });
         }
         let period_ns = f64::from(queue.get_timestamp_period());
         let supported = device.features().contains(wgpu::Features::TIMESTAMP_QUERY)
@@ -252,6 +252,29 @@ pub fn next_gpu_tag() -> u64 {
     static NEXT_TAG: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     NEXT_TAG.fetch_add(1, Ordering::Relaxed)
 }
+/// Why a [`GpuProfiler`] could not be created.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum GpuProfilerError {
+    /// `max_in_flight` is outside `1..=64`.
+    SlotCount {
+        /// The rejected slot count.
+        max_in_flight: usize,
+    },
+}
+
+impl std::fmt::Display for GpuProfilerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::SlotCount { max_in_flight } => {
+                write!(f, "GPU profile slots must be 1..=64, got {max_in_flight}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for GpuProfilerError {}
+
 fn decode_interval(bytes: &[u8], period: f64) -> Option<f64> {
     if !period.is_finite() || period <= 0.0 {
         return None;
@@ -264,6 +287,15 @@ fn decode_interval(bytes: &[u8], period: f64) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn slot_count_error_names_the_rejected_count() {
+        let err = GpuProfilerError::SlotCount { max_in_flight: 0 };
+        assert!(matches!(
+            err,
+            GpuProfilerError::SlotCount { max_in_flight: 0 }
+        ));
+        assert_eq!(err.to_string(), "GPU profile slots must be 1..=64, got 0");
+    }
     #[test]
     fn timestamp_decode_rejects_reversed_invalid_and_short_data() {
         let bytes = [12u64.to_le_bytes(), 32u64.to_le_bytes()].concat();

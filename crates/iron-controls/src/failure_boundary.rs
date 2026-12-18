@@ -292,6 +292,9 @@ impl Widget for Guarded {
     fn ime_caret_area(&self, rect: LayoutRect) -> Option<LayoutRect> {
         self.run_ref(None, |w| w.ime_caret_area(rect))
     }
+    fn text_input_traits(&self) -> Option<iron_engine_core::core::text_input::TextInputTraits> {
+        self.run_ref(None, |w| w.text_input_traits())
+    }
     fn passes_unhandled_keys(&self) -> bool {
         self.run_ref(false, |w| w.passes_unhandled_keys())
     }
@@ -380,6 +383,9 @@ impl Widget for Guarded {
     }
     fn wants_tab(&self) -> bool {
         self.run_ref(false, |w| w.wants_tab())
+    }
+    fn visit_focus_parts(&self, visit: &mut dyn FnMut(WidgetId)) {
+        self.run_ref((), |w| w.visit_focus_parts(visit));
     }
     fn z_layer(&self) -> u32 {
         self.run_ref(0, |w| w.z_layer())

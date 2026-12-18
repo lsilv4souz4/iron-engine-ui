@@ -10,15 +10,16 @@ use iron_engine_core::docking::{
     DockCommand, DockZone, NodeIndex, PanelId, SplitAxis, WorkspaceModel,
 };
 use iron_engine_ui::core::coords::LogicalPoint;
+use iron_engine_ui::core::interaction::{InteractionManager, WidgetHitBox};
 use iron_engine_ui::core::theme::ThemeManager;
+use iron_engine_ui::core::widget::WidgetId;
 use iron_engine_ui::core::widget::{render_widget_tree, EventResponse, RenderOutput, Widget};
 use iron_engine_ui::css::values::CssContext;
-use iron_engine_ui::docking::{
-    DockDragSession, DockSplitView, DockWorkspaceView, PanelMetadata, PanelRegistry,
-};
+use iron_engine_ui::docking::{DockSplitView, DockWorkspaceView, PanelMetadata, PanelRegistry};
 use iron_engine_ui::js::events::DomEvent;
 use iron_engine_ui::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_ui::widgets::actions::{ButtonVariant, Md3Button};
+use std::collections::HashMap;
 use std::error::Error;
 use std::time::Instant;
 
@@ -87,12 +88,18 @@ fn median(mut values: Vec<f64>) -> f64 {
     values.get(values.len() / 2).copied().unwrap_or(0.0)
 }
 
-/// One frame: renders the whole tree and returns (text commands, overlay instances).
+/// One frame: renders the whole tree and the drag preview the host paints
+/// over it, and returns (text commands, overlay instances, hit boxes, boxes).
 fn frame(
     root: &mut Box<dyn Widget>,
     layout: &mut LayoutEngine,
     theme: &ThemeManager,
-) -> (usize, usize) {
+) -> (
+    usize,
+    usize,
+    Vec<WidgetHitBox>,
+    HashMap<WidgetId, LayoutRect>,
+) {
     let ctx = CssContext::new(1280.0, 720.0);
     let mut instances = Vec::new();
     let mut text_commands = Vec::new();
@@ -109,40 +116,58 @@ fn frame(
         &mut box_map,
     );
     render_widget_tree(root, layout, &ctx, theme, 1280.0, 720.0, &mut output);
-    (text_commands.len(), overlay_instances.len())
+    InteractionManager::paint_drag_preview(
+        root.as_ref(),
+        &box_map,
+        theme,
+        LayoutRect::new(0.0, 0.0, 1280.0, 720.0),
+        &mut overlay_instances,
+        &mut overlay_text,
+    );
+    (
+        text_commands.len(),
+        overlay_instances.len(),
+        hit_boxes,
+        box_map,
+    )
 }
 
 /// Times one run for a given tab count: MOVES pointer moves, then MOVES frames.
 /// Returns (microseconds per pointer move, microseconds per frame, text commands, overlay instances).
 fn run_once(per_group: usize) -> Result<(f64, f64, usize, usize), Box<dyn Error>> {
     let (mut view, source) = scene(per_group)?;
-    view.drag_session = Some(DockDragSession::new(
-        source,
-        "Panel 0-0",
-        LogicalPoint::new(100.0, 20.0),
-    ));
+    if !view.start_panel_drag(&source, LogicalPoint::new(100.0, 20.0)) {
+        return Err("the panel drag must start".into());
+    }
     let ws_rect = LayoutRect::new(0.0, 0.0, 1280.0, 720.0);
     let mut root: Box<dyn Widget> = Box::new(view);
     let mut layout = LayoutEngine::new();
     let theme = ThemeManager::default();
+    let mut manager = InteractionManager::new();
 
     // Populates the group rects and the layout before the timed loops.
-    let _ = frame(&mut root, &mut layout, &theme);
+    let (_, _, hits, boxes) = frame(&mut root, &mut layout, &theme);
 
+    // A move: the source's pointer move, and the drag session asking the
+    // widget under the pointer (the workspace answers with the zone).
     let start = Instant::now();
     for i in 0..MOVES {
         let x = 100.0 + (i as f32) * 5.0;
         let event = DomEvent::pointer_move(x, 300.0);
         let _ = root.handle_event(&event, ws_rect);
+        manager.drag_over(LogicalPoint::new(x, 300.0), &hits, &mut root, &boxes);
     }
     let moves_us = start.elapsed().as_secs_f64() * 1e6 / MOVES as f64;
 
     let start = Instant::now();
     let mut last = (0, 0);
     for _ in 0..MOVES {
-        last = frame(&mut root, &mut layout, &theme);
+        let (text, overlay, _, _) = frame(&mut root, &mut layout, &theme);
+        last = (text, overlay);
     }
     let frame_us = start.elapsed().as_secs_f64() * 1e6 / MOVES as f64;
+    // The session ends with the run.
+    iron_engine_ui::core::drag_drop::release_unrouted_drag(root.id());
     Ok((moves_us, frame_us, last.0, last.1))
 }
 
@@ -162,7 +187,8 @@ fn drag_cost_r62_prints_medians_for_four_groups() -> TestResult {
             text = t;
             overlay = o;
         }
-        // Validity: the frame really drew tab titles and the drag overlay.
+        // Validity: the frame really drew tab titles and the drag preview
+        // (the zone under the pointer and the chip, painted by the session).
         assert!(text > 0, "frame must draw tab text");
         assert!(overlay > 0, "drag overlay must be drawn during the drag");
         let (moves, frames) = (median(moves), median(frames));

@@ -20,11 +20,6 @@
 use super::*;
 use iron_controls::icon_button::{IconButtonVariant, Md3IconButton};
 
-/// Local override of the central hover state-layer opacity: a hovered card
-/// keeps 8 % whatever `ThemeManager::state_layers` says. Remove it to follow
-/// the theme.
-const CARD_HOVER_OPACITY: f32 = 0.08;
-
 /// View of the data grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DataGridView {
@@ -547,7 +542,8 @@ impl Md3DataGrid {
             Md3IconButton::new(icon, name)
                 .with_variant(IconButtonVariant::Standard)
                 .with_tooltip(name)
-                .toggleable(None, selected)
+                .toggleable(None)
+                .with_selected(selected)
                 .with_on_click(move || {
                     iron_engine_core::core::reentrancy::with_mut(
                         &queue,
@@ -785,6 +781,7 @@ impl Md3DataGrid {
                 let hovered = self.card_at(event.client_x, event.client_y);
                 if hovered != self.hovered {
                     self.hovered = hovered;
+                    self.note_item_state();
                     return Some(EventResponse::Handled);
                 }
                 EventResponse::Ignored
@@ -864,10 +861,37 @@ impl Md3DataGrid {
                 } else {
                     StyleOverride::NONE
                 };
-                let look = resolve(theme, StyleSlot::DataGridCard, &local, r.height);
+                // What the instance sets at rest for the cards goes over the
+                // role; the fill of a selected card stays, so it still reads.
+                let own = &self.card_style;
+                let local = StyleOverride {
+                    corner: own.corner,
+                    radii: own.radii,
+                    fill: if selected {
+                        local.fill
+                    } else {
+                        own.fill.or(local.fill)
+                    },
+                    border: own.border.or(local.border),
+                    material: own.material,
+                    elevation: own.elevation,
+                    states: local.states,
+                    ripple: own.ripple,
+                };
+                let mut look = resolve(theme, StyleSlot::DataGridCard, &local, r.height);
+                let mix = self.item_mix(theme, v, r.height);
+                mix.apply(&mut look);
                 let mut card = paint_surface(theme, &look, r, view.intersect(r), 1.0);
-                if self.hovered == Some(v) {
-                    card.state_color = state_layer(s.on_surface, CARD_HOVER_OPACITY);
+                let hover = if self.hovered == Some(v) {
+                    theme.state_layers().hover
+                } else {
+                    0.0
+                };
+                if !mix.is_empty() {
+                    card.state_color =
+                        state_layer(mix.layer_color(s.on_surface), mix.layer_opacity(hover));
+                } else if self.hovered == Some(v) {
+                    card.state_color = state_layer(s.on_surface, hover);
                 }
                 out.push(card);
                 if self.checkbox() && !group {

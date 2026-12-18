@@ -47,10 +47,21 @@ fn assert_ring_follows_shape(name: &str, widget: Box<dyn Widget>, keys: &[u32]) 
         &mut ring,
     );
     assert!(!ring.is_empty(), "{name}: a focus ring is painted");
+    // A ring is the painted shape itself, or the shape grown by the focus gap
+    // and the stroke width with concentric corners (FocusRing::outside).
+    let out = iron_engine_ui::core::widget::FOCUS_GAP_DP
+        + ThemeManager::default().focus_indicator().width;
     for r in &ring {
-        let matched =
-            f.p.iter()
-                .any(|p| p.bounds == r.bounds && p.corner_radii == r.corner_radii);
+        let matched = f.p.iter().any(|p| {
+            let grown = [
+                p.bounds[0] - out,
+                p.bounds[1] - out,
+                p.bounds[2] + 2.0 * out,
+                p.bounds[3] + 2.0 * out,
+            ];
+            (p.bounds == r.bounds && p.corner_radii == r.corner_radii)
+                || (r.bounds == grown && r.corner_radii == p.corner_radii.map(|c| c + out))
+        });
         assert!(
             matched,
             "{name}: ring {:?} radii {:?} matches no painted shape: {:?}",
@@ -103,7 +114,7 @@ fn button_group_ring_follows_the_focused_selected_segment() {
     for variant in [ButtonGroupVariant::Standard, ButtonGroupVariant::Connected] {
         let g = Md3ButtonGroup::new("Actions", group_items(), variant)
             .with_selection(ButtonGroupSelection::Single)
-            .with_selected(&[1]);
+            .with_selected_indices(vec![1]);
         assert_ring_follows_shape("Md3ButtonGroup", Box::new(g), &[RIGHT]);
     }
 }
@@ -117,7 +128,7 @@ fn segmented_button_ring_follows_the_focused_segment() {
     let Ok(s) = Md3SegmentedButton::new("Period", segments, SegmentedButtonMode::Single) else {
         return;
     };
-    let s = s.with_selected(&[1]);
+    let s = s.with_selected_indices(vec![1]);
     assert_ring_follows_shape("Md3SegmentedButton", Box::new(s), &[RIGHT]);
 }
 
@@ -130,7 +141,11 @@ fn toggle_and_icon_button_rings_follow_their_shape() {
     );
     assert_ring_follows_shape(
         "Md3IconButton",
-        Box::new(Md3IconButton::new("favorite", "Favorite").toggleable(None, true)),
+        Box::new(
+            Md3IconButton::new("favorite", "Favorite")
+                .toggleable(None)
+                .with_selected(true),
+        ),
         &[],
     );
 }

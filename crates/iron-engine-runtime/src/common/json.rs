@@ -8,11 +8,16 @@
 //! Reading is here too: [`parse`] is the one strict RFC 8259 reader of the
 //! workspace (see [`ParseOptions`]: size and depth limits, repeated keys,
 //! errors with line and column).
+//!
+//! [`Json`] is the small value with sorted object keys and a deterministic
+//! compact writer that the MCP server and the declarative screens share;
+//! [`JsonValue`] keeps object members in document order.
 
 pub use super::json_read::{
-    parse, parse_into, parse_with, DuplicateKeys, JsonBuilder, JsonObject, JsonValue,
-    ObjectMembers, ParseError, ParseOptions,
+    parse, parse_into, parse_with, DuplicateKeys, JsonBuilder, JsonObject, JsonParseError,
+    JsonValue, ObjectMembers, ParseOptions,
 };
+pub use super::json_tree::Json;
 
 /// Appends `value` to `out` as a quoted, escaped JSON string.
 ///

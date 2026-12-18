@@ -1005,6 +1005,7 @@ pub(crate) fn event(w: &mut JsonWriter, s: &Store, event: &super::TelemetryEvent
         InputKind::Key(category) => w.field_str("key_category", category.as_str()),
         InputKind::ImeCommit { chars } => w.field_int("chars", u64::from(chars)),
         InputKind::FocusChange { by_keyboard } => w.field_bool("by_keyboard", by_keyboard),
+        InputKind::Feedback { kind } => w.field_str("feedback", kind.name()),
         InputKind::Wheel | InputKind::AccessibilityAction | InputKind::Hover => {}
     }
     w.field_opt_str("page", page_name(s, event.page));

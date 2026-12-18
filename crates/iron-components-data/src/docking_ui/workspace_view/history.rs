@@ -1,7 +1,7 @@
 //! Decision 3: layout history of the workspace (see `docking::history`).
 
 use super::*;
-use crate::docking_ui::history::{DockHistoryController, HistoryRequest};
+use crate::docking_ui::history::{DockHistoryController, DockHistoryError, HistoryRequest};
 use iron_engine_core::core::keyboard::vk;
 use iron_engine_core::docking::{DockHistory, LayoutChangeReason};
 
@@ -37,12 +37,15 @@ impl DockWorkspaceView {
     /// Turns on undo/redo of the layout, driven by `controller` (buttons) and
     /// by Ctrl+Z / Ctrl+Shift+Z (Cmd on macOS) when the focused widget
     /// ignores them. The current layout is the starting point.
-    pub fn attach_history(&mut self, controller: DockHistoryController) -> Result<(), String> {
+    pub fn attach_history(
+        &mut self,
+        controller: DockHistoryController,
+    ) -> Result<(), DockHistoryError> {
         if self.history.is_some() {
-            return Err("Workspace already has a layout history".into());
+            return Err(DockHistoryError::AlreadyAttached);
         }
         if controller.state.borrow().owner.is_some() {
-            return Err("History controller already bound to another workspace".into());
+            return Err(DockHistoryError::ControllerInUse);
         }
         self.sync_state_to_model();
         {
@@ -66,7 +69,10 @@ impl DockWorkspaceView {
     }
 
     /// Builder form of [`attach_history`](Self::attach_history).
-    pub fn with_history(mut self, controller: DockHistoryController) -> Result<Self, String> {
+    pub fn with_history(
+        mut self,
+        controller: DockHistoryController,
+    ) -> Result<Self, DockHistoryError> {
         self.attach_history(controller)?;
         Ok(self)
     }
@@ -88,7 +94,7 @@ impl DockWorkspaceView {
     }
 
     fn step_history(&mut self, request: HistoryRequest) -> bool {
-        if self.drag_session.is_some() || self.pending_undock_to_native.is_some() {
+        if self.tab_drag.is_some() || self.pending_undock_to_native.is_some() {
             return false;
         }
         // A change not recorded yet (e.g. a split released elsewhere) is

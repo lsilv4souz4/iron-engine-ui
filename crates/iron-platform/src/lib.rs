@@ -5,7 +5,8 @@
 //! Platform contracts of Iron Engine UI. This crate describes *what*
 //! the engine needs from the system (preferences, memory budget,
 //! clipboard, dialogs, opening URLs, storage, native window queries,
-//! system menu bar, file references, speech recognition, incoming URLs,
+//! system menu bar, haptics and interface sounds, file references, speech
+//! recognition, incoming URLs,
 //! the single-instance channel and the browser's session history)
 //! without saying *how* each system answers:
 //!
@@ -41,6 +42,7 @@ pub mod browser_history;
 pub mod clipboard;
 pub mod dialogs;
 pub mod error;
+pub mod feedback;
 pub mod file_refs;
 pub mod gpu;
 pub mod helper_mode;
@@ -55,6 +57,7 @@ pub mod services;
 pub mod speech;
 pub mod storage;
 pub mod stubs;
+pub mod text_input;
 pub mod uri;
 pub mod url;
 pub mod window;
@@ -69,7 +72,8 @@ pub use dialogs::{
     MessageLevel, MessageRequest, MessageResponse, NativeDialogs, PickCallback, PickRequest,
     PickTarget,
 };
-pub use error::{PlatformError, PlatformResult};
+pub use error::{PlatformError, PlatformResult, SystemError};
+pub use feedback::{Feedback, FeedbackKind, UnsupportedFeedback};
 pub use file_refs::{
     file_ref_resolver, find_by_name, set_file_ref_resolver, FileRef, FileRefResolver,
     FileRefStatus, PathResolver,
@@ -81,7 +85,8 @@ pub use incoming_url::{
     accept_incoming_url, InstanceChannel, InstanceId, InstanceRole, UrlRejection, UrlSchemes,
 };
 pub use memory::{
-    GpuAdapterId, GpuMemoryMonitor, OsMemoryBudget, OsMemoryBudgetPolicy, OsVideoMemorySample,
+    GpuAdapterId, GpuMemoryMonitor, MemoryBudgetError, OsMemoryBudget, OsMemoryBudgetPolicy,
+    OsVideoMemorySample,
 };
 pub use menu::{
     MenuActionFn, NativeCheck, NativeMenu, NativeMenuBar, NativeMenuItem, NativeShortcut,
@@ -96,6 +101,9 @@ pub use speech::{
     SpeechSink,
 };
 pub use storage::{DataDirStorage, FileStorage, KeyValueStorage, StorageEdit, StorageProvider};
+pub use text_input::{
+    TextAutofill, TextCapitalization, TextEnterKey, TextInputHints, TextKeyboard,
+};
 pub use url::{validate_url, UrlOpener};
 pub use window::{
     clock_ticks_to_duration, cpu_ticks_from_proc_stat, main_window,

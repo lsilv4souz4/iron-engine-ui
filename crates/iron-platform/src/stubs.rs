@@ -8,12 +8,12 @@
 //! not depend on the OS.
 
 use crate::{
-    storage::DataDirStorage, Clipboard, FileDialogRequest, GpuAdapterId, GpuMemoryMonitor,
-    MenuActionFn, MessageRequest, MessageResponse, NativeDialogs, NativeMenu, NativeMenuBar,
-    NativeWindowHandle, NativeWindowQueries, OsFamily, OsMemoryBudget, PlatformError,
-    PlatformResult, PlatformServices, PointerMetrics, PreferencesSubscription, ProcessMetrics,
-    StorageProvider, SystemPreferences, SystemPreferencesProvider, UrlOpener, WakeFn,
-    WindowCapabilities,
+    storage::DataDirStorage, Clipboard, Feedback, FileDialogRequest, GpuAdapterId,
+    GpuMemoryMonitor, MenuActionFn, MessageRequest, MessageResponse, NativeDialogs, NativeMenu,
+    NativeMenuBar, NativeWindowHandle, NativeWindowQueries, OsFamily, OsMemoryBudget,
+    PlatformError, PlatformResult, PlatformServices, PointerMetrics, PreferencesSubscription,
+    ProcessMetrics, StorageProvider, SystemPreferences, SystemPreferencesProvider, UrlOpener,
+    WakeFn, WindowCapabilities,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -171,6 +171,14 @@ impl NativeMenuBar for UnsupportedPlatform {
     }
 }
 
+impl Feedback for UnsupportedPlatform {
+    // The platform name for the trait's default methods, which answer
+    // `Unsupported` for both channels.
+    fn feedback_platform(&self) -> &'static str {
+        self.platform
+    }
+}
+
 /// "Unsupported" services for `family`. On macOS, Linux and the other
 /// families with a user data root, storage uses that directory (it is just
 /// `std::fs`); on the web it is `Unsupported`.
@@ -192,7 +200,8 @@ pub fn stub_services(family: OsFamily) -> PlatformServices {
         storage,
         window: stub.clone(),
         process: stub.clone(),
-        menu: stub,
+        menu: stub.clone(),
+        feedback: stub,
     }
 }
 
@@ -245,6 +254,13 @@ mod tests {
             assert_eq!(services.window.top_window_at([0, 0]), None);
             assert_eq!(services.window.captured_window(), None);
             assert_eq!(services.process.cpu_time(), None);
+            assert!(!services.feedback.is_supported());
+            assert!(unsupported(
+                services.feedback.haptic(crate::FeedbackKind::Tap)
+            ));
+            assert!(unsupported(
+                services.feedback.sound(crate::FeedbackKind::Error)
+            ));
         }
     }
 
@@ -272,6 +288,7 @@ mod tests {
                 "request_screen_orientation",
                 stub.request_screen_orientation(window, ScreenOrientation::Landscape),
             ),
+            ("text_input_hints", stub.set_text_input_hints(window, None)),
             (
                 "set_title_bar_regions",
                 stub.set_title_bar_regions(

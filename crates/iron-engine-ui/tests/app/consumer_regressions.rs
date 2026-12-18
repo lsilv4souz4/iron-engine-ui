@@ -149,7 +149,7 @@ fn fields_and_editors_keep_useful_height_in_scroll_content() {
         let first = Md3TextField::new("Nome completo");
         let first_id = first.id();
         let mut error = Md3TextField::new("E-mail");
-        error.set_error_text(Some("Informe um endereço válido para continuar".into()));
+        error.set_error(Some("Informe um endereço válido para continuar".into()));
         let error_id = error.id();
         let editor = Md3CodeEditor::from_text("fn main() {}\n");
         let editor_id = editor.id();
@@ -252,7 +252,7 @@ fn narrow_field_reserves_multiline_error_and_uses_shaped_cursor() -> Result<(), 
     let mut field = Md3TextField::new("Ação").with_value("WWWiiié");
     field.set_focused(true);
     field.set_cursor_pos(7);
-    field.set_error_text(Some(
+    field.set_error(Some(
         "Mensagem longa com acentos: endereço inválido; corrija para continuar.".into(),
     ));
     let id = field.id();

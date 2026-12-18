@@ -80,6 +80,7 @@ impl SpeechOptions {
 
 /// Why dictation failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SpeechError {
     /// The user or a system policy denied the microphone (or, on Windows, the
     /// online speech recognition privacy setting is off).

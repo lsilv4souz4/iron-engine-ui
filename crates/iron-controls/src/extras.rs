@@ -15,7 +15,10 @@ use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::locale::UiStrings;
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
+use crate::drag_drop::DropInfo;
+use crate::widget_kit::callback::Callback;
 use crate::widget_kit::progress_support::{advance_phase, progress_bar, progress_dot};
+use iron_engine_core::core::file_drop::{ExtensionFilter, FileDropBatch};
 
 /// Linear progress bar supporting determinate and indeterminate progress.
 #[derive(Debug, Clone, PartialEq)]
@@ -348,7 +351,20 @@ impl Widget for Md3CircularProgress {
     }
 }
 
-/// File drag-and-drop zone (FileDropZone).
+/// Callback of [`Md3FileDropZone::with_on_drop`].
+type ZoneDropFn = Callback<dyn Fn(&FileDropBatch, DropInfo)>;
+
+/// File drag-and-drop zone (FileDropZone). Files dragged in from the
+/// operating system and dropped here are listed in the zone and handed to
+/// [`with_on_drop`](Self::with_on_drop). The zone is the drop target: a
+/// `FileDropTarget` (`iron-components`) around it does not receive what is
+/// dropped on the zone. With [`with_file_extensions`](Self::with_file_extensions)
+/// it takes only files of those extensions: files none of which passes go
+/// on to a target around it, and of a drop it lists the files that pass.
+///
+/// Its callbacks have the shape of every target of files (`Md3DropTarget`,
+/// `FileDropTarget`): `with_on_drop(Fn(&FileDropBatch, DropInfo))`,
+/// `with_on_hover(Fn(bool))` and `is_over()`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Md3FileDropZone {
     metrics: iron_engine_core::core::metrics::UiMetrics,
@@ -358,8 +374,11 @@ pub struct Md3FileDropZone {
     // changed through setters that mark: layout and paint are retained by
     // marks alone (they were compared through keys on every query of
     // `layout_clean`, the paint key hashing every dropped path).
-    is_drag_over: bool,
+    over: bool,
     dropped_files: Vec<String>,
+    filter: ExtensionFilter,
+    on_drop: ZoneDropFn,
+    on_hover: Callback<dyn Fn(bool)>,
     retained: Retained,
 }
 
@@ -368,31 +387,77 @@ impl Default for Md3FileDropZone {
         Self {
             metrics: Default::default(),
             id: WidgetId::next(),
-            is_drag_over: false,
+            over: false,
             dropped_files: Vec::new(),
+            filter: ExtensionFilter::any(),
+            on_drop: Callback::none(),
+            on_hover: Callback::none(),
             retained: Retained::new(),
         }
     }
 }
 
 impl Md3FileDropZone {
-    /// Whether a file is over the drop zone (its border is highlighted).
-    pub fn is_drag_over(&self) -> bool {
-        self.is_drag_over
+    /// Calls `callback` with the files of each drop on the zone and where
+    /// they were dropped, as `FileDropTarget::with_on_drop` and
+    /// `Md3DropTarget::with_on_drop::<FileDropBatch>` do (one call per
+    /// gesture, the files [`with_file_extensions`](Self::with_file_extensions)
+    /// turns down in [`FileDropBatch::rejected`]), after the zone lists them.
+    #[must_use]
+    pub fn with_on_drop(mut self, callback: impl Fn(&FileDropBatch, DropInfo) + 'static) -> Self {
+        self.on_drop.set(std::rc::Rc::new(callback));
+        self
     }
 
-    /// Highlights the zone as if a file were over it, or clears it (repaints).
-    pub fn set_drag_over(&mut self, over: bool) {
-        if self.is_drag_over != over {
-            self.is_drag_over = over;
+    /// Called with `true` when files come over the zone and with `false`
+    /// when they leave or are dropped.
+    #[must_use]
+    pub fn with_on_hover(mut self, callback: impl Fn(bool) + 'static) -> Self {
+        self.on_hover.set(std::rc::Rc::new(callback));
+        self
+    }
+
+    /// Takes only files of these extensions (`["png", "jpg"]`); the others
+    /// go to [`FileDropBatch::rejected`].
+    #[must_use]
+    pub fn with_file_extensions<S: AsRef<str>>(
+        mut self,
+        extensions: impl IntoIterator<Item = S>,
+    ) -> Self {
+        self.filter = ExtensionFilter::of(extensions);
+        self
+    }
+
+    /// Whether files are over the drop zone (its border is highlighted).
+    pub fn is_over(&self) -> bool {
+        self.over
+    }
+
+    /// Highlights the zone as if files were over it, or clears it
+    /// (repaints). The hover callback hears only files that move.
+    pub fn set_over(&mut self, over: bool) {
+        if self.over != over {
+            self.over = over;
             self.retained.mark(Dirty::PAINT);
         }
     }
 
-    /// Highlights the zone as if a file were over it (builder).
-    pub fn with_drag_over(mut self, over: bool) -> Self {
-        self.set_drag_over(over);
+    /// Highlights the zone as if files were over it (builder).
+    #[must_use]
+    pub fn with_over(mut self, over: bool) -> Self {
+        self.set_over(over);
         self
+    }
+
+    /// Files came over the zone or left it: the highlight and the hover
+    /// callback.
+    fn hover(&mut self, over: bool) -> bool {
+        if self.over == over {
+            return false;
+        }
+        self.set_over(over);
+        self.on_hover.call(over);
+        true
     }
 
     /// Paths of the files dropped on the zone, oldest first.
@@ -472,34 +537,65 @@ impl Widget for Md3FileDropZone {
     fn handle_event(
         &mut self,
         event: &iron_engine_core::js::events::DomEvent,
-        rect: LayoutRect,
+        _rect: LayoutRect,
     ) -> iron_engine_core::core::widget::EventResponse {
+        use iron_engine_core::core::coords::LogicalPoint;
+        use iron_engine_core::core::drag_drop::{
+            accept_drag, drag_data, drag_effect, drag_source, DragEffect,
+        };
         use iron_engine_core::{core::widget::EventResponse, js::events::DomEventKind};
-        // Drag state and the dropped list (the label wraps) change the look.
-        if matches!(
-            event.kind,
-            DomEventKind::FileDragEnter | DomEventKind::FileDragLeave | DomEventKind::FileDrop(_)
-        ) {
-            self.retained
-                .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
-        }
+        // Files dragged in from the operating system come as a drag session
+        // with a `FileDropBatch` payload, like any other drag. Files none
+        // of which passes the extensions are not the zone's.
+        let files = || {
+            drag_data().filter(|data| {
+                data.get::<FileDropBatch>()
+                    .is_some_and(|batch| batch.may_pass(&self.filter))
+            })
+        };
         match &event.kind {
-            DomEventKind::FileDragEnter if rect.contains_point(event.client_x, event.client_y) => {
-                self.is_drag_over = true;
+            DomEventKind::DragOver if files().is_some() => {
+                accept_drag(self.id, DragEffect::Copy);
                 EventResponse::Handled
             }
-            DomEventKind::FileDragLeave => {
-                let had = self.is_drag_over;
-                self.is_drag_over = false;
-                if had {
+            DomEventKind::DragEnter if files().is_some() => {
+                self.hover(true);
+                EventResponse::Handled
+            }
+            DomEventKind::DragLeave => {
+                if self.hover(false) {
                     EventResponse::Handled
                 } else {
                     EventResponse::Ignored
                 }
             }
-            DomEventKind::FileDrop(path) if rect.contains_point(event.client_x, event.client_y) => {
-                self.is_drag_over = false;
-                self.dropped_files.push(path.clone());
+            DomEventKind::Drop => {
+                let Some(data) = files() else {
+                    return EventResponse::Ignored;
+                };
+                self.hover(false);
+                if let Some(batch) = data.get::<FileDropBatch>() {
+                    let position = LogicalPoint::new(event.client_x, event.client_y);
+                    let mut batch = batch.filtered(&self.filter);
+                    batch.position = position;
+                    self.add_dropped_files(
+                        batch
+                            .files
+                            .iter()
+                            .map(|file| file.path.to_string_lossy().into_owned()),
+                    );
+                    if let Some(callback) = self.on_drop.get() {
+                        callback(
+                            &batch,
+                            DropInfo {
+                                position,
+                                effect: drag_effect().unwrap_or(DragEffect::Copy),
+                                source: drag_source(),
+                                keyboard: false,
+                            },
+                        );
+                    }
+                }
                 EventResponse::Consumed
             }
             _ => EventResponse::Ignored,
@@ -581,7 +677,7 @@ impl Widget for Md3FileDropZone {
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
         let s = theme.scheme();
-        let border_col = if self.is_drag_over {
+        let border_col = if self.over {
             s.primary
         } else {
             s.outline_variant // style-variant: extras state color (track, drag-over border)

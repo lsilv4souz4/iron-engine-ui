@@ -504,6 +504,7 @@ async fn retry_run(
                 format!("Cancelled after {attempts} attempts.")
             }
         }
+        Err(other) => other.to_string(),
     };
     let mut lines = lock(&lines);
     lines.push(ending);

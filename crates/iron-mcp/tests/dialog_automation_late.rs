@@ -6,6 +6,7 @@
 
 use iron_components::security::SecurityProfile;
 use iron_mcp::json::Json;
+use iron_mcp::server::McpCaptureError;
 use iron_mcp::{AppHooks, McpConfig, McpError, McpHost, McpServer};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -29,8 +30,8 @@ impl McpHost for Host {
     fn theme_json(&self) -> Json {
         Json::Null
     }
-    fn capture_rgba(&mut self) -> Result<(u32, u32, Vec<u8>), String> {
-        Err("no capture".to_owned())
+    fn capture_rgba(&mut self) -> Result<(u32, u32, Vec<u8>), McpCaptureError> {
+        Err(McpCaptureError::failed("no capture"))
     }
     fn telemetry_json(&self) -> Option<String> {
         None

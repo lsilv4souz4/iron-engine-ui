@@ -15,10 +15,10 @@ fn pattern_revalidates_while_typing() -> Result<(), iron_engine_core::html5::pat
         .with_pattern(r"\d{3}\.\d{3}\.\d{3}-\d{2}", "Use 000.000.000-00")?;
     assert!(cpf.paste_text("123.456"));
     assert!(cpf.validity().pattern_mismatch);
-    assert_eq!(cpf.error_text(), Some("Use 000.000.000-00"));
+    assert_eq!(cpf.error(), Some("Use 000.000.000-00"));
     assert!(cpf.paste_text(".789-09"));
     assert!(cpf.validity().valid());
-    assert_eq!(cpf.error_text(), None);
+    assert_eq!(cpf.error(), None);
     Ok(())
 }
 

@@ -3,8 +3,9 @@
 //! knows about the DOM, so the module builds and tests on every target.
 //!
 //! * [`ImeState`] / [`ImeObserver`]: the host learns when a text widget takes
-//!   or loses keyboard focus and where its caret is, to move a hidden `<input>`
-//!   there (the browser has no `set_ime_allowed`).
+//!   or loses keyboard focus, where its caret is and what text it expects
+//!   ([`TextInputTraits`]), to move a hidden `<input>` there (the browser has
+//!   no `set_ime_allowed`) and give it the matching keyboard and autofill.
 //! * [`SemanticsObserver`]: receives the accessibility tree after each frame,
 //!   but only while the shared [`SemanticsSwitch`] is on, so nothing is built
 //!   for a page nobody inspects.
@@ -15,6 +16,7 @@ use crate::core::accessibility::{AccessibilityTree, SemanticAction};
 // The render counters live in `render_diagnostics`; kept here too.
 use crate::core::interaction::{InteractionManager, WidgetHitBox};
 pub use crate::core::render_diagnostics::{RenderDiagnostics, RenderFrameStats};
+use crate::core::text_input::TextInputTraits;
 use crate::core::widget::{Widget, WidgetId};
 use crate::js::events::{DomEvent, DomEventKind};
 use crate::layout::engine::LayoutRect;
@@ -31,8 +33,12 @@ pub struct ImeState {
     pub widget: WidgetId,
     /// Caret rectangle in logical pixels, window coordinates.
     pub caret: LayoutRect,
-    /// The focused field hides its content: no autofill, no clipboard.
-    pub password: bool,
+    /// What the field expects: on-screen keyboard, autofill, Enter action
+    /// and whether its content is secret (read that through
+    /// [`is_secret`](Self::is_secret)). Filled from
+    /// [`Widget::text_input_traits`]; a widget that reports none gets the
+    /// default traits, secret when its accessible node is a password.
+    pub traits: TextInputTraits,
     /// Tab would move engine focus to another widget. When `false` the host
     /// must let Tab leave to the browser (no keyboard trap).
     pub tab_next: bool,
@@ -40,8 +46,33 @@ pub struct ImeState {
     pub tab_prev: bool,
 }
 
-/// Called when the focused text widget (or its caret) changes; `None` means no
-/// text widget has focus any more.
+impl ImeState {
+    /// The focused field hides its content: no suggestions, no learning, no
+    /// copy to the system clipboard.
+    pub const fn is_secret(&self) -> bool {
+        self.traits.is_secret()
+    }
+}
+
+/// The text input traits of `widget` laid out at `rect`: what it reports
+/// through [`Widget::text_input_traits`], else the default traits, marked
+/// secret when its accessible node is a password (a text widget that knows
+/// nothing of traits keeps its password protected).
+pub fn text_input_traits_of(widget: &dyn Widget, rect: LayoutRect) -> TextInputTraits {
+    widget.text_input_traits().unwrap_or_else(|| {
+        let password = widget
+            .accessible_node(rect)
+            .is_some_and(|node| node.is_password);
+        if password {
+            TextInputTraits::password()
+        } else {
+            TextInputTraits::new()
+        }
+    })
+}
+
+/// Called when the focused text widget (its caret or its traits) changes;
+/// `None` means no text widget has focus any more.
 pub type ImeObserver = Box<dyn FnMut(Option<ImeState>)>;
 
 /// Called with the semantic tree (scope-restricted, runtime focus applied) and
@@ -296,7 +327,7 @@ mod tests {
         let state = ImeState {
             widget: WidgetId(7),
             caret: LayoutRect::new(1.0, 2.0, 1.0, 16.0),
-            password: true,
+            traits: TextInputTraits::password(),
             tab_next: false,
             tab_prev: true,
         };

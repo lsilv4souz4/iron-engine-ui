@@ -147,6 +147,7 @@ macro_rules! __delegate_widget {
     (@unless [scoped_theme $($r:ident)*] scoped_theme $c:tt) => {};
     (@unless [render_text $($r:ident)*] render_text $c:tt) => {};
     (@unless [ime_caret_area $($r:ident)*] ime_caret_area $c:tt) => {};
+    (@unless [text_input_traits $($r:ident)*] text_input_traits $c:tt) => {};
     (@unless [cursor_at $($r:ident)*] cursor_at $c:tt) => {};
     (@unless [passes_unhandled_keys $($r:ident)*] passes_unhandled_keys $c:tt) => {};
     (@unless [handle_event $($r:ident)*] handle_event $c:tt) => {};
@@ -165,6 +166,8 @@ macro_rules! __delegate_widget {
     (@unless [focus_ring_of $($r:ident)*] focus_ring_of $c:tt) => {};
     (@unless [is_focusable $($r:ident)*] is_focusable $c:tt) => {};
     (@unless [wants_tab $($r:ident)*] wants_tab $c:tt) => {};
+    (@unless [autofocus_target $($r:ident)*] autofocus_target $c:tt) => {};
+    (@unless [visit_focus_parts $($r:ident)*] visit_focus_parts $c:tt) => {};
     (@unless [z_layer $($r:ident)*] z_layer $c:tt) => {};
     (@unless [overlay_is_modal $($r:ident)*] overlay_is_modal $c:tt) => {};
     (@unless [overlay_above_modals $($r:ident)*] overlay_above_modals $c:tt) => {};
@@ -445,6 +448,13 @@ macro_rules! __delegate_widget {
                 self.$f.ime_caret_area(rect)
             }
         });
+        $crate::__delegate_widget!(@unless $w text_input_traits {
+            fn text_input_traits(
+                &self,
+            ) -> Option<$crate::core::text_input::TextInputTraits> {
+                self.$f.text_input_traits()
+            }
+        });
         $crate::__delegate_widget!(@unless $w cursor_at {
             fn cursor_at(
                 &self,
@@ -573,6 +583,16 @@ macro_rules! __delegate_widget {
         $crate::__delegate_widget!(@unless $w wants_tab {
             fn wants_tab(&self) -> bool {
                 self.$f.wants_tab()
+            }
+        });
+        $crate::__delegate_widget!(@unless $w autofocus_target {
+            fn autofocus_target(&self) -> Option<$crate::core::widget::WidgetId> {
+                self.$f.autofocus_target()
+            }
+        });
+        $crate::__delegate_widget!(@unless $w visit_focus_parts {
+            fn visit_focus_parts(&self, visit: &mut dyn FnMut($crate::core::widget::WidgetId)) {
+                self.$f.visit_focus_parts(visit)
             }
         });
         $crate::__delegate_widget!(@unless $w z_layer {
@@ -868,6 +888,73 @@ mod tests {
             ) {
             }
         }
+    }
+
+    #[derive(Debug)]
+    struct Field {
+        id: WidgetId,
+        traits: Option<crate::core::text_input::TextInputTraits>,
+    }
+
+    impl Widget for Field {
+        fn id(&self) -> WidgetId {
+            self.id
+        }
+        fn layout(&mut self, engine: &mut LayoutEngine, _: &CssContext) -> NodeId {
+            engine.fallback_leaf_node()
+        }
+        fn render(
+            &self,
+            _: LayoutRect,
+            _: LayoutRect,
+            _: &crate::core::theme::ThemeManager,
+            _: &mut Vec<crate::scene::instance::GpuPrimitiveInstance>,
+        ) {
+        }
+        fn ime_caret_area(&self, rect: LayoutRect) -> Option<LayoutRect> {
+            Some(rect)
+        }
+        fn text_input_traits(&self) -> Option<crate::core::text_input::TextInputTraits> {
+            self.traits
+        }
+    }
+
+    #[derive(Debug)]
+    struct Around {
+        inner: Box<dyn Widget>,
+    }
+
+    impl Widget for Around {
+        crate::delegate_widget!(inner);
+    }
+
+    #[test]
+    fn text_input_traits_pass_through_a_wrapper() {
+        use crate::core::text_input::{EnterAction, KeyboardKind, TextInputTraits};
+        let traits = TextInputTraits::new()
+            .with_keyboard(KeyboardKind::Email)
+            .with_enter(EnterAction::Next);
+        let wrapped = Around {
+            inner: Box::new(Around {
+                inner: Box::new(Field {
+                    id: WidgetId(9),
+                    traits: Some(traits),
+                }),
+            }),
+        };
+        assert_eq!(wrapped.text_input_traits(), Some(traits));
+        let silent = Around {
+            inner: Box::new(Field {
+                id: WidgetId(10),
+                traits: None,
+            }),
+        };
+        assert_eq!(silent.text_input_traits(), None);
+        assert_eq!(
+            crate::core::host_bridge::text_input_traits_of(&silent, LayoutRect::default()),
+            TextInputTraits::new(),
+            "no traits and no password node: plain text"
+        );
     }
 
     #[test]

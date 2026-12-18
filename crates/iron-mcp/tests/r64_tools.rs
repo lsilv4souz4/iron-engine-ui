@@ -15,6 +15,7 @@ use iron_engine_core::core::accessibility::{
 use iron_engine_core::core::widget::WidgetId;
 use iron_engine_core::layout::engine::LayoutRect;
 use iron_mcp::json::Json;
+use iron_mcp::server::McpCaptureError;
 use iron_mcp::{
     AppHooks, FileInput, McpConfig, McpError, McpHost, McpServer, PointerButton, PointerInput,
 };
@@ -59,7 +60,7 @@ impl McpHost for FakeHost {
     fn theme_json(&self) -> Json {
         Json::Null
     }
-    fn capture_rgba(&mut self) -> Result<(u32, u32, Vec<u8>), String> {
+    fn capture_rgba(&mut self) -> Result<(u32, u32, Vec<u8>), McpCaptureError> {
         let (w, h) = if self.window_px == (0, 0) {
             (4, 2)
         } else {
@@ -120,7 +121,9 @@ impl McpHost for FakeHost {
             None => false,
         }
     }
-    fn take_frame_capture(&mut self) -> Option<Result<iron_mcp::server::FrameImage, String>> {
+    fn take_frame_capture(
+        &mut self,
+    ) -> Option<Result<iron_mcp::server::FrameImage, McpCaptureError>> {
         let (w, h) = self.gpu_px?;
         if !self.gpu_asked {
             return None;

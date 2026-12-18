@@ -3,8 +3,11 @@
 //! A [`ThemeOverride`] lists what a subtree changes in the theme it inherits:
 //! the dark or light scheme, the seed color (the scheme is regenerated), the
 //! variant, the contrast level, the density, the text scale, the state-layer
-//! opacities. Everything left `None` is
+//! opacities, colors pinned to single roles, application tokens, the motion
+//! tokens. Everything left `None` is
 //! inherited, like a CSS custom property that an element does not redefine.
+//! A subtree can also give up what it inherits: release a pinned role back
+//! to the generated scheme, remove an application token.
 //!
 //! [`ThemeManager::derive`] resolves it against the inherited theme. The
 //! system preferences stay in force inside the scope: a system that forces
@@ -29,7 +32,12 @@
 use crate::app_style::{
     MaterialKind, SlotPatch, StyleSheet, StyleSlot, SurfaceGroup, SurfacePatch,
 };
+use crate::app_tokens::{AppTokens, TokenValue};
 use crate::color::{Argb, ContrastLevel, Variant};
+use crate::color_role::{ColorOverrides, ColorRole};
+use crate::motion::{
+    CubicBezier, DurationToken, EasingToken, MotionScheme, MotionSpec, SpringPreset,
+};
 use crate::shape::{CornerGeometry, ShapeScalePatch};
 use crate::tokens::StateLayerOpacity;
 use crate::tokens::{CornerRole, ElevationConfig};
@@ -74,6 +82,30 @@ pub struct ThemeOverride {
     pub elevation: Option<ElevationConfig>,
     /// Factor over the inherited shadow strength (result clamped to `0..=2`).
     pub shadow_strength_factor: Option<f32>,
+    /// Colors pinned to single roles in the subtree, over the inherited pins.
+    /// Ignored under high contrast and forced colors.
+    pub colors: Option<ColorOverrides>,
+    /// Roles the subtree gives back to the generated scheme: an inherited
+    /// pin of one of them is dropped. [`Self::colors`] is applied after, so
+    /// a role in both ends pinned.
+    pub unpinned_colors: Vec<ColorRole>,
+    /// Application tokens of the subtree, over the inherited ones: a name in
+    /// both takes the value given here.
+    pub tokens: Option<AppTokens>,
+    /// Inherited application tokens the subtree removes. [`Self::tokens`] is
+    /// applied after, so a name in both ends registered.
+    pub removed_tokens: Vec<&'static str>,
+    /// Spring scheme of the subtree.
+    pub motion_scheme: Option<MotionScheme>,
+    /// Duration and easing tokens, duration scale and tuned springs of the
+    /// subtree: the entries set here go over the inherited ones.
+    pub motion: Option<Box<MotionSpec>>,
+    /// Turns the state layer (the hover, focus, press and drag tint) on or
+    /// off in the subtree.
+    pub state_layer: Option<bool>,
+    /// What the subtree changes in the press ripple (off, color, opacity,
+    /// durations), over the inherited one.
+    pub ripple: Option<crate::tokens::RipplePatch>,
 }
 
 impl ThemeOverride {
@@ -124,6 +156,20 @@ impl ThemeOverride {
         self.state_layers = Some(state_layers);
         self
     }
+    /// Turns the state layer on or off.
+    pub fn with_state_layer(mut self, state_layer: bool) -> Self {
+        self.state_layer = Some(state_layer);
+        self
+    }
+    /// Changes of the press ripple; several calls accumulate.
+    pub fn with_ripple(mut self, ripple: crate::tokens::RipplePatch) -> Self {
+        self.ripple = Some(ripple.merged_over(self.ripple.unwrap_or_default()));
+        self
+    }
+    /// No press ripple.
+    pub fn without_ripple(self) -> Self {
+        self.with_ripple(crate::tokens::RipplePatch::OFF)
+    }
     /// Corner family.
     pub fn with_shape_family(mut self, family: CornerGeometry) -> Self {
         self.shape_family = Some(family);
@@ -156,6 +202,33 @@ impl ThemeOverride {
     pub fn with_slot_style(self, slot: StyleSlot, patch: SlotPatch) -> Self {
         self.edit_style(|s| s.with_slot(slot, patch))
     }
+    /// What every slot changes in the state `kind`, merged over earlier
+    /// patches.
+    pub fn with_state(
+        self,
+        kind: crate::app_style::StateKind,
+        patch: crate::app_style::StatePatch,
+    ) -> Self {
+        self.edit_style(|s| s.with_all_groups_state(kind, patch))
+    }
+    /// What the slots of `group` change in the state `kind`.
+    pub fn with_state_in(
+        self,
+        group: SurfaceGroup,
+        kind: crate::app_style::StateKind,
+        patch: crate::app_style::StatePatch,
+    ) -> Self {
+        self.edit_style(|s| s.with_group_state(group, kind, patch))
+    }
+    /// What `slot` changes in the state `kind`.
+    pub fn with_slot_state(
+        self,
+        slot: StyleSlot,
+        kind: crate::app_style::StateKind,
+        patch: crate::app_style::StatePatch,
+    ) -> Self {
+        self.edit_style(|s| s.with_slot_state(slot, kind, patch))
+    }
     /// Material of every group (solid, glass, outline).
     pub fn with_material(self, material: MaterialKind) -> Self {
         self.with_surface(SurfacePatch::default().with_material(material))
@@ -169,6 +242,97 @@ impl ThemeOverride {
     pub fn with_shadow_strength_factor(mut self, factor: f32) -> Self {
         self.shadow_strength_factor = Some(factor);
         self
+    }
+    /// Pins `role` to an exact color in the subtree (see
+    /// [`ColorOverrides`]).
+    pub fn with_color(mut self, role: ColorRole, color: Argb) -> Self {
+        self.unpinned_colors.retain(|r| *r != role);
+        self.colors = Some(self.colors.unwrap_or_default().with(role, color));
+        self
+    }
+    /// Replaces every color this override pins; they go over the inherited
+    /// pins like the ones of [`Self::with_color`].
+    pub fn with_colors(mut self, colors: ColorOverrides) -> Self {
+        self.unpinned_colors
+            .retain(|role| colors.get(*role).is_none());
+        self.colors = (!colors.is_empty()).then_some(colors);
+        self
+    }
+    /// Gives `role` back to the generated scheme in the subtree: a pin it
+    /// would inherit is dropped, and so is one set earlier on this override.
+    pub fn without_color(mut self, role: ColorRole) -> Self {
+        if let Some(colors) = &mut self.colors {
+            colors.set(role, None);
+            if colors.is_empty() {
+                self.colors = None;
+            }
+        }
+        if !self.unpinned_colors.contains(&role) {
+            self.unpinned_colors.push(role);
+        }
+        self
+    }
+    /// Sets the application token `name` in the subtree.
+    pub fn with_token(mut self, name: &'static str, value: impl Into<TokenValue>) -> Self {
+        self.removed_tokens.retain(|n| *n != name);
+        self.tokens = Some(self.tokens.take().unwrap_or_default().with(name, value));
+        self
+    }
+    /// Replaces every application token this override sets; they go over the
+    /// inherited ones like the ones of [`Self::with_token`].
+    pub fn with_tokens(mut self, tokens: AppTokens) -> Self {
+        self.removed_tokens
+            .retain(|name| tokens.get(name).is_none());
+        self.tokens = (!tokens.is_empty()).then_some(tokens);
+        self
+    }
+    /// Removes the application token `name` in the subtree: the one it would
+    /// inherit, and one set earlier on this override.
+    pub fn without_token(mut self, name: &'static str) -> Self {
+        if let Some(tokens) = &mut self.tokens {
+            tokens.set(name, None);
+            if tokens.is_empty() {
+                self.tokens = None;
+            }
+        }
+        if !self.removed_tokens.contains(&name) {
+            self.removed_tokens.push(name);
+        }
+        self
+    }
+    /// Spring scheme (standard or expressive).
+    pub fn with_motion_scheme(mut self, scheme: MotionScheme) -> Self {
+        self.motion_scheme = Some(scheme);
+        self
+    }
+    fn edit_motion(mut self, edit: impl FnOnce(MotionSpec) -> MotionSpec) -> Self {
+        let spec = self.motion.take().map_or_else(MotionSpec::default, |b| *b);
+        self.motion = Some(Box::new(edit(spec)));
+        self
+    }
+    /// Motion entries laid over the inherited ones: only what `spec` set.
+    pub fn with_motion_spec(self, spec: MotionSpec) -> Self {
+        self.edit_motion(|s| s.merged(&spec))
+    }
+    /// Seconds the duration `token` lasts (before the duration scale).
+    pub fn with_duration(self, token: DurationToken, seconds: f32) -> Self {
+        self.edit_motion(|s| s.with_duration(token, seconds))
+    }
+    /// The curve of the easing `token`.
+    pub fn with_easing(self, token: EasingToken, curve: CubicBezier) -> Self {
+        self.edit_motion(|s| s.with_easing(token, curve))
+    }
+    /// Stiffness and damping ratio of the spring of `preset`.
+    pub fn with_spring(self, preset: SpringPreset, stiffness: f32, damping_ratio: f32) -> Self {
+        self.edit_motion(|s| s.with_spring(preset, stiffness, damping_ratio))
+    }
+    /// Factor over every token duration; it replaces the inherited factor.
+    pub fn with_duration_scale(self, scale: f32) -> Self {
+        self.edit_motion(|s| s.with_duration_scale(scale))
+    }
+    /// Seconds the short fade of reduced motion lasts.
+    pub fn with_reduced_fade(self, seconds: f32) -> Self {
+        self.edit_motion(|s| s.with_reduced_fade(seconds))
     }
     /// `true` when nothing is overridden: the subtree inherits the theme as is.
     pub fn is_empty(&self) -> bool {
@@ -231,6 +395,30 @@ impl ThemeManager {
             config.elevation = config
                 .elevation
                 .with_shadow_strength(config.elevation.shadow_strength * f);
+        }
+        for role in &changes.unpinned_colors {
+            config.colors.set(*role, None);
+        }
+        if let Some(colors) = &changes.colors {
+            config.colors = config.colors.merged(colors);
+        }
+        for name in &changes.removed_tokens {
+            config.tokens.set(name, None);
+        }
+        if let Some(tokens) = &changes.tokens {
+            config.tokens = config.tokens.merged(tokens);
+        }
+        if let Some(scheme) = changes.motion_scheme {
+            config.motion = scheme;
+        }
+        if let Some(spec) = &changes.motion {
+            config.motion_spec = config.motion_spec.merged(spec);
+        }
+        if let Some(state_layer) = changes.state_layer {
+            config.interaction.state_layer = state_layer;
+        }
+        if let Some(ripple) = &changes.ripple {
+            config.interaction.ripple = ripple.over(config.interaction.ripple);
         }
         let mut theme = self.clone();
         // The only failure is an invalid text scale, excluded by the clamp

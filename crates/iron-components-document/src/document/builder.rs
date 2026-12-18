@@ -10,6 +10,7 @@ impl Md3DocumentEditor {
     }
 
     with_id_builder!();
+    iron_controls::text_input_builders!(field input_traits);
     /// Creates the widget from a ready [`DocumentModel`].
     pub fn from_model(model: DocumentModel) -> Self {
         let mut style = FlexDivStyle::col();
@@ -45,6 +46,7 @@ impl Md3DocumentEditor {
             flags: Retained::new(),
             view: Cell::new(LayoutRect::new(0.0, 0.0, 800.0, 480.0)),
             ime_area: Cell::new(None),
+            input_traits: iron_controls::widget_kit::text_input::TextInputOverrides::NONE,
             visible: Cell::new((0, 0)),
             on_change: None,
             node_ids: RefCell::default(),

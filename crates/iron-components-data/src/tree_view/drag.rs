@@ -2,9 +2,20 @@
 //! treegrid. The widgets own the pointer and the geometry; this module
 //! holds the state machine (press, slop, target, auto-expand, auto-scroll),
 //! the target rules and the overlay feedback.
+//!
+//! An active drag is a session of
+//! [`drag_drop`](iron_engine_core::core::drag_drop) whose payload is a
+//! [`TreeNodeDrag`], so a node can also be dropped on any target outside the
+//! tree that takes that type. A drop on a row of the tree itself stays the
+//! tree's own move.
 
 use super::*;
 use iron_controls::widget_kit::expressive_support::state_layer;
+use iron_engine_core::core::coords::LogicalPoint;
+use iron_engine_core::core::drag_drop::{
+    accept_drag, drag_source, drag_target, drag_threshold_dp, release_unrouted_drag, start_drag,
+    DragData, DragEffect, DragPreview, DragStart,
+};
 
 /// Where a dragged node lands relative to the target row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,10 +39,20 @@ pub struct TreeDrop {
     pub position: DropPosition,
 }
 
+/// The payload of a node dragged out of a tree view or a tree grid: what a
+/// drop target outside the tree receives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TreeNodeDrag {
+    /// The tree the node comes from.
+    pub tree: WidgetId,
+    /// The dragged node.
+    pub node: NodeId,
+    /// The node's label.
+    pub label: String,
+}
+
 pub(crate) type DropCallback = Rc<dyn Fn(TreeDrop)>;
 
-/// Movement before a press becomes a drag (dp).
-pub(crate) const TREE_DRAG_SLOP: f32 = 6.0;
 /// Hovering `Inside` a collapsed branch this long expands it (seconds).
 pub(crate) const AUTO_EXPAND_SECONDS: f32 = 0.6;
 /// Band at the top and bottom of the viewport that scrolls while the
@@ -40,8 +61,6 @@ pub(crate) const AUTO_SCROLL_EDGE: f32 = 32.0;
 pub(crate) const AUTO_SCROLL_SPEED: f32 = 480.0;
 /// Opacity of the ghost that follows the pointer.
 const GHOST_OPACITY: f32 = 0.75;
-/// Opacity of the highlight on an `Inside` target.
-const INSIDE_OPACITY: f32 = 0.16;
 
 /// A press on a row that may become a drag.
 #[derive(Debug, Clone, Copy)]
@@ -72,11 +91,13 @@ impl TreeDragState {
         }
     }
 
-    /// The pointer moved to (`x`, `y`): past the slop the drag is active and
-    /// the target is `hit` (visible row and how far down it, 0..1). Returns
-    /// whether the drag is active.
+    /// The pointer moved to (`x`, `y`): past the system's drag distance the
+    /// drag is active (the session of `tree` starts) and the target is `hit`
+    /// (visible row and how far down it, 0..1). Returns whether the drag is
+    /// active.
     pub(crate) fn moved(
         &mut self,
+        tree: WidgetId,
         shared: &TreeShared,
         x: f32,
         y: f32,
@@ -85,10 +106,26 @@ impl TreeDragState {
         self.pointer = (x, y);
         if !self.active {
             let (dx, dy) = (x - self.start.0, y - self.start.1);
-            if dx.abs() < TREE_DRAG_SLOP && dy.abs() < TREE_DRAG_SLOP {
+            let slop = drag_threshold_dp();
+            if dx.abs() < slop && dy.abs() < slop {
                 return false;
             }
             self.active = true;
+            let label = shared.provider.label(self.node);
+            let data = DragData::new(TreeNodeDrag {
+                tree,
+                node: self.node,
+                label: label.clone(),
+            })
+            .with_label(label);
+            // The tree paints the ghost of the row itself.
+            start_drag(
+                tree,
+                LogicalPoint::new(x, y),
+                DragStart::new(data)
+                    .with_effects(DragEffect::Move)
+                    .with_preview(DragPreview::SourcePainted),
+            );
         }
         let next = hit(x, y).and_then(|(index, frac)| shared.drop_target(self.node, index, frac));
         if next != self.target {
@@ -138,8 +175,43 @@ impl TreeDragState {
         })
     }
 
-    /// The drop this drag would make now.
-    pub(crate) fn drop(&self) -> Option<TreeDrop> {
+    /// The session asks `tree` whether it takes the payload at (`x`, `y`):
+    /// it does while its own node is over a row it can land on. Returns
+    /// whether the question was the tree's to answer.
+    pub(crate) fn asked(
+        &self,
+        tree: WidgetId,
+        shared: &TreeShared,
+        x: f32,
+        y: f32,
+        hit: impl Fn(f32, f32) -> Option<(usize, f32)>,
+    ) -> bool {
+        if !self.active || drag_source() != Some(tree) {
+            return false;
+        }
+        let lands = hit(x, y)
+            .and_then(|(index, frac)| shared.drop_target(self.node, index, frac))
+            .is_some();
+        if lands {
+            accept_drag(tree, DragEffect::Move);
+        }
+        lands
+    }
+
+    /// The pointer was released or the drag was abandoned by `tree` itself:
+    /// a session no interaction manager routes ends here.
+    pub(crate) fn released(&self, tree: WidgetId) {
+        if self.active {
+            release_unrouted_drag(tree);
+        }
+    }
+
+    /// The drop this drag would make now: none when a target outside the
+    /// tree took the payload.
+    pub(crate) fn drop(&self, tree: WidgetId) -> Option<TreeDrop> {
+        if drag_target().is_some_and(|target| target != tree) {
+            return None;
+        }
         let (target, position) = self.target?;
         Some(TreeDrop {
             node: self.node,
@@ -186,7 +258,7 @@ impl TreeDragState {
                     DropPosition::Inside => rect,
                 };
                 let (bg, state) = if position == DropPosition::Inside {
-                    ([0.0; 4], state_layer(sc.primary, INSIDE_OPACITY))
+                    ([0.0; 4], state_layer(sc.primary, theme.state_layers().drag))
                 } else {
                     (sc.primary.to_linear_f32_rgba(), [0.0; 4])
                 };

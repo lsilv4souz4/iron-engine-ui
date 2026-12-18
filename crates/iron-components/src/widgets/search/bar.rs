@@ -50,6 +50,12 @@ pub struct Md3SearchBar {
     pub(super) on_action: Option<IndexCallback>,
     pub(super) on_expanded_change: Option<ToggleCallback>,
     pub(super) strings: &'static UiStrings,
+    /// Per-instance changes over the theme's `SearchBar` slot.
+    pub(super) style: StyleOverride,
+    /// Style of the current interaction state, and the change between states.
+    pub(super) fade: StateFade,
+    /// What the app set over the derived text-input traits.
+    pub(super) input_traits: iron_controls::widget_kit::text_input::TextInputOverrides,
 }
 
 impl std::fmt::Debug for Md3SearchBar {

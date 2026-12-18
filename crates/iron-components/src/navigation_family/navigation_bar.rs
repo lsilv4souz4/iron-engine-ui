@@ -91,6 +91,29 @@ impl Md3NavigationBar {
 
     with_id_builder!();
 
+    /// Explicit changes over the theme's `NavigationItem` slot for the
+    /// destinations of this component.
+    pub fn style(&self) -> &iron_controls::widget_kit::style::StyleOverride {
+        &self.core.style
+    }
+
+    /// Per-instance style of the destinations: what it sets replaces the
+    /// theme's value for this component only; the rest follows the theme.
+    #[must_use]
+    pub fn with_style(mut self, style: iron_controls::widget_kit::style::StyleOverride) -> Self {
+        self.core.style = style;
+        self
+    }
+
+    /// Changes the per-instance style of the destinations and repaints, only
+    /// if it changed.
+    pub fn set_style(&mut self, style: iron_controls::widget_kit::style::StyleOverride) {
+        if self.core.style != style {
+            self.core.style = style;
+            self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+        }
+    }
+
     /// Sets the initially selected destination, without a callback.
     pub fn with_selected(mut self, index: usize) -> Self {
         self.core.set_selected(index);
@@ -364,6 +387,9 @@ impl Widget for Md3NavigationBar {
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
         self.core.strings = ctx.strings();
+        if self.core.sync_style(ctx) {
+            self.retained.mark(Dirty::PAINT);
+        }
         let rtl = ctx.is_rtl();
         if rtl != self.rtl {
             self.rtl = rtl;
@@ -476,7 +502,11 @@ impl Widget for Md3NavigationBar {
     }
 
     fn tick(&mut self, dt: f32) -> bool {
-        self.core.tick(dt)
+        let active = self.core.tick(dt);
+        if self.core.fading {
+            self.retained.mark(Dirty::PAINT);
+        }
+        active
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {

@@ -120,7 +120,7 @@ fn optional_field_emptied_clears_previous_error() {
     let rect = LayoutRect::new(0.0, 0.0, 300.0, 56.0);
     let mut field = Md3TextField::new("E-mail").with_value("x");
     field.validate_email();
-    assert!(field.error_text().is_some());
+    assert!(field.error().is_some());
     field.handle_event(&DomEvent::new(DomEventKind::Focus), rect);
     field.handle_event(
         &DomEvent::new(DomEventKind::KeyDown {
@@ -133,7 +133,7 @@ fn optional_field_emptied_clears_previous_error() {
     );
     assert!(field.value().is_empty());
     assert!(
-        field.error_text().is_none(),
+        field.error().is_none(),
         "error stuck on an empty optional field"
     );
 }

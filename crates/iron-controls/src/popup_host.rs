@@ -25,17 +25,17 @@ use iron_engine_core::core::interaction::WidgetHitBox;
 use iron_engine_core::core::keyboard::{FocusRestore, KeyCode};
 use iron_engine_core::core::metrics::UiMetrics;
 use iron_engine_core::core::popup_window::{
-    PopupWindowId, allocate_popup_window_id, close_popup_window, open_popup_window,
-    os_popup_windows_available, push_popup_window_event, take_popup_window_dismissal,
-    take_popup_window_events, update_popup_window,
+    allocate_popup_window_id, close_popup_window, open_popup_window, os_popup_windows_available,
+    push_popup_window_event, take_popup_window_dismissal, take_popup_window_events,
+    update_popup_window, PopupWindowId,
 };
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
 use iron_engine_core::css::values::CssContext;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
 use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
-use iron_engine_core::scene::Affine2;
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use iron_engine_core::scene::Affine2;
 
 use crate::menus::menu::Md3ContextMenu;
 
@@ -82,6 +82,22 @@ pub trait PopupContent: std::fmt::Debug + Clone {
     /// [`render_popup`](Self::render_popup) emitted (they become glass).
     /// Default: none.
     fn popup_surfaces(&self, _into: &crate::widget_kit::glass_chrome::SurfaceMarks) {}
+    /// Records whether the popup's items have state patches in the theme of
+    /// `ctx` or on the instance. The host calls it from its layout, since it
+    /// never lays the popup out. Default: no style by state.
+    fn sync_state_style(&mut self, _ctx: &CssContext) {}
+    /// Whether [`Self::tick_state_style`] would change nothing now. Default
+    /// `true`.
+    fn state_style_idle(&self) -> bool {
+        true
+    }
+    /// Advances the change between the state styles of the popup's items;
+    /// `true` while it needs frames. Default: nothing to advance.
+    fn tick_state_style(&mut self, _dt: f32) -> bool {
+        false
+    }
+    /// The reduced-motion policy for the change between state styles.
+    fn set_state_style_reduced_motion(&mut self, _reduced: bool) {}
 }
 
 impl PopupContent for Md3ContextMenu {
@@ -136,6 +152,18 @@ impl PopupContent for Md3ContextMenu {
         // Closed (leaving through the fade): copy only to force `is_open`.
         let menu = self.opened_copy();
         menu.render_text(menu.bounds(), clip, theme, out);
+    }
+    fn sync_state_style(&mut self, ctx: &CssContext) {
+        self.sync_rows(ctx);
+    }
+    fn state_style_idle(&self) -> bool {
+        self.rows_idle()
+    }
+    fn tick_state_style(&mut self, dt: f32) -> bool {
+        self.tick_rows(dt)
+    }
+    fn set_state_style_reduced_motion(&mut self, reduced: bool) {
+        self.set_rows_reduced_motion(reduced);
     }
     fn handle_popup_event(&mut self, event: &DomEvent) -> EventResponse {
         let bounds = self.bounds();
@@ -564,6 +592,7 @@ impl<A: Widget, P: PopupContent + 'static> PopupHost<A, P> {
     pub fn layout_popup(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) {
         self.service_carry();
         self.popup.set_ui_metrics(ctx.ui_metrics);
+        self.popup.sync_state_style(ctx);
         // The metrics may have changed the popup's size.
         let (anchor, viewport) = (self.anchor_rect.get(), self.viewport.get());
         self.place_open(anchor, viewport);
@@ -790,7 +819,10 @@ impl<A: Widget, P: PopupContent + 'static> PopupHost<A, P> {
         let target = if self.popup.is_open() { 1.0 } else { 0.0 };
         // A popup in an OS window keeps the host ticking so the
         // window's events reach the popup every frame.
-        self.reveal.is_active() || self.reveal.value() != target || self.os_window.get().is_some()
+        self.reveal.is_active()
+            || self.reveal.value() != target
+            || self.os_window.get().is_some()
+            || !self.popup.state_style_idle()
     }
 
     /// Advances the enter and exit fade; returns `true` while animating.
@@ -799,11 +831,19 @@ impl<A: Widget, P: PopupContent + 'static> PopupHost<A, P> {
         let os_changed = self.service_os_window_events();
         self.reveal
             .set_target(if self.popup.is_open() { 1.0 } else { 0.0 });
-        self.reveal.tick(dt) || os_changed || self.os_window.get().is_some()
+        // The state styles of the popup's items. The fade does not move the
+        // popup: its placement stands, only a placed copy is stale.
+        let mut styling = false;
+        if !self.popup.state_style_idle() {
+            styling = self.popup.tick_state_style(dt);
+            *self.placed_copy.get_mut() = None;
+        }
+        self.reveal.tick(dt) || os_changed || self.os_window.get().is_some() || styling
     }
 
     /// Sets reduced motion: the fade settles immediately.
     pub fn set_reveal_reduced_motion(&mut self, reduced: bool) {
+        self.popup.set_state_style_reduced_motion(reduced);
         self.reveal.set_reduced_motion(reduced);
         self.reveal
             .set_target(if self.popup.is_open() { 1.0 } else { 0.0 });

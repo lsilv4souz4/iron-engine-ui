@@ -56,6 +56,8 @@ pub struct Md3TimePicker {
     /// What the last layout saw of the public fields that are drawn
     /// (the layout key and the focus).
     pub(super) painted: crate::pickers_family::PaintKey,
+    /// Earliest and latest times and the minute step.
+    pub(super) limits: crate::pickers_family::limits::TimeLimits,
 }
 
 impl std::fmt::Debug for Md3TimePicker {

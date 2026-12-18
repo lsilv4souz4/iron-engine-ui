@@ -1,0 +1,13 @@
+{
+  "name": "Docking: dragging a tab into another group",
+  "page": "docking",
+  "steps": [
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "wheel", "arguments": { "label": "Tabbed panels, dividers and the inspector's floating window.", "dy": -700 } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "assert", "arguments": { "label": "Notes", "label_exact": true, "state": "present" } },
+    { "tool": "drag", "arguments": { "from": { "label": "Notes" }, "to": { "label": "Main Code" }, "steps": 16 }, "expect_effect": true },
+    { "tool": "wait_for", "arguments": { "label": "Last change: panel output_tab docked", "label_exact": true } },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

@@ -108,7 +108,8 @@ pub struct RenderStats {
 /// Why [`SceneRenderer::render`] drew nothing. No frame is remembered as
 /// done after an error, so the next call tries again.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RenderError {
+#[non_exhaustive]
+pub enum SceneRenderError {
     /// The target and the renderer use different sample counts.
     SampleCountMismatch {
         /// The target's sample count.
@@ -129,7 +130,7 @@ pub enum RenderError {
     TooManyItems(&'static str),
 }
 
-impl std::fmt::Display for RenderError {
+impl std::fmt::Display for SceneRenderError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::SampleCountMismatch { target, renderer } => write!(
@@ -145,7 +146,7 @@ impl std::fmt::Display for RenderError {
     }
 }
 
-impl std::error::Error for RenderError {}
+impl std::error::Error for SceneRenderError {}
 
 /// The textures a scene is drawn into: color (shown by the UI), depth and,
 /// with MSAA, a multisampled color that resolves into the color texture.
@@ -769,7 +770,7 @@ impl SceneRenderer {
         camera: &Camera,
         target: &RenderTarget,
         settings: &RenderSettings,
-    ) -> Result<Option<RenderStats>, RenderError> {
+    ) -> Result<Option<RenderStats>, SceneRenderError> {
         if !self.needs_render(scene, camera, target, settings) {
             return Ok(None);
         }
@@ -787,9 +788,9 @@ impl SceneRenderer {
         camera: &Camera,
         target: &RenderTarget,
         settings: &RenderSettings,
-    ) -> Result<RenderStats, RenderError> {
+    ) -> Result<RenderStats, SceneRenderError> {
         if target.sample_count != self.sample_count {
-            return Err(RenderError::SampleCountMismatch {
+            return Err(SceneRenderError::SampleCountMismatch {
                 target: target.sample_count,
                 renderer: self.sample_count,
             });
@@ -936,7 +937,7 @@ impl SceneRenderer {
             });
         });
         if let Some(what) = overflow {
-            return Err(RenderError::TooManyItems(what));
+            return Err(SceneRenderError::TooManyItems(what));
         }
         // At most `MAX_LIGHTS`, so this always fits.
         let light_count = u32::try_from(lights.len()).unwrap_or(u32::MAX);
@@ -1255,14 +1256,14 @@ fn check_meshes(
     device: &wgpu::Device,
     scene: &Scene,
     items: &[DrawItem],
-) -> Result<(), RenderError> {
+) -> Result<(), SceneRenderError> {
     let limit = device.limits().max_buffer_size;
     for item in items {
         let Some(mesh) = scene.mesh(item.mesh) else {
             continue;
         };
         if u32::try_from(mesh.indices().len()).is_err() {
-            return Err(RenderError::TooManyItems("mesh indices"));
+            return Err(SceneRenderError::TooManyItems("mesh indices"));
         }
         let bytes = [
             std::mem::size_of_val(mesh.vertices()),
@@ -1274,7 +1275,7 @@ fn check_meshes(
         .max()
         .unwrap_or(0) as u64;
         if bytes > limit {
-            return Err(RenderError::MeshTooLarge {
+            return Err(SceneRenderError::MeshTooLarge {
                 mesh: item.mesh,
                 bytes,
                 limit,

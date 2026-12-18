@@ -80,6 +80,10 @@ fn sheet_title<'a>(side: bool, title: &'a Option<String>, s: &'static UiStrings)
     }
 }
 
+use iron_controls::widget_kit::state_fade::{ItemFade, StateFade, StateMix};
+use iron_controls::widget_kit::style::StyleOverride;
+use md3_design::app_style::{InteractionState, StyleSlot};
+
 use super::expressive_support::{
     centered, is_activation_key, key_code, shape, state_layer, with_opacity, ExpressiveSpring,
     InteractionFlags, KEY_DOWN, KEY_ESCAPE, KEY_UP,
@@ -270,6 +274,24 @@ struct SheetCore {
     follow: Watch,
     /// Reduced motion last pushed to the parts (layout pushes a change).
     reduced: Option<bool>,
+    /// Per-instance changes over the theme's slot of the panel (`Sheet`,
+    /// or `SheetDocked` for a standard side sheet).
+    style: StyleOverride,
+    /// Style of the panel's interaction state (dragged), and the change
+    /// between states.
+    surface_fade: StateFade,
+    /// State style of the drag handle and of the close button (the
+    /// `ToolbarItem` slot).
+    parts_fade: ItemFade<SheetPart>,
+}
+
+/// An area of the sheet it paints and hit-tests by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SheetPart {
+    /// The drag handle of a bottom sheet.
+    Handle,
+    /// The close button.
+    Close,
 }
 
 /// What an event or a gesture can change in the sheet's own paint.

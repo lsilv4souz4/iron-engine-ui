@@ -31,22 +31,23 @@
 
 mod json;
 
-pub use json::Json;
+use json::GltfValue;
 
 /// Largest JSON text accepted, in bytes.
 pub const MAX_JSON_INPUT: usize = 64 << 20;
 
-/// Parses JSON text (the reader the loader uses; also handy for the
-/// `extras` of a node or material).
-pub fn parse_json(text: &str) -> Result<Json, &'static str> {
-    json::parse(text)
-}
+/// The JSON reader's error and value, from `iron_engine_runtime::common::json`
+/// under their own names: the error has the 1-based `line` and `column`, the
+/// byte `offset` and the `message`; the value keeps object members in file
+/// order.
+pub use iron_engine_runtime::common::json::{JsonParseError, JsonValue};
 
-/// Like [`parse_json`], with the line and column of the error.
-pub fn parse_json_located(
-    text: &str,
-) -> Result<Json, iron_engine_runtime::common::json::ParseError> {
-    json::parse_located(text)
+/// Parses JSON text (the reader the loader uses; also handy for the
+/// `extras` of a node or material). A repeated member keeps the last value;
+/// the text is limited to [`MAX_JSON_INPUT`] bytes. The error says the line
+/// and column.
+pub fn parse_json(text: &str) -> Result<JsonValue, JsonParseError> {
+    json::parse(text)
 }
 
 use crate::animation::{AnimationClip, Interpolation, Track, TrackValues};
@@ -66,8 +67,11 @@ use std::rc::Rc;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum GltfError {
-    /// The JSON part is not valid JSON.
-    Json(&'static str),
+    /// The JSON part is not valid JSON: the reader's error, with line,
+    /// column and byte offset (also returned by `source()`).
+    Json(JsonParseError),
+    /// The JSON part is not UTF-8 text.
+    NotUtf8,
     /// The `.glb` container is malformed.
     Glb(&'static str),
     /// A required property is missing or has the wrong type.
@@ -113,6 +117,7 @@ impl std::fmt::Display for GltfError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Json(e) => write!(f, "glTF JSON: {e}"),
+            Self::NotUtf8 => write!(f, "glTF JSON: not UTF-8"),
             Self::Glb(e) => write!(f, "GLB container: {e}"),
             Self::Missing(e) => write!(f, "glTF: missing or invalid {e}"),
             Self::Invalid(e) => write!(f, "glTF: invalid {e}"),
@@ -131,7 +136,16 @@ impl std::fmt::Display for GltfError {
     }
 }
 
-impl std::error::Error for GltfError {}
+impl std::error::Error for GltfError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Json(e) => Some(e),
+            Self::Image(e) => Some(e),
+            Self::Mesh(e) => Some(e),
+            _ => None,
+        }
+    }
+}
 
 /// What [`load_gltf`] added to the scene.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -210,7 +224,7 @@ pub fn load_gltf_under_with_warnings(
     resolve: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
 ) -> Result<GltfReport, GltfError> {
     let (json_bytes, bin) = split_glb(bytes)?;
-    let text = std::str::from_utf8(json_bytes).map_err(|_| GltfError::Json("not UTF-8"))?;
+    let text = std::str::from_utf8(json_bytes).map_err(|_| GltfError::NotUtf8)?;
     let doc = json::parse(text.trim_start_matches('\u{feff}')).map_err(GltfError::Json)?;
     Loader::new(&doc, bin, DECODE_BUDGET).run(scene, parent, resolve)
 }
@@ -559,7 +573,7 @@ struct Floats {
 }
 
 struct Loader<'a> {
-    doc: &'a Json,
+    doc: &'a JsonValue,
     buffers: Vec<Vec<u8>>,
     bin: Option<&'a [u8]>,
     /// Accessors decoded so far, by index (each is decoded once).
@@ -604,7 +618,7 @@ fn component_size(ty: usize) -> Option<usize> {
 }
 
 impl<'a> Loader<'a> {
-    fn new(doc: &'a Json, bin: Option<&'a [u8]>, budget: usize) -> Self {
+    fn new(doc: &'a JsonValue, bin: Option<&'a [u8]>, budget: usize) -> Self {
         Self {
             doc,
             buffers: Vec::new(),
@@ -647,21 +661,21 @@ impl<'a> Loader<'a> {
         )
     }
 
-    fn array(&self, key: &str) -> &[Json] {
-        self.doc.get(key).map_or(&[], Json::items)
+    fn array(&self, key: &str) -> &[JsonValue] {
+        self.doc.get(key).map_or(&[], JsonValue::items)
     }
 
     fn load_buffers(
         &mut self,
         resolve: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Result<(), GltfError> {
-        let defs: Vec<Json> = self.array("buffers").to_vec();
+        let defs: Vec<JsonValue> = self.array("buffers").to_vec();
         for (i, b) in defs.iter().enumerate() {
             let len = b
                 .get("byteLength")
-                .and_then(Json::as_usize)
+                .and_then(JsonValue::as_usize)
                 .ok_or(GltfError::Missing("buffer.byteLength"))?;
-            let data = match b.get("uri").and_then(Json::as_str) {
+            let data = match b.get("uri").and_then(JsonValue::as_str) {
                 Some(uri) => match data_uri(uri) {
                     Some(r) => r?,
                     None => resolve(uri).ok_or_else(|| GltfError::MissingResource(uri.into()))?,
@@ -688,14 +702,20 @@ impl<'a> Loader<'a> {
             .ok_or(GltfError::Invalid("bufferView index"))?;
         let buffer = v
             .get("buffer")
-            .and_then(Json::as_usize)
+            .and_then(JsonValue::as_usize)
             .ok_or(GltfError::Missing("bufferView.buffer"))?;
-        let offset = v.get("byteOffset").and_then(Json::as_usize).unwrap_or(0);
+        let offset = v
+            .get("byteOffset")
+            .and_then(JsonValue::as_usize)
+            .unwrap_or(0);
         let len = v
             .get("byteLength")
-            .and_then(Json::as_usize)
+            .and_then(JsonValue::as_usize)
             .ok_or(GltfError::Missing("bufferView.byteLength"))?;
-        let stride = v.get("byteStride").and_then(Json::as_usize).unwrap_or(0);
+        let stride = v
+            .get("byteStride")
+            .and_then(JsonValue::as_usize)
+            .unwrap_or(0);
         // The specification allows 4 to 252, a multiple of 4; 0 is packed.
         if stride != 0 && !((4..=252).contains(&stride) && stride % 4 == 0) {
             return Err(GltfError::Invalid("bufferView.byteStride"));
@@ -736,19 +756,22 @@ impl<'a> Loader<'a> {
         }
         let ty = a
             .get("componentType")
-            .and_then(Json::as_usize)
+            .and_then(JsonValue::as_usize)
             .ok_or(GltfError::Missing("accessor.componentType"))?;
         let size = component_size(ty).ok_or(GltfError::Invalid("accessor.componentType"))?;
         let n = a
             .get("type")
-            .and_then(Json::as_str)
+            .and_then(JsonValue::as_str)
             .and_then(components)
             .ok_or(GltfError::Missing("accessor.type"))?;
         let count = a
             .get("count")
-            .and_then(Json::as_usize)
+            .and_then(JsonValue::as_usize)
             .ok_or(GltfError::Missing("accessor.count"))?;
-        let normalized = a.get("normalized").and_then(Json::as_bool).unwrap_or(false);
+        let normalized = a
+            .get("normalized")
+            .and_then(JsonValue::as_bool)
+            .unwrap_or(false);
         let total = count
             .checked_mul(n)
             .ok_or(GltfError::Invalid("accessor.count"))?;
@@ -756,12 +779,15 @@ impl<'a> Loader<'a> {
             return Err(GltfError::Invalid("accessor too large"));
         }
         self.charge_items::<f32>(total)?;
-        let Some(view) = a.get("bufferView").and_then(Json::as_usize) else {
+        let Some(view) = a.get("bufferView").and_then(JsonValue::as_usize) else {
             // No buffer view: all zeros (glTF allows it).
             return Ok((vec![0.0; total], n));
         };
         let (bytes, stride) = self.view(view)?;
-        let offset = a.get("byteOffset").and_then(Json::as_usize).unwrap_or(0);
+        let offset = a
+            .get("byteOffset")
+            .and_then(JsonValue::as_usize)
+            .unwrap_or(0);
         let elem = n * size;
         let stride = if stride == 0 { elem } else { stride };
         if count > 0 {
@@ -838,7 +864,10 @@ impl<'a> Loader<'a> {
             .array("accessors")
             .get(index)
             .ok_or(GltfError::Invalid("accessor index"))?;
-        let ty = a.get("componentType").and_then(Json::as_usize).unwrap_or(0);
+        let ty = a
+            .get("componentType")
+            .and_then(JsonValue::as_usize)
+            .unwrap_or(0);
         // The specification allows only unsigned byte, short and int.
         if !matches!(ty, 5121 | 5123 | 5125) {
             return Err(GltfError::Invalid("indices componentType"));
@@ -850,15 +879,18 @@ impl<'a> Loader<'a> {
         }
         let count = a
             .get("count")
-            .and_then(Json::as_usize)
+            .and_then(JsonValue::as_usize)
             .ok_or(GltfError::Missing("accessor.count"))?;
         self.charge_items::<u32>(count)?;
         let view = a
             .get("bufferView")
-            .and_then(Json::as_usize)
+            .and_then(JsonValue::as_usize)
             .ok_or(GltfError::Missing("accessor.bufferView"))?;
         let (bytes, stride) = self.view(view)?;
-        let offset = a.get("byteOffset").and_then(Json::as_usize).unwrap_or(0);
+        let offset = a
+            .get("byteOffset")
+            .and_then(JsonValue::as_usize)
+            .unwrap_or(0);
         let stride = if stride == 0 { 4 } else { stride };
         // The whole range is checked before anything is reserved, so
         // `count` is bounded by the view's size.
@@ -892,13 +924,13 @@ impl<'a> Loader<'a> {
         let mut out = Vec::new();
         for img in self.array("images") {
             let bytes: Cow<'_, [u8]> = if let Some(view) =
-                img.get("bufferView").and_then(Json::as_usize)
+                img.get("bufferView").and_then(JsonValue::as_usize)
             {
                 Cow::Borrowed(self.view(view)?.0)
             } else {
                 let uri = img
                     .get("uri")
-                    .and_then(Json::as_str)
+                    .and_then(JsonValue::as_str)
                     .ok_or(GltfError::Missing("image.uri"))?;
                 Cow::Owned(match data_uri(uri) {
                     Some(r) => r?,
@@ -937,7 +969,7 @@ impl<'a> Loader<'a> {
     /// not in the file's lists draws without it, and is warned.
     fn texture(
         &self,
-        info: Option<&Json>,
+        info: Option<&JsonValue>,
         images: &[ImageId],
         material: usize,
         slot: &str,
@@ -945,7 +977,7 @@ impl<'a> Loader<'a> {
         let info = info?;
         let found = info
             .get("index")
-            .and_then(Json::as_usize)
+            .and_then(JsonValue::as_usize)
             .and_then(|i| self.array("textures").get(i))
             .and_then(|t| Some((t, *images.get(t.get("source")?.as_usize()?)?)));
         let Some((t, image)) = found else {
@@ -957,26 +989,26 @@ impl<'a> Loader<'a> {
         let mut sampler = Sampler::default();
         if let Some(s) = t
             .get("sampler")
-            .and_then(Json::as_usize)
+            .and_then(JsonValue::as_usize)
             .and_then(|i| self.array("samplers").get(i))
         {
-            let wrap = |key| match s.get(key).and_then(Json::as_usize) {
+            let wrap = |key| match s.get(key).and_then(JsonValue::as_usize) {
                 Some(33071) => Wrap::ClampToEdge,
                 Some(33648) => Wrap::MirroredRepeat,
                 _ => Wrap::Repeat,
             };
             sampler.wrap_u = wrap("wrapS");
             sampler.wrap_v = wrap("wrapT");
-            sampler.mag = match s.get("magFilter").and_then(Json::as_usize) {
+            sampler.mag = match s.get("magFilter").and_then(JsonValue::as_usize) {
                 Some(9728) => Filter::Nearest,
                 _ => Filter::Linear,
             };
-            sampler.min = match s.get("minFilter").and_then(Json::as_usize) {
+            sampler.min = match s.get("minFilter").and_then(JsonValue::as_usize) {
                 Some(9728 | 9984 | 9986) => Filter::Nearest,
                 _ => Filter::Linear,
             };
         }
-        let tex_coord = match info.get("texCoord").and_then(Json::as_usize) {
+        let tex_coord = match info.get("texCoord").and_then(JsonValue::as_usize) {
             None | Some(0) => 0,
             Some(1) => 1,
             Some(_) => {
@@ -999,14 +1031,17 @@ impl<'a> Loader<'a> {
         let mut out = Vec::new();
         for (mi, m) in self.array("materials").iter().enumerate() {
             let pbr = m.get("pbrMetallicRoughness");
-            let factor = |key: &str| pbr.and_then(|p| p.get(key)).and_then(Json::as_f32);
+            let factor = |key: &str| pbr.and_then(|p| p.get(key)).and_then(JsonValue::as_f32);
             let base = pbr
                 .and_then(|p| p.get("baseColorFactor"))
-                .and_then(Json::f32s::<4>)
+                .and_then(JsonValue::f32s::<4>)
                 .unwrap_or([1.0; 4]);
-            let alpha_mode = match m.get("alphaMode").and_then(Json::as_str) {
+            let alpha_mode = match m.get("alphaMode").and_then(JsonValue::as_str) {
                 Some("MASK") => AlphaMode::Mask {
-                    cutoff: m.get("alphaCutoff").and_then(Json::as_f32).unwrap_or(0.5),
+                    cutoff: m
+                        .get("alphaCutoff")
+                        .and_then(JsonValue::as_f32)
+                        .unwrap_or(0.5),
                 },
                 Some("BLEND") => AlphaMode::Blend,
                 _ => AlphaMode::Opaque,
@@ -1015,11 +1050,11 @@ impl<'a> Loader<'a> {
                 .get("extensions")
                 .and_then(|e| e.get("KHR_materials_emissive_strength"))
                 .and_then(|e| e.get("emissiveStrength"))
-                .and_then(Json::as_f32)
+                .and_then(JsonValue::as_f32)
                 .unwrap_or(1.0);
             let emissive = m
                 .get("emissiveFactor")
-                .and_then(Json::f32s::<3>)
+                .and_then(JsonValue::f32s::<3>)
                 .unwrap_or([0.0; 3])
                 .map(|c| c * emissive_strength);
             let normal = m.get("normalTexture");
@@ -1032,7 +1067,7 @@ impl<'a> Loader<'a> {
                 alpha_mode,
                 double_sided: m
                     .get("doubleSided")
-                    .and_then(Json::as_bool)
+                    .and_then(JsonValue::as_bool)
                     .unwrap_or(false),
                 base_color_texture: self.texture(
                     pbr.and_then(|p| p.get("baseColorTexture")),
@@ -1049,12 +1084,12 @@ impl<'a> Loader<'a> {
                 normal_texture: self.texture(normal, images, mi, "normalTexture"),
                 normal_scale: normal
                     .and_then(|n| n.get("scale"))
-                    .and_then(Json::as_f32)
+                    .and_then(JsonValue::as_f32)
                     .unwrap_or(1.0),
                 occlusion_texture: self.texture(occlusion, images, mi, "occlusionTexture"),
                 occlusion_strength: occlusion
                     .and_then(|n| n.get("strength"))
-                    .and_then(Json::as_f32)
+                    .and_then(JsonValue::as_f32)
                     .unwrap_or(1.0),
                 emissive_texture: self.texture(
                     m.get("emissiveTexture"),
@@ -1081,7 +1116,7 @@ impl<'a> Loader<'a> {
             let mut prims = Vec::new();
             for (pi, p) in m
                 .get("primitives")
-                .map_or(&[][..], Json::items)
+                .map_or(&[][..], JsonValue::items)
                 .iter()
                 .enumerate()
             {
@@ -1092,7 +1127,7 @@ impl<'a> Loader<'a> {
                         let Some(i) = p
                             .get("attributes")
                             .and_then(|a| a.get(name))
-                            .and_then(Json::as_usize)
+                            .and_then(JsonValue::as_usize)
                         else {
                             return Ok(None);
                         };
@@ -1105,7 +1140,7 @@ impl<'a> Loader<'a> {
                         });
                         Ok(None)
                     };
-                if p.get("mode").and_then(Json::as_usize).unwrap_or(4) != 4 {
+                if p.get("mode").and_then(JsonValue::as_usize).unwrap_or(4) != 4 {
                     import.skipped_primitives += 1;
                     continue;
                 }
@@ -1114,7 +1149,7 @@ impl<'a> Loader<'a> {
                     .ok_or(GltfError::Missing("primitive.attributes"))?;
                 let pos_index = attrs
                     .get("POSITION")
-                    .and_then(Json::as_usize)
+                    .and_then(JsonValue::as_usize)
                     .ok_or(GltfError::Missing("POSITION"))?;
                 let pos = self.floats(pos_index)?;
                 if pos.n != 3 {
@@ -1133,8 +1168,8 @@ impl<'a> Loader<'a> {
                     None => None,
                 };
                 let skin = match (
-                    attrs.get("JOINTS_0").and_then(Json::as_usize),
-                    attrs.get("WEIGHTS_0").and_then(Json::as_usize),
+                    attrs.get("JOINTS_0").and_then(JsonValue::as_usize),
+                    attrs.get("WEIGHTS_0").and_then(JsonValue::as_usize),
                 ) {
                     (Some(j), Some(w)) => {
                         let joints = self.floats(j)?;
@@ -1163,7 +1198,7 @@ impl<'a> Loader<'a> {
                     }
                     _ => None,
                 };
-                let indices = match p.get("indices").and_then(Json::as_usize) {
+                let indices = match p.get("indices").and_then(JsonValue::as_usize) {
                     Some(i) => self.indices(i)?,
                     None => {
                         self.charge_items::<u32>(count)?;
@@ -1249,7 +1284,7 @@ impl<'a> Loader<'a> {
                 }
                 let mesh_id = scene.add_mesh(mesh);
                 import.meshes.push(mesh_id);
-                let material = match p.get("material").and_then(Json::as_usize) {
+                let material = match p.get("material").and_then(JsonValue::as_usize) {
                     Some(i) => *materials
                         .get(i)
                         .ok_or(GltfError::Invalid("material index"))?,
@@ -1273,13 +1308,19 @@ impl<'a> Loader<'a> {
             .get("extensions")
             .and_then(|e| e.get("KHR_lights_punctual"))
             .and_then(|l| l.get("lights"))
-            .map_or(&[][..], Json::items);
+            .map_or(&[][..], JsonValue::items);
         defs.iter()
             .map(|l| {
-                let color = l.get("color").and_then(Json::f32s::<3>).unwrap_or([1.0; 3]);
-                let intensity = l.get("intensity").and_then(Json::as_f32).unwrap_or(1.0);
-                let range = l.get("range").and_then(Json::as_f32).unwrap_or(0.0);
-                let kind = match l.get("type").and_then(Json::as_str) {
+                let color = l
+                    .get("color")
+                    .and_then(JsonValue::f32s::<3>)
+                    .unwrap_or([1.0; 3]);
+                let intensity = l
+                    .get("intensity")
+                    .and_then(JsonValue::as_f32)
+                    .unwrap_or(1.0);
+                let range = l.get("range").and_then(JsonValue::as_f32).unwrap_or(0.0);
+                let kind = match l.get("type").and_then(JsonValue::as_str) {
                     Some("point") => LightKind::Point { range },
                     Some("spot") => {
                         let spot = l.get("spot");
@@ -1287,11 +1328,11 @@ impl<'a> Loader<'a> {
                             range,
                             inner_angle: spot
                                 .and_then(|s| s.get("innerConeAngle"))
-                                .and_then(Json::as_f32)
+                                .and_then(JsonValue::as_f32)
                                 .unwrap_or(0.0),
                             outer_angle: spot
                                 .and_then(|s| s.get("outerConeAngle"))
-                                .and_then(Json::as_f32)
+                                .and_then(JsonValue::as_f32)
                                 .unwrap_or(std::f32::consts::FRAC_PI_4),
                         }
                     }
@@ -1307,8 +1348,8 @@ impl<'a> Loader<'a> {
             .collect()
     }
 
-    fn transform(n: &Json) -> Transform {
-        if let Some(m) = n.get("matrix").and_then(Json::f32s::<16>) {
+    fn transform(n: &JsonValue) -> Transform {
+        if let Some(m) = n.get("matrix").and_then(JsonValue::f32s::<16>) {
             let (t, r, s) = Mat4::from_cols_array(m).to_trs();
             return Transform {
                 translation: t,
@@ -1318,13 +1359,16 @@ impl<'a> Loader<'a> {
         }
         let t = n
             .get("translation")
-            .and_then(Json::f32s::<3>)
+            .and_then(JsonValue::f32s::<3>)
             .unwrap_or([0.0; 3]);
         let r = n
             .get("rotation")
-            .and_then(Json::f32s::<4>)
+            .and_then(JsonValue::f32s::<4>)
             .unwrap_or([0.0, 0.0, 0.0, 1.0]);
-        let s = n.get("scale").and_then(Json::f32s::<3>).unwrap_or([1.0; 3]);
+        let s = n
+            .get("scale")
+            .and_then(JsonValue::f32s::<3>)
+            .unwrap_or([1.0; 3]);
         Transform {
             translation: Vec3::from_array(t),
             rotation: Quat::from_xyzw(r[0], r[1], r[2], r[3]).normalize(),
@@ -1342,7 +1386,7 @@ impl<'a> Loader<'a> {
             .doc
             .get("asset")
             .and_then(|a| a.get("version"))
-            .and_then(Json::as_str)
+            .and_then(JsonValue::as_str)
             .ok_or(GltfError::Missing("asset.version"))?;
         if !version.starts_with("2.") {
             return Err(GltfError::Unsupported("glTF version other than 2.x"));
@@ -1356,7 +1400,11 @@ impl<'a> Loader<'a> {
         }
         // Used but not required: the file still loads; what the extension
         // adds is ignored.
-        for ext in self.doc.get("extensionsUsed").map_or(&[][..], Json::items) {
+        for ext in self
+            .doc
+            .get("extensionsUsed")
+            .map_or(&[][..], JsonValue::items)
+        {
             if let Some(name) = ext.as_str().filter(|n| !is_supported_extension(n)) {
                 self.warn(GltfWarningKind::UnsupportedExtension, || name.to_owned());
             }
@@ -1373,7 +1421,7 @@ impl<'a> Loader<'a> {
 
         let nodes = self.array("nodes");
         import.nodes = vec![None; nodes.len()];
-        let default_scene = self.doc.get("scene").and_then(Json::as_usize);
+        let default_scene = self.doc.get("scene").and_then(JsonValue::as_usize);
         if let Some(s) = default_scene.filter(|s| *s >= self.array("scenes").len()) {
             self.warn(GltfWarningKind::SceneIndex, || format!("scene {s}"));
         }
@@ -1383,15 +1431,15 @@ impl<'a> Loader<'a> {
         {
             Some(s) => s
                 .get("nodes")
-                .map_or(&[][..], Json::items)
+                .map_or(&[][..], JsonValue::items)
                 .iter()
-                .filter_map(Json::as_usize)
+                .filter_map(JsonValue::as_usize)
                 .collect(),
             // No scene: every node that is nobody's child.
             None => {
                 let mut child = vec![false; nodes.len()];
                 for n in nodes {
-                    for c in n.get("children").map_or(&[][..], Json::items) {
+                    for c in n.get("children").map_or(&[][..], JsonValue::items) {
                         if let Some(slot) = c.as_usize().and_then(|i| child.get_mut(i)) {
                             *slot = true;
                         }
@@ -1417,19 +1465,19 @@ impl<'a> Loader<'a> {
                     "node used twice (cycle or shared child)",
                 ));
             }
-            let name = n.get("name").and_then(Json::as_str).unwrap_or("");
+            let name = n.get("name").and_then(JsonValue::as_str).unwrap_or("");
             let mut node = Node::new(name).with_transform(Self::transform(n));
             if let Some(light) = n
                 .get("extensions")
                 .and_then(|e| e.get("KHR_lights_punctual"))
                 .and_then(|l| l.get("light"))
-                .and_then(Json::as_usize)
+                .and_then(JsonValue::as_usize)
                 .and_then(|i| lights.get(i))
             {
                 node = node.with_light(*light);
                 import.lights += 1;
             }
-            let prims = match n.get("mesh").and_then(Json::as_usize) {
+            let prims = match n.get("mesh").and_then(JsonValue::as_usize) {
                 Some(m) => meshes
                     .get(m)
                     .ok_or(GltfError::Invalid("mesh index"))?
@@ -1466,7 +1514,12 @@ impl<'a> Loader<'a> {
             if let Some(slot) = import.nodes.get_mut(index) {
                 *slot = Some(id);
             }
-            for c in n.get("children").map_or(&[][..], Json::items).iter().rev() {
+            for c in n
+                .get("children")
+                .map_or(&[][..], JsonValue::items)
+                .iter()
+                .rev()
+            {
                 let c = c.as_usize().ok_or(GltfError::Invalid("child index"))?;
                 stack.push((c, Some(id), depth + 1));
             }
@@ -1489,7 +1542,7 @@ impl<'a> Loader<'a> {
         for sk in self.array("skins") {
             let joints: Option<Vec<NodeId>> = sk
                 .get("joints")
-                .map_or(&[][..], Json::items)
+                .map_or(&[][..], JsonValue::items)
                 .iter()
                 .map(|j| j.as_usize().and_then(|i| nodes.get(i).copied().flatten()))
                 .collect();
@@ -1497,7 +1550,7 @@ impl<'a> Loader<'a> {
                 ids.push(None);
                 continue;
             };
-            let inverse_bind = match sk.get("inverseBindMatrices").and_then(Json::as_usize) {
+            let inverse_bind = match sk.get("inverseBindMatrices").and_then(JsonValue::as_usize) {
                 Some(a) => {
                     let m = self.floats(a)?;
                     if m.n != 16
@@ -1533,7 +1586,7 @@ impl<'a> Loader<'a> {
         for (i, n) in self.array("nodes").iter().enumerate() {
             let (Some((skin, joint_count)), Some(Some(id))) = (
                 n.get("skin")
-                    .and_then(Json::as_usize)
+                    .and_then(JsonValue::as_usize)
                     .and_then(|s| ids.get(s).copied().flatten()),
                 nodes.get(i),
             ) else {
@@ -1571,23 +1624,23 @@ impl<'a> Loader<'a> {
     fn animations(&self, nodes: &[Option<NodeId>]) -> Result<Vec<AnimationClip>, GltfError> {
         let mut out = Vec::new();
         for (ai, a) in self.array("animations").iter().enumerate() {
-            let samplers = a.get("samplers").map_or(&[][..], Json::items);
+            let samplers = a.get("samplers").map_or(&[][..], JsonValue::items);
             let mut tracks = Vec::new();
             for (ci, ch) in a
                 .get("channels")
-                .map_or(&[][..], Json::items)
+                .map_or(&[][..], JsonValue::items)
                 .iter()
                 .enumerate()
             {
                 let target = ch
                     .get("target")
                     .ok_or(GltfError::Missing("channel.target"))?;
-                let path = target.get("path").and_then(Json::as_str).unwrap_or("");
+                let path = target.get("path").and_then(JsonValue::as_str).unwrap_or("");
                 // A channel on a node outside the loaded scene, or on
                 // morph weights, has nothing to move.
                 let Some(node) = target
                     .get("node")
-                    .and_then(Json::as_usize)
+                    .and_then(JsonValue::as_usize)
                     .and_then(|i| nodes.get(i).copied().flatten())
                 else {
                     self.warn(GltfWarningKind::AnimationChannel, || {
@@ -1599,18 +1652,18 @@ impl<'a> Loader<'a> {
                 };
                 let sampler = ch
                     .get("sampler")
-                    .and_then(Json::as_usize)
+                    .and_then(JsonValue::as_usize)
                     .and_then(|i| samplers.get(i))
                     .ok_or(GltfError::Invalid("channel.sampler"))?;
                 let input = sampler
                     .get("input")
-                    .and_then(Json::as_usize)
+                    .and_then(JsonValue::as_usize)
                     .ok_or(GltfError::Missing("sampler.input"))?;
                 let output = sampler
                     .get("output")
-                    .and_then(Json::as_usize)
+                    .and_then(JsonValue::as_usize)
                     .ok_or(GltfError::Missing("sampler.output"))?;
-                let interpolation = match sampler.get("interpolation").and_then(Json::as_str) {
+                let interpolation = match sampler.get("interpolation").and_then(JsonValue::as_str) {
                     Some("STEP") => Interpolation::Step,
                     Some("CUBICSPLINE") => Interpolation::CubicSpline,
                     _ => Interpolation::Linear,
@@ -1683,7 +1736,7 @@ impl<'a> Loader<'a> {
                     }),
                 }
             }
-            let name = a.get("name").and_then(Json::as_str).unwrap_or("");
+            let name = a.get("name").and_then(JsonValue::as_str).unwrap_or("");
             // Every track was validated above, so this cannot fail.
             let clip = AnimationClip::new(name, tracks)
                 .map_err(|_| GltfError::Invalid("animation track"))?;
@@ -1697,7 +1750,7 @@ impl<'a> Loader<'a> {
 mod tests {
     use super::*;
 
-    fn doc() -> Result<Json, GltfError> {
+    fn doc() -> Result<JsonValue, GltfError> {
         parse_json(r#"{"accessors":[{"componentType":5126,"count":10,"type":"SCALAR"}]}"#)
             .map_err(GltfError::Json)
     }

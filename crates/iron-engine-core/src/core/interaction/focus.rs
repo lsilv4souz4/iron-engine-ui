@@ -383,7 +383,13 @@ impl InteractionManager {
     ) -> bool {
         let changed = false;
         // A focus request waiting for this layout.
-        let Some(target) = take_deferred_focus_request() else {
+        // Only this window's request: another window's layout (the main
+        // window animating) neither takes nor counts it.
+        let Some(target) =
+            super::focus_request::take_deferred_focus_request_for(root.id(), |target| {
+                box_map.contains_key(&target)
+            })
+        else {
             return changed;
         };
         if self.focused_widget == Some(target) {
@@ -617,7 +623,10 @@ impl InteractionManager {
             return;
         };
         let theme = scoped.as_deref().unwrap_or(theme);
-        let mut regions = vec![r.intersect(hit.clip)];
+        // The ring is clipped by the widget's clip and by what covers it, not
+        // by the widget box: a ring outside the shape (FocusRing::outside)
+        // must not be cut at the shape's edge.
+        let mut regions = vec![ring.intersect(Self::ring_clip(hit.clip, r, ring))];
         for (_, cover) in hits
             .iter()
             .enumerate()
@@ -682,6 +691,31 @@ impl InteractionManager {
             && !clip.is_empty()
             && clip.subtract(shape.0).is_empty();
         (!window_ring).then_some((shape.0, shape.1, scoped))
+    }
+
+    /// The clip a focus ring is drawn in. A side of `clip` that lies on the
+    /// widget's box (a parent that clips its children and hugs the widget:
+    /// a bar slot, a row in a fading or sliding transition) moves out to the
+    /// ring, so a ring outside the shape stays whole. A side that cuts into
+    /// the box (a row scrolled half out of its list) or lies away from it
+    /// keeps cutting where it does.
+    fn ring_clip(clip: LayoutRect, rect: LayoutRect, ring: LayoutRect) -> LayoutRect {
+        const ON_EDGE: f32 = 0.5;
+        let (mut left, mut top) = (clip.x, clip.y);
+        let (mut right, mut bottom) = (clip.x + clip.width, clip.y + clip.height);
+        if (left - rect.x).abs() <= ON_EDGE {
+            left = left.min(ring.x);
+        }
+        if (top - rect.y).abs() <= ON_EDGE {
+            top = top.min(ring.y);
+        }
+        if (right - (rect.x + rect.width)).abs() <= ON_EDGE {
+            right = right.max(ring.x + ring.width);
+        }
+        if (bottom - (rect.y + rect.height)).abs() <= ON_EDGE {
+            bottom = bottom.max(ring.y + ring.height);
+        }
+        LayoutRect::new(left, top, (right - left).max(0.0), (bottom - top).max(0.0))
     }
 
     /// The rectangle and radii of a [`FocusRing`](crate::core::widget::FocusRing);

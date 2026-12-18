@@ -325,7 +325,7 @@ fn isolated_blur(
                 profiler.measure(
                     &mut encoder,
                     index as u64,
-                    |encoder| -> Result<(), String> {
+                    |encoder| -> Result<(), iron_engine_ui::render::RenderError> {
                         for command in &commands {
                             if let PaintCommand::Material { rect, clip, style } = command {
                                 composer.apply_clipped(

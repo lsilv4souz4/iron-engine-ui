@@ -1,85 +1,46 @@
-//! The JSON value of glTF files: no serde. The reader is the shared strict one
-//! (`iron_engine_runtime::common::json`), with size and depth limits so a hostile
-//! file cannot exhaust memory or the stack; numbers are `f64` (glTF needs
-//! nothing wider).
+//! Reading the JSON of glTF files: no serde. The value is the workspace's
+//! own document-order [`JsonValue`] and the reader the shared strict one
+//! (`iron_engine_runtime::common::json`), with size and depth limits so a
+//! hostile file cannot exhaust memory or the stack; numbers are `f64` (glTF
+//! needs nothing wider).
+//!
+//! glTF keeps no JSON type of its own: the few readings the loader needs
+//! beyond [`JsonValue`]'s (an index, an `f32`, a fixed-size vector) are the
+//! private [`GltfValue`] trait.
 
 use iron_engine_runtime::common::json::{
-    parse_into, DuplicateKeys, JsonBuilder, ObjectMembers, ParseError, ParseOptions,
+    parse_with, DuplicateKeys, JsonParseError, JsonValue, ParseOptions,
 };
-
-/// A parsed JSON value. Object members keep their file order.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Json {
-    /// `null`.
-    Null,
-    /// `true` or `false`.
-    Bool(bool),
-    /// Any number.
-    Num(f64),
-    /// A string.
-    Str(String),
-    /// An array.
-    Arr(Vec<Json>),
-    /// An object.
-    Obj(Vec<(String, Json)>),
-}
 
 const MAX_DEPTH: usize = 128;
 
-impl Json {
-    /// Member `key` of an object.
-    pub fn get(&self, key: &str) -> Option<&Json> {
-        match self {
-            Self::Obj(members) => members.iter().find(|(k, _)| k == key).map(|(_, v)| v),
-            _ => None,
-        }
-    }
-
-    /// The number.
-    pub fn as_f64(&self) -> Option<f64> {
-        match self {
-            Self::Num(n) => Some(*n),
-            _ => None,
-        }
-    }
-
+/// The readings of a value the loader needs beyond [`JsonValue`]'s own.
+pub(super) trait GltfValue {
     /// The number as a non-negative integer index or count.
-    pub fn as_usize(&self) -> Option<usize> {
+    fn as_usize(&self) -> Option<usize>;
+    /// The number as `f32`.
+    fn as_f32(&self) -> Option<f32>;
+    /// The array items (empty for anything else).
+    fn items(&self) -> &[JsonValue];
+    /// `N` numbers of an array, as `f32`.
+    fn f32s<const N: usize>(&self) -> Option<[f32; N]>;
+}
+
+impl GltfValue for JsonValue {
+    fn as_usize(&self) -> Option<usize> {
         let n = self.as_f64()?;
         (n >= 0.0 && n.fract() == 0.0 && n <= usize::MAX as f64).then_some(n as usize)
     }
 
-    /// The number as `f32`.
-    pub fn as_f32(&self) -> Option<f32> {
+    fn as_f32(&self) -> Option<f32> {
         self.as_f64().map(|n| n as f32)
     }
 
-    /// The string.
-    pub fn as_str(&self) -> Option<&str> {
-        match self {
-            Self::Str(s) => Some(s),
-            _ => None,
-        }
+    fn items(&self) -> &[JsonValue] {
+        self.as_array().unwrap_or(&[])
     }
 
-    /// The boolean.
-    pub fn as_bool(&self) -> Option<bool> {
-        match self {
-            Self::Bool(b) => Some(*b),
-            _ => None,
-        }
-    }
-
-    /// The array items (empty for anything else).
-    pub fn items(&self) -> &[Json] {
-        match self {
-            Self::Arr(items) => items,
-            _ => &[],
-        }
-    }
-
-    /// `n` numbers of an array, as `f32`.
-    pub fn f32s<const N: usize>(&self) -> Option<[f32; N]> {
+    fn f32s<const N: usize>(&self) -> Option<[f32; N]> {
         let items = self.items();
         if items.len() != N {
             return None;
@@ -92,12 +53,6 @@ impl Json {
     }
 }
 
-/// Parses a JSON document; the error has only the message (see
-/// [`parse_located`] for the line and column).
-pub fn parse(text: &str) -> Result<Json, &'static str> {
-    parse_located(text).map_err(|e| e.message)
-}
-
 /// Parses a JSON document with the shared strict reader
 /// (`iron_engine_runtime::common::json`).
 ///
@@ -106,57 +61,12 @@ pub fn parse(text: &str) -> Result<Json, &'static str> {
 /// its own, and other viewers load such files, so refusing them here would
 /// make a model that works elsewhere fail. The text is limited to
 /// [`MAX_JSON_INPUT`](super::MAX_JSON_INPUT) bytes and [`MAX_DEPTH`] levels.
-pub fn parse_located(text: &str) -> Result<Json, ParseError> {
+pub(super) fn parse(text: &str) -> Result<JsonValue, JsonParseError> {
     let options = ParseOptions::new()
         .max_input(super::MAX_JSON_INPUT)
         .max_depth(MAX_DEPTH)
         .duplicate_keys(DuplicateKeys::LastWins);
-    parse_into(text, &options, &mut Build)
-}
-
-/// Builds [`Json`] (objects as ordered pairs) straight from the shared reader.
-struct Build;
-
-impl JsonBuilder for Build {
-    type Value = Json;
-    type Array = Vec<Json>;
-    type Object = ObjectMembers<Json>;
-
-    fn null(&mut self) -> Json {
-        Json::Null
-    }
-    fn boolean(&mut self, value: bool) -> Json {
-        Json::Bool(value)
-    }
-    fn number(&mut self, value: f64) -> Json {
-        Json::Num(value)
-    }
-    fn string(&mut self, value: String) -> Json {
-        Json::Str(value)
-    }
-    fn array(&mut self) -> Vec<Json> {
-        Vec::new()
-    }
-    fn array_push(&mut self, array: &mut Vec<Json>, item: Json) {
-        array.push(item);
-    }
-    fn array_end(&mut self, array: Vec<Json>) -> Json {
-        Json::Arr(array)
-    }
-    fn object(&mut self) -> ObjectMembers<Json> {
-        ObjectMembers::new()
-    }
-    fn object_insert(
-        &mut self,
-        object: &mut ObjectMembers<Json>,
-        key: String,
-        value: Json,
-    ) -> bool {
-        object.insert(key, value)
-    }
-    fn object_end(&mut self, object: ObjectMembers<Json>) -> Json {
-        Json::Obj(object.into_entries())
-    }
+    parse_with(text, &options)
 }
 
 #[cfg(test)]

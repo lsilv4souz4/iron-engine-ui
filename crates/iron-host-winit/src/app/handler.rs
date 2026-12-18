@@ -343,11 +343,12 @@ impl ApplicationHandler for WinitApp {
         if !input {
             self.sync_native_visibility();
         }
-        if self.continuous_tab_drag_event(id, &event) {
-            return;
-        }
         if self.native_drag_event(id, &event) {
             return;
+        }
+        if iron_engine_core::core::drag_drop::drag_active() {
+            self.shared_drag_event(id, &event);
+            self.drag_window_deactivated(id, &event);
         }
         if let WindowEvent::Occluded(occluded) = &event {
             self.set_native_occluded(id, *occluded);
@@ -395,6 +396,7 @@ impl ApplicationHandler for WinitApp {
                     | WindowEvent::CursorMoved { .. }
                     | WindowEvent::DroppedFile(_)
                     | WindowEvent::HoveredFile(_)
+                    | WindowEvent::HoveredFileMoved(_)
                     | WindowEvent::Touch(_)
                     | WindowEvent::PinchGesture { .. }
             )
@@ -447,17 +449,9 @@ impl ApplicationHandler for WinitApp {
                 .map_or((self.width, self.height), |w| (w.width, w.height));
             self.trim_gpu_pressure(width, height);
         }
-        // Native file events carry metadata only; consumers choose whether to read a file.
-        let file_kind = match &event {
-            WindowEvent::HoveredFile(_) => Some(DomEventKind::FileDragEnter),
-            WindowEvent::HoveredFileCancelled => Some(DomEventKind::FileDragLeave),
-            WindowEvent::DroppedFile(path) => {
-                Some(DomEventKind::FileDrop(path.to_string_lossy().into_owned()))
-            }
-            _ => None,
-        };
-        if let Some(kind) = file_kind {
-            self.deliver_file_event(Some(id), kind);
+        // Native file events carry metadata only; consumers choose whether
+        // to read a file. They drive the drag session of the files.
+        if self.file_window_event(id, &event) {
             return;
         }
 
@@ -565,6 +559,9 @@ impl ApplicationHandler for WinitApp {
                         if let Err(error) = self.spawn_native_panel_transfer(event_loop, transfer) {
                             log_warn!("[iron-engine-ui] Undocking did not complete: {error}");
                         }
+                    }
+                    if !pressed {
+                        self.apply_pending_dock_moves();
                     }
                     return;
                 }
@@ -747,6 +744,9 @@ impl ApplicationHandler for WinitApp {
                     if let Err(error) = self.spawn_native_panel_transfer(event_loop, transfer) {
                         log_warn!("[iron-engine-ui] Undocking did not complete: {error}");
                     }
+                }
+                if !pressed {
+                    self.apply_pending_dock_moves();
                 }
                 // A drag must start while the button is still down.
                 self.drain_window_requests(event_loop);
@@ -1236,6 +1236,8 @@ impl ApplicationHandler for WinitApp {
         self.service_keyboard();
         // Requests posted outside a press (keyboard, screen reader).
         self.drain_window_requests(event_loop);
+        // Feedback asked by an event that drew no frame.
+        self.drain_feedback();
         // Popups that left the window.
         self.drain_popup_windows(event_loop);
         // Windows the app asked for.
@@ -1250,16 +1252,12 @@ impl ApplicationHandler for WinitApp {
         // Completion callbacks are serviced by the device worker (native) or
         // the browser (web), never by a GPU wait here.
         self.drain_gpu_timings();
-        if let Some(source) = self.continuous_tab_source {
-            let window = self
-                .secondary_windows
-                .get(&source)
-                .map(|window| &window.window)
-                .or_else(|| self.window.as_ref().filter(|window| window.id() == source));
-            if !window.is_some_and(|window| crate::native_queries::capture_ok(window)) {
-                self.cancel_continuous_tab_drag();
-            }
-        }
+        // A pointer drag whose window lost the mouse capture ends.
+        self.check_drag_capture();
+        // A session the host drives that outlived its gesture ends.
+        self.end_stale_host_drag();
+        // Panels dropped on a workspace of another tree move there.
+        self.apply_pending_dock_moves();
         if let Some(drag) = &self.native_drag {
             let eligible = self
                 .secondary_windows

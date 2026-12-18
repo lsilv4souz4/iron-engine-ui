@@ -276,7 +276,9 @@ fn csv_export_has_header_rows_and_quoting() -> R {
 #[test]
 fn png_export_decodes_back() -> R {
     let c = pie();
-    let png = c.export_png(120.0, 120.0, &ThemeManager::default())?;
+    let png = c
+        .export_png(120.0, 120.0, &ThemeManager::default())
+        .map_err(|e| e.to_string())?;
     let img =
         iron_engine_ui::image::decode_png(&png, &Default::default()).map_err(|e| e.to_string())?;
     check((img.width, img.height) == (120, 120), "tamanho")?;

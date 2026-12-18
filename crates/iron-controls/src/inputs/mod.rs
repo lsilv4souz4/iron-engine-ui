@@ -8,14 +8,13 @@ mod select;
 mod sensitivity;
 mod text_field;
 
+pub use crate::widget_kit::index_selection::SelectIndexError;
 pub use input_group::Md3InputGroup;
-pub use select::{Md3Select, SelectDensity};
+pub use select::{Md3Select, SelectDensity, SelectItem, SelectOption};
 pub use sensitivity::zeroize_string;
 pub use text_field::{KeyFilter, Md3TextField, TextFieldVariant, TrailingAction};
 
-use iron_engine_core::core::metrics::TypeRole;
 use iron_engine_core::core::widget::WidgetId;
-use iron_engine_core::text::layout::{wrap_lines, TextLayout};
 
 /// Caret, selection anchor and IME composition of the focused field, by id
 /// (one slot: only one field has focus).
@@ -69,27 +68,7 @@ pub fn adopts_rebuilt_focus(fresh: &mut bool, id: WidgetId) -> bool {
 type TextCallback = std::rc::Rc<dyn Fn(&str)>;
 type HostWake = std::sync::Arc<dyn Fn() + Send + Sync>;
 
-/// Height of a text field for a width (shared by the field's height
-/// closure and [`Md3InputGroup`]). `label_inside` is the Filled/grouped
-/// layout (no label slot above the body); `support` is the supporting or
-/// error text and `counter` the widest counter text.
-pub fn support_row_height(
-    metrics: iron_engine_core::core::metrics::UiMetrics,
-    support: Option<&str>,
-    counter: Option<&str>,
-    width: f32,
-) -> f32 {
-    let style = metrics.type_style(TypeRole::BodySmall);
-    let counter_w = counter.map_or(0.0, |c| TextLayout::shape(c, style.size).width + 16.0);
-    let lines = support.filter(|s| !s.is_empty()).map_or(0, |s| {
-        wrap_lines(s, style.size, (width - 32.0 - counter_w).max(1.0)).len()
-    });
-    if lines == 0 && counter.is_none() {
-        0.0
-    } else {
-        metrics.text_height(4.0 + 16.0 * lines.max(1) as f32)
-    }
-}
+pub use crate::widget_kit::field_status::support_row_height;
 
 /// Body height of a field: 56 dp in the MD3 default; the label-inside
 pub(crate) const INLINE_LINE_HEIGHT: f32 = 32.0;

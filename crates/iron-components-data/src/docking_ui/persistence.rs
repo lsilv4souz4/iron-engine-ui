@@ -8,6 +8,69 @@ use iron_engine_runtime::conductor::{Reply, TaskScope};
 use std::path::{Path, PathBuf};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
+/// Why a workspace storage could not be set up or a persistence service
+/// could not be attached to a workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DockPersistenceError {
+    /// The application or file name is not a portable path component
+    /// (`FileWorkspaceStorage::for_app`).
+    InvalidName {
+        /// The application name given.
+        application: String,
+        /// The file name given.
+        filename: String,
+    },
+    /// The system has no user data directory to give.
+    DataDirUnavailable(iron_platform::PlatformError),
+    /// The platform storage refused to open the store or the key
+    /// ([`KeyValueWorkspaceStorage::for_app`]).
+    Storage(iron_platform::PlatformError),
+    /// The workspace already has a persistence service.
+    AlreadyAttached,
+    /// The controller is bound to another workspace.
+    ControllerInUse,
+    /// The worker of the workspace the controller served is still
+    /// shutting down.
+    WorkerShuttingDown,
+}
+
+impl DockPersistenceError {
+    /// Message in the requested language (`dock_persistence_*` keys of
+    /// `UiStrings`).
+    pub fn to_string_in(&self, locale: Locale) -> String {
+        let strings = UiStrings::of(locale);
+        match self {
+            Self::InvalidName { .. } => strings.dock_persistence_invalid_name.to_string(),
+            Self::DataDirUnavailable(_) => {
+                strings.dock_persistence_data_dir_unavailable.to_string()
+            }
+            Self::Storage(e) => fill(
+                strings.dock_persistence_storage_template,
+                &[e.to_string().as_str()],
+            ),
+            Self::AlreadyAttached => strings.dock_persistence_already_attached.to_string(),
+            Self::ControllerInUse => strings.dock_persistence_controller_in_use.to_string(),
+            Self::WorkerShuttingDown => strings.dock_persistence_worker_shutting_down.to_string(),
+        }
+    }
+}
+
+impl std::fmt::Display for DockPersistenceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.to_string_in(Locale::default()))
+    }
+}
+
+impl std::error::Error for DockPersistenceError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::DataDirUnavailable(e) | Self::Storage(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
 /// Storage runs on a worker and owns only serializable snapshots, never widgets.
 pub trait WorkspaceStorage: Send + Sync + 'static {
     /// Persists the workspace snapshot.
@@ -108,19 +171,22 @@ impl FileWorkspaceStorage {
         &self.path
     }
     /// Resolve an application-specific user-data path; no directory is created here.
-    pub fn for_app(application: &str, filename: &str) -> Result<Self, String> {
+    pub fn for_app(application: &str, filename: &str) -> Result<Self, DockPersistenceError> {
         // Portable-component rules and the per-system data root (LOCALAPPDATA,
         // Application Support, XDG) live behind `iron-platform`; the
         // family is chosen by `platform::detect()`, not by `cfg` here.
         if !iron_platform::storage::is_portable_component(application)
             || !iron_platform::storage::is_portable_component(filename)
         {
-            return Err("Invalid application/file name".into());
+            return Err(DockPersistenceError::InvalidName {
+                application: application.to_owned(),
+                filename: filename.to_owned(),
+            });
         }
         iron_platform::DataDirStorage::new(crate::docking_ui::platform::detect_family())
             .app_root(application)
             .map(|root| Self::new(root.join(filename)))
-            .map_err(|_| "User data directory unavailable".to_string())
+            .map_err(DockPersistenceError::DataDirUnavailable)
     }
 }
 /// Workspace storage over the platform key-value contract: the same
@@ -153,13 +219,13 @@ impl KeyValueWorkspaceStorage {
         platform: &crate::docking_ui::platform::PlatformServices,
         application: &str,
         key: &str,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, DockPersistenceError> {
         let store = platform
             .storage
             .open(application)
-            .map_err(|error| error.to_string())?;
+            .map_err(DockPersistenceError::Storage)?;
         // Reject bad keys now, not at the first save.
-        iron_platform::storage::check_key(key).map_err(|error| error.to_string())?;
+        iron_platform::storage::check_key(key).map_err(DockPersistenceError::Storage)?;
         Ok(Self::new(store, key))
     }
 }
@@ -486,15 +552,15 @@ impl DockPersistenceBinding {
         controller: DockPersistenceController,
         id: WidgetId,
         factory: WorkspaceModel,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, DockPersistenceError> {
         if controller.state.borrow().owner.is_some() {
-            return Err("Controller already bound to another workspace".into());
+            return Err(DockPersistenceError::ControllerInUse);
         }
         if controller
             .in_flight
             .load(std::sync::atomic::Ordering::Acquire)
         {
-            return Err("Previous workspace worker is still shutting down".into());
+            return Err(DockPersistenceError::WorkerShuttingDown);
         }
         controller.state.borrow_mut().owner = Some(id);
         Ok(Self {
@@ -668,4 +734,61 @@ impl Drop for DockPersistenceBinding {
         // discards a late answer.
         self.scope.cancel();
     }
+}
+
+#[cfg(test)]
+mod dock_persistence_error_tests {
+    use super::DockPersistenceError;
+    use std::error::Error as _;
+
+    #[test]
+    fn dock_persistence_error_keeps_its_wording_and_cause() {
+        let storage = KeyValueWorkspaceStorage::for_app(
+            &crate::docking_ui::platform::mock::MockPlatform::services().0,
+            "App",
+            "../x.json",
+        )
+        .err();
+        assert!(
+            matches!(storage, Some(DockPersistenceError::Storage(_))),
+            "{storage:?}"
+        );
+        assert!(storage.as_ref().and_then(|e| e.source()).is_some());
+        assert_eq!(
+            DockPersistenceError::AlreadyAttached.to_string(),
+            "Workspace already has a persistence service bound"
+        );
+        assert_eq!(
+            DockPersistenceError::ControllerInUse.to_string(),
+            "Controller already bound to another workspace"
+        );
+        assert_eq!(
+            DockPersistenceError::WorkerShuttingDown.to_string(),
+            "Previous workspace worker is still shutting down"
+        );
+        let unavailable = DockPersistenceError::DataDirUnavailable(
+            iron_platform::PlatformError::Failed("no home".into()),
+        );
+        assert_eq!(unavailable.to_string(), "User data directory unavailable");
+        assert!(unavailable.source().is_some());
+    }
+
+    #[cfg(feature = "persistence-fs")]
+    #[test]
+    fn an_invalid_name_says_which_names_were_given() {
+        let err = super::FileWorkspaceStorage::for_app("../App", "workspace.json").err();
+        assert_eq!(
+            err,
+            Some(DockPersistenceError::InvalidName {
+                application: "../App".into(),
+                filename: "workspace.json".into(),
+            })
+        );
+        assert_eq!(
+            err.map(|e| e.to_string()).as_deref(),
+            Some("Invalid application/file name")
+        );
+    }
+
+    use super::KeyValueWorkspaceStorage;
 }

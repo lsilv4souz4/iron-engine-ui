@@ -14,6 +14,9 @@ use crate::template::{column, muted, section, Playground, GAP_SECTION};
 use iron_engine_ui::core::prop::Prop;
 use iron_engine_ui::design::color::Argb;
 use iron_engine_ui::layout::AlignItems;
+use iron_engine_ui::prelude::gpu::{
+    register_press_effect, GpuPrimitiveInstance, PressEffect, PressEffectFrame, PressEffectId,
+};
 use iron_engine_ui::prelude::*;
 
 pub const PAGE: Page = Page::new(
@@ -232,11 +235,56 @@ fn reactive_section() -> FlexContainer {
     )
 }
 
+thread_local! {
+    /// The demo's own press painter, registered once per UI thread (a
+    /// registration lives as long as the thread, so a page rebuild must
+    /// not register it again).
+    static GLOW: PressEffectId = register_press_effect(
+        std::rc::Rc::new(|frame: &PressEffectFrame<'_>, out: &mut Vec<GpuPrimitiveInstance>| {
+            // A border-less glow that fills the component as the press grows.
+            let mut color = frame.color;
+            color[3] *= 0.35 + 0.65 * frame.progress;
+            out.push(GpuPrimitiveInstance {
+                bounds: frame.rect.to_array(),
+                clip_bounds: frame.clip.to_array(),
+                corner_radii: frame.radii,
+                bg_color: color,
+                ..Default::default()
+            });
+        }),
+    );
+}
+
+/// The same buttons under each press effect, each in its own scope.
+fn press_effect_section() -> FlexContainer {
+    let glow = GLOW.with(|id| *id);
+    let mut row = wrap_row(16.0);
+    row.style.align_items = Some(AlignItems::Center);
+    for (name, effect) in [
+        (tr("Ripple"), PressEffect::Ripple),
+        (tr("Highlight"), PressEffect::Highlight),
+        (tr("None"), PressEffect::None),
+        (tr("Custom painter"), PressEffect::Custom(glow)),
+    ] {
+        row.add_child(ThemeScope::new(
+            ThemeOverride::new()
+                .with_ripple(iron_engine_ui::design::tokens::RipplePatch::NONE.effect(effect)),
+            Md3Button::new(name, ButtonVariant::Tonal),
+        ));
+    }
+    section(
+        tr("Press effect"),
+        tr("PressEffect in the theme, a ThemeScope or one control: the Material wave, a flat highlight, nothing, or a painter registered by the app. Press each button."),
+        row,
+    )
+}
+
 /// Example tab of the page.
 pub fn build_theme_scope_demo() -> Box<dyn Widget> {
     let mut col = page();
     col.add_child(side_by_side_section());
     col.add_child(reactive_section());
+    col.add_child(press_effect_section());
     Box::new(col)
 }
 
@@ -244,6 +292,15 @@ pub fn build_theme_scope_demo() -> Box<dyn Widget> {
 mod tests {
     use super::*;
     use crate::demos::common::test_frame::Frame;
+
+    #[test]
+    fn the_glow_painter_is_registered_once_and_resolves() {
+        use iron_engine_ui::prelude::gpu::press_effect_painter;
+        let first = GLOW.with(|id| *id);
+        let _page = build_theme_scope_demo();
+        assert_eq!(GLOW.with(|id| *id), first, "a rebuild keeps the same id");
+        assert!(press_effect_painter(first).is_some());
+    }
 
     #[test]
     fn scoped_samples_are_drawn_and_the_override_matches_the_choice() {

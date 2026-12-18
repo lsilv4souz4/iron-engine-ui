@@ -96,8 +96,32 @@ fn accessibility_role_follows_selection_mode() -> Result<(), String> {
 }
 
 #[test]
+fn bound_indices_follow_the_signal_and_a_user_change_writes_them() -> Result<(), String> {
+    let period = Signal::new(vec![1_usize]);
+    let mut b = single()?.with_selected_indices(period);
+    assert_eq!(b.selected_indices(), vec![1], "the initial value");
+    let rect = std_layout(&mut b, 360.0)?;
+    period.set(vec![2]);
+    b.tick(0.016);
+    assert_eq!(b.selected_indices(), vec![2], "the signal moves the group");
+    b.handle_event(&DomEvent::new(DomEventKind::Focus), rect);
+    b.handle_event(&key(HOME), rect);
+    b.handle_event(&key(SPACE), rect);
+    assert_eq!(b.selected_indices(), vec![0]);
+    assert_eq!(period.get(), vec![0], "two-way");
+    assert_eq!(b.set_selected_indices(&[1]), Ok(()));
+    assert_eq!(b.selected_indices(), vec![1]);
+    assert_eq!(
+        period.get(),
+        vec![0],
+        "a programmatic change is not written"
+    );
+    Ok(())
+}
+
+#[test]
 fn segmented_button_is_idle_after_first_draw() -> Result<(), String> {
-    let mut b = single()?.with_selected(&[0]);
+    let mut b = single()?.with_selected_indices(vec![0]);
     let rect = std_layout(&mut b, 360.0)?;
     assert_idle(&mut b, rect)
 }

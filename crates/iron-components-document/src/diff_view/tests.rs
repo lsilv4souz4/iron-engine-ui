@@ -1519,3 +1519,42 @@ fn tokens_in_changed_words_keep_contrast_on_the_strong_tone() {
         assert!(checked > 0, "no changed word was checked");
     }
 }
+
+/// The view opens its menu and keeps the focus: while the menu is open the
+/// view's group declares the popup, controls the `Menu` node and points to
+/// the lit item, which the `Menu` node lists too.
+#[test]
+fn diff_view_menu_is_controlled_and_its_lit_item_is_announced() {
+    with_font();
+    install_widget_clipboard(ClipboardService::new_isolated());
+    let mut h = Harness::new(Md3DiffView::from_texts("alpha\nbeta\n", "alpha\nBETA\n"));
+    h.frame(Locale::EnUs);
+    let group = |tree: &AccessibilityTree| {
+        tree.nodes
+            .values()
+            .find(|n| n.role == AccessibilityRole::Group && n.label.as_deref() == Some("Changes"))
+            .cloned()
+    };
+    let closed = group(&h.a11y()).expect("group node");
+    assert!(
+        closed.controls.is_empty(),
+        "a closed menu is not controlled"
+    );
+
+    h.ctrl_key(KeyCode::A);
+    assert_eq!(h.key(KeyCode::F10, true), EventResponse::Consumed);
+    assert!(h.view().is_menu_open());
+    h.frame(Locale::EnUs);
+    let tree = h.a11y();
+    let open = group(&tree).expect("group node");
+    assert!(open.has_popup.is_some());
+    assert_eq!(open.controls.len(), 1, "{:?}", open.controls);
+    let menu = tree
+        .nodes
+        .get(&open.controls[0])
+        .expect("the controlled menu is in the tree");
+    assert_eq!(menu.role, AccessibilityRole::Menu);
+    let lit = open.active_descendant.expect("the lit item is announced");
+    assert_eq!(menu.active_descendant, Some(lit), "menu and view agree");
+    assert!(tree.nodes.contains_key(&lit));
+}

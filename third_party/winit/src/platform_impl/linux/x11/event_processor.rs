@@ -508,6 +508,12 @@ impl EventProcessor {
                         .send_status(window, source_window, DndState::Rejected)
                         .expect("Failed to send `XdndStatus` message.");
                 }
+                // Iron Engine patch (drag sessions): a hover ends once.
+                if self.dnd.hovered {
+                    let event =
+                        Event::WindowEvent { window_id, event: WindowEvent::HoveredFileCancelled };
+                    callback(&self.target, event);
+                }
                 self.dnd.reset();
                 return;
             }
@@ -535,19 +541,60 @@ impl EventProcessor {
                     .send_status(window, source_window, DndState::Accepted)
                     .expect("Failed to send `XdndStatus` message.");
             }
+
+            // Iron Engine patch (drag sessions): where the files are, in the
+            // window. The position is packed as `(x << 16) | y`, in root
+            // window coordinates; the window's origin is asked once per
+            // drag (the window does not move under a drag). The point waits
+            // for the names (`SelectionNotify`): `HoveredFileMoved` comes
+            // after `HoveredFile`, and only when it moved.
+            let packed = xev.data.get_long(2) as u32;
+            let (root_x, root_y) = ((packed >> 16) as i16, (packed & 0xffff) as i16);
+            if self.dnd.origin.is_none() {
+                self.dnd.origin = wt
+                    .xconn
+                    .xcb_connection()
+                    .translate_coordinates(window, wt.root, 0, 0)
+                    .ok()
+                    .and_then(|cookie| cookie.reply().ok())
+                    .map(|reply| (reply.dst_x, reply.dst_y));
+            }
+            if let Some((origin_x, origin_y)) = self.dnd.origin {
+                let point =
+                    ((root_x as f64) - (origin_x as f64), (root_y as f64) - (origin_y as f64));
+                if self.dnd.position.replace(point) != Some(point) && self.dnd.hovered {
+                    let event = Event::WindowEvent {
+                        window_id,
+                        event: WindowEvent::HoveredFileMoved(PhysicalPosition::new(
+                            point.0, point.1,
+                        )),
+                    };
+                    callback(&self.target, event);
+                }
+            }
             return;
         }
 
         if xev.message_type == atoms[XdndDrop] as c_ulong {
             let (source_window, state) = if let Some(source_window) = self.dnd.source_window {
+                let mut dropped = false;
                 if let Some(Ok(ref path_list)) = self.dnd.result {
                     for path in path_list {
+                        dropped = true;
                         let event = Event::WindowEvent {
                             window_id,
                             event: WindowEvent::DroppedFile(path.clone()),
                         };
                         callback(&self.target, event);
                     }
+                }
+                // Iron Engine patch (drag sessions): a hover ends with the
+                // dropped files or, when none arrived (a drop before the
+                // names, a list that did not parse), with a cancel.
+                if self.dnd.hovered && !dropped {
+                    let event =
+                        Event::WindowEvent { window_id, event: WindowEvent::HoveredFileCancelled };
+                    callback(&self.target, event);
                 }
                 (source_window, DndState::Accepted)
             } else {
@@ -568,9 +615,14 @@ impl EventProcessor {
         }
 
         if xev.message_type == atoms[XdndLeave] as c_ulong {
+            // Iron Engine patch (drag sessions): only a hover that began ends.
+            let hovered = self.dnd.hovered;
             self.dnd.reset();
-            let event = Event::WindowEvent { window_id, event: WindowEvent::HoveredFileCancelled };
-            callback(&self.target, event);
+            if hovered {
+                let event =
+                    Event::WindowEvent { window_id, event: WindowEvent::HoveredFileCancelled };
+                callback(&self.target, event);
+            }
         }
     }
 
@@ -602,6 +654,18 @@ impl EventProcessor {
                         event: WindowEvent::HoveredFile(path.clone()),
                     };
                     callback(&self.target, event);
+                }
+                // Iron Engine patch (drag sessions): the files are named; the
+                // point held for them follows.
+                if !path_list.is_empty() && !self.dnd.hovered {
+                    self.dnd.hovered = true;
+                    if let Some((x, y)) = self.dnd.position {
+                        let event = Event::WindowEvent {
+                            window_id,
+                            event: WindowEvent::HoveredFileMoved(PhysicalPosition::new(x, y)),
+                        };
+                        callback(&self.target, event);
+                    }
                 }
             }
             self.dnd.result = Some(parse_result);

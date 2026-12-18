@@ -45,6 +45,21 @@ fn gpu_budget_is_implemented(family: OsFamily) -> Option<bool> {
     }
 }
 
+/// `(haptics, sounds)` of the feedback contract.
+fn feedback_is_implemented(family: OsFamily) -> Option<(bool, bool)> {
+    match family {
+        // The user's sound scheme (`MessageBeep`) and alert sound (`NSBeep`),
+        // for warnings and errors; a desktop has no general actuator.
+        OsFamily::Windows | OsFamily::MacOs => Some((false, true)),
+        OsFamily::Linux => Some((false, false)),
+        // `View.performHapticFeedback` and `View.playSoundEffect`.
+        OsFamily::Android => Some((true, true)),
+        // The UIKit feedback generators; system sounds are not linked.
+        OsFamily::Ios => Some((true, false)),
+        _ => None,
+    }
+}
+
 fn noop_action() -> MenuActionFn {
     Arc::new(|_: &str| {})
 }
@@ -67,6 +82,46 @@ fn the_menu_bar_of_this_system_is_implemented_or_an_honest_empty() {
         assert!(
             matches!(&cleared, Err(e) if e.is_unsupported()),
             "an honest empty menu bar must say unsupported, got {cleared:?}"
+        );
+    }
+}
+
+#[test]
+fn the_feedback_of_this_system_is_implemented_or_an_honest_empty() {
+    use iron_platform::FeedbackKind;
+    let services: PlatformServices = detect();
+    let Some((haptics, sounds)) = feedback_is_implemented(services.family) else {
+        return;
+    };
+    let feedback = &services.feedback;
+    assert_eq!(feedback.supports_haptics(), haptics);
+    assert_eq!(feedback.supports_sounds(), sounds);
+    assert_eq!(feedback.is_supported(), haptics || sounds);
+    // An empty channel answers "not supported" for every kind, never a
+    // success. Implemented channels are not played here: a test run stays
+    // silent and still.
+    for kind in FeedbackKind::ALL {
+        if !haptics {
+            let played = feedback.haptic(kind);
+            assert!(
+                matches!(&played, Err(e) if e.is_unsupported()),
+                "an honest empty haptic must say unsupported, got {played:?}"
+            );
+        }
+        if !sounds {
+            let played = feedback.sound(kind);
+            assert!(
+                matches!(&played, Err(e) if e.is_unsupported()),
+                "an honest empty sound must say unsupported, got {played:?}"
+            );
+        }
+    }
+    // A kind the system has no sound for is refused without playing.
+    if sounds {
+        let played = feedback.sound(FeedbackKind::Selection);
+        assert!(
+            matches!(&played, Err(e) if e.is_unsupported()),
+            "a selection has no system sound, got {played:?}"
         );
     }
 }
@@ -113,6 +168,7 @@ fn the_services_of_this_system_name_their_platform_in_errors() {
         services.dialogs.dialogs_platform(),
         services.window.window_platform(),
         services.process.process_platform(),
+        services.feedback.feedback_platform(),
     ] {
         assert_ne!(name, "this platform", "a service of {:?}", services.family);
     }

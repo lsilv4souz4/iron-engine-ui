@@ -43,6 +43,7 @@ fn describe(error: iron_platform::PlatformError) -> String {
         }
         iron_platform::PlatformError::InvalidInput(why)
         | iron_platform::PlatformError::Failed(why) => why,
+        other => other.to_string(),
     }
 }
 impl GpuMemoryProbe {

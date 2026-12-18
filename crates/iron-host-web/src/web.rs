@@ -353,33 +353,35 @@ thread_local! {
 
 /// The engine canvas as `(width, height, RGBA8)`, drawn into a 2D canvas
 /// right after the frame was presented (the drawing buffer is still there).
-fn read_canvas() -> Result<(u32, u32, Vec<u8>), String> {
+fn read_canvas() -> Result<(u32, u32, Vec<u8>), iron_host_winit::PresentedFrameReadError> {
+    use iron_host_winit::PresentedFrameReadError as ReadError;
+    let scratch = |message: &str| ReadError::Scratch(message.to_owned());
     let canvas: web_sys::HtmlCanvasElement = iron_platform_web::find_canvas()
-        .ok_or("no engine canvas")?
+        .ok_or(ReadError::SurfaceMissing)?
         .dyn_into()
-        .map_err(|_| "the engine canvas is not a <canvas>".to_owned())?;
+        .map_err(|_| ReadError::SurfaceMissing)?;
     let (width, height) = (canvas.width(), canvas.height());
     let document = web_sys::window()
         .and_then(|w| w.document())
-        .ok_or("no document")?;
+        .ok_or(ReadError::SurfaceMissing)?;
     let copy: web_sys::HtmlCanvasElement = document
         .create_element("canvas")
-        .map_err(|e| format!("{e:?}"))?
+        .map_err(|e| ReadError::Scratch(format!("{e:?}")))?
         .dyn_into()
-        .map_err(|_| "no canvas element".to_owned())?;
+        .map_err(|_| scratch("no canvas element"))?;
     copy.set_width(width);
     copy.set_height(height);
     let context: web_sys::CanvasRenderingContext2d = copy
         .get_context("2d")
-        .map_err(|e| format!("{e:?}"))?
-        .ok_or("no 2d context")?
+        .map_err(|e| ReadError::Scratch(format!("{e:?}")))?
+        .ok_or_else(|| scratch("no 2d context"))?
         .dyn_into()
-        .map_err(|_| "not a 2d context".to_owned())?;
+        .map_err(|_| scratch("not a 2d context"))?;
     context
         .draw_image_with_html_canvas_element(&canvas, 0.0, 0.0)
-        .map_err(|e| format!("{e:?}"))?;
+        .map_err(|e| ReadError::Read(format!("{e:?}")))?;
     let data = context
         .get_image_data(0.0, 0.0, f64::from(width), f64::from(height))
-        .map_err(|e| format!("{e:?}"))?;
+        .map_err(|e| ReadError::Read(format!("{e:?}")))?;
     Ok((width, height, data.data().0))
 }

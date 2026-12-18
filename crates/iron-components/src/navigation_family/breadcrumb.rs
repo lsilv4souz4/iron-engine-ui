@@ -24,11 +24,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
+use md3_design::app_style::{InteractionState, StyleOverride, StyleSlot};
 use md3_design::color::Argb;
 
-use iron_engine_core::core::accessibility::{
-    AccessibilityRole, AccessibleCurrent, AccessibleHasPopup, AccessibleNode,
-};
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleCurrent, AccessibleNode};
 use iron_engine_core::core::dirty::{Dirty, Retained};
 use iron_engine_core::core::interaction::WidgetHitBox;
 use iron_engine_core::core::keyboard::{KeyCode, RovingFocus};
@@ -50,6 +49,9 @@ use iron_controls::widget_kit::expressive_support::{
     is_activation_key, key_code, shape, state_layer, styled_label_command, styled_text_width,
     InteractionFlags,
 };
+use iron_controls::widget_kit::menu_nodes::{link_trigger, MenuLink, MenuNodes as _};
+use iron_controls::widget_kit::state_fade::{ItemFade, StateMix};
+use iron_controls::widget_kit::style::{OwnLook, VariantMode};
 
 const OVERFLOW_TEXT: &str = "…";
 const DEFAULT_MAX_VISIBLE: usize = 4;
@@ -140,6 +142,11 @@ struct Crumbs {
     /// items never change after construction). Every pointer move, paint
     /// and key would plan the trail again, shaping every label.
     plan_memo: RefCell<Option<PlanMemo>>,
+    /// Per-instance changes over the theme's `Breadcrumb` slot.
+    style_override: StyleOverride,
+    /// Style of the interaction state of each stop, by position in the row;
+    /// the fade follows the stop under the pointer or the keyboard.
+    fade: ItemFade<Stop>,
 }
 
 /// What [`Crumbs::plan`] read, and its answer.
@@ -178,6 +185,83 @@ impl Crumbs {
 
     fn touch(&self) -> f32 {
         self.metrics.components().touch_target
+    }
+
+    /// Pointer and keyboard flags of the stop at position `i` of the row.
+    fn stop_flags(&self, i: usize) -> InteractionFlags {
+        InteractionFlags {
+            hovered: self.hovered == Some(i),
+            pressed: self.pressed == Some(i),
+            focused: self.focused && self.focus == i,
+        }
+    }
+
+    /// The interaction state of `stop`, at position `i` of the row. The
+    /// current page (the last item) is the selected one.
+    fn stop_state(&self, i: usize, stop: Stop) -> InteractionState {
+        let current = stop == Stop::Item(self.items.len().saturating_sub(1));
+        self.stop_flags(i)
+            .interaction(false, InteractionState::REST.selected(current))
+    }
+
+    /// The stop the pointer or the keyboard is on, with its state. The stop
+    /// is read from the plan of the last width asked: the one the pointer
+    /// and the paint used.
+    fn hot_stop(&self) -> Option<(Stop, InteractionState)> {
+        let focus = (self.focused && iron_engine_core::core::interaction::focus_visible())
+            .then_some(self.focus);
+        let i = self.pressed.or(self.hovered).or(focus)?;
+        let stop = self
+            .plan_memo
+            .borrow()
+            .as_ref()
+            .and_then(|memo| memo.plan.slots.get(i).copied())?;
+        // Keyed by the stop, not by its position: a new plan (another width,
+        // another list) does not hand the fade to a neighbour.
+        Some((stop, self.stop_state(i, stop)))
+    }
+
+    /// What `stop` paints at position `i`, `height` dp tall: no container and
+    /// `content` by itself, with the theme's `Breadcrumb` slot, the instance
+    /// style and the style of its interaction state on top.
+    fn stop_look(
+        &self,
+        theme: &ThemeManager,
+        i: usize,
+        stop: Stop,
+        height: f32,
+        content: Argb,
+    ) -> (OwnLook, StateMix) {
+        let slot = StyleSlot::Breadcrumb;
+        let mix = self
+            .fade
+            .mix(theme, slot, &self.style_override, height, stop, || {
+                self.stop_state(i, stop)
+            });
+        let own = OwnLook::flat(Argb::TRANSPARENT, [height * 0.5; 4], content);
+        let current = stop == Stop::Item(self.items.len().saturating_sub(1));
+        let mode = VariantMode::of(false, current);
+        (
+            own.styled(theme, slot, &self.style_override, mode, height, &mix),
+            mix,
+        )
+    }
+
+    /// Call from `layout`: records whether the `Breadcrumb` slot has state
+    /// patches. Returns `true` when that changed (the owner repaints).
+    fn sync_style(&mut self, ctx: &CssContext) -> bool {
+        self.fade
+            .sync(StyleSlot::Breadcrumb, &self.style_override, ctx)
+    }
+
+    /// Advances the state style. Returns `true` while it is changing.
+    fn tick_style(&mut self, dt: f32) -> bool {
+        let hot = if self.fade.is_styled() {
+            self.hot_stop()
+        } else {
+            None
+        };
+        self.fade.tick(|| hot, dt)
     }
 
     fn style(&self) -> TypeStyle {
@@ -503,8 +587,9 @@ impl Crumbs {
         }
     }
 
-    /// Virtual nodes of the visible links and the "…" button.
-    fn stop_nodes(&self, rect: LayoutRect, expanded: bool) -> Vec<AccessibleNode> {
+    /// Virtual nodes of the visible links and the "…" button, which controls
+    /// the open menu `link`.
+    fn stop_nodes(&self, rect: LayoutRect, link: Option<MenuLink>) -> Vec<AccessibleNode> {
         let plan = self.plan(rect.width);
         let rects = self.slot_rects(rect, &plan);
         let last = self.items.len().saturating_sub(1);
@@ -527,17 +612,16 @@ impl Crumbs {
                         node
                     })
                 }
-                Stop::Overflow => Some(
+                Stop::Overflow => Some(link_trigger(
                     AccessibleNode::new(
                         self.overflow_id,
                         AccessibilityRole::Button,
                         r.intersect(rect),
                     )
                     .with_label(self.strings.show_hidden_items)
-                    .with_focusable(true)
-                    .with_expanded(expanded)
-                    .with_has_popup(AccessibleHasPopup::Menu),
-                ),
+                    .with_focusable(true),
+                    link,
+                )),
             })
             .collect()
     }
@@ -564,6 +648,7 @@ impl Widget for Crumbs {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.sync_style(ctx);
         let style = self.prepare(ctx);
         engine
             .create_flex_node(&style, ctx)
@@ -583,16 +668,30 @@ impl Widget for Crumbs {
         let plan = self.plan(rect.width);
         let rects = self.slot_rects(rect, &plan);
         let radius = [rect.height * 0.5; 4];
-        for (i, r) in rects.iter().copied().enumerate() {
-            let opacity = InteractionFlags {
-                hovered: self.hovered == Some(i),
-                pressed: self.pressed == Some(i),
-                focused: self.focused && self.focus == i,
+        for (i, (r, stop)) in rects
+            .iter()
+            .copied()
+            .zip(plan.slots.iter().copied())
+            .enumerate()
+        {
+            let (look, mix) = self.stop_look(theme, i, stop, rect.height, s.primary);
+            // A stop has no container of its own: one is painted only when a
+            // style gives it a fill or a border.
+            let (border, border_width) = look.border.unwrap_or((none, 0.0));
+            if look.fill.a() > 0 || border_width > 0.0 {
+                let mut p = shape(r, inner, look.radii, look.fill, border, border_width);
+                if look.is_raised() {
+                    p = p.with_elevation(look.elevation);
+                }
+                out.push(p);
             }
-            .opacity_with(false, &theme.state_layers());
+            let opacity = mix.layer_opacity(
+                self.stop_flags(i)
+                    .opacity_with(false, &theme.state_layers()),
+            );
             if opacity > 0.0 {
-                let mut p = shape(r, inner, radius, none, none, 0.0);
-                p.state_color = state_layer(s.primary, opacity);
+                let mut p = shape(r, inner, look.radii, none, none, 0.0);
+                p.state_color = state_layer(mix.layer_color(look.content), opacity);
                 out.push(p);
             }
         }
@@ -617,7 +716,13 @@ impl Widget for Crumbs {
         let plan = self.plan(rect.width);
         let rects = self.slot_rects(rect, &plan);
         let last = self.items.len().saturating_sub(1);
-        for (stop, r) in plan.slots.iter().copied().zip(rects.iter().copied()) {
+        for (at, (stop, r)) in plan
+            .slots
+            .iter()
+            .copied()
+            .zip(rects.iter().copied())
+            .enumerate()
+        {
             let stop_clip = inner.intersect(r);
             match stop {
                 Stop::Item(i) => {
@@ -626,6 +731,10 @@ impl Widget for Crumbs {
                     };
                     // The current page is not a link: text in on_surface.
                     let color = if i == last { s.on_surface } else { s.primary };
+                    let color = self
+                        .stop_look(theme, at, stop, rect.height, color)
+                        .0
+                        .content;
                     let mut x = r.x + LINK_PADDING;
                     if let Some(icon) = item.icon {
                         // RTL: the icon sits at the right of the label.
@@ -662,7 +771,9 @@ impl Widget for Crumbs {
                         r.x + (r.width - w) * 0.5,
                         r,
                         &style,
-                        s.primary,
+                        self.stop_look(theme, at, stop, rect.height, s.primary)
+                            .0
+                            .content,
                         stop_clip,
                     ));
                 }
@@ -718,7 +829,7 @@ impl Widget for Crumbs {
     }
 
     fn virtual_accessibility_nodes(&self, rect: LayoutRect) -> Vec<AccessibleNode> {
-        self.stop_nodes(rect, false)
+        self.stop_nodes(rect, None)
     }
 }
 
@@ -774,6 +885,8 @@ impl Md3Breadcrumb {
             strings: UiStrings::of(Locale::default()),
             label: None,
             plan_memo: RefCell::new(None),
+            style_override: StyleOverride::NONE,
+            fade: ItemFade::default(),
         };
         Self {
             host: PopupHost::new(crumbs, Md3ContextMenu::new(Vec::new())),
@@ -781,6 +894,30 @@ impl Md3Breadcrumb {
             level_ids: MenuIds::default(),
             retained: Retained::new(),
             label_bind: None,
+        }
+    }
+
+    /// Explicit changes over the theme's `Breadcrumb` slot for the stops of
+    /// this trail.
+    pub fn style(&self) -> &StyleOverride {
+        &self.host.anchor().style_override
+    }
+
+    /// Per-instance style of the stops: what it sets replaces the theme's
+    /// value for this trail only; the rest follows the theme.
+    #[must_use]
+    pub fn with_style(mut self, style: StyleOverride) -> Self {
+        self.host.anchor_mut().style_override = style;
+        self
+    }
+
+    /// Changes the per-instance style of the stops and repaints, only if it
+    /// changed.
+    pub fn set_style(&mut self, style: StyleOverride) {
+        if self.host.anchor().style_override != style {
+            self.host.anchor_mut().style_override = style;
+            self.retained
+                .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
         }
     }
 
@@ -854,6 +991,28 @@ impl Md3Breadcrumb {
     }
 
     /// Rectangle of the "…" button for the widget's `rect`.
+    /// Id of the overflow menu's node at the key `k`: the hidden items keep
+    /// their own ids, the rest (the `Menu` node) come from `level_ids`.
+    fn menu_node_id(&self, k: &[usize]) -> WidgetId {
+        match k {
+            [i] => self
+                .menu_ids
+                .get(*i)
+                .copied()
+                .unwrap_or_else(|| self.level_ids.id(k)),
+            _ => self.level_ids.id(k),
+        }
+    }
+
+    /// The link of the "…" button to the open overflow menu.
+    fn menu_link(&self) -> Option<MenuLink> {
+        self.host.is_open().then(|| {
+            self.host
+                .popup()
+                .menu_link(&mut |k: &[usize]| self.menu_node_id(k))
+        })
+    }
+
     fn overflow_at(&self, rect: LayoutRect) -> LayoutRect {
         self.host.anchor().overflow_rect(rect)
     }
@@ -924,6 +1083,7 @@ impl Widget for Md3Breadcrumb {
 
     fn set_reduced_motion(&mut self, reduced: bool) {
         self.host.set_reveal_reduced_motion(reduced);
+        self.host.anchor_mut().fade.set_reduced_motion(reduced);
         self.retained.mark(Dirty::PAINT | Dirty::TEXT);
     }
 
@@ -931,8 +1091,13 @@ impl Widget for Md3Breadcrumb {
         if let Some(label) = self.label_bind.as_ref().and_then(Bind::take) {
             self.host.anchor_mut().label = Some(label);
         }
+        let fading = self.host.anchor_mut().tick_style(dt);
+        if fading {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
         self.host.tick_reveal(dt)
             | iron_engine_core::core::widget::tick_child(self.host.anchor_mut(), dt)
+            | fading
     }
 
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
@@ -999,6 +1164,9 @@ impl Widget for Md3Breadcrumb {
         self.host.set_glass(c.is_glass(md3_design::StyleSlot::Menu));
         if let Some(reduced) = e.reduced_motion {
             self.set_reduced_motion(reduced);
+        }
+        if self.host.anchor_mut().sync_style(c) {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
         }
         let style = self.host.anchor_mut().prepare(c);
         if let Some(node) = self.retained.recall(e, c, &style, 0) {
@@ -1116,24 +1284,26 @@ impl Widget for Md3Breadcrumb {
     }
 
     fn accessibility_node(&self, r: LayoutRect) -> Option<AccessibleNode> {
-        self.host.anchor().accessibility_node(r)
+        // The trail keeps the focus while the menu is open: it points to the
+        // lit item, not to the "…" button.
+        let node = self.host.anchor().accessibility_node(r)?;
+        Some(match self.menu_link() {
+            Some(link) => link.lead_focus(node),
+            None => node,
+        })
     }
 
     fn virtual_accessibility_nodes(&self, r: LayoutRect) -> Vec<AccessibleNode> {
-        let open = self.host.is_open();
-        let mut nodes = self.host.anchor().stop_nodes(r, open);
-        if open {
+        let link = self.menu_link();
+        let mut nodes = self.host.anchor().stop_nodes(r, link);
+        if link.is_some() {
             let ov = self.overflow_at(r);
             let menu = self.host.placed(ov, self.host.viewport());
-            let mut id_of = |k: &[usize]| match k {
-                [i] => self
-                    .menu_ids
-                    .get(*i)
-                    .copied()
-                    .unwrap_or_else(|| self.level_ids.id(k)),
-                _ => self.level_ids.id(k),
-            };
-            menu.push_tree_nodes(&mut Vec::new(), &mut id_of, &mut nodes);
+            menu.push_menu_nodes(
+                self.host.anchor().strings.show_hidden_items,
+                &mut |k| self.menu_node_id(k),
+                &mut nodes,
+            );
         }
         nodes
     }

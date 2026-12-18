@@ -14,7 +14,7 @@ use iron_engine_ui::locale::{Locale, NumberFormat};
 use iron_engine_ui::prelude::Signal;
 use iron_engine_ui::widgets::{
     ButtonVariant, EnterKey, Md3Button, Md3CodeEditor, Md3InputGroup, Md3NumberField, Md3Select,
-    Md3TextArea, Md3TextField, TextFieldVariant, TrailingAction,
+    Md3TextArea, Md3TextField, SelectItem, TextFieldVariant, TrailingAction,
 };
 use md3_icons::Md3IconPaths;
 
@@ -114,6 +114,30 @@ pub fn build_inputs_demo() -> Box<dyn Widget> {
                 tr("Edition"),
                 s.selected_text().unwrap_or(tr("none"))
             )
+        }),
+    ));
+    // Several choices, sections and a filter: the list stays open while
+    // options are marked, and typing narrows it.
+    let crates = Md3Select::new(
+        tr("Crates"),
+        vec![
+            SelectItem::section(tr("Interface")),
+            "iron-controls".into(),
+            "iron-components".into(),
+            "iron-components-data".into(),
+            SelectItem::section(tr("Engine")),
+            "iron-engine-core".into(),
+            "iron-gpu-wgpu".into(),
+            "iron-host-winit".into(),
+        ],
+    )
+    .with_multiple(true)
+    .with_filter(true);
+    col.add_child(section(
+        tr("Select with several choices, sections and a filter"),
+        "",
+        Observed::for_text(crates, &status, |s| {
+            format!("{}: {}", tr("Crates chosen"), s.selected_indices().len())
         }),
     ));
     let mut variants = FlexContainer::row();
@@ -230,6 +254,41 @@ pub fn build_inputs_demo() -> Box<dyn Widget> {
         patterns,
     ));
 
+    // Rules of the app: one answered at once, one answered later (a server
+    // asked whether the name is free). Both run once the focus left the
+    // field, then after each edit.
+    let mut rules = FlexContainer::row();
+    rules.style.gap_col = CssValue::Dp(24.0);
+    rules.style.gap_row = CssValue::Dp(16.0);
+    rules.style.wrap = iron_engine_ui::layout::FlexWrap::Wrap;
+    rules.add_child(
+        Md3TextField::new(tr("Even number"))
+            .with_supporting_text(tr("Checked by a function"))
+            .with_validator(|text| match text.trim().parse::<i64>() {
+                Ok(n) if n % 2 == 0 => None,
+                Ok(_) => Some(tr("The number must be even").to_owned()),
+                Err(_) => Some(tr("Type a whole number").to_owned()),
+            }),
+    );
+    rules.add_child(
+        Md3TextField::new(tr("New user name"))
+            .with_supporting_text(tr("Checked 600 ms after each edit; try admin or root"))
+            .with_validator(|text| {
+                (text.chars().count() < 3).then(|| tr("3 letters at least").to_owned())
+            })
+            .with_async_validator(600, |text, responder| {
+                // A real app asks its server and answers later on the UI
+                // thread; the demo answers from a fixed list.
+                let taken = ["admin", "root", "iron"].contains(&text.trim());
+                responder.respond(taken.then(|| tr("This name is taken").to_owned()));
+            }),
+    );
+    col.add_child(section(
+        tr("Validation by the app"),
+        tr("with_validator answers at once; with_async_validator waits, shows a spinner and drops answers for a text that changed. Leave the field to start checking."),
+        rules,
+    ));
+
     let mut numbers = FlexContainer::row();
     numbers.style.gap_col = CssValue::Dp(24.0);
     numbers.style.gap_row = CssValue::Dp(16.0);
@@ -332,7 +391,8 @@ Call before leaving; the doorman accepts packages until 6 pm.",
             }),
     ));
 
-    let mut editor = Md3CodeEditor::new();
+    // Tab and Shift+Tab indent and outdent the selected lines by four spaces.
+    let mut editor = Md3CodeEditor::new().with_tab_size(4);
     editor.set_lines([
         "// Interactive demo of Md3CodeEditor",
         "fn main() {",
@@ -392,7 +452,7 @@ Call before leaving; the doorman accepts packages until 6 pm.",
     );
     col.add_child(section(
         tr("Editor: try accents, emoji and multiple lines."),
-        "",
+        tr("Tab and Shift+Tab indent and outdent the selected lines (with_tab_size)."),
         editors,
     ));
     col.add_child(section(

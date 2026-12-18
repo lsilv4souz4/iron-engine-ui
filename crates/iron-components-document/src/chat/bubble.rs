@@ -67,6 +67,7 @@ use iron_controls::popup_host::PopupHost;
 use iron_controls::selection::Md3Chip;
 use iron_controls::text::Md3Text;
 use iron_controls::widget_kit::expressive_support::shape;
+use iron_controls::widget_kit::menu_nodes::{link_trigger, MenuNodes as _};
 use iron_controls::widget_kit::primitives::Md3Icon;
 
 // Virtual-key code of the Menu (context menu) key.
@@ -645,7 +646,7 @@ impl Md3ChatBubble {
         Md3Chip::filter(reaction_text(reaction))
             .with_selected(reaction.mine)
             .with_accessible_label(reaction_label(self.strings, reaction))
-            .with_on_selected_change(move |_| {
+            .with_on_change(move |_| {
                 if let Some(on_react) = &on_react {
                     on_react(&id, &emoji);
                 }
@@ -979,14 +980,25 @@ impl Widget for Md3ChatBubble {
         let description = body
             .is_me
             .then(|| self.state.label(self.strings).to_owned());
-        Some(
+        // The message opens its actions menu and keeps the focus while it is
+        // open: it controls the menu and points to the lit item.
+        let link = self.host.is_open().then(|| {
+            self.host
+                .popup()
+                .menu_link(&mut |k: &[usize]| self.menu_ids.id(k))
+        });
+        let node = link_trigger(
             AccessibleNode::new(body.id, AccessibilityRole::Group, rect)
                 .with_label(self.label())
                 .with_description(description)
                 .with_focusable(true)
-                .with_focused(body.focused)
-                .with_expanded(self.host.is_open()),
-        )
+                .with_focused(body.focused),
+            link,
+        );
+        Some(match link {
+            Some(link) => link.lead_focus(node),
+            None => node,
+        })
     }
 
     fn virtual_accessibility_nodes(&self, rect: LayoutRect) -> Vec<AccessibleNode> {
@@ -994,7 +1006,7 @@ impl Widget for Md3ChatBubble {
         if self.host.is_open() {
             let menu = self.host.placed(rect, self.host.viewport());
             let mut id_of = |k: &[usize]| self.menu_ids.id(k);
-            menu.push_tree_nodes(&mut Vec::new(), &mut id_of, &mut nodes);
+            menu.push_menu_nodes(self.strings.menu, &mut id_of, &mut nodes);
         }
         nodes
     }
@@ -1266,7 +1278,12 @@ mod tests {
             .collect();
         assert_eq!(labels, ["Copy", "Reply"]);
         let nodes = bubble.virtual_accessibility_nodes(rect);
-        assert_eq!(nodes.len(), 2, "menu items published while open");
+        // The `Menu` (APG menu button), then its two items inside it.
+        assert_eq!(nodes.len(), 3, "menu and items published while open");
+        assert_eq!(nodes[0].role, AccessibilityRole::Menu);
+        assert!(nodes[1..]
+            .iter()
+            .all(|n| n.virtual_parent == Some(nodes[0].id)));
         bubble.run_menu_item("copy");
         assert!(!bubble.is_menu_open());
         assert_eq!(
@@ -1288,7 +1305,7 @@ mod tests {
             rect,
         );
         assert!(bubble.is_menu_open());
-        let reply_id = nodes.get(1).map(|n| n.id);
+        let reply_id = nodes.get(2).map(|n| n.id);
         if let Some(target) = reply_id {
             bubble.dispatch_event_to_target(
                 id,

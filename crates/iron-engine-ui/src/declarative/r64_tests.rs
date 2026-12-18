@@ -14,7 +14,10 @@ fn schema_texts(text: &str, format: Format) -> Result<Vec<String>, String> {
 
 fn parse_error(text: &str, format: Format) -> Result<(usize, String), String> {
     match load_str(text, format) {
-        Err(ScreenLoadError::Parse { line, message }) => Ok((line, message)),
+        Err(e @ (ScreenLoadError::Json(_) | ScreenLoadError::Toml(_))) => {
+            let (line, _) = e.position().ok_or("a syntax error has a position")?;
+            Ok((line, e.to_string()))
+        }
         other => Err(format!("expected a parse error, got {other:?}")),
     }
 }
@@ -92,12 +95,16 @@ fn toml_parse_error_says_the_column() -> Result<(), String> {
 #[test]
 fn theme_errors_use_the_line_of_the_user_file() -> Result<(), String> {
     let (line, message) = match load_theme_str("seed = \"#336699\"\ndark = \n", Format::Toml) {
-        Err(ScreenLoadError::Parse { line, message }) => (line, message),
+        Err(e @ (ScreenLoadError::Json(_) | ScreenLoadError::Toml(_))) => {
+            (e.position().map_or(0, |(line, _)| line), e.to_string())
+        }
         other => return Err(format!("{other:?}")),
     };
     assert_eq!(line, 2, "{message}");
     let (line, message) = match load_theme_str("{\n  \"seed\": 5,\n  \"dark\": }", Format::Json) {
-        Err(ScreenLoadError::Parse { line, message }) => (line, message),
+        Err(e @ (ScreenLoadError::Json(_) | ScreenLoadError::Toml(_))) => {
+            (e.position().map_or(0, |(line, _)| line), e.to_string())
+        }
         other => return Err(format!("{other:?}")),
     };
     assert_eq!(line, 3, "{message}");
@@ -160,7 +167,7 @@ fn toml_valid_nesting_still_loads() -> Result<(), String> {
     let ok = "[root.layout]\n[root]\ntype = \"column\"\n";
     assert!(!matches!(
         load_str(ok, Format::Toml),
-        Err(ScreenLoadError::Parse { .. })
+        Err(ScreenLoadError::Json(_) | ScreenLoadError::Toml(_))
     ));
     Ok(())
 }
@@ -270,7 +277,7 @@ fn toml_numbers_follow_the_grammar() -> Result<(), String> {
         let text = format!("n = {good}\n[root]\ntype=\"column\"\n");
         let r = load_str(&text, Format::Toml);
         assert!(
-            !matches!(r, Err(ScreenLoadError::Parse { .. })),
+            !matches!(r, Err(ScreenLoadError::Json(_) | ScreenLoadError::Toml(_))),
             "{good}: {r:?}"
         );
     }
@@ -298,13 +305,12 @@ fn a_file_over_the_limit_is_refused_by_its_size() -> Result<(), String> {
     let result = load(&path);
     let _ = std::fs::remove_dir_all(&dir);
     match result {
-        Err(ScreenLoadError::Io(message)) => {
-            assert!(message.contains("larger"), "{message}");
+        Err(ScreenLoadError::TooLarge { size, limit }) => {
+            assert_eq!(size, Some(8 << 20));
+            assert_eq!(limit, super::json::Json::MAX_INPUT as u64);
             Ok(())
         }
-        other => Err(format!(
-            "expected an Io error about the size, got {other:?}"
-        )),
+        other => Err(format!("expected TooLarge, got {other:?}")),
     }
 }
 

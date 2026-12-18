@@ -284,6 +284,32 @@ pub struct DatePickerMetrics {
     pub corner_radius: f32,
 }
 
+/// Material 3 Expressive slider: the track and the bar handle of the slider
+/// and the range slider.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SliderMetrics {
+    /// Thickness of the track (M3 Expressive: 16dp).
+    pub track_height: f32,
+    /// Width of the handle at rest (M3 Expressive: 4dp).
+    pub handle_width: f32,
+    /// Width of the handle while it is pressed or dragged (M3 Expressive: 2dp).
+    pub handle_pressed_width: f32,
+    /// Height of the handle (M3 Expressive: 44dp).
+    pub handle_height: f32,
+}
+
+impl SliderMetrics {
+    /// Width of the handle at rest or, when `pressed`, while it is pressed
+    /// or dragged.
+    pub fn handle_width_for(&self, pressed: bool) -> f32 {
+        if pressed {
+            self.handle_pressed_width
+        } else {
+            self.handle_width
+        }
+    }
+}
+
 /// Every component size token, grouped by component.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ComponentMetrics {
@@ -318,6 +344,8 @@ pub struct ComponentMetrics {
     pub toolbar: ToolbarMetrics,
     /// Date range picker sizes.
     pub date_picker: DatePickerMetrics,
+    /// Slider and range slider sizes.
+    pub slider: SliderMetrics,
     /// Row height of a virtualized list (one-line list item).
     pub virtual_list_row: f32,
     /// Line height of a multi-line text area.
@@ -458,6 +486,12 @@ impl ComponentMetrics {
             padding: 12.0,
             corner_radius: 28.0,
         },
+        slider: SliderMetrics {
+            track_height: 16.0,
+            handle_width: 4.0,
+            handle_pressed_width: 2.0,
+            handle_height: 44.0,
+        },
         virtual_list_row: 56.0,
         text_area_line: 24.0,
         popup_padding: 8.0,
@@ -471,6 +505,17 @@ impl ComponentMetrics {
             ("text-area-line", self.text_area_line),
             ("popup-padding", self.popup_padding),
             ("tree-indent", self.tree_indent),
+        ]
+    }
+
+    /// Slider sizes, kept apart so [`Self::entries`] keeps its length.
+    pub fn slider_entries(&self) -> [(&'static str, f32); 4] {
+        let s = &self.slider;
+        [
+            ("slider-track-height", s.track_height),
+            ("slider-handle-width", s.handle_width),
+            ("slider-handle-pressed-width", s.handle_pressed_width),
+            ("slider-handle-height", s.handle_height),
         ]
     }
 

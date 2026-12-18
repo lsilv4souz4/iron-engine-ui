@@ -21,7 +21,7 @@ fn describe(batch: &FileDropBatch) -> String {
     out.push_str(&format!("Recusados: {}\n", batch.rejected.len()));
     out.push_str(&format!(
         "Position: {:.0}, {:.0}",
-        batch.position.0, batch.position.1
+        batch.position.x, batch.position.y
     ));
     out
 }
@@ -42,9 +42,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // The whole root is the drop zone; only mp4 and mov are accepted.
     let root = FileDropTarget::new(body)
-        .with_extensions(["mp4", "mov"])
-        .with_on_drop(move |batch| {
-            listing.set(describe(&batch));
+        .with_file_extensions(["mp4", "mov"])
+        .with_on_drop(move |batch, _info| {
+            listing.set(describe(batch));
         });
 
     WinitApp::new("Iron Engine UI · Soltar arquivos", 800, 600)

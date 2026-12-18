@@ -287,11 +287,13 @@ pub fn build_theme_editor_page() -> Box<dyn Widget> {
         page.add_child(section(
             tr("Export"),
             "",
-            group.with_selected(&[0]).with_on_change(move |indices| {
-                if let Some(index) = indices.first() {
-                    editor.format.set(*index);
-                }
-            }),
+            group
+                .with_selected_indices(vec![0])
+                .with_on_change(move |indices| {
+                    if let Some(index) = indices.first() {
+                        editor.format.set(*index);
+                    }
+                }),
         ));
     }
     // Preview and export: rebuilt whenever a value they show changes.
@@ -331,7 +333,10 @@ fn controls(e: Editor) -> Box<dyn Widget> {
         .collect::<Vec<_>>();
     let mut preset_select = Md3Select::new(tr("Predefined theme"), presets);
     let _ = preset_select.set_selected_index(Some(preset));
-    col.add_child(preset_select.with_on_change(move |index| {
+    col.add_child(preset_select.with_on_change(move |selected| {
+        let Some(&index) = selected.first() else {
+            return;
+        };
         e.preset.set(index);
         if let Some(p) = index.checked_sub(1).and_then(|k| ThemePreset::all().get(k)) {
             e.seed.set(p.seed.0 & 0x00FF_FFFF);
@@ -358,7 +363,11 @@ fn controls(e: Editor) -> Box<dyn Widget> {
         .collect::<Vec<_>>();
     let mut variant_select = Md3Select::new(tr("Variant"), variant_labels);
     let _ = variant_select.set_selected_index(Some(variant));
-    col.add_child(variant_select.with_on_change(move |index| e.variant.set(index)));
+    col.add_child(variant_select.with_on_change(move |selected| {
+        if let Some(&index) = selected.first() {
+            e.variant.set(index);
+        }
+    }));
 
     if let Ok(group) = Md3SegmentedButton::new(
         tr("Contrast"),
@@ -370,7 +379,7 @@ fn controls(e: Editor) -> Box<dyn Widget> {
     ) {
         col.add_child(
             group
-                .with_selected(&[contrast])
+                .with_selected_indices(vec![contrast])
                 .with_on_change(move |indices| {
                     if let Some(index) = indices.first() {
                         e.contrast.set(*index);

@@ -1,24 +1,25 @@
-//! # Drag Docking, Drop Zones and Translucent Preview (Task 14)
+//! # Drag docking: drop zones of a dragged panel
 //!
-//! Controls the active tab/panel drag session, computes docking zones
-//! (5 zones per tab group + 4 outer workspace edges), and renders the exact
-//! preview on the GPU before the atomic commit on drop.
+//! A tab dragged out of its group is a drag session of the core
+//! ([`iron_engine_core::core::drag_drop`]) whose payload is a
+//! [`DockPanelDrag`]. The workspace that holds the tab is the source; every
+//! workspace under the pointer, in this window or in another window of the
+//! app, is a target: it answers `DragOver` with the zone under the pointer
+//! (5 zones per tab group, 4 outer workspace edges) as the session's
+//! [`DropHint`](iron_engine_core::core::drag_drop::DropHint), which the
+//! session paints in the target's window together with the chip that
+//! follows the pointer. The drop docks the panel there; a release over no
+//! target floats it, or tears it off into a window of its own when the
+//! release is outside the workspace and the host opens windows
+//! (`DragEnd::outside`).
 
-use iron_controls::widget_kit::expressive_support::baseline_offset;
-use iron_controls::widget_kit::style::{paint_surface, resolve, StyleOverride};
 use iron_engine_core::core::coords::LogicalPoint;
-use iron_engine_core::core::metrics::TypeRole;
-use iron_engine_core::core::theme::ThemeManager;
-use iron_engine_core::core::widget::TextDrawCommand;
+use iron_engine_core::core::drag_drop::{DragData, DragEffect, DragPreview, DragStart};
+use iron_engine_core::core::widget::WidgetId;
 use iron_engine_core::docking::{DockZone, NodeIndex, PanelId};
 use iron_engine_core::layout::engine::LayoutRect;
-use iron_engine_core::scene::instance::GpuPrimitiveInstance;
-use md3_design::app_style::{BorderRole, StyleSlot};
-
-/// Opacity of the drop-zone tint (the slot fill at alpha 50/255).
-const PREVIEW_FADE: f32 = 50.0 / 255.0;
-/// Opacity of the floating chip (the slot fill at alpha 240/255).
-const CHIP_FADE: f32 = 240.0 / 255.0;
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// Material 3 default from IronDesign `ComponentMetrics::dock`.
 pub const OUTER_EDGE_THRESHOLD_DP: f32 = md3_design::ComponentMetrics::MATERIAL3
@@ -36,55 +37,89 @@ pub struct DropCandidate {
     pub preview_rect: LayoutRect,
 }
 
-/// Active panel drag session.
-#[derive(Debug, Clone)]
-pub struct DockDragSession {
-    /// Panel being dragged.
-    pub panel: PanelId,
-    /// Title of the dragged panel.
-    pub panel_title: String,
-    /// Logical position where the drag started.
-    pub start_pos: LogicalPoint,
-    /// Current logical pointer position.
-    pub current_pos: LogicalPoint,
-    /// Active docking candidate under the pointer, if any.
-    pub active_candidate: Option<DropCandidate>,
-    /// Tab group the panel was dragged out of, and how many tabs it held.
-    pub origin_group: Option<(NodeIndex, usize)>,
+/// Where a dragged panel was dropped: the workspace that took it, the tab
+/// group (none for an outer edge or an empty workspace) and the zone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DockLanding {
+    /// The workspace that took the drop.
+    pub workspace: WidgetId,
+    /// Target tab group, when the docking is into an existing group.
+    pub target_group: Option<NodeIndex>,
+    /// Docking zone.
+    pub zone: DockZone,
 }
 
-impl DockDragSession {
-    /// Creates the panel's drag session, starting at `start_pos`.
-    pub fn new(panel: PanelId, title: impl Into<String>, start_pos: LogicalPoint) -> Self {
+/// The payload of a panel drag: the drag session's data while a tab is
+/// dragged (read it with `drag_data()?.get::<DockPanelDrag>()`).
+#[derive(Debug, Clone)]
+pub struct DockPanelDrag {
+    /// Panel being dragged.
+    pub panel: PanelId,
+    /// Title of the dragged panel (the label of the session).
+    pub title: String,
+    /// The workspace the panel is dragged out of (the session's source).
+    pub workspace: WidgetId,
+    /// Logical position where the drag started, in the source's window.
+    pub start: LogicalPoint,
+    /// Tab group the panel was dragged out of, and how many tabs it held.
+    pub origin_group: Option<(NodeIndex, usize)>,
+    /// Shared by every copy of the payload: the target writes where it took
+    /// the panel, the source reads it at the end of the drag.
+    landing: Rc<Cell<Option<DockLanding>>>,
+}
+
+impl DockPanelDrag {
+    /// The drag of `panel` out of `workspace`, started at `start`.
+    pub fn new(
+        panel: PanelId,
+        title: impl Into<String>,
+        workspace: WidgetId,
+        start: LogicalPoint,
+    ) -> Self {
         Self {
             panel,
-            panel_title: title.into(),
-            start_pos,
-            current_pos: start_pos,
-            active_candidate: None,
+            title: title.into(),
+            workspace,
+            start,
             origin_group: None,
+            landing: Rc::default(),
         }
     }
 
     /// Records the tab group the panel leaves, so a drop back into it that
-    /// changes nothing is not offered as a preview.
+    /// changes nothing is not offered.
     pub fn with_origin(mut self, group: NodeIndex, tab_count: usize) -> Self {
         self.origin_group = Some((group, tab_count));
         self
     }
 
-    /// Updates the pointer position and recomputes the docking candidate.
-    pub fn update_pointer(
-        &mut self,
-        pos: LogicalPoint,
-        workspace_rect: LayoutRect,
-        group_rects: &[(NodeIndex, LayoutRect)],
-    ) {
-        self.current_pos = pos;
-        self.active_candidate = self.calculate_candidate(pos, workspace_rect, group_rects);
+    /// Where the panel was dropped, once a target took it.
+    pub fn landing(&self) -> Option<DockLanding> {
+        self.landing.get()
     }
 
-    fn calculate_candidate(
+    /// A target records where it took the panel.
+    pub(crate) fn land(&self, landing: DockLanding) {
+        self.landing.set(Some(landing));
+    }
+
+    /// The drag session of this payload: a move, labelled with the title,
+    /// shown as the session's chip.
+    pub fn drag_start(self) -> DragStart {
+        let label = self.title.clone();
+        DragStart::new(DragData::new(self).with_label(label))
+            .with_effects(DragEffect::Move)
+            .with_preview(DragPreview::Chip)
+    }
+
+    /// Whether `other` is a copy of this payload (the same drag session).
+    pub(crate) fn same_drag(&self, other: &DockPanelDrag) -> bool {
+        Rc::ptr_eq(&self.landing, &other.landing)
+    }
+
+    /// The docking candidate under `pos` in a workspace at `ws` with these
+    /// tab groups (in hit order), or `None` where a drop changes nothing.
+    pub fn calculate_candidate(
         &self,
         pos: LogicalPoint,
         ws: LayoutRect,
@@ -95,105 +130,57 @@ impl DockDragSession {
         }
 
         // 1. Outer edges of the workspace
-        if pos.x - ws.x < OUTER_EDGE_THRESHOLD_DP {
-            return Some(DropCandidate {
-                zone: DockZone::OuterLeft,
-                target_group: None,
-                preview_rect: LayoutRect::new(ws.x, ws.y, ws.width * 0.25, ws.height),
-            });
-        }
-        if (ws.x + ws.width) - pos.x < OUTER_EDGE_THRESHOLD_DP {
-            return Some(DropCandidate {
-                zone: DockZone::OuterRight,
-                target_group: None,
-                preview_rect: LayoutRect::new(
-                    ws.x + ws.width * 0.75,
-                    ws.y,
-                    ws.width * 0.25,
-                    ws.height,
-                ),
-            });
-        }
-        if pos.y - ws.y < OUTER_EDGE_THRESHOLD_DP {
-            return Some(DropCandidate {
-                zone: DockZone::OuterTop,
-                target_group: None,
-                preview_rect: LayoutRect::new(ws.x, ws.y, ws.width, ws.height * 0.25),
-            });
-        }
-        if (ws.y + ws.height) - pos.y < OUTER_EDGE_THRESHOLD_DP {
-            return Some(DropCandidate {
-                zone: DockZone::OuterBottom,
-                target_group: None,
-                preview_rect: LayoutRect::new(
-                    ws.x,
-                    ws.y + ws.height * 0.75,
-                    ws.width,
-                    ws.height * 0.25,
-                ),
-            });
+        let edge = if pos.x - ws.x < OUTER_EDGE_THRESHOLD_DP {
+            Some(DockZone::OuterLeft)
+        } else if (ws.x + ws.width) - pos.x < OUTER_EDGE_THRESHOLD_DP {
+            Some(DockZone::OuterRight)
+        } else if pos.y - ws.y < OUTER_EDGE_THRESHOLD_DP {
+            Some(DockZone::OuterTop)
+        } else if (ws.y + ws.height) - pos.y < OUTER_EDGE_THRESHOLD_DP {
+            Some(DockZone::OuterBottom)
+        } else {
+            None
+        };
+        if let Some(edge) = edge {
+            return outer_candidate(edge, ws);
         }
 
         // 2. Inner tab groups
-        for &(group_id, gr_rect) in groups {
-            if gr_rect.contains_point(pos.x, pos.y) {
-                let candidate = Self::group_candidate(group_id, gr_rect, pos);
-                // A drop that would change nothing is not offered as a preview.
-                return (!self.is_null_drop(group_id, candidate.zone)).then_some(candidate);
-            }
-        }
-
-        None
+        let &(group_id, gr_rect) = groups
+            .iter()
+            .find(|(_, r)| r.contains_point(pos.x, pos.y))?;
+        self.group_candidate(group_id, gr_rect, group_zone_at(gr_rect, pos))
     }
 
-    /// The zone under `pos` inside a tab group, with its preview rectangle.
-    fn group_candidate(
+    /// The candidate of `zone` of the tab group `group_id` drawn at
+    /// `gr_rect`, or `None` where a drop changes nothing (or `zone` is an
+    /// outer edge).
+    pub fn group_candidate(
+        &self,
         group_id: NodeIndex,
         gr_rect: LayoutRect,
-        pos: LogicalPoint,
-    ) -> DropCandidate {
-        let rel_x = (pos.x - gr_rect.x) / gr_rect.width.max(1.0);
-        let rel_y = (pos.y - gr_rect.y) / gr_rect.height.max(1.0);
-
-        let (zone, preview_rect) = if rel_x < 0.25 {
-            (
-                DockZone::Left,
-                LayoutRect::new(gr_rect.x, gr_rect.y, gr_rect.width * 0.5, gr_rect.height),
-            )
-        } else if rel_x > 0.75 {
-            (
-                DockZone::Right,
-                LayoutRect::new(
-                    gr_rect.x + gr_rect.width * 0.5,
-                    gr_rect.y,
-                    gr_rect.width * 0.5,
-                    gr_rect.height,
-                ),
-            )
-        } else if rel_y < 0.25 {
-            (
-                DockZone::Top,
-                LayoutRect::new(gr_rect.x, gr_rect.y, gr_rect.width, gr_rect.height * 0.5),
-            )
-        } else if rel_y > 0.75 {
-            (
-                DockZone::Bottom,
-                LayoutRect::new(
-                    gr_rect.x,
-                    gr_rect.y + gr_rect.height * 0.5,
-                    gr_rect.width,
-                    gr_rect.height * 0.5,
-                ),
-            )
-        } else {
-            (DockZone::CenterTab, gr_rect)
+        zone: DockZone,
+    ) -> Option<DropCandidate> {
+        let LayoutRect {
+            x,
+            y,
+            width: w,
+            height: h,
+        } = gr_rect;
+        let preview_rect = match zone {
+            DockZone::Left => LayoutRect::new(x, y, w * 0.5, h),
+            DockZone::Right => LayoutRect::new(x + w * 0.5, y, w * 0.5, h),
+            DockZone::Top => LayoutRect::new(x, y, w, h * 0.5),
+            DockZone::Bottom => LayoutRect::new(x, y + h * 0.5, w, h * 0.5),
+            DockZone::CenterTab => gr_rect,
+            _ => return None,
         };
-
-        DropCandidate {
+        // A drop that would change nothing is not offered as a preview.
+        (!self.is_null_drop(group_id, zone)).then_some(DropCandidate {
             zone,
             target_group: Some(group_id),
             preview_rect,
-        }
+        })
     }
 
     /// True when dropping the dragged tab on `zone` of `group` would change
@@ -211,73 +198,62 @@ impl DockDragSession {
             _ => false,
         }
     }
+}
 
-    /// Draws the drag preview overlay.
-    pub fn render_overlay(
-        &self,
-        workspace_rect: LayoutRect,
-        theme: &ThemeManager,
-        instances: &mut Vec<GpuPrimitiveInstance>,
-        text_commands: &mut Vec<TextDrawCommand>,
-    ) {
-        let ws_clip = workspace_rect.to_array();
+/// The zones of a tab group, in the order the keyboard walks them.
+pub(crate) const GROUP_ZONES: [DockZone; 5] = [
+    DockZone::CenterTab,
+    DockZone::Left,
+    DockZone::Right,
+    DockZone::Top,
+    DockZone::Bottom,
+];
 
-        // 1. Translucent preview of the target docking zone
-        if let Some(cand) = &self.active_candidate {
-            let pr = cand.preview_rect;
-            // The tint only: the in-window preview has no outline.
-            let local = StyleOverride {
-                border: Some((BorderRole::Transparent, 0.0)),
-                ..StyleOverride::NONE
-            };
-            let look = resolve(theme, StyleSlot::DragPreview, &local, pr.height);
-            instances.push(paint_surface(
-                theme,
-                &look,
-                LayoutRect::new(pr.x + 2.0, pr.y + 2.0, pr.width - 4.0, pr.height - 4.0),
-                workspace_rect,
-                PREVIEW_FADE,
-            ));
-        }
+/// The outer edges of a workspace, in the order the keyboard walks them.
+pub(crate) const OUTER_ZONES: [DockZone; 4] = [
+    DockZone::OuterLeft,
+    DockZone::OuterRight,
+    DockZone::OuterTop,
+    DockZone::OuterBottom,
+];
 
-        // 2. Floating chip that follows the user's cursor
-        let metrics = theme.ui_metrics();
-        let chip_label = metrics.type_style(TypeRole::LabelMedium);
-        let chip_w = (iron_engine_core::text::layout::TextLayout::shape_styled(
-            &self.panel_title,
-            &chip_label,
-        )
-        .width
-            + 28.0)
-            .max(140.0)
-            .min(workspace_rect.width.max(0.0));
-        let chip_h = metrics.row_height(metrics.components().control.chip_height, 20.0, 6.0);
-        let chip_x = self.current_pos.x + 12.0;
-        let chip_y = self.current_pos.y + 12.0;
+/// The candidate of the outer edge `zone` of a workspace at `ws` (`None`
+/// for a zone of a group).
+pub(crate) fn outer_candidate(zone: DockZone, ws: LayoutRect) -> Option<DropCandidate> {
+    let LayoutRect {
+        x,
+        y,
+        width: w,
+        height: h,
+    } = ws;
+    let preview_rect = match zone {
+        DockZone::OuterLeft => LayoutRect::new(x, y, w * 0.25, h),
+        DockZone::OuterRight => LayoutRect::new(x + w * 0.75, y, w * 0.25, h),
+        DockZone::OuterTop => LayoutRect::new(x, y, w, h * 0.25),
+        DockZone::OuterBottom => LayoutRect::new(x, y + h * 0.75, w, h * 0.25),
+        _ => return None,
+    };
+    Some(DropCandidate {
+        zone,
+        target_group: None,
+        preview_rect,
+    })
+}
 
-        let chip = resolve(theme, StyleSlot::DragChip, &StyleOverride::NONE, chip_h);
-        let chip_text_color = chip.on_fill;
-
-        instances.push(paint_surface(
-            theme,
-            &chip,
-            LayoutRect::new(chip_x, chip_y, chip_w, chip_h),
-            workspace_rect,
-            CHIP_FADE,
-        ));
-
-        text_commands.push(TextDrawCommand::styled(
-            iron_engine_core::text::layout::ellipsize_weighted(
-                &self.panel_title,
-                chip_label.size,
-                chip_label.weight,
-                (chip_w - 28.0).max(0.0),
-            ),
-            chip_x + 14.0,
-            chip_y + chip_h * 0.5 + baseline_offset(chip_label.size),
-            &chip_label,
-            chip_text_color.to_linear_f32_rgba(),
-            ws_clip,
-        ));
+/// The zone of a tab group drawn at `gr_rect` under `pos`: a quarter on each
+/// side splits the group, the middle adds a tab.
+fn group_zone_at(gr_rect: LayoutRect, pos: LogicalPoint) -> DockZone {
+    let rel_x = (pos.x - gr_rect.x) / gr_rect.width.max(1.0);
+    let rel_y = (pos.y - gr_rect.y) / gr_rect.height.max(1.0);
+    if rel_x < 0.25 {
+        DockZone::Left
+    } else if rel_x > 0.75 {
+        DockZone::Right
+    } else if rel_y < 0.25 {
+        DockZone::Top
+    } else if rel_y > 0.75 {
+        DockZone::Bottom
+    } else {
+        DockZone::CenterTab
     }
 }

@@ -355,7 +355,7 @@ pub fn start_stdio(handle: MainHandle) -> std::io::Result<std::thread::JoinHandl
         };
         let mut buf = Vec::new();
         while !gone.load(Ordering::Relaxed) {
-            match read_line_limited(&mut input, &mut buf, crate::json::MAX_INPUT) {
+            match read_line_limited(&mut input, &mut buf, crate::json::Json::MAX_INPUT) {
                 Ok(Line::Eof) | Err(_) => break,
                 Ok(Line::TooLong) => {
                     write_line(&error_reply(

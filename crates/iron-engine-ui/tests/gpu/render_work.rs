@@ -44,7 +44,10 @@ impl Gpu {
             output,
         })
     }
-    fn renderer(&self, memory: GpuMemoryTracker) -> Result<OrderedRenderer, String> {
+    fn renderer(
+        &self,
+        memory: GpuMemoryTracker,
+    ) -> Result<OrderedRenderer, iron_engine_ui::render::RenderError> {
         OrderedRenderer::new_with_memory(
             &self.device,
             wgpu::TextureFormat::Rgba8Unorm,

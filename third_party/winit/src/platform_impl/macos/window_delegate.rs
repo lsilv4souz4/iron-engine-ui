@@ -123,6 +123,13 @@ pub(crate) struct State {
     is_simple_fullscreen: Cell<bool>,
     saved_style: Cell<Option<NSWindowStyleMask>>,
     is_borderless_game: Cell<bool>,
+    /// Iron Engine patch (drag sessions): files hover over the window
+    /// (`draggingEntered:` named them), so the hover ends with
+    /// `DroppedFile`s or `HoveredFileCancelled`.
+    files_hovered: Cell<bool>,
+    /// Iron Engine patch (drag sessions): the last point sent as
+    /// `HoveredFileMoved`, so a still drag sends nothing.
+    files_hovered_at: Cell<Option<(f64, f64)>>,
 }
 
 declare_class!(
@@ -383,8 +390,28 @@ declare_class!(
                 let path = PathBuf::from(file.to_string());
                 self.queue_event(WindowEvent::HoveredFile(path));
             });
+            // Iron Engine patch (drag sessions): where the files entered.
+            self.ivars().files_hovered.set(true);
+            self.ivars().files_hovered_at.set(None);
+            self.queue_hovered_position(sender);
 
             true
+        }
+
+        /// Iron Engine patch (drag sessions): invoked while the dragged image
+        /// moves over the window; reports where the files are, when they
+        /// moved, and keeps the copy operation `draggingEntered:` answered.
+        /// The names were read once, at the entry.
+        #[method(draggingUpdated:)]
+        fn dragging_updated(&self, sender: &NSObject) -> usize {
+            trace_scope!("draggingUpdated:");
+            if !self.ivars().files_hovered.get() {
+                // NSDragOperationNone
+                return 0;
+            }
+            self.queue_hovered_position(sender);
+            // NSDragOperationCopy
+            1
         }
 
         /// Invoked when the image is released
@@ -401,17 +428,34 @@ declare_class!(
 
             use std::path::PathBuf;
 
+            // Iron Engine patch (drag sessions): a hover ends with exactly
+            // one of `DroppedFile`s or `HoveredFileCancelled`.
+            let hovered = self.ivars().files_hovered.replace(false);
             let pb: Retained<NSPasteboard> = unsafe { msg_send_id![sender, draggingPasteboard] };
             let filenames = match pb.propertyListForType(unsafe { NSFilenamesPboardType }) {
                 Some(filenames) => filenames,
-                None => return false.into(),
+                None => {
+                    if hovered {
+                        self.queue_event(WindowEvent::HoveredFileCancelled);
+                    }
+                    return false.into();
+                }
             };
             let filenames: Retained<NSArray<NSString>> = unsafe { Retained::cast(filenames) };
 
+            // Iron Engine patch (drag sessions): the drop point first.
+            if hovered {
+                self.queue_hovered_position(sender);
+            }
+            let mut dropped = false;
             filenames.into_iter().for_each(|file| {
+                dropped = true;
                 let path = PathBuf::from(file.to_string());
                 self.queue_event(WindowEvent::DroppedFile(path));
             });
+            if hovered && !dropped {
+                self.queue_event(WindowEvent::HoveredFileCancelled);
+            }
 
             true
         }
@@ -426,7 +470,10 @@ declare_class!(
         #[method(draggingExited:)]
         fn dragging_exited(&self, _sender: Option<&NSObject>) {
             trace_scope!("draggingExited:");
-            self.queue_event(WindowEvent::HoveredFileCancelled);
+            // Iron Engine patch (drag sessions): only a hover that began ends.
+            if self.ivars().files_hovered.replace(false) {
+                self.queue_event(WindowEvent::HoveredFileCancelled);
+            }
         }
     }
 
@@ -735,6 +782,8 @@ impl WindowDelegate {
             is_simple_fullscreen: Cell::new(false),
             saved_style: Cell::new(None),
             is_borderless_game: Cell::new(attrs.platform_specific.borderless_game),
+            files_hovered: Cell::new(false),
+            files_hovered_at: Cell::new(None),
         });
         let delegate: Retained<WindowDelegate> = unsafe { msg_send_id![super(delegate), init] };
 
@@ -798,6 +847,22 @@ impl WindowDelegate {
         }
 
         Ok(delegate)
+    }
+
+    /// Iron Engine patch (drag sessions): the `draggingLocation` of a
+    /// dragging session (window coordinates) as a `HoveredFileMoved` in the
+    /// view, in physical pixels from its top left corner.
+    fn queue_hovered_position(&self, sender: &NSObject) {
+        let location: NSPoint = unsafe { objc2::msg_send![sender, draggingLocation] };
+        let point = self.view().convertPoint_fromView(location, None);
+        // A still drag repeats `draggingUpdated:`: only a move is sent.
+        if self.ivars().files_hovered_at.replace(Some((point.x, point.y)))
+            == Some((point.x, point.y))
+        {
+            return;
+        }
+        let position = LogicalPosition::new(point.x, point.y).to_physical(self.scale_factor());
+        self.queue_event(WindowEvent::HoveredFileMoved(position));
     }
 
     #[track_caller]

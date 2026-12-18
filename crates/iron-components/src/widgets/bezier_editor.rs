@@ -871,6 +871,14 @@ impl Widget for Md3BezierEditor {
         false
     }
 
+    /// The two handles and the preset chips take the focus under ids of
+    /// their own: a focus trap around the editor holds them.
+    fn visit_focus_parts(&self, visit: &mut dyn FnMut(WidgetId)) {
+        for id in self.handle_ids.iter().chain(&self.preset_ids) {
+            visit(*id);
+        }
+    }
+
     fn tick(&mut self, dt: f32) -> bool {
         self.sync_props();
         if !self.is_previewing() || !dt.is_finite() || dt <= 0.0 {

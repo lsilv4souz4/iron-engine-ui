@@ -28,6 +28,7 @@ pub enum Segment {
 
 /// Why a pattern text is not a valid pattern.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RoutePatternError {
     /// The pattern does not start with `/`.
     MissingLeadingSlash,

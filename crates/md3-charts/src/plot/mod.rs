@@ -515,7 +515,7 @@ impl<S: PlotSpec> Md3Plot<S> {
         width: f32,
         height: f32,
         theme: &ThemeManager,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<Vec<u8>, iron_engine_core::image::ImageError> {
         let rect = LayoutRect::new(0.0, 0.0, width.max(1.0), height.max(1.0));
         let geo = self.compute_geo(rect);
         let local = LayoutRect::new(0.0, 0.0, geo.plot.width, geo.plot.height);
@@ -532,7 +532,7 @@ impl<S: PlotSpec> Md3Plot<S> {
                 }
             }
         }
-        iron_engine_core::image::encode_png_rgba(w, h, &rgba).map_err(|e| e.to_string())
+        iron_engine_core::image::encode_png_rgba(w, h, &rgba)
     }
 
     /// Item under `(x, y)` (dp) in `rect`.

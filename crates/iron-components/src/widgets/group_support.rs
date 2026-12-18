@@ -7,9 +7,11 @@ use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 use iron_engine_core::core::widget::{EventResponse, WidgetId};
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
 use iron_engine_core::layout::engine::LayoutRect;
+use md3_design::app_style::InteractionState;
 
 use super::expressive_support::{
-    is_activation_key, key_code, KEY_DOWN, KEY_END, KEY_HOME, KEY_LEFT, KEY_RIGHT, KEY_UP,
+    is_activation_key, key_code, InteractionFlags, KEY_DOWN, KEY_END, KEY_HOME, KEY_LEFT,
+    KEY_RIGHT, KEY_UP,
 };
 
 /// Focus, hover and press of a horizontal group of items with a single
@@ -35,6 +37,42 @@ pub(crate) enum GroupEvent {
 }
 
 impl GroupFocus {
+    /// Hover, press and focus of item `index`.
+    pub fn flags(&self, index: usize) -> InteractionFlags {
+        InteractionFlags {
+            hovered: self.hovered == Some(index),
+            pressed: self.pressed == Some(index),
+            focused: self.focused && self.focus_index == index,
+        }
+    }
+
+    /// The interaction state the style of item `index` follows, over `base`
+    /// (its selected state).
+    pub fn item_state(
+        &self,
+        index: usize,
+        disabled: bool,
+        base: InteractionState,
+    ) -> InteractionState {
+        self.flags(index).interaction(disabled, base)
+    }
+
+    /// The item that is pressed, hovered or shows the focus; none in a
+    /// disabled group.
+    pub fn hot(&self, disabled: bool) -> Option<usize> {
+        if disabled {
+            return None;
+        }
+        let focus = InteractionFlags {
+            focused: self.focused,
+            ..InteractionFlags::default()
+        }
+        .focus_shown();
+        self.pressed
+            .or(self.hovered)
+            .or(focus.then_some(self.focus_index))
+    }
+
     /// `hit` is the item under the pointer, `ids` the virtual IDs of the items and
     /// `count` how many items exist.
     pub fn handle(

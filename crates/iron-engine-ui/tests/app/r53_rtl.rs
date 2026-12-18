@@ -251,7 +251,8 @@ const LTR_GOLDEN: &[(&str, u64)] = &[
     // with the initials as label the print is the 0x6059_2da5_07ef_00e8 of
     // before the mirroring.
     ("date_picker", 0x02f0_31d1_c4dc_ba31),
-    ("range_picker", 0x0dff_3407_b8d1_4edf),
+    // Neighbouring months' days are shown, as in Md3DatePicker.
+    ("range_picker", 0xfb50_691e_6145_22b0),
     ("split_button", 0x7b6d_a279_86e6_1e82),
 ];
 
@@ -520,7 +521,13 @@ fn r53_rtl_date_range_picker_grid_runs_right_to_left() {
             .bounds
     };
     assert_eq!(
-        rect_key(&cell("11/10")),
+        // The days are read with the long date, as in Md3DatePicker.
+        rect_key(&cell(
+            &iron_engine_ui::locale::DateFormat::long(
+                &iron_engine_ui::locale::CalendarLocale::en_us()
+            )
+            .format(CalendarDate::new(2026, 11, 10))
+        )),
         rect_key(&p.day_bounds(r, 9).unwrap())
     );
     let (prims, text) = paint(&p, r);

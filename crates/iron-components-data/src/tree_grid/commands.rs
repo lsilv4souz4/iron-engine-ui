@@ -20,10 +20,13 @@ impl Md3TreeGrid {
         changed
     }
 
-    /// Reloads the rows after the provider changed.
+    /// Reloads the rows after the provider changed (and applies the
+    /// filters again to the new values).
     pub fn refresh(&mut self) {
         self.shared.borrow_mut().sorted.clear();
-        self.after_structure_change();
+        if !self.refilter_if_filtered() {
+            self.after_structure_change();
+        }
     }
 
     /// Sorts by column `c` (cycles ascending, descending, unsorted).
@@ -93,6 +96,8 @@ impl Md3TreeGrid {
     /// tree column and focus; the header is rebuilt and the body invalidated
     /// once, so that the mounted rows remount with the new cells.
     pub(super) fn columns_changed(&mut self, edit: impl FnOnce(&mut Vec<Column>)) {
+        // The editor belongs to a column that may move or go.
+        self.cancel_edit();
         let sort_id = self.sort();
         let tree_id = {
             let cols = self.cols.borrow();
@@ -129,6 +134,25 @@ impl Md3TreeGrid {
         self.cell_ids.retain(|(_, c), _| *c < total);
         self.invalidate_rows();
         self.ensure_ids();
+        // A filter of a removed column ends with it.
+        let ids: Vec<String> = self
+            .cols
+            .borrow()
+            .columns
+            .iter()
+            .map(|c| c.id.clone())
+            .collect();
+        let before = self.filters.len();
+        self.filters.retain(|(id, _)| ids.contains(id));
+        if before > 0 {
+            // Announced only when a filter ended with its column.
+            let cause = if self.filters.len() == before {
+                super::filter::FilterCause::DataChanged
+            } else {
+                super::filter::FilterCause::FilterChanged
+            };
+            self.refilter(cause);
+        }
     }
 
     /// Number of columns.
@@ -206,6 +230,7 @@ impl Md3TreeGrid {
         self.invalidate_rows();
         self.ensure_ids();
         self.sync_expanded_bind();
+        self.follow_edit_node();
     }
 
     /// Expanded nodes, sorted.

@@ -30,7 +30,8 @@ const JOINING_FACES: [&str; 3] = [
 /// (and a message) when no joining face is installed.
 fn register_fonts() -> Result<bool, String> {
     let roboto = md3_fonts::roboto().ok_or("md3-fonts has no Roboto")?;
-    iron_engine_core::text::font_system::register_embedded_font(Arc::from(roboto), 0)?;
+    iron_engine_core::text::font_system::register_embedded_font(Arc::from(roboto), 0)
+        .map_err(|e| e.to_string())?;
     let Some((path, bytes)) = JOINING_FACES
         .iter()
         .find_map(|p| std::fs::read(p).ok().map(|b| (p, b)))
@@ -38,7 +39,8 @@ fn register_fonts() -> Result<bool, String> {
         println!("no Arabic font with joining ({JOINING_FACES:?}); test skipped");
         return Ok(false);
     };
-    iron_engine_core::text::font_system::register_embedded_font(Arc::from(bytes), 0)?;
+    iron_engine_core::text::font_system::register_embedded_font(Arc::from(bytes), 0)
+        .map_err(|e| e.to_string())?;
     // The face must really join: a word is narrower or wider than its
     // letters shaped one by one (isolated forms).
     let word = "سلام";

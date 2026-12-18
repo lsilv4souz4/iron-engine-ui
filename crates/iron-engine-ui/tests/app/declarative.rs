@@ -103,10 +103,10 @@ fn schema_errors_are_collected_with_paths() -> Result<(), String> {
         text.iter().any(|e| e.contains("unknown page `zz`")),
         "{text:?}"
     );
-    let Err(ScreenLoadError::Parse { line, .. }) = load_str("{\n\"a\": }", Format::Json) else {
+    let Err(ScreenLoadError::Json(error)) = load_str("{\n\"a\": }", Format::Json) else {
         return Err("must fail parsing".into());
     };
-    assert_eq!(line, 2);
+    assert_eq!(error.line, 2);
     Ok(())
 }
 

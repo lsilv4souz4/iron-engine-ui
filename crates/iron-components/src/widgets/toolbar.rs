@@ -24,6 +24,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
+use md3_design::app_style::{InteractionState, StyleOverride, StyleSlot};
 use md3_design::color::{Argb, DynamicScheme};
 
 use iron_engine_core::core::accessibility::{
@@ -50,6 +51,8 @@ use super::expressive_support::{
 use super::menu::Md3MenuItem;
 use super::menu_button::Md3MenuButton;
 use super::rtl_support::{mirror_rect, mirror_rects};
+use iron_controls::widget_kit::state_fade::{ItemFade, StateMix};
+use iron_controls::widget_kit::style::{OwnLook, VariantMode};
 
 /// Band of an item in the bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
@@ -231,6 +234,12 @@ pub struct Md3Toolbar {
     last_rect: Cell<LayoutRect>,
     on_action: Option<ActionCallback>,
     on_toggle: Option<ToggleCallback>,
+    /// Per-instance changes over the theme's `ToolbarItem` slot.
+    style: StyleOverride,
+    /// Style of the interaction state of each item, by position in the bar
+    /// (the overflow button comes after the visible items); the fade follows
+    /// the item under the pointer or the keyboard.
+    fade: ItemFade<usize>,
     /// Retained layout (the height is the only layout datum of the bar).
     retained: Retained,
 }
@@ -272,11 +281,84 @@ impl Md3Toolbar {
             last_rect: Cell::new(LayoutRect::default()),
             on_action: None,
             on_toggle: None,
+            style: StyleOverride::NONE,
+            fade: ItemFade::default(),
             retained: Retained::new(),
         }
     }
 
     with_id_builder!();
+    iron_controls::style_override_builders!();
+
+    /// Whether the position `slot` of the bar is disabled and whether it is
+    /// selected: a toggle that is on, or the overflow button with its menu
+    /// open.
+    fn slot_mode(&self, a: &ToolbarArrangement, slot: usize) -> (bool, bool) {
+        if slot >= a.visible {
+            return (self.disabled, self.menu.is_open());
+        }
+        let on = self
+            .entries
+            .get(slot)
+            .is_some_and(|e| matches!(e.item.kind, ToolbarItemKind::Toggle(_, true)));
+        (!self.item_enabled(slot), on)
+    }
+
+    /// The interaction state of the position `slot` of the bar.
+    fn slot_state(&self, a: &ToolbarArrangement, slot: usize) -> InteractionState {
+        let (disabled, selected) = self.slot_mode(a, slot);
+        self.flags(slot, self.roving_slot(a))
+            .interaction(disabled, InteractionState::REST.selected(selected))
+    }
+
+    /// The position the pointer or the keyboard is on, with its state, in
+    /// the geometry of the last paint.
+    fn hot_slot(&self) -> Option<(usize, InteractionState)> {
+        if self.disabled {
+            return None;
+        }
+        let focus = self.focused && iron_engine_core::core::interaction::focus_visible();
+        let pointer = self.pressed.or(self.hovered);
+        if pointer.is_none() && !focus {
+            // Nothing is hot: the bar is not arranged.
+            return None;
+        }
+        let a = self.arrange(self.last_rect.get());
+        let slot = pointer.unwrap_or_else(|| self.roving_slot(&a));
+        let (disabled, _) = self.slot_mode(&a, slot);
+        (!disabled).then(|| (slot, self.slot_state(&a, slot)))
+    }
+
+    /// What the position `slot` paints in a box `height` dp tall: its own
+    /// `fill` and `content`, with the theme's `ToolbarItem` slot, the
+    /// instance style and the style of its interaction state on top.
+    fn slot_look(
+        &self,
+        theme: &ThemeManager,
+        a: &ToolbarArrangement,
+        slot: usize,
+        height: f32,
+        fill: Argb,
+        content: Argb,
+    ) -> (OwnLook, StateMix) {
+        let kind = StyleSlot::ToolbarItem;
+        let mix = self.fade.mix(theme, kind, &self.style, height, slot, || {
+            self.slot_state(a, slot)
+        });
+        let own = OwnLook {
+            fill,
+            border: None,
+            elevation: md3_design::tokens::Elevation::Level0,
+            radii: [height * 0.5; 4],
+            content,
+        };
+        let (disabled, selected) = self.slot_mode(a, slot);
+        let mode = VariantMode::of(disabled, selected);
+        (
+            own.styled(theme, kind, &self.style, mode, height, &mix),
+            mix,
+        )
+    }
 
     fn insert(&mut self, slot: ToolbarSlot, item: ToolbarItem, group: Option<usize>) {
         let at = self
@@ -705,6 +787,9 @@ impl Widget for Md3Toolbar {
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
         self.rtl = ctx.is_rtl();
+        if self.fade.sync(StyleSlot::ToolbarItem, &self.style, ctx) {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
         if self.overflow_default && self.overflow_label != ctx.strings().more_options {
             self.overflow_label = ctx.strings().more_options.to_owned();
             self.menu_items.clear();
@@ -788,16 +873,23 @@ impl Widget for Md3Toolbar {
                 out.push(shape(line, inner, [0.0; 4], content, none, 0.0));
                 continue;
             }
-            let radius = [r.height * 0.5; 4];
-            if fill.a() > 0 {
-                out.push(shape(*r, inner, radius, fill, none, 0.0));
+            let (look, mix) = self.slot_look(theme, &a, i, r.height, fill, content);
+            let radius = look.radii;
+            let (border, border_width) = look.border.unwrap_or((none, 0.0));
+            if look.fill.a() > 0 || border_width > 0.0 {
+                let mut p = shape(*r, inner, radius, look.fill, border, border_width);
+                if look.elevation != md3_design::tokens::Elevation::Level0 {
+                    p = p.with_elevation(look.elevation);
+                }
+                out.push(p);
             }
-            let opacity = self
-                .flags(i, focus_slot)
-                .opacity_with(!self.item_enabled(i), &theme.state_layers());
+            let opacity = mix.layer_opacity(
+                self.flags(i, focus_slot)
+                    .opacity_with(!self.item_enabled(i), &theme.state_layers()),
+            );
             if opacity > 0.0 {
                 let mut p = shape(*r, inner, radius, none, none, 0.0);
-                p.state_color = state_layer(content, opacity);
+                p.state_color = state_layer(mix.layer_color(look.content), opacity);
                 out.push(p);
             }
             // Focus-visible.
@@ -826,16 +918,28 @@ impl Widget for Md3Toolbar {
         }
         if let Some(r) = a.overflow {
             let slot = a.visible;
-            let radius = [r.height * 0.5; 4];
-            if self.menu.is_open() {
-                out.push(shape(r, inner, radius, s.secondary_container, none, 0.0));
+            let fill = if self.menu.is_open() {
+                s.secondary_container
+            } else {
+                none
+            };
+            let (look, mix) = self.slot_look(theme, &a, slot, r.height, fill, s.on_surface_variant);
+            let radius = look.radii;
+            let (border, border_width) = look.border.unwrap_or((none, 0.0));
+            if look.fill.a() > 0 || border_width > 0.0 {
+                let mut p = shape(r, inner, radius, look.fill, border, border_width);
+                if look.elevation != md3_design::tokens::Elevation::Level0 {
+                    p = p.with_elevation(look.elevation);
+                }
+                out.push(p);
             }
-            let opacity = self
-                .flags(slot, focus_slot)
-                .opacity_with(self.disabled, &theme.state_layers());
+            let opacity = mix.layer_opacity(
+                self.flags(slot, focus_slot)
+                    .opacity_with(self.disabled, &theme.state_layers()),
+            );
             if opacity > 0.0 {
                 let mut p = shape(r, inner, radius, none, none, 0.0);
-                p.state_color = state_layer(s.on_surface_variant, opacity);
+                p.state_color = state_layer(mix.layer_color(look.content), opacity);
                 out.push(p);
             }
             // Focus-visible.
@@ -868,11 +972,18 @@ impl Widget for Md3Toolbar {
         let icon = self.sizes().icon_size;
         let label = self.metrics.type_style(TypeRole::LabelLarge);
         for (i, r) in a.rects.iter().enumerate() {
-            let (_, content) = self.item_colors(s, &theme.state_layers(), i);
+            let (fill, content) = self.item_colors(s, &theme.state_layers(), i);
             let Some(entry) = self.entries.get(i) else {
                 continue;
             };
             let item = &entry.item;
+            let content = if item.is_separator() {
+                content
+            } else {
+                self.slot_look(theme, &a, i, r.height, fill, content)
+                    .0
+                    .content
+            };
             match item.kind {
                 ToolbarItemKind::Icon(name) | ToolbarItemKind::Toggle(name, _) => {
                     let b = centered(*r, icon, icon);
@@ -914,6 +1025,10 @@ impl Widget for Md3Toolbar {
             } else {
                 s.on_surface_variant
             };
+            let color = self
+                .slot_look(theme, &a, a.visible, r.height, Argb::TRANSPARENT, color)
+                .0
+                .content;
             let b = centered(r, icon, icon);
             out.push(TextDrawCommand::icon(
                 md3_icons::Md3IconPaths::MORE_VERT,
@@ -1171,11 +1286,21 @@ impl Widget for Md3Toolbar {
 
     fn set_reduced_motion(&mut self, reduced: bool) {
         self.menu.set_reduced_motion(reduced);
+        self.fade.set_reduced_motion(reduced);
         self.retained.mark(Dirty::TICK);
     }
 
     fn tick(&mut self, dt: f32) -> bool {
-        iron_engine_core::core::widget::tick_child(&mut self.menu, dt)
+        let hot = if self.fade.is_styled() {
+            self.hot_slot()
+        } else {
+            None
+        };
+        let fading = self.fade.tick(|| hot, dt);
+        if fading {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+        iron_engine_core::core::widget::tick_child(&mut self.menu, dt) | fading
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {

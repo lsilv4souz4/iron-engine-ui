@@ -34,6 +34,7 @@ const OPEN_RETRY_DELAY: Duration = Duration::from_millis(5);
 
 /// Why a clipboard operation failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ClipboardError {
     /// Another window kept the clipboard open during every retry, the
     /// application that owns a delayed-rendered format did not produce it in

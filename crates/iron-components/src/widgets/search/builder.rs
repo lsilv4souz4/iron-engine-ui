@@ -51,10 +51,15 @@ impl Md3SearchBar {
             on_action: None,
             on_expanded_change: None,
             strings,
+            style: StyleOverride::NONE,
+            fade: StateFade::default(),
+            input_traits: iron_controls::widget_kit::text_input::TextInputOverrides::NONE,
         }
     }
 
     with_id_builder!();
+    iron_controls::text_input_builders!(field input_traits);
+    iron_controls::style_override_builders!(marks);
 
     with_max_width_builder!(
         /// The widest the bar gets, in dp. The default is the one of

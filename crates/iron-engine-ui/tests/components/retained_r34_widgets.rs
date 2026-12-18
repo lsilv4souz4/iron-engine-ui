@@ -164,11 +164,11 @@ fn group_items() -> Vec<ButtonGroupItem> {
 fn a_settled_button_group_is_clean_idle_and_lays_out_again_when_resized() {
     let group = Md3ButtonGroup::new("Actions", group_items(), ButtonGroupVariant::Standard)
         .with_selection(ButtonGroupSelection::Single)
-        .with_selected(&[1]);
+        .with_selected_indices(vec![1]);
     let mut host = Host::new(column_of(group));
     host.assert_settled("button group");
     // Paint-only change through a public setter: the tree stays clean.
-    host.change::<Md3ButtonGroup>(|g| g.set_selected_indices(&[2]));
+    host.change::<Md3ButtonGroup>(|g| assert_eq!(g.set_selected_indices(&[2]), Ok(())));
     host.settle_frames();
     host.assert_settled("button group with another selection");
     // The size changes through a setter that marks.

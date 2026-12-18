@@ -82,6 +82,9 @@ use iron_platform::OsFamily;
 
 use super::expressive_support::{is_activation_key, shape, state_layer, InteractionFlags};
 use super::text::{Md3Text, TextOverflow};
+use iron_controls::widget_kit::state_fade::{StateFade, StateMix};
+use iron_controls::widget_kit::style::{OwnLook, StyleOverride, VariantMode};
+use md3_design::app_style::{InteractionState, StyleSlot};
 
 /// Default bar height, in dp.
 pub const TITLE_BAR_HEIGHT: f32 = 40.0;
@@ -184,6 +187,10 @@ struct CaptionButton {
     visible: bool,
     flags: InteractionFlags,
     strings: &'static UiStrings,
+    /// Per-instance changes over the theme's `ToolbarItem` slot.
+    style: StyleOverride,
+    /// Style of the current interaction state, and the change between states.
+    fade: StateFade,
     retained: Retained,
     watch: ChromeWatch,
 }
@@ -223,9 +230,42 @@ impl CaptionButton {
             visible: chrome.custom_title_bar.get_untracked(),
             flags: InteractionFlags::default(),
             strings: UiStrings::of(Locale::default()),
+            style: StyleOverride::NONE,
+            fade: StateFade::default(),
             retained,
             watch,
         }
+    }
+
+    /// The interaction state the style follows.
+    fn interaction_state(&self) -> InteractionState {
+        let mut flags = self.flags;
+        flags.hovered = self.hovered();
+        flags.interaction(false, InteractionState::REST)
+    }
+
+    /// What the button paints in a box `height` dp tall: its own fill and
+    /// icon color, with the theme's `ToolbarItem` slot, the instance style
+    /// and the state style on top.
+    fn look(&self, theme: &ThemeManager, height: f32) -> (OwnLook, StateMix) {
+        let (fill, content) = self.colors(theme.scheme());
+        let slot = StyleSlot::ToolbarItem;
+        let mix = self.fade.mix(theme, slot, &self.style, height, || {
+            self.interaction_state()
+        });
+        let own = OwnLook {
+            fill,
+            border: None,
+            elevation: md3_design::tokens::Elevation::Level0,
+            radii: [0.0; 4],
+            content,
+        };
+        // The close button lit in the error color keeps that fill.
+        let mode = VariantMode::of(false, fill.a() > 0);
+        (
+            own.styled(theme, slot, &self.style, mode, height, &mix),
+            mix,
+        )
     }
 
     fn label(&self) -> &'static str {
@@ -433,6 +473,16 @@ impl Widget for CaptionButton {
         if !self.visible {
             self.flags = InteractionFlags::default();
         }
+        let state = self.interaction_state();
+        if self
+            .fade
+            .sync(StyleSlot::ToolbarItem, &self.style, ctx, || state)
+        {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+        if let Some(reduced) = engine.reduced_motion {
+            self.fade.set_reduced_motion(reduced);
+        }
         let width = if self.visible { CAPTION_WIDTH } else { 0.0 };
         let mut style = FlexDivStyle::center()
             .with_width(CssValue::Dp(width))
@@ -474,9 +524,17 @@ impl Widget for CaptionButton {
         if !self.visible {
             return;
         }
-        let (container, content) = self.colors(theme.scheme());
-        let mut primitive = shape(rect, clip, [0.0; 4], container, Argb::TRANSPARENT, 0.0);
-        primitive.state_color = state_layer(content, self.state_opacity(&theme.state_layers()));
+        let (look, mix) = self.look(theme, rect.height);
+        let content = look.content;
+        let (border, border_width) = look.border.unwrap_or((Argb::TRANSPARENT, 0.0));
+        let mut primitive = shape(rect, clip, look.radii, look.fill, border, border_width);
+        if look.elevation != md3_design::tokens::Elevation::Level0 {
+            primitive = primitive.with_elevation(look.elevation);
+        }
+        primitive.state_color = state_layer(
+            mix.layer_color(content),
+            mix.layer_opacity(self.state_opacity(&theme.state_layers())),
+        );
         instances.push(primitive);
         let glyph_clip = clip.intersect(rect);
         for bar in caption_glyph_rects(self.glyph(), rect, frame_scale_factor()) {
@@ -501,7 +559,7 @@ impl Widget for CaptionButton {
         if !self.visible || self.glyph() != CaptionGlyph::Close {
             return;
         }
-        let (_, content) = self.colors(theme.scheme());
+        let content = self.look(theme, rect.height).0.content;
         let (path, x, y) = close_glyph_path(rect, frame_scale_factor());
         out.push(TextDrawCommand::vector_path(
             path,
@@ -542,6 +600,19 @@ impl Widget for CaptionButton {
         }
     }
 
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.fade.set_reduced_motion(reduced);
+    }
+
+    fn tick(&mut self, dt: f32) -> bool {
+        let live = self.fade.is_styled().then(|| self.interaction_state());
+        let fading = self.fade.tick(|| live.unwrap_or_default(), dt);
+        if fading {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+        fading
+    }
+
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
         if !self.visible {
             return None;
@@ -580,6 +651,9 @@ pub struct Md3TitleBar {
     title_index: usize,
     children: Vec<Box<dyn Widget>>,
     child_node_ids: Vec<NodeId>,
+    /// Per-instance changes over the theme's `ToolbarItem` slot for the
+    /// window buttons.
+    style: StyleOverride,
     retained: RetainedContainer,
     watch: ChromeWatch,
 }
@@ -619,12 +693,44 @@ impl Md3TitleBar {
             title_index: 0,
             children: Vec::new(),
             child_node_ids: Vec::new(),
+            style: StyleOverride::NONE,
             retained,
             watch,
         }
     }
 
     with_id_builder!();
+
+    /// Explicit changes over the theme's `ToolbarItem` slot for the window
+    /// buttons of this bar.
+    pub fn item_style(&self) -> &StyleOverride {
+        &self.style
+    }
+
+    /// Per-instance style of the window buttons: what it sets replaces the
+    /// theme's value for this bar only; the rest follows the theme.
+    #[must_use]
+    pub fn with_item_style(mut self, style: StyleOverride) -> Self {
+        self.set_item_style(style);
+        self
+    }
+
+    /// Changes the per-instance style of the window buttons and repaints
+    /// them, only if it changed.
+    pub fn set_item_style(&mut self, style: StyleOverride) {
+        if self.style == style {
+            return;
+        }
+        for child in &mut self.children {
+            if let Some(button) = child.as_any_mut().downcast_mut::<CaptionButton>() {
+                button.style = style;
+                button
+                    .retained
+                    .mark(Dirty::LAYOUT | Dirty::PAINT | Dirty::TEXT);
+            }
+        }
+        self.style = style;
+    }
 
     /// Leading widget: the app icon or a menu button.
     pub fn with_leading(mut self, widget: impl Widget + 'static) -> Self {
@@ -734,7 +840,9 @@ impl Md3TitleBar {
                 CaptionKind::Maximize,
                 CaptionKind::Close,
             ] {
-                children.push(Box::new(CaptionButton::new(kind, self.height)));
+                let mut button = CaptionButton::new(kind, self.height);
+                button.style = self.style;
+                children.push(Box::new(button));
             }
         }
         self.children = children;
@@ -1156,6 +1264,89 @@ mod tests {
         assert_eq!(instances.len(), 1 + 6, "container and two squares");
         chrome.maximized.set(false);
         Ok(())
+    }
+
+    #[test]
+    fn a_window_button_fades_to_the_state_style_of_the_toolbar_item_slot() {
+        use md3_design::app_style::{FillRole, StateKind, StatePatch};
+        custom_chrome();
+        let rect = LayoutRect::new(0.0, 0.0, CAPTION_WIDTH, 40.0);
+        let button = |theme: &ThemeManager| {
+            let mut button = CaptionButton::new(CaptionKind::Minimize, 40.0);
+            let ctx = CssContext::new(WIDTH, 600.0).with_styled_states(theme.styled_state_slots());
+            button.layout(&mut LayoutEngine::new(), &ctx);
+            button
+        };
+        let paint = |button: &CaptionButton, theme: &ThemeManager| {
+            let mut out = Vec::new();
+            button.render(rect, rect, theme, &mut out);
+            out
+        };
+        let hover = DomEvent::pointer_move(4.0, 4.0);
+        let leave = DomEvent::pointer_move(-50.0, -50.0);
+
+        // No patch for the slot: the same paint as under a theme that styles
+        // another slot, at rest, hovered and pressed.
+        let plain = ThemeManager::default();
+        let mut other = ThemeManager::default();
+        other.set_slot_state(
+            StyleSlot::Card,
+            StateKind::Hovered,
+            StatePatch::NONE.fill(FillRole::Error),
+        );
+        let (mut a, mut b) = (button(&plain), button(&other));
+        for event in [
+            None,
+            Some(hover.clone()),
+            Some(DomEvent::pointer_down(4.0, 4.0, 0)),
+        ] {
+            if let Some(event) = &event {
+                a.handle_event(event, rect);
+                b.handle_event(event, rect);
+            }
+            a.tick(0.016);
+            b.tick(0.016);
+            assert!(!a.fade.is_styled() && !b.fade.is_styled());
+            assert_eq!(paint(&a, &plain), paint(&b, &other));
+        }
+
+        // A hover patch fades in, settles and goes away with the pointer.
+        let probe = Argb::from_rgb(1, 200, 99);
+        let mut theme = ThemeManager::default();
+        theme.set_slot_state(
+            StyleSlot::ToolbarItem,
+            StateKind::Hovered,
+            StatePatch::NONE.fill_color(probe),
+        );
+        let shows = |button: &CaptionButton| {
+            paint(button, &theme)
+                .iter()
+                .any(|p| p.bg_color == probe.to_linear_f32_rgba())
+        };
+        let mut button = button(&theme);
+        let rest = paint(&button, &theme);
+        assert!(!rest.is_empty() && !shows(&button));
+        button.handle_event(&hover, rect);
+        assert!(button.tick(0.016), "the fade asks for frames");
+        assert!(
+            !shows(&button),
+            "the patch does not show on the first frame"
+        );
+        assert_ne!(paint(&button, &theme), rest);
+        for _ in 0..240 {
+            button.tick(0.016);
+        }
+        assert!(!button.tick(0.016), "the fade settles");
+        assert_eq!(
+            paint(&button, &theme)[0].bg_color,
+            probe.to_linear_f32_rgba(),
+            "the container takes the patch fill"
+        );
+        button.handle_event(&leave, rect);
+        for _ in 0..240 {
+            button.tick(0.016);
+        }
+        assert_eq!(paint(&button, &theme), rest);
     }
 
     #[test]

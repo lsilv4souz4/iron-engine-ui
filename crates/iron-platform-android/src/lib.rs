@@ -6,8 +6,9 @@
 //! `ndk-context` (the `NativeActivity` of the winit host), without Kotlin or
 //! Java code in the app: preferences (`Configuration.uiMode`, `fontScale`,
 //! `Settings`), system areas (`WindowInsets`), clipboard
-//! (`ClipboardManager`), opening URLs (`Intent.ACTION_VIEW`) and
-//! storage in the private folder (`getFilesDir`). CPU time comes from
+//! (`ClipboardManager`), opening URLs (`Intent.ACTION_VIEW`),
+//! storage in the private folder (`getFilesDir`) and haptics and touch
+//! sounds (`View.performHapticFeedback`, `View.playSoundEffect`). CPU time comes from
 //! `/proc/self/stat`.
 //!
 //! Android does not notify native code when the theme, the text scale or the
@@ -37,6 +38,7 @@
 /// Outside Android it compiles empty (`a11y::AVAILABLE`).
 pub mod a11y;
 mod clipboard;
+mod feedback;
 #[cfg(target_os = "android")]
 #[allow(unsafe_code)]
 mod native;
@@ -62,7 +64,7 @@ pub use speech::{deliver_speech_event, has_speech_bridge, AndroidSpeechRecognize
 pub use speech::{jni_speech_event, register_speech_bridge};
 
 /// Contracts already implemented for Android (preferences, system areas,
-/// clipboard, URL, storage and process CPU time).
+/// clipboard, URL, storage, process CPU time and feedback).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AndroidPlatform;
 
@@ -80,8 +82,9 @@ pub fn services() -> PlatformServices {
         url: android.clone(),
         storage: android.clone(),
         window: android.clone(),
-        process: android,
+        process: android.clone(),
         menu: rest,
+        feedback: android,
     }
 }
 
@@ -117,6 +120,11 @@ mod tests {
         let capabilities = services.window.capabilities();
         assert_eq!(capabilities.safe_area, cfg!(target_os = "android"));
         assert!(!capabilities.supports_native_panel_drag());
+        assert_eq!(
+            services.feedback.supports_haptics(),
+            cfg!(target_os = "android")
+        );
+        assert_eq!(services.feedback.feedback_platform(), "android");
     }
 
     #[cfg(not(target_os = "android"))]

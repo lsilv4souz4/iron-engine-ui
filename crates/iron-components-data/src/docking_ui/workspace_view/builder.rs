@@ -11,25 +11,46 @@ impl DockWorkspaceView {
         panel: &PanelId,
         group: Option<NodeIndex>,
         zone: iron_engine_core::docking::DockZone,
-    ) -> Result<(), String> {
+    ) -> Result<(), DockMoveError> {
+        let plan = self.plan_transfer(destination, panel, group, zone)?;
+        let widget = self.give_transferred(panel, plan.source_model)?;
+        destination.receive_transferred(
+            panel,
+            widget,
+            plan.metadata,
+            plan.state,
+            plan.target_model,
+        );
+        Ok(())
+    }
+
+    /// Validates a transfer of `panel` to `destination` on copies of both
+    /// models; nothing changes.
+    pub(crate) fn plan_transfer(
+        &self,
+        destination: &Self,
+        panel: &PanelId,
+        group: Option<NodeIndex>,
+        zone: iron_engine_core::docking::DockZone,
+    ) -> Result<TransferPlan, DockMoveError> {
         if self.id == destination.id
             || destination.model.contains_panel(panel)
             || destination.registry.get_meta(panel).is_some()
         {
-            return Err("Target already has the panel".into());
+            return Err(DockMoveError::AlreadyInTarget(panel.clone()));
         }
         let metadata = self
             .registry
             .get_meta(panel)
             .cloned()
-            .ok_or("Metadados ausentes")?;
+            .ok_or_else(|| DockMoveError::MetadataMissing(panel.clone()))?;
         let state = self.registry.get_state(panel).map(str::to_owned);
         let mut source_model = self.model.clone();
         source_model
             .apply(DockCommand::ClosePanel {
                 panel: panel.clone(),
             })
-            .map_err(|e| format!("Origin: {e:?}"))?;
+            .map_err(DockMoveError::Source)?;
         let mut target_model = destination.model.clone();
         target_model
             .apply(DockCommand::DockPanel {
@@ -37,24 +58,53 @@ impl DockWorkspaceView {
                 target_group: group,
                 zone,
             })
-            .map_err(|e| format!("Destination: {e:?}"))?;
+            .map_err(DockMoveError::Destination)?;
+        Ok(TransferPlan {
+            metadata,
+            state,
+            source_model,
+            target_model,
+        })
+    }
+
+    /// The source half of a planned transfer: the live widget leaves.
+    pub(crate) fn give_transferred(
+        &mut self,
+        panel: &PanelId,
+        source_model: WorkspaceModel,
+    ) -> Result<Box<dyn Widget>, DockMoveError> {
         self.harvest_live_widgets();
         let Some(widget) = self.registry.pop_widget(panel) else {
             self.rebuild_widget_tree();
-            return Err("Content does not belong to the origin".into());
+            return Err(DockMoveError::NotInSource(panel.clone()));
         };
-        destination.harvest_live_widgets();
-        destination.registry.register(metadata, widget);
-        if let Some(state) = state {
-            destination.registry.set_state(panel.clone(), state);
-        }
         self.model = source_model;
-        destination.model = target_model;
-        self.drag_session = None;
+        if self.tab_drag.take().is_some() {
+            iron_engine_core::core::drag_drop::release_unrouted_drag(self.id);
+        }
         self.registry.release_detached(panel);
         self.rebuild_widget_tree();
-        destination.rebuild_widget_tree();
-        Ok(())
+        Ok(widget)
+    }
+
+    /// The destination half of a planned transfer: the live widget arrives.
+    pub(crate) fn receive_transferred(
+        &mut self,
+        panel: &PanelId,
+        widget: Box<dyn Widget>,
+        metadata: crate::docking_ui::PanelMetadata,
+        state: Option<String>,
+        target_model: WorkspaceModel,
+    ) {
+        self.harvest_live_widgets();
+        self.registry.register(metadata, widget);
+        if let Some(state) = state {
+            self.registry.set_state(panel.clone(), state);
+        }
+        self.model = target_model;
+        self.rebuild_widget_tree();
+        // Announced once the panel is in the model of its new workspace.
+        self.announce_panel(panel, super::keyboard_move::PanelNotice::Docked);
     }
     /// Sets whether missing panels are recreated on restore.
     pub fn set_recreate_missing_on_restore(&mut self, enabled: bool) {
@@ -88,7 +138,7 @@ impl DockWorkspaceView {
         model: WorkspaceModel,
     ) -> Result<(), RestoreLayoutError> {
         model.validate().map_err(RestoreLayoutError::InvalidModel)?;
-        if self.drag_session.is_some() || self.pending_undock_to_native.is_some() {
+        if self.tab_drag.is_some() || self.pending_undock_to_native.is_some() {
             return Err(RestoreLayoutError::InteractionInProgress);
         }
         let requested = model.all_panels();
@@ -136,9 +186,9 @@ impl DockWorkspaceView {
     pub fn attach_persistence(
         &mut self,
         controller: super::super::DockPersistenceController,
-    ) -> Result<(), String> {
+    ) -> Result<(), super::super::DockPersistenceError> {
         if self.persistence.is_some() {
-            return Err("Workspace already has a persistence service bound".into());
+            return Err(super::super::DockPersistenceError::AlreadyAttached);
         }
         self.persistence = Some(super::super::persistence::DockPersistenceBinding::new(
             controller.clone(),
@@ -153,7 +203,7 @@ impl DockWorkspaceView {
     /// A missing/detached native panel rejects the operation instead of duplicating it.
     pub fn restore_layout(&mut self, model: WorkspaceModel) -> Result<(), RestoreLayoutError> {
         model.validate().map_err(RestoreLayoutError::InvalidModel)?;
-        if self.drag_session.is_some() || self.pending_undock_to_native.is_some() {
+        if self.tab_drag.is_some() || self.pending_undock_to_native.is_some() {
             return Err(RestoreLayoutError::InteractionInProgress);
         }
         self.harvest_live_widgets();
@@ -190,18 +240,23 @@ impl DockWorkspaceView {
             id: WidgetId::next(),
             model,
             registry,
-            drag_session: None,
+            tab_drag: None,
+            pending_dock_move: None,
             last_rect: LayoutRect::default(),
             tree_widget: Vec::new(),
             floating_windows: Vec::new(),
             group_rects: Vec::new(),
+            group_widgets: Vec::new(),
             pending_undock_to_native: None,
             shared_model: None,
             history: None,
             close_observers: CloseObservers::default(),
             retained: iron_engine_core::core::dirty::RetainedContainer::new(),
             recorded_key: std::cell::Cell::new(None),
+            dock_trials: std::cell::RefCell::default(),
+            keyboard_places: std::cell::RefCell::default(),
         };
+
         view.rebuild_widget_tree();
         view
     }
@@ -238,4 +293,12 @@ impl DockWorkspaceView {
         self.floating_windows.push(window);
         self.sync_state_to_model();
     }
+}
+
+/// A transfer between two workspaces, validated on copies of both models.
+pub(crate) struct TransferPlan {
+    pub(crate) metadata: crate::docking_ui::PanelMetadata,
+    pub(crate) state: Option<String>,
+    pub(crate) source_model: WorkspaceModel,
+    pub(crate) target_model: WorkspaceModel,
 }

@@ -64,29 +64,90 @@ impl Format {
 }
 
 /// Why a screen could not be loaded.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// A syntax error keeps the reader's own error, with its line, column (and,
+/// for JSON, byte offset), and returns it from [`source`]; a read failure
+/// keeps the [`std::io::Error`].
+///
+/// [`source`]: std::error::Error::source
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum ScreenLoadError {
-    /// The file could not be read.
-    Io(String),
+    /// The file could not be read. Shared, so the error stays `Clone`.
+    Io(std::sync::Arc<std::io::Error>),
+    /// The file is over the [`json::Json::MAX_INPUT`] byte limit for screen
+    /// files; refused by its size, before it is read.
+    TooLarge {
+        /// Size of the file in bytes, when the file system reported it.
+        size: Option<u64>,
+        /// The limit, in bytes.
+        limit: u64,
+    },
     /// Unknown file extension.
     UnknownFormat(String),
-    /// Syntax error, with the 1-based line when known.
-    Parse {
-        /// Line (1-based) of the error.
-        line: usize,
-        /// Error description.
-        message: String,
-    },
+    /// JSON syntax error: line, column, byte offset and message.
+    Json(json::JsonParseError),
+    /// TOML syntax error: line, column and message.
+    Toml(toml::TomlError),
     /// Valid syntax, invalid screen: every problem found.
     Schema(Vec<SchemaError>),
 }
+
+impl ScreenLoadError {
+    /// 1-based `(line, column)` of a syntax error, JSON or TOML.
+    pub fn position(&self) -> Option<(usize, usize)> {
+        match self {
+            Self::Json(e) => Some((e.line, e.column)),
+            Self::Toml(e) => Some((e.line, e.column)),
+            _ => None,
+        }
+    }
+}
+
+impl PartialEq for ScreenLoadError {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            // `io::Error` has no equality: the same kind and text count.
+            (Self::Io(a), Self::Io(b)) => {
+                std::sync::Arc::ptr_eq(a, b)
+                    || (a.kind() == b.kind() && a.to_string() == b.to_string())
+            }
+            (
+                Self::TooLarge { size, limit },
+                Self::TooLarge {
+                    size: other_size,
+                    limit: other_limit,
+                },
+            ) => size == other_size && limit == other_limit,
+            (Self::UnknownFormat(a), Self::UnknownFormat(b)) => a == b,
+            (Self::Json(a), Self::Json(b)) => a == b,
+            (Self::Toml(a), Self::Toml(b)) => a == b,
+            (Self::Schema(a), Self::Schema(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for ScreenLoadError {}
 
 impl std::fmt::Display for ScreenLoadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Io(e) => write!(f, "cannot read screen: {e}"),
+            Self::TooLarge {
+                size: Some(size),
+                limit,
+            } => write!(
+                f,
+                "the file is {size} bytes, larger than the {limit} byte limit for screen files"
+            ),
+            Self::TooLarge { size: None, limit } => write!(
+                f,
+                "the file is larger than the {limit} byte limit for screen files"
+            ),
             Self::UnknownFormat(p) => write!(f, "unknown screen format: {p} (use .json or .toml)"),
-            Self::Parse { line, message } => write!(f, "line {line}: {message}"),
+            Self::Json(e) => write!(f, "{e}"),
+            Self::Toml(e) => write!(f, "{e}"),
             Self::Schema(errors) => {
                 for (i, e) in errors.iter().enumerate() {
                     if i > 0 {
@@ -100,19 +161,22 @@ impl std::fmt::Display for ScreenLoadError {
     }
 }
 
-impl std::error::Error for ScreenLoadError {}
+impl std::error::Error for ScreenLoadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(e) => Some(e.as_ref()),
+            Self::Json(e) => Some(e),
+            Self::Toml(e) => Some(e),
+            _ => None,
+        }
+    }
+}
 
-/// Syntax of `text` as a value; the error says line and column.
+/// Syntax of `text` as a value; the error is the reader's, with its position.
 fn parse_document(text: &str, format: Format) -> Result<json::Json, ScreenLoadError> {
     match format {
-        Format::Json => json::Json::parse_located(text).map_err(|e| ScreenLoadError::Parse {
-            line: e.line,
-            message: format!("{} (column {})", e.message, e.column),
-        }),
-        Format::Toml => toml::parse(text).map_err(|e| ScreenLoadError::Parse {
-            line: e.line,
-            message: format!("{} (column {})", e.message, e.column),
-        }),
+        Format::Json => json::Json::parse(text).map_err(ScreenLoadError::Json),
+        Format::Toml => toml::parse(text).map_err(ScreenLoadError::Toml),
     }
 }
 
@@ -138,38 +202,37 @@ pub fn load_theme_str(text: &str, format: Format) -> Result<ThemeSpec, ScreenLoa
     })
 }
 
-/// Reads a screen or theme file, refusing one over [`json::MAX_INPUT`] bytes
-/// by its size, before reading it (and never reading more than the limit if
-/// the file grows meanwhile).
-pub(crate) fn read_limited(path: &std::path::Path) -> Result<String, String> {
+/// Reads a screen or theme file, refusing one over [`json::Json::MAX_INPUT`]
+/// bytes by its size, before reading it (and never reading more than the
+/// limit if the file grows meanwhile).
+pub(crate) fn read_limited(path: &std::path::Path) -> Result<String, ScreenLoadError> {
     use std::io::Read as _;
-    let limit = json::MAX_INPUT as u64;
-    let too_large = |size: String| {
-        format!("the file is {size}larger than the {limit} byte limit for screen files")
-    };
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let limit = json::Json::MAX_INPUT as u64;
+    let io = |e: std::io::Error| ScreenLoadError::Io(std::sync::Arc::new(e));
+    let file = std::fs::File::open(path).map_err(io)?;
     if let Ok(meta) = file.metadata() {
         if meta.len() > limit {
-            return Err(too_large(format!("{} bytes, ", meta.len())));
+            return Err(ScreenLoadError::TooLarge {
+                size: Some(meta.len()),
+                limit,
+            });
         }
     }
     let mut text = String::new();
-    file.take(limit + 1)
-        .read_to_string(&mut text)
-        .map_err(|e| e.to_string())?;
+    file.take(limit + 1).read_to_string(&mut text).map_err(io)?;
     if text.len() as u64 > limit {
-        return Err(too_large(String::new()));
+        return Err(ScreenLoadError::TooLarge { size: None, limit });
     }
     Ok(text)
 }
 
 /// Reads, parses and validates a `.json` or `.toml` file. A file larger than
-/// [`json::MAX_INPUT`] bytes is refused by its size, without reading it.
+/// [`json::Json::MAX_INPUT`] bytes is refused by its size, without reading it.
 pub fn load(path: impl AsRef<std::path::Path>) -> Result<Screen, ScreenLoadError> {
     let path = path.as_ref();
     let format = Format::from_path(path)
         .ok_or_else(|| ScreenLoadError::UnknownFormat(path.display().to_string()))?;
-    let text = read_limited(path).map_err(ScreenLoadError::Io)?;
+    let text = read_limited(path)?;
     load_str(&text, format)
 }
 

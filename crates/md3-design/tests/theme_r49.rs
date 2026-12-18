@@ -10,9 +10,9 @@ extern crate iron_wasm_test;
 
 use md3_design::color::{Argb, ContrastLevel, Variant};
 use md3_design::design_tokens::color_scheme_solves;
-use md3_design::motion::{MotionScheme, ReducedMotion};
+use md3_design::motion::{MotionScheme, MotionSpec, ReducedMotion, SpringPreset};
 use md3_design::{
-    ComponentMetrics, CornerGeometry, DesignConfig, MotionPolicy, SystemUiPreferences,
+    ColorRole, ComponentMetrics, CornerGeometry, DesignConfig, MotionPolicy, SystemUiPreferences,
     ThemeManager, ThemeOverride, UiDensity,
 };
 
@@ -118,7 +118,7 @@ fn a_theme_from_a_configuration_solves_its_scheme_once() {
 fn a_setter_given_the_current_value_keeps_the_revision() {
     let mut theme = theme(0xFF55_6677);
     type Setter = (&'static str, fn(&mut ThemeManager));
-    let setters: [Setter; 15] = [
+    let setters: [Setter; 26] = [
         ("density", |t| t.set_density(UiDensity::default())),
         ("text scale", |t| {
             let _ = t.set_text_scale(1.0);
@@ -148,7 +148,27 @@ fn a_setter_given_the_current_value_keeps_the_revision() {
         }),
         ("ui metrics", |t| t.set_ui_metrics(t.ui_metrics())),
         ("clear system preferences", |t| t.clear_system_preferences()),
+        ("color", |t| t.set_color(ColorRole::Primary, None)),
+        ("colors", |t| t.set_colors(t.colors())),
+        ("remove token", |t| t.set_token("absent", None)),
+        ("motion spec", |t| t.set_motion_spec(MotionSpec::default())),
+        ("spring", |t| t.set_spring(SpringPreset::FastSpatial, None)),
+        ("state layers", |t| t.set_state_layers(t.state_layers())),
+        ("interaction effects", |t| {
+            t.set_interaction_effects(t.interaction_effects())
+        }),
+        ("ripple", |t| t.set_ripple(t.ripple())),
+        ("state layer switch", |t| t.set_state_layer(true)),
+        ("pinned color again", |t| {
+            t.set_color(ColorRole::Tertiary, Some(Argb::from_u32(0xFF11_2233)))
+        }),
+        ("token again", |t| {
+            t.set_token("brand", Some(ColorRole::Primary.into()))
+        }),
     ];
+    // The last two are given twice: the first call is the change.
+    theme.set_color(ColorRole::Tertiary, Some(Argb::from_u32(0xFF11_2233)));
+    theme.set_token("brand", Some(ColorRole::Primary.into()));
     for (name, set) in setters {
         let before = theme.revision();
         set(&mut theme);
@@ -207,4 +227,46 @@ fn a_derived_theme_keeps_its_override_after_a_large_text_scale() {
     );
     let derived = theme.derive(&ThemeOverride::new().with_density(UiDensity::Compact));
     assert_eq!(derived.ui_metrics().density(), UiDensity::Compact);
+}
+
+/// A configuration handed whole is stored in range, like the values of the
+/// single setters. A NaN written into a field never equals itself, so the
+/// theme looked changed on every later rebuild and took a new revision each
+/// time.
+#[test]
+fn a_configuration_with_values_that_are_not_numbers_does_not_look_changed_forever() {
+    use md3_design::tokens::{InteractionEffects, RippleStyle, StateLayerOpacity};
+    let mut config = DesignConfig::default().with_seed(Argb::from_u32(0xFF88_99AA));
+    config.interaction.ripple.opacity = f32::NAN;
+    config.interaction.ripple.expand = f32::INFINITY;
+    config.state_layers.hover = f32::NAN;
+    config.state_layers.press = 7.0;
+    config.elevation.shadow_strength = f32::NAN;
+    config.font.width = f32::NAN;
+
+    let mut theme = ThemeManager::from_config(config.clone()).unwrap_or_default();
+    assert_eq!(theme.config(), theme.config(), "nothing stored is a NaN");
+    assert_eq!(theme.config().interaction, InteractionEffects::DEFAULT);
+    assert_eq!(theme.ripple(), RippleStyle::DEFAULT);
+    assert_eq!(
+        theme.config().state_layers.hover,
+        StateLayerOpacity::DEFAULT.hover
+    );
+    assert_eq!(theme.config().state_layers.press, 1.0);
+    assert_eq!(theme.state_layers(), theme.config().state_layers);
+
+    // Setters given the value the theme already has change nothing.
+    let revision = theme.revision();
+    theme.set_dark_mode(false);
+    theme.set_density(UiDensity::Standard);
+    theme.set_reduced_motion(false);
+    theme.set_ripple(RippleStyle::DEFAULT);
+    assert_eq!(theme.revision(), revision);
+    // The same odd configuration again is the same theme.
+    assert!(theme.set_config(config.clone()).is_ok());
+    assert_eq!(theme.revision(), revision);
+    assert_eq!(config.sanitized(), *theme.config());
+    // A real change still shows.
+    theme.set_dark_mode(true);
+    assert_ne!(theme.revision(), revision);
 }

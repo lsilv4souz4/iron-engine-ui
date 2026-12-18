@@ -926,6 +926,8 @@ impl Widget for Md3AdaptiveScaffold {
         !self.indicator_motion.is_active() && self.retained.idle(self.children())
     }
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        self.indicator_motion.set_motion(&ctx.motion);
         if self.metrics != ctx.ui_metrics {
             self.item_height_memo.set(None);
         }

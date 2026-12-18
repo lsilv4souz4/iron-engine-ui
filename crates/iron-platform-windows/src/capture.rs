@@ -10,7 +10,7 @@
 //! asking the window to paint itself into our bitmap; a window that really is
 //! black still comes back black, and a normal capture pays nothing extra.
 
-use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Foundation::{GetLastError, SetLastError, HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
     BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ,
@@ -40,10 +40,62 @@ pub(crate) fn top_down_info(width: i32, height: i32) -> BITMAPINFO {
     }
 }
 
+/// Why [`capture_window_rgba`] could not copy a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum WindowCaptureError {
+    /// The window handle is null.
+    NullWindow,
+    /// The client area is empty or larger than 16384 pixels on a side.
+    WindowSize {
+        /// Client width in pixels.
+        width: i32,
+        /// Client height in pixels.
+        height: i32,
+    },
+    /// A Win32 call failed.
+    Os {
+        /// The call that failed.
+        call: &'static str,
+        /// `GetLastError` right after the call. The last error is cleared
+        /// before each call, so 0 means the call failed without giving a
+        /// reason (GDI, `PrintWindow` and `SetWindowSubclass` do not
+        /// promise one), never a stale code from an earlier call.
+        code: u32,
+    },
+}
+
+impl std::fmt::Display for WindowCaptureError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NullWindow => f.write_str("null window handle"),
+            Self::WindowSize { width, height } => {
+                write!(f, "empty or oversized window ({width}x{height})")
+            }
+            Self::Os { call, code } => write!(f, "{call} failed (Win32 error {code})"),
+        }
+    }
+}
+
+impl std::error::Error for WindowCaptureError {}
+
+fn os_error(call: &'static str) -> WindowCaptureError {
+    // SAFETY: reads the calling thread's last-error value; no arguments.
+    let code = unsafe { GetLastError() };
+    WindowCaptureError::Os { call, code }
+}
+
+/// Clears the thread's last error before a call that may not set it, so a
+/// failure reads 0 instead of an older call's code.
+fn clear_last_error() {
+    // SAFETY: writes the calling thread's last-error value; no pointers.
+    unsafe { SetLastError(0) };
+}
+
 /// Width, height and RGBA pixels (row-major, top-down) of the client area.
-pub fn capture_window_rgba(window: isize) -> Result<(u32, u32, Vec<u8>), String> {
+pub fn capture_window_rgba(window: isize) -> Result<(u32, u32, Vec<u8>), WindowCaptureError> {
     if window == 0 {
-        return Err("null window handle".to_owned());
+        return Err(WindowCaptureError::NullWindow);
     }
     let hwnd = window as HWND;
     let mut rect = RECT {
@@ -54,20 +106,28 @@ pub fn capture_window_rgba(window: isize) -> Result<(u32, u32, Vec<u8>), String>
     };
     // SAFETY: `rect` is a writable local for the synchronous call.
     if unsafe { GetClientRect(hwnd, &mut rect) } == 0 {
-        return Err("GetClientRect".to_owned());
+        return Err(os_error("GetClientRect"));
     }
     let width = rect.right - rect.left;
     let height = rect.bottom - rect.top;
     if width <= 0 || height <= 0 || width > 16_384 || height > 16_384 {
-        return Err("empty or oversized window".to_owned());
+        return Err(WindowCaptureError::WindowSize { width, height });
     }
     // SAFETY: screen DC of the window, released below on every path.
     let screen = unsafe { GetDC(hwnd) };
     if screen.is_null() {
-        return Err("GetDC".to_owned());
+        return Err(os_error("GetDC"));
     }
+    clear_last_error();
     // SAFETY: memory DC compatible with the window DC, deleted below.
     let memory = unsafe { CreateCompatibleDC(screen) };
+    if memory.is_null() {
+        let error = os_error("CreateCompatibleDC");
+        // SAFETY: releasing the screen DC acquired above.
+        unsafe { ReleaseDC(hwnd, screen) };
+        return Err(error);
+    }
+    clear_last_error();
     let info = top_down_info(width, height);
     let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
     // SAFETY: `info` describes a 32-bit top-down DIB; `bits` receives the
@@ -82,12 +142,13 @@ pub fn capture_window_rgba(window: isize) -> Result<(u32, u32, Vec<u8>), String>
             0,
         )
     };
-    let result = if bitmap.is_null() || bits.is_null() || memory.is_null() {
-        Err("CreateDIBSection".to_owned())
+    let result = if bitmap.is_null() || bits.is_null() {
+        Err(os_error("CreateDIBSection"))
     } else {
         // SAFETY: selecting our bitmap into our DC; the previous object is restored.
         let previous = unsafe { SelectObject(memory, bitmap as HGDIOBJ) };
         let len = width as usize * height as usize * 4;
+        clear_last_error();
         // SAFETY: draws the window into our DC.
         let mut printed =
             unsafe { PrintWindow(hwnd, memory, PW_CLIENTONLY | PW_RENDERFULLCONTENT) } != 0;
@@ -100,6 +161,7 @@ pub fn capture_window_rgba(window: isize) -> Result<(u32, u32, Vec<u8>), String>
                 .iter()
                 .all(|px| px[0..3] == [0, 0, 0]);
         if all_black {
+            clear_last_error();
             // SAFETY: the window paints itself into our DC (see module docs).
             printed = unsafe { PrintWindow(hwnd, memory, PW_CLIENTONLY) } != 0;
         }
@@ -112,7 +174,7 @@ pub fn capture_window_rgba(window: isize) -> Result<(u32, u32, Vec<u8>), String>
             }
             Ok((width as u32, height as u32, rgba))
         } else {
-            Err("PrintWindow".to_owned())
+            Err(os_error("PrintWindow"))
         };
         // SAFETY: restoring the DC's original object.
         unsafe { SelectObject(memory, previous) };
@@ -131,18 +193,113 @@ pub fn capture_window_rgba(window: isize) -> Result<(u32, u32, Vec<u8>), String>
     result
 }
 
+/// A non-null handle that names no window: a fixed uniqueness half no
+/// handle of this session carries, checked with `IsWindow` before use.
+#[cfg(test)]
+pub(crate) fn never_created_window() -> Option<isize> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::IsWindow;
+    (0x7000_isize..0x7100)
+        .map(|index| (0x5A5A_isize << 16) | index)
+        // SAFETY: IsWindow only validates the handle value.
+        .find(|&handle| unsafe { IsWindow(handle as HWND) } == 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::present::{end_present_window, present_window_rgba};
+    use windows_sys::Win32::Foundation::ERROR_INVALID_WINDOW_HANDLE;
+
+    /// A handle that never named a window really fails in Win32: the error
+    /// names the call and keeps the `GetLastError` value the OS set.
+    #[test]
+    fn capturing_a_never_created_window_keeps_the_win32_error() -> Result<(), &'static str> {
+        let window = never_created_window().ok_or("no free window handle in the probed range")?;
+        let err = capture_window_rgba(window).err();
+        assert_eq!(
+            err,
+            Some(WindowCaptureError::Os {
+                call: "GetClientRect",
+                code: ERROR_INVALID_WINDOW_HANDLE,
+            })
+        );
+        assert_eq!(
+            err.map(|e| e.to_string()).as_deref(),
+            Some("GetClientRect failed (Win32 error 1400)")
+        );
+        Ok(())
+    }
+
+    /// A window destroyed before the capture fails the same way.
+    #[test]
+    fn capturing_a_destroyed_window_keeps_the_win32_error() -> Result<(), Box<dyn std::error::Error>>
+    {
+        const CLASS: [u16; 7] = [83, 84, 65, 84, 73, 67, 0];
+        // SAFETY: predefined STATIC class, hidden test window owned by this
+        // thread; destroyed right below, before the call under test.
+        let window = unsafe {
+            CreateWindowExW(
+                0,
+                CLASS.as_ptr(),
+                CLASS.as_ptr(),
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                100,
+                100,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        };
+        if window.is_null() {
+            return Err("test window".into());
+        }
+        // SAFETY: the test window is ours and is destroyed exactly once.
+        if unsafe { DestroyWindow(window) } == 0 {
+            return Err("DestroyWindow".into());
+        }
+        assert_eq!(
+            capture_window_rgba(window as isize),
+            Err(WindowCaptureError::Os {
+                call: "GetClientRect",
+                code: ERROR_INVALID_WINDOW_HANDLE,
+            })
+        );
+        Ok(())
+    }
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, ShowWindow, SW_SHOWNOACTIVATE, WS_OVERLAPPEDWINDOW,
     };
 
+    #[test]
+    fn capture_errors_carry_their_data_and_text() {
+        assert_eq!(capture_window_rgba(0), Err(WindowCaptureError::NullWindow));
+        assert_eq!(
+            WindowCaptureError::NullWindow.to_string(),
+            "null window handle"
+        );
+        assert_eq!(
+            WindowCaptureError::WindowSize {
+                width: 0,
+                height: 5
+            }
+            .to_string(),
+            "empty or oversized window (0x5)"
+        );
+        let err = WindowCaptureError::Os {
+            call: "PrintWindow",
+            code: 5,
+        };
+        assert!(matches!(err, WindowCaptureError::Os { code: 5, .. }));
+        assert_eq!(err.to_string(), "PrintWindow failed (Win32 error 5)");
+    }
+
     /// A frame of one colour shown on a visible window comes back from the
     /// capture in that colour, at every pixel of the client area.
     #[test]
-    fn a_shown_frame_is_captured_in_its_own_colour() -> Result<(), String> {
+    fn a_shown_frame_is_captured_in_its_own_colour() -> Result<(), Box<dyn std::error::Error>> {
         const CLASS: [u16; 7] = [83, 84, 65, 84, 73, 67, 0];
         // SAFETY: predefined STATIC class, visible top-level test window owned
         // by this thread; destroyed below.
@@ -163,7 +320,7 @@ mod tests {
             )
         };
         if window.is_null() {
-            return Err("test window".to_owned());
+            return Err("test window".into());
         }
         // SAFETY: the test window is ours; showing it without activation.
         unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
@@ -190,7 +347,8 @@ mod tests {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         let captured = loop {
             if shown.is_err() {
-                break Err("nothing shown".to_owned());
+                // `shown?` below reports why.
+                break Ok((0, 0, Vec::new()));
             }
             let captured = capture_window_rgba(handle);
             let arrived = captured.as_ref().is_ok_and(|(_, _, pixels)| {

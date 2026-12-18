@@ -53,7 +53,7 @@ pub fn build_button_groups_demo() -> Box<dyn Widget> {
         )
         .with_size(IconButtonSize::Medium)
         .with_selection(ButtonGroupSelection::Single)
-        .with_selected(&[0])
+        .with_selected_indices(vec![0])
         .with_on_change(move |s| {
             text.set(if is_pt() {
                 format!("Visualização: {s:?}")
@@ -78,7 +78,7 @@ pub fn build_button_groups_demo() -> Box<dyn Widget> {
             ButtonGroupVariant::Connected,
         )
         .with_selection(ButtonGroupSelection::Single)
-        .with_selected(&[1])
+        .with_selected_indices(vec![1])
         .with_on_change(move |s| {
             text.set(if is_pt() {
                 format!("Período: {s:?}")
@@ -184,7 +184,7 @@ fn playground_group(variant: usize, selection: usize) -> Md3ButtonGroup {
         _ => ButtonGroupSelection::None,
     });
     if selection != 0 {
-        group = group.with_selected(&[0]);
+        group = group.with_selected_indices(vec![0]);
     }
     group
 }
@@ -212,8 +212,8 @@ pub fn build_button_groups_playground() -> Box<dyn Widget> {
             "Standard"
         };
         let selection = match selection {
-            1 => "\n    .with_selection(ButtonGroupSelection::Single)\n    .with_selected(&[0])",
-            2 => "\n    .with_selection(ButtonGroupSelection::Multi)\n    .with_selected(&[0])",
+            1 => "\n    .with_selection(ButtonGroupSelection::Single)\n    .with_selected_indices(vec![0])",
+            2 => "\n    .with_selection(ButtonGroupSelection::Multi)\n    .with_selected_indices(vec![0])",
             _ => "",
         };
         format!(

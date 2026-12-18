@@ -22,16 +22,16 @@ use iron_engine_core::core::{ScrollAxis, ScrollController};
 use iron_engine_core::css::flexbox::FlexDivStyle;
 use iron_engine_core::css::values::{CssContext, CssValue};
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
-use iron_engine_core::layout::NodeId;
 use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::layout::NodeId;
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use iron_engine_core::text::edit::{
-    CaretBlink, EditCommand, EditOutcome, LineLayout, ShapedLines, TextEditState, TextPos,
-    key_commands,
+    key_commands, CaretBlink, EditCommand, EditOutcome, LineLayout, ShapedLines, TextEditState,
+    TextPos,
 };
 use iron_engine_core::text::layout::{CaretAffinity, TextLayout};
 
-use iron_controls::inputs::{Md3TextField, TextFieldVariant, support_row_height};
+use iron_controls::inputs::{support_row_height, Md3TextField, TextFieldVariant};
 
 type HostWake = std::sync::Arc<dyn Fn() + Send + Sync>;
 type TextCallback = std::rc::Rc<dyn Fn(&str)>;
@@ -95,13 +95,14 @@ impl std::fmt::Debug for AreaHooks {
 }
 
 /// One visual (wrapped) line: bytes `start..end` of logical line `line`,
-/// starting at grapheme column `col`.
+/// starting at grapheme column `col`. Shared with the code editor's soft
+/// wrap.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct VisualRow {
-    line: usize,
-    start: usize,
-    end: usize,
-    col: usize,
+pub(crate) struct VisualRow {
+    pub(crate) line: usize,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) col: usize,
 }
 
 /// Flat index (in graphemes, a line break counts as 1) of the start of each
@@ -185,9 +186,14 @@ impl LineStarts {
     }
 }
 
-/// Visual rows for one wrap width and text revision.
+/// The visual rows of a soft-wrapped text, for one wrap width, font size and
+/// text revision. The one wrap cache of the text widgets ([`Md3TextArea`]
+/// and the code editor): [`Self::rows`] wraps the whole text only when the
+/// width, the size or an unreported change made the rows stale, and
+/// [`Self::follow`] re-wraps only the lines an edit replaced.
 #[derive(Debug, Clone, Default)]
-struct RowCache {
+pub(crate) struct WrapCache {
+    /// (width bits, font size, text revision) the rows were wrapped at.
     key: Option<(u32, u32, u64)>,
     rows: Vec<VisualRow>,
     /// Line count the rows were wrapped from (checks that a reported
@@ -195,7 +201,76 @@ struct RowCache {
     lines: usize,
     /// Test: lines wrapped by the cache since creation.
     #[cfg(test)]
-    wrapped_lines: usize,
+    pub(crate) wrapped_lines: usize,
+}
+
+impl WrapCache {
+    /// The rows of `lines` (at text `revision`) wrapped at `width` with font
+    /// `size`; wrapped again only when one of the three changed without
+    /// [`Self::follow`].
+    pub(crate) fn rows(
+        &mut self,
+        lines: &[String],
+        size: u32,
+        width: f32,
+        revision: u64,
+    ) -> &[VisualRow] {
+        let key = (width.to_bits(), size, revision);
+        if self.key != Some(key) {
+            #[cfg(test)]
+            {
+                self.wrapped_lines += lines.len();
+            }
+            build_rows(lines, size, width, &mut self.rows);
+            self.lines = lines.len();
+            self.key = Some(key);
+        }
+        &self.rows
+    }
+
+    /// After an edit took the text from `revision_before` to
+    /// `revision_after`: with the replaced lines (`change`), only those are
+    /// wrapped again. Rows that were not current before the edit, or an edit
+    /// with no reported change, leave the rows to be wrapped again on the
+    /// next read.
+    pub(crate) fn follow(
+        &mut self,
+        lines: &[String],
+        size: u32,
+        width: f32,
+        change: Option<iron_engine_core::text::edit::LineChange>,
+        (revision_before, revision_after): (u64, u64),
+    ) {
+        let valid_before = self.key == Some((width.to_bits(), size, revision_before));
+        let lines_now = lines.len();
+        // The change says the lines before it had `lines_now - new + old`
+        // lines; the rows must have been wrapped from that same count. A
+        // change the core kept from before the rows (such as the text loaded
+        // at creation) does not match, and the rows are wrapped again.
+        let from_same_lines = (lines_now + change.as_ref().map_or(0, |c| c.old_end))
+            .checked_sub(change.as_ref().map_or(0, |c| c.new_end))
+            == Some(self.lines);
+        match change {
+            Some(change) if valid_before && from_same_lines => {
+                #[cfg(test)]
+                {
+                    self.wrapped_lines += change.new_end.saturating_sub(change.start);
+                }
+                patch_rows(lines, size, width, change, &mut self.rows);
+                self.lines = lines_now;
+                self.key =
+                    (!self.rows.is_empty()).then_some((width.to_bits(), size, revision_after));
+            }
+            _ => self.key = None,
+        }
+    }
+}
+
+// Test: bytes whose graphemes were counted to place visual rows (proves
+// the count per line is linear in its length).
+#[cfg(test)]
+thread_local! {
+    pub(crate) static ROW_COL_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn wrap_layout(size: u32, width: f32) -> ShapedLines {
@@ -206,10 +281,21 @@ fn wrap_layout(size: u32, width: f32) -> ShapedLines {
     }
 }
 
-/// Appends the visual rows of one line (`index` is its line number).
+/// Appends the visual rows of one line (`index` is its line number). The
+/// column of each row is counted on from the row before, so a long line
+/// costs one pass over its graphemes, not one per row.
 fn push_line_rows(layout: &ShapedLines, index: usize, line: &str, out: &mut Vec<VisualRow>) {
+    let (mut counted_to, mut col) = (0usize, 0usize);
     for range in layout.wrap_ranges(line).iter() {
-        let col = iron_engine_core::text::grapheme_count(line.get(..range.start).unwrap_or(""));
+        if range.start < counted_to {
+            // Rows out of order (never from the wrapper): count from the start.
+            (counted_to, col) = (0, 0);
+        }
+        let piece = line.get(counted_to..range.start).unwrap_or("");
+        #[cfg(test)]
+        ROW_COL_BYTES.with(|b| b.set(b.get() + piece.len()));
+        col += iron_engine_core::text::grapheme_count(piece);
+        counted_to = range.start;
         out.push(VisualRow {
             line: index,
             start: range.start,
@@ -219,7 +305,7 @@ fn push_line_rows(layout: &ShapedLines, index: usize, line: &str, out: &mut Vec<
     }
 }
 
-fn build_rows(lines: &[String], size: u32, width: f32, out: &mut Vec<VisualRow>) {
+pub(crate) fn build_rows(lines: &[String], size: u32, width: f32, out: &mut Vec<VisualRow>) {
     out.clear();
     let layout = wrap_layout(size, width);
     for (index, line) in lines.iter().enumerate() {
@@ -367,6 +453,11 @@ pub struct Md3TextArea {
     /// Paints the shape and the support row like a [`Md3TextField`]; it also
     /// holds the label, variant, support, error, counter and springs.
     look: Md3TextField,
+    /// The app's validators of the area's text and their runs; their
+    /// message goes in the look's status.
+    validation: iron_controls::widget_kit::field_validation::FieldValidation,
+    /// The texts of the last layout's locale (the required error).
+    strings: &'static iron_engine_core::locale::UiStrings,
     metrics: UiMetrics,
     edit: TextEditState,
     revision: u64,
@@ -376,6 +467,8 @@ pub struct Md3TextArea {
     blink: CaretBlink,
     hooks: AreaHooks,
     focused: bool,
+    /// The initial focus ([`with_autofocus`](Self::with_autofocus)).
+    autofocus: iron_controls::widget_kit::autofocus::Autofocus,
     /// Not laid out yet: a rebuild may hand it the focus of the instance it replaces.
     fresh: bool,
     dragging: bool,
@@ -388,7 +481,7 @@ pub struct Md3TextArea {
     wrap_width: Cell<f32>,
     /// The caret moved or the text changed: reveal the caret on the next rect.
     reveal_pending: Cell<bool>,
-    rows_cache: RefCell<RowCache>,
+    rows_cache: RefCell<WrapCache>,
     line_starts: RefCell<LineStarts>,
     text_run: WidgetId,
     line_runs: RefCell<Vec<WidgetId>>,
@@ -396,6 +489,9 @@ pub struct Md3TextArea {
     /// Marks for the `tick` scheduler (see `tick_idle`);
     /// also the retained layout (see `layout_clean`).
     marks: Retained,
+    /// The slot of the shape or this area had state styles at the last
+    /// `layout`.
+    state_styled: bool,
     /// The key of the last layout (see [`Md3TextArea::layout_key`]).
     laid: Option<u64>,
     /// Text bound to a reactive signal (`with_value_prop`).
@@ -423,14 +519,19 @@ impl Md3TextArea {
             placeholder: String::new(),
             is_readonly: false,
             look,
+            validation: iron_controls::widget_kit::field_validation::FieldValidation::new(),
             metrics: UiMetrics::default(),
             edit: TextEditState::new(),
             revision: 0,
             paste_refused: false,
             look_revision: None,
+            strings: iron_engine_core::locale::UiStrings::of(
+                iron_engine_core::locale::Locale::default(),
+            ),
             blink: CaretBlink::new(),
             hooks: AreaHooks::default(),
             focused: false,
+            autofocus: iron_controls::widget_kit::autofocus::Autofocus::NONE,
             fresh: true,
             dragging: false,
             suppress_click: false,
@@ -440,12 +541,13 @@ impl Md3TextArea {
             scroll: RefCell::new(ScrollController::new()),
             wrap_width: Cell::new(0.0),
             reveal_pending: Cell::new(false),
-            rows_cache: RefCell::new(RowCache::default()),
+            rows_cache: RefCell::new(WrapCache::default()),
             line_starts: RefCell::new(LineStarts::default()),
             text_run: WidgetId::next(),
             line_runs: RefCell::new(Vec::new()),
             fragment_ids: RefCell::new(Vec::new()),
             marks: Retained::new(),
+            state_styled: false,
             laid: None,
             value_bind: None,
             max_width: iron_engine_core::css::MaxWidth::dp(DEFAULT_MAX_WIDTH),
@@ -458,6 +560,7 @@ impl Md3TextArea {
     }
 
     with_id_builder!();
+    iron_controls::autofocus!(builders field autofocus);
 
     /// Outlined area; same as [`new`](Self::new).
     pub fn outlined(label: impl Into<String>) -> Self {
@@ -512,10 +615,82 @@ impl Md3TextArea {
         self
     }
 
-    /// Help text under the body; an error replaces it while present.
-    pub fn with_supporting_text(mut self, text: impl Into<String>) -> Self {
-        self.look.set_supporting_text(Some(text.into()));
-        self
+    iron_controls::field_status_builders!(delegate |this| this.look, then mark_status);
+    // The validators judge the whole text of the area, line breaks included.
+    iron_controls::field_status_builders!(
+        validators field validation, flags |this| this.marks.handle()
+    );
+    iron_controls::text_input_builders!(delegate | this | this.look);
+    iron_controls::interaction_event_builders!(delegate | this | this.look);
+
+    /// The area takes text now: enabled, editable and focused.
+    fn edits_text(&self) -> bool {
+        !self.look.is_disabled() && !self.is_readonly && self.focused
+    }
+
+    /// The area's validation at the moment `trigger`: the required check (a
+    /// required area left empty gets the localized error, a filled one has
+    /// it cleared), then the app's validators over the text.
+    fn validate(
+        &mut self,
+        trigger: iron_controls::widget_kit::field_validation::ValidationTrigger,
+    ) {
+        let before = (
+            self.look.support_text().map(str::to_owned),
+            self.look.is_invalid(),
+            self.validation.is_validating(),
+        );
+        let text = self.edit.text();
+        self.look
+            .check_required(!text.trim().is_empty(), self.strings);
+        if self.validation.is_set() {
+            use iron_controls::widget_kit::field_validation::ValidatedField as _;
+            self.validation
+                .check(&text, trigger, self.look.status_mut());
+        }
+        let after = (
+            self.look.support_text().map(str::to_owned),
+            self.look.is_invalid(),
+            self.validation.is_validating(),
+        );
+        if before != after {
+            self.mark_status();
+        }
+    }
+
+    /// The spinner of an asynchronous validator: at the end of the first
+    /// row (the left end in RTL).
+    fn validation_spinner_slot(&self, rect: LayoutRect) -> LayoutRect {
+        let body = self.body_rect(rect);
+        let g = self.geometry();
+        let x = if self.rtl {
+            body.x
+        } else {
+            body.x + body.width - 48.0
+        };
+        iron_controls::widget_kit::field_validation::spinner_slot(LayoutRect::new(
+            x,
+            body.y + g.pad_top + (g.line_h - 48.0) * 0.5,
+            48.0,
+            48.0,
+        ))
+    }
+
+    /// Calls `on_submit` with the text, or holds it for the answer of an
+    /// asynchronous validator that waits.
+    fn submit(&mut self) {
+        self.validate(iron_controls::widget_kit::field_validation::ValidationTrigger::Submit);
+        if self.validation.is_validating() {
+            self.validation.hold_submit();
+        } else if let Some(callback) = &self.hooks.on_submit {
+            callback(&self.edit.text());
+        }
+    }
+
+    /// The status lives in the look; the area's own layout follows it.
+    fn mark_status(&mut self) {
+        self.marks
+            .mark(iron_controls::widget_kit::field_status::STATUS_DIRTY);
     }
 
     /// Maximum length in graphemes (a line break counts as one); shows the
@@ -527,6 +702,29 @@ impl Md3TextArea {
     }
 
     with_cursor_builders!(field look.cursor, default "the text cursor");
+
+    /// Explicit changes over the theme's slot of the shape (corner, fill,
+    /// border, material, elevation) and its style by interaction state.
+    pub fn style(&self) -> &iron_controls::widget_kit::style::StyleOverride {
+        self.look.style()
+    }
+
+    /// Per-instance style of the shape: what it sets replaces the theme's
+    /// value for this area only; the rest follows the theme.
+    #[must_use]
+    pub fn with_style(mut self, style: iron_controls::widget_kit::style::StyleOverride) -> Self {
+        self.look.set_style(style);
+        self
+    }
+
+    /// Changes the per-instance style of the shape and repaints, only if it
+    /// changed.
+    pub fn set_style(&mut self, style: iron_controls::widget_kit::style::StyleOverride) {
+        if *self.look.style() != style {
+            self.look.set_style(style);
+            self.marks.mark(Dirty::LAYOUT | Dirty::PAINT);
+        }
+    }
 
     /// Sets whether the field is disabled (builder).
     pub fn with_disabled(mut self, disabled: bool) -> Self {
@@ -660,7 +858,11 @@ impl Md3TextArea {
             16.0
         };
         let end = if self.trailing.is_some() { 52.0 } else { 16.0 };
-        if self.rtl { (end, start) } else { (start, end) }
+        if self.rtl {
+            (end, start)
+        } else {
+            (start, end)
+        }
     }
 
     fn pads(&self) -> f32 {
@@ -698,17 +900,6 @@ impl Md3TextArea {
         self.focused
     }
 
-    /// Error text (replaces the supporting text and marks the area invalid).
-    pub fn set_error(&mut self, error: Option<String>) {
-        self.look.set_error_text(error);
-        self.marks.mark(Dirty::LAYOUT | Dirty::PAINT);
-    }
-
-    /// Error text shown, if any.
-    pub fn error_text(&self) -> Option<&str> {
-        self.look.error_text()
-    }
-
     /// Supporting row text: the error, else the supporting text.
     pub fn support_text(&self) -> Option<&str> {
         self.look.support_text()
@@ -732,6 +923,10 @@ impl Md3TextArea {
         self.edit.clear_history();
         self.revision += 1;
         self.marks.mark(Dirty::LAYOUT | Dirty::PAINT);
+        // Validators that already ran judge the new text too.
+        if self.validation.is_armed() {
+            self.validate(iron_controls::widget_kit::field_validation::ValidationTrigger::Value);
+        }
     }
 
     /// Whether the last paste was refused (over
@@ -863,7 +1058,7 @@ impl Md3TextArea {
     fn layout_key(&self) -> u64 {
         let counter = self.look.max_length().map(|max| format!("{max}/{max}"));
         iron_engine_core::layout::layout_key(&(
-            &self.look.label(),
+            &self.look.shown_label(),
             self.look.support_text(),
             &counter,
             (self.is_filled(), self.is_plain()),
@@ -893,26 +1088,15 @@ impl Md3TextArea {
             self.scroll.borrow().offset_y().to_bits(),
             self.reveal_pending.get(),
             self.blink.visible(),
+            self.validation.is_validating(),
         ))
     }
 
     fn with_rows_cache<R>(&self, f: impl FnOnce(&[VisualRow]) -> R) -> R {
         let size = self.input_style().size;
         let width = self.wrap_width.get();
-        let key = (width.to_bits(), size, self.revision);
         let mut cache = self.rows_cache.borrow_mut();
-        if cache.key != Some(key) {
-            let mut rows = std::mem::take(&mut cache.rows);
-            #[cfg(test)]
-            {
-                cache.wrapped_lines += self.edit.lines().len();
-            }
-            build_rows(self.edit.lines(), size, width, &mut rows);
-            cache.rows = rows;
-            cache.lines = self.edit.lines().len();
-            cache.key = Some(key);
-        }
-        f(&cache.rows)
+        f(cache.rows(self.edit.lines(), size, width, self.revision))
     }
 
     /// The body (shape) of the area: under the label slot, above the
@@ -1035,6 +1219,7 @@ impl Md3TextArea {
     fn tick_idle_state(&self) -> bool {
         !self.value_bind.as_ref().is_some_and(Bind::has_pending)
             && !self.blink.armed()
+            && self.validation.is_idle()
             && self.look.tick_idle()
     }
 
@@ -1108,6 +1293,8 @@ impl Md3TextArea {
     /// Runs one editing command; `true` when the text changed.
     fn run(&mut self, command: EditCommand) -> EditOutcome {
         let Some(command) = self.limit(command) else {
+            // Typing into an area already at its maximum length.
+            iron_controls::widget_kit::feedback::limit();
             return EditOutcome::Rejected;
         };
         self.edit
@@ -1146,29 +1333,13 @@ impl Md3TextArea {
         }
         let size = self.input_style().size;
         let width = self.wrap_width.get();
-        let lines_now = self.edit.lines().len();
-        let cache = self.rows_cache.get_mut();
-        let valid_before = cache.key == Some((width.to_bits(), size, revision_before));
-        // The change says the lines before it had `lines_now - new + old`
-        // lines; the rows must have been wrapped from that same count. A change
-        // the core kept from before the rows (such as the text loaded at
-        // creation) does not match, and the rows are wrapped again.
-        let from_same_lines = (lines_now + change.as_ref().map_or(0, |c| c.old_end))
-            .checked_sub(change.as_ref().map_or(0, |c| c.new_end))
-            == Some(cache.lines);
-        match change {
-            Some(change) if valid_before && from_same_lines => {
-                #[cfg(test)]
-                {
-                    cache.wrapped_lines += change.new_end.saturating_sub(change.start);
-                }
-                patch_rows(self.edit.lines(), size, width, change, &mut cache.rows);
-                cache.lines = lines_now;
-                cache.key =
-                    (!cache.rows.is_empty()).then_some((width.to_bits(), size, self.revision));
-            }
-            _ => cache.key = None,
-        }
+        self.rows_cache.get_mut().follow(
+            self.edit.lines(),
+            size,
+            width,
+            change,
+            (revision_before, self.revision),
+        );
     }
 
     fn notify_change(&mut self) {
@@ -1191,6 +1362,11 @@ impl Md3TextArea {
         let _ = self.edit.take_edit_change();
         let outcome = self.run(command);
         if outcome.text_changed() {
+            // An edit re-checks a required error that is showing, and runs
+            // the validators again once they ran.
+            if self.look.validation_error().is_some() || self.validation.is_armed() {
+                self.validate(iron_controls::widget_kit::field_validation::ValidationTrigger::Edit);
+            }
             self.notify_change();
         }
         outcome
@@ -1430,6 +1606,17 @@ impl Md3TextArea {
                 EventResponse::Consumed
             }
             DomEventKind::Blur => {
+                // Leaving a required area checks that it was filled in.
+                if self.focused {
+                    let was_invalid = self.look.validation_error().is_some();
+                    self.validate(
+                        iron_controls::widget_kit::field_validation::ValidationTrigger::Blur,
+                    );
+                    iron_controls::widget_kit::feedback::validated(
+                        was_invalid,
+                        self.look.validation_error().is_some(),
+                    );
+                }
                 self.set_focus(false);
                 EventResponse::Consumed
             }
@@ -1473,8 +1660,8 @@ impl Md3TextArea {
                     if *shift {
                         self.user_edit(EditCommand::InsertNewline);
                         self.reveal_caret(rect);
-                    } else if let Some(callback) = &self.hooks.on_submit {
-                        callback(&self.edit.text());
+                    } else {
+                        self.submit();
                     }
                     return EventResponse::Consumed;
                 }
@@ -1487,9 +1674,7 @@ impl Md3TextArea {
                 }
                 match last {
                     Some(EditCommand::Submit) => {
-                        if let Some(callback) = &self.hooks.on_submit {
-                            callback(&self.edit.text());
-                        }
+                        self.submit();
                         EventResponse::Consumed
                     }
                     Some(command @ (EditCommand::Undo | EditCommand::Redo)) => {
@@ -1536,7 +1721,7 @@ impl Md3TextArea {
         let s = theme.scheme();
         let color = if self.look.is_disabled() {
             s.on_surface.with_alpha(97)
-        } else if self.look.error_text().is_some() {
+        } else if self.look.is_invalid() {
             s.error
         } else if self.focused {
             s.primary
@@ -1559,7 +1744,7 @@ impl Md3TextArea {
             let up = body.y + 8.0 + self.metrics.text_height(12.0);
             let (left, right) = self.side_pads();
             text_commands.push(TextDrawCommand::styled(
-                self.look.label().to_owned(),
+                self.look.shown_label().into_owned(),
                 rect.x + left,
                 rest + (up - rest) * p,
                 &style,
@@ -1576,7 +1761,7 @@ impl Md3TextArea {
             // The label color, never the border's: a theme can hide the border.
             let style = self.label_style();
             let line = iron_controls::widget_kit::field_notch::floating_label_line(
-                self.look.label(),
+                &self.look.shown_label(),
                 &style,
                 rect.width,
             );
@@ -1649,12 +1834,28 @@ impl Widget for Md3TextArea {
         self.id
     }
 
+    iron_controls::autofocus!(widget field autofocus);
+
     fn is_focusable(&self) -> bool {
         !self.look.is_disabled()
     }
 
+    /// Prose over several lines; a message box (`EnterKey::Submit`) labels
+    /// Enter as send.
+    fn text_input_traits(&self) -> Option<iron_engine_core::core::text_input::TextInputTraits> {
+        use iron_engine_core::core::text_input::{EnterAction, TextInputTraits};
+        if !self.edits_text() {
+            return None;
+        }
+        let derived = match self.enter_key {
+            EnterKey::NewLine => TextInputTraits::prose(),
+            EnterKey::Submit => TextInputTraits::prose().with_enter(EnterAction::Send),
+        };
+        Some(self.look.text_input_overrides().apply(derived))
+    }
+
     fn ime_caret_area(&self, rect: LayoutRect) -> Option<LayoutRect> {
-        if self.look.is_disabled() || self.is_readonly || !self.focused {
+        if !self.edits_text() {
             return None;
         }
         self.note_rect(rect);
@@ -1670,9 +1871,27 @@ impl Widget for Md3TextArea {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.autofocus.on_layout(self.id, !self.look.is_disabled());
         let painted = self.paint_key();
         self.metrics = ctx.ui_metrics;
         self.rtl = ctx.is_rtl();
+        self.strings = ctx.strings();
+        self.validation.set_context(self.strings, &ctx.motion);
+        self.look.sync_status();
+        self.look.sync_state_style(ctx);
+        // The inner field marks itself; the area repaints when state styles
+        // appear or go away for its slot.
+        let slot = if self.is_filled() {
+            md3_design::app_style::StyleSlot::TextFieldFilled
+        } else {
+            md3_design::app_style::StyleSlot::TextField
+        };
+        let styled = ctx.styled_states.contains(slot) || !self.look.style().states.is_empty();
+        if styled != self.state_styled {
+            self.state_styled = styled;
+            self.marks.mark(Dirty::PAINT);
+            self.note_tick_state();
+        }
         // A rebuild recreated the focused area: it keeps the focus and the caret.
         if iron_controls::inputs::adopts_rebuilt_focus(&mut self.fresh, self.id)
             && !self.focused
@@ -1706,7 +1925,7 @@ impl Widget for Md3TextArea {
         // keeps the height (or scrolling) leaves the node clean.
         let shown = self.shown_rows();
         let key = iron_engine_core::layout::layout_key(&(
-            &self.look.label(),
+            &self.look.shown_label(),
             &support,
             &counter,
             (
@@ -1775,7 +1994,7 @@ impl Widget for Md3TextArea {
         } else {
             iron_controls::widget_kit::field_notch::outline_notch(
                 rect,
-                self.look.label(),
+                &self.look.shown_label(),
                 &self.label_style(),
                 self.rtl,
             )
@@ -1853,6 +2072,16 @@ impl Widget for Md3TextArea {
                 }
             }
         });
+        // The spinner of an asynchronous validator that waits, at the end
+        // of the first row (inside the trailing button, when there is one).
+        if self.validation.is_validating() {
+            self.validation.paint(
+                self.validation_spinner_slot(rect),
+                s.primary,
+                clip.intersect(body),
+                instances,
+            );
+        }
         // Scroll bar while the text overflows the shown rows.
         if let Some(thumb) = self.scroll.borrow().thumb(
             ScrollAxis::Vertical,
@@ -1975,6 +2204,8 @@ impl Widget for Md3TextArea {
 
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
         Bind::wake(self.value_bind.as_ref(), &wake);
+        self.look.set_status_wake(&wake);
+        self.validation.set_wake(&wake);
         self.hooks.wake = Some(wake);
         self.marks.flags().mark(Dirty::TICK);
     }
@@ -1982,6 +2213,7 @@ impl Widget for Md3TextArea {
     fn set_reduced_motion(&mut self, reduced: bool) {
         self.blink.set_reduced_motion(reduced);
         self.look.set_reduced_motion(reduced);
+        self.validation.set_reduced_motion(reduced);
         self.marks.flags().mark(Dirty::TICK);
     }
 
@@ -2029,12 +2261,47 @@ impl Widget for Md3TextArea {
             false
         };
         self.sync_look();
+        let status = self.look.sync_status();
+        if status {
+            self.mark_status();
+        }
+        // The asynchronous validator: its delay, its answer and a submit
+        // held for it.
+        let polled = if self.validation.is_idle() {
+            iron_controls::widget_kit::field_validation::ValidationPoll::default()
+        } else {
+            use iron_controls::widget_kit::field_validation::ValidatedField as _;
+            self.validation.poll(self.look.status_mut())
+        };
+        if polled.changed {
+            self.mark_status();
+        }
+        if polled.submit {
+            if let Some(callback) = &self.hooks.on_submit {
+                callback(&self.edit.text());
+            }
+        }
+        let validating = self.validation.tick_spinner(dt);
+        if validating {
+            self.marks.mark(Dirty::PAINT);
+        }
         let moving = self.look.tick(dt);
-        blinked || moving || synced
+        blinked || moving || synced || status || polled.changed || polled.waiting || validating
     }
 
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
         let (laid, painted) = (self.layout_key(), self.paint_key());
+        // The hover is read only by the style of the hovered state of the
+        // shape the look paints.
+        match event.kind {
+            DomEventKind::PointerMove { .. } => self.look.set_hovered(
+                !self.look.is_disabled() && rect.contains_point(event.client_x, event.client_y),
+            ),
+            DomEventKind::PointerLeave | DomEventKind::PointerCancel => {
+                self.look.set_hovered(false);
+            }
+            _ => {}
+        }
         let response = self.handle_inner(event, rect);
         self.sync_look();
         // Retained layout and paint see every change the event made,
@@ -2070,7 +2337,8 @@ impl Widget for Md3TextArea {
         let mut node = AccessibleNode::new(self.id, AccessibilityRole::TextField, rect)
             .with_label(self.look.label().to_owned())
             .with_description(self.look.support_text().map(str::to_owned))
-            .with_invalid(self.look.error_text().is_some())
+            .with_invalid(self.look.is_invalid())
+            .with_required(self.look.is_required())
             .with_multiline(true)
             .with_value(value.clone())
             .with_focusable(!self.look.is_disabled())
@@ -2143,7 +2411,8 @@ impl Widget for Md3TextArea {
             }
         });
         node.text = Some(text);
-        Some(node)
+        // Busy while an asynchronous validator waits.
+        Some(self.validation.annotate(node))
     }
 
     /// The trailing icon is a virtual button child of the area.
@@ -2154,15 +2423,13 @@ impl Widget for Md3TextArea {
         let Some((_, label)) = &self.trailing else {
             return Vec::new();
         };
-        vec![
-            iron_engine_core::core::accessibility::AccessibleNode::new(
-                self.trailing_id,
-                iron_engine_core::core::accessibility::AccessibilityRole::Button,
-                self.trailing_rect(rect),
-            )
-            .with_label(label.clone())
-            .with_disabled(self.look.is_disabled()),
-        ]
+        vec![iron_engine_core::core::accessibility::AccessibleNode::new(
+            self.trailing_id,
+            iron_engine_core::core::accessibility::AccessibilityRole::Button,
+            self.trailing_rect(rect),
+        )
+        .with_label(label.clone())
+        .with_disabled(self.look.is_disabled())]
     }
 }
 
@@ -2229,6 +2496,29 @@ mod r62_x27_rows_guard {
             wrapped <= 1,
             "a key rewraps only the replaced line, not the whole text: {wrapped} lines"
         );
+    }
+
+    /// One 200 KB line wraps in one pass over its graphemes: the column of
+    /// each row is counted on from the row before, not from the line start.
+    #[test]
+    fn a_long_single_line_wraps_in_linear_work() {
+        let line = "word ".repeat(40_000);
+        assert_eq!(line.len(), 200_000);
+        ROW_COL_BYTES.with(|b| b.set(0));
+        let mut rows = Vec::new();
+        build_rows(std::slice::from_ref(&line), 16, 300.0, &mut rows);
+        assert!(rows.len() > 1_000, "the line wraps: {} rows", rows.len());
+        let counted = ROW_COL_BYTES.with(std::cell::Cell::get);
+        assert!(
+            counted <= line.len(),
+            "{counted} bytes counted for a {} byte line",
+            line.len()
+        );
+        // The columns are the grapheme counts of the prefixes.
+        for row in rows.iter().step_by(97) {
+            let prefix = line.get(..row.start).unwrap_or("");
+            assert_eq!(row.col, iron_engine_core::text::grapheme_count(prefix));
+        }
     }
 
     /// A key does not copy the whole text into the look, nor count

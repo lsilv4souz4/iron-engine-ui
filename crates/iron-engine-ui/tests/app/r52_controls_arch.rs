@@ -407,7 +407,7 @@ fn the_retained_widgets_with_public_fields_paint_as_from_scratch() {
         let items = vec![ListItem::new("R52 One"), ListItem::new("R52 Two")];
         page_of(Md3List::new("R52", items).with_selection(ListSelection::Single))
     });
-    twin.change_first::<Md3List>(|l| l.set_selected_indices(&[1]));
+    twin.change_first::<Md3List>(|l| assert_eq!(l.set_selected_indices(&[1]), Ok(())));
     twin.assert_same("list selection");
 
     // The progress bars, the drop zone, the loading
@@ -453,10 +453,13 @@ fn a_menu_button_picked_through_accessibility_stays_closed_after_a_rebuild() -> 
     assert!(button.is_open(), "Enter opens the menu");
     let _ = std_layout(&mut button, 200.0)?;
     let nodes = button.virtual_accessibility_nodes(r);
-    let target = *nodes
-        .first()
-        .and_then(|menu| menu.controls.get(1))
-        .ok_or("the open menu lists its items")?;
+    // The open `Menu` comes first, its items nested inside it.
+    let target = nodes
+        .iter()
+        .filter(|n| n.virtual_parent.is_some())
+        .nth(1)
+        .map(|n| n.id)
+        .ok_or("the open menu holds its items")?;
     let _ = button.handle_event(
         &iron_engine_ui::js::events::DomEvent::new(
             iron_engine_ui::js::events::DomEventKind::AccessibilityItem {

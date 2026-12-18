@@ -30,11 +30,6 @@ use iron_controls::widget_kit::expressive_support::{
 };
 use iron_controls::widget_kit::pagination::Pagination;
 
-/// Local override of the central hover state-layer opacity: a hovered page button
-/// keeps 8 % whatever `ThemeManager::state_layers` says. Remove it to follow
-/// the theme.
-const PART_HOVER_OPACITY: f32 = 0.08;
-
 /// Paginator texts (default in Portuguese).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaginatorText {
@@ -123,6 +118,10 @@ pub struct Md3Paginator {
     focus: usize,
     focused: bool,
     hovered: Option<usize>,
+    /// State style of the buttons set on this paginator.
+    item_style: iron_controls::widget_kit::style::StyleOverride,
+    /// Style change of the hovered or keyboard-current button (a part index).
+    buttons_fade: iron_controls::widget_kit::state_fade::ItemFade<usize>,
     part_ids: [WidgetId; 6],
     metrics: UiMetrics,
     on_change: Option<OnChange>,
@@ -161,6 +160,8 @@ impl Md3Paginator {
             focus: 3,
             focused: false,
             hovered: None,
+            item_style: iron_controls::widget_kit::style::StyleOverride::NONE,
+            buttons_fade: iron_controls::widget_kit::state_fade::ItemFade::default(),
             part_ids: std::array::from_fn(|_| WidgetId::next()),
             metrics: UiMetrics::default(),
             on_change: None,
@@ -170,6 +171,51 @@ impl Md3Paginator {
     }
 
     with_id_builder!();
+    crate::virtual_widgets::item_style_builders!(
+        item_style,
+        with_item_style,
+        set_item_style,
+        "the buttons (the page size selector and the page arrows)"
+    );
+
+    /// The part the keyboard is on while the focus shows.
+    fn current_part(&self) -> Option<usize> {
+        (self.focused && iron_engine_core::core::interaction::focus_visible()).then_some(self.focus)
+    }
+
+    /// The interaction state the style of part `i` follows.
+    fn part_state(&self, i: usize) -> md3_design::app_style::InteractionState {
+        crate::virtual_widgets::item_state(
+            md3_design::app_style::InteractionState::REST,
+            !self.enabled(i),
+            self.hovered == Some(i),
+            self.current_part() == Some(i),
+        )
+    }
+
+    /// The part the style change follows: the hovered one, else the
+    /// keyboard-current one.
+    fn hot_part(&self) -> Option<(usize, md3_design::app_style::InteractionState)> {
+        let i = self.hovered.or_else(|| self.current_part())?;
+        Some((i, self.part_state(i)))
+    }
+
+    /// The state style of part `i`, `height` dp tall.
+    fn part_mix(
+        &self,
+        theme: &ThemeManager,
+        i: usize,
+        height: f32,
+    ) -> iron_controls::widget_kit::state_fade::StateMix {
+        self.buttons_fade.mix(
+            theme,
+            md3_design::app_style::StyleSlot::PageButton,
+            &self.item_style,
+            height,
+            i,
+            || self.part_state(i),
+        )
+    }
 
     /// Sizes offered by the selector (the current size is added if missing).
     pub fn with_page_sizes(mut self, sizes: impl IntoIterator<Item = usize>) -> Self {
@@ -449,6 +495,13 @@ impl Widget for Md3Paginator {
             self.strings = strings;
             self.retained.mark(Dirty::PAINT | Dirty::TEXT);
         }
+        if self.buttons_fade.sync(
+            md3_design::app_style::StyleSlot::PageButton,
+            &self.item_style,
+            ctx,
+        ) {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
         let mut style = FlexDivStyle::row().with_width(CssValue::Percent(100.0));
         style.height = CssValue::Dp(self.metrics.row_height(56.0, 20.0, 8.0));
         style.flex_shrink = 0.0;
@@ -470,6 +523,7 @@ impl Widget for Md3Paginator {
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         let s = theme.scheme();
+        let part_hover = theme.state_layers().hover;
         // Top divider.
         let line = LayoutRect::new(rect.x, rect.y, rect.width, 1.0);
         out.push(GpuPrimitiveInstance {
@@ -479,12 +533,29 @@ impl Widget for Md3Paginator {
             ..Default::default()
         });
         for (i, r) in self.part_rects(rect).iter().enumerate() {
-            if self.hovered == Some(i) && self.enabled(i) {
+            let mix = self.part_mix(theme, i, r.height);
+            if crate::virtual_widgets::item_is_styled(&mix, &self.item_style) {
+                let hovered = self.hovered == Some(i) && self.enabled(i);
+                out.push(crate::virtual_widgets::styled_item(
+                    theme,
+                    md3_design::app_style::StyleSlot::PageButton,
+                    &self.item_style,
+                    &mix,
+                    *r,
+                    clip.intersect(*r),
+                    crate::virtual_widgets::ItemRest {
+                        selected: false,
+                        radii: [r.height * 0.5; 4],
+                        fill: s.on_surface_variant.with_alpha(0),
+                        layer: (s.on_surface_variant, if hovered { part_hover } else { 0.0 }),
+                    },
+                ));
+            } else if self.hovered == Some(i) && self.enabled(i) {
                 out.push(GpuPrimitiveInstance {
                     bounds: r.to_array(),
                     clip_bounds: clip.intersect(*r).to_array(),
                     corner_radii: [r.height * 0.5; 4],
-                    state_color: state_layer(s.on_surface_variant, PART_HOVER_OPACITY),
+                    state_color: state_layer(s.on_surface_variant, part_hover),
                     ..Default::default()
                 });
             }
@@ -539,12 +610,13 @@ impl Widget for Md3Paginator {
                 clip,
             ));
         }
+        let size_mix = self.part_mix(theme, 0, g.size.height);
         out.push(styled_label_command(
             &self.pagination.page_size().to_string(),
             g.size.x + 8.0,
             rect,
             &style,
-            s.on_surface,
+            size_mix.content(s.on_surface),
             clip,
         ));
         out.push(TextDrawCommand::vector_path(
@@ -552,7 +624,7 @@ impl Widget for Md3Paginator {
             g.size.x + g.size.width - 24.0,
             g.size.y + (g.size.height - 24.0) * 0.5,
             24,
-            s.on_surface_variant.to_linear_f32_rgba(),
+            size_mix.content(s.on_surface_variant).to_linear_f32_rgba(),
             clip.to_array(),
         ));
         out.push(styled_label_command(
@@ -577,6 +649,7 @@ impl Widget for Md3Paginator {
                     &theme.state_layers(),
                 )
             };
+            let color = self.part_mix(theme, i + 1, r.height).content(color);
             out.push(TextDrawCommand::vector_path(
                 path,
                 r.x + 8.0,
@@ -586,6 +659,21 @@ impl Widget for Md3Paginator {
                 clip.to_array(),
             ));
         }
+    }
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.buttons_fade.set_reduced_motion(reduced);
+    }
+    fn tick(&mut self, dt: f32) -> bool {
+        let hot = if self.buttons_fade.is_styled() {
+            self.hot_part()
+        } else {
+            None
+        };
+        let fading = self.buttons_fade.tick(|| hot, dt);
+        if fading {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+        fading
     }
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
         // Focus, hover and the pagination itself are painted state.

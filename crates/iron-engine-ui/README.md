@@ -194,7 +194,7 @@ The three fonts are not on by default. To get all of them:
 
 ```toml
 [dependencies]
-iron-engine-ui = { version = "0.2", features = ["symbols-outlined", "symbols-rounded", "symbols-sharp"] }
+iron-engine-ui = { version = "0.3", features = ["symbols-outlined", "symbols-rounded", "symbols-sharp"] }
 ```
 
 If the app also depends on `md3-icons` directly, its features follow the same rule.
@@ -330,9 +330,9 @@ The rule the widgets follow today:
 
 Known inconsistencies, kept on purpose (renaming about 25 public constructors would be an API break nobody asked for):
 
-- Choice callback: `with_on_select` (FAB menu, radio), `with_on_selected` (menu button, navigation bar, drawer and rail, tabs), `with_on_selected_change` (`selection` components), `with_on_change` (button group, fields, list, radio, segmented button, slider), `with_on_activate` (selectable tile), `with_on_toggle` (floating toolbar, icon button, toggle button) and `with_on_click` (buttons, list items).
+- Choice callback: `with_on_select` (FAB menu, radio), `with_on_selected` (menu button, navigation bar, drawer and rail, tabs), `with_on_change` for every value change (button group, checkbox, filter chip, fields, list, radio group, segmented button, slider, switch, toggle button, toggleable icon button), `with_on_activate` (selectable tile), `with_on_toggle(Fn(usize, bool))` (floating toolbar, toolbar) and `with_on_click` (buttons, list items).
 - State change: `with_on_expanded_change` (FAB menu, rail, search), `with_on_state_change` (sheets), `with_on_menu_toggle` (button group), `with_on_month_change` and `with_on_range_change` (range picker), `with_on_date_selected` and `with_on_time_selected` (pickers), `with_on_color_changed` (color picker, the only one in the past tense).
-- `with_selected` means different things: `bool` or `Prop<bool>` (buttons, radio, toggle), an index (`usize`) in navigation and tabs, a slice of indices (`&[usize]`) in segmented, button group and list.
+- `with_selected` means different things: `bool` or `Prop<bool>` (buttons, radio, toggle), an index (`usize`) in navigation and tabs, `Prop<Option<usize>>` in the select. The indices of a multiple selection have one builder, `with_selected_indices(impl Into<Prop<Vec<usize>>>)` (two-way with a writable signal), in the select, segmented button, button group and list.
 - `with_disabled` accepts `impl Into<Prop<bool>>` in buttons, fields, radio, slider and `selection` controls; in the other components (most of the Expressive ones) it accepts only `bool`, because the field is a plain `bool` with no reactive binding.
 
 
@@ -469,7 +469,7 @@ Behavior differences: the old `AppTask` received the whole host and, after runni
 let pixels = vec![0u8; 64 * 64 * 4]; // raw RGBA
 let app = WinitApp::new("My app", 800, 600).with_window_icon(pixels, 64, 64)?;
 # let _ = app;
-# Ok::<(), &str>(())
+# Ok::<(), iron_engine_ui::window::WindowIconError>(())
 ```
 
 On Windows, winit sets the small window icon. The large taskbar and Alt+Tab icon comes from the icon embedded in the executable, when present, or from the enlarged small one. To embed the icon in the `.exe` without dependencies, see the gallery's `build.rs`, which uses the Windows SDK `rc.exe`.
@@ -533,7 +533,7 @@ API changes, all additive except where noted:
 - **Semantic tree.** `AccessibilityRole` is `#[non_exhaustive]` and gained `Heading`, `Link`, `Image`, `ComboBox`, `ListBox`, `ListBoxOption`, `Toolbar`, `Tooltip`, `Alert`, `Status`, `Grid`, `GridCell`, `ScrollBar` and `Navigation`; an external `match` needs a `_` arm. `AccessibleNode` gained the typed fields `toggled: Option<AccessibleToggled>`, `expanded`, `live: Option<AccessibleLive>` and `level`, with `with_toggled`, `with_selected`, `with_expanded`, `with_live` and `with_level`. The AccessKit bridge no longer infers the checkbox/switch state from `value == "checked"`: custom widgets must use `with_toggled`. `Group` now becomes `Role::Group` (before, `GenericContainer`). `AccessibilityRole::is_activatable` lists the roles with a click action.
 - **Common state layer.** Switch, checkbox, chip and FAB paint hover 8%, focus 10% and pressed 10% (switch and checkbox in a 40 dp circle) and follow the MD3 disabled colors (content on_surface 38%, container 12%). A disabled widget does not react, does not consume and leaves the focus order.
 - **`Md3Fab`**: `with_label` (accessible name), `with_disabled`, Button role with focus/disabled. `Md3Switch`/`Md3Checkbox`: `label` field and `with_label`/`with_disabled`.
-- **`Md3Chip`**: `ChipKind { Assist, Filter, Input, Suggestion }` (default `Filter`, the previous behavior), constructors `assist`/`filter`/`input`/`suggestion` and builders `with_disabled`, `with_on_click`, `with_on_selected_change`, `with_on_remove`. Only Filter toggles (CheckBox role with `toggled`); Assist/Suggestion are Button; Input removes by x, Delete/Backspace or the virtual node "Remove ...". `Md3Chip` no longer derives `PartialEq`/`Debug` automatically (equivalent manual implementations).
+- **`Md3Chip`**: `ChipKind { Assist, Filter, Input, Suggestion }` (default `Filter`, the previous behavior), constructors `assist`/`filter`/`input`/`suggestion` and builders `with_disabled`, `with_selected(impl Into<Prop<bool>>)` (two-way with a writable signal), `with_on_click`, `with_on_change`, `with_on_remove`. Only Filter toggles (CheckBox role with `toggled`); Assist/Suggestion are Button; Input removes by x, Delete/Backspace or the virtual node "Remove ...". `Md3Chip` no longer derives `PartialEq`/`Debug` automatically (equivalent manual implementations).
 - **`Md3Button`**: disabled Text and Outlined get no container (Outlined keeps a 12% outline); press ripple (`ripple_state`) on PointerDown and on keyboard, off with reduced motion; `with_selected` exposes the current item of a set (gallery catalog).
 - **Primitives**: `Md3Divider::horizontal_default`, `Md3Badge::*_default`, `Md3Surface::default` and `Md3Icon::from_path` resolve the theme's outline_variant, error/on_error, surface and on_surface_variant at paint time (field `use_theme_colors`/`use_theme_defaults`). A color explicitly assigned to the field still wins.
 - **`Md3Select`**: ComboBox role with `expanded` and virtual `ListBoxOption` options when open. Arrows only move `highlighted_index()`; Enter/Space/click confirm and call `on_change`/`with_on_change`; Esc closes without changing the selection (before, arrows changed the selection right away). Layout no longer clones the widget.
@@ -631,7 +631,7 @@ The waits/readbacks of this CLI are offline. They were not added to the interfac
 
 The example `native_timing` records host CPU milestones and exports CSV after the window closes. With `native_timing -- target/native.csv --material`, it mounts `Md3Material` and also exports the completed GPU intervals, correlated by tag; unavailable/pending fields stay empty. `present_called` is the return of the present call, not a physical measurement of the monitor. Text uses runs with direction/script and grapheme selection; bidi affinities, per-character accessible positions and sessions with screen readers still need checking on Windows.
 
-Version 0.1, with an evolving API. Constructors/builders are preferred over struct literals. Local Windows tests and offscreen GPU tests do not prove operational macOS/Linux support. CI and manual scripts are part of each platform's acceptance. Suspension, screen readers, monitor change and presentation need their own native validation. This version is not declared production-ready just because it compiles. Licenses of dependencies and of the embedded assets must accompany the distribution; Material Symbols keeps its license/provenance in `md3-icons/assets/material-symbols`.
+Version 0.3, with an evolving API. Constructors/builders are preferred over struct literals. Local Windows tests and offscreen GPU tests do not prove operational macOS/Linux support. CI and manual scripts are part of each platform's acceptance. Suspension, screen readers, monitor change and presentation need their own native validation. This version is not declared production-ready just because it compiles. Licenses of dependencies and of the embedded assets must accompany the distribution; Material Symbols keeps its license/provenance in `md3-icons/assets/material-symbols`.
 
 
 ### Global frame admission and memory pressure
@@ -763,12 +763,12 @@ First batch of the M3 Expressive catalog. All read the role colors of the `Dynam
 
 | Component | Constructor | Highlights |
 | --- | --- | --- |
-| `Md3IconButton` | `new(icon, accessible_name)` | variants `IconButtonVariant::{Standard, Filled, Tonal, Outlined}`; `with_size(IconButtonSize::{ExtraSmall..ExtraLarge})` (32/40/56/96/136 dp); `with_width(IconButtonWidth::{Narrow, Default, Wide})`; `toggleable(selected_icon, selected)` with `with_on_toggle`; minimum touch target `MIN_TOUCH_TARGET_DP` (48 dp); round shape to square when selected and smaller when pressed, by Expressive spring. |
-| `Md3ToggleButton` | `new(label, ToggleButtonVariant)` | `Filled`, `Tonal`, `Outlined`, `Elevated`; `with_selected`, `with_icon`, `with_on_toggle(Fn(bool))`; corners interpolated with `CornerRadius4::interpolate` (20 to 12 dp, 8 dp pressed). |
+| `Md3IconButton` | `new(icon, accessible_name)` | variants `IconButtonVariant::{Standard, Filled, Tonal, Outlined}`; `with_size(IconButtonSize::{ExtraSmall..ExtraLarge})` (32/40/56/96/136 dp); `with_width(IconButtonWidth::{Narrow, Default, Wide})`; `toggleable(selected_icon, selected)` with `with_on_change`; minimum touch target `MIN_TOUCH_TARGET_DP` (48 dp); round shape to square when selected and smaller when pressed, by Expressive spring. |
+| `Md3ToggleButton` | `new(label, ToggleButtonVariant)` | `Filled`, `Tonal`, `Outlined`, `Elevated`; `with_selected(impl Into<Prop<bool>>)` (two-way with a writable signal), `with_icon`, `with_on_change(Fn(bool))`; corners interpolated with `CornerRadius4::interpolate` (20 to 12 dp, 8 dp pressed). |
 | `Md3RadioButton` | `new(label)` | `with_selected`, `in_group(&RadioGroupController, index)`, `with_on_select`; `RadioButton` role with value `checked`/`unchecked`. |
 | `Md3RadioGroup` | `new(name, options, RadioGroupController)` | one focus stop; arrows move and select (with wrap-around), Home/End; `with_on_change(Fn(usize))`; options as virtual `RadioButton` nodes and active descendant. |
 | `Md3Slider` | `new(name, min, max, value)` | `with_steps(n)` (intermediate steps, as in Compose) with tick marks; arrows, PageUp/PageDown (10%), Home/End; drag with pointer capture; value label during the drag (`with_value_formatter`); `with_on_change(Fn(f32))`; 16 dp track, handle as a 4 x 44 dp bar and 6 dp gap; `Slider` role. |
-| `Md3SegmentedButton` | `new(name, segments, SegmentedButtonMode)` returning `Result` | 2 to 5 `SegmentedButtonSegment`; `Single` or `Multi`; `with_selected(&[indices])`, `with_on_change(Fn(&[usize]))`; check on the selected one, connected outline with corners only at the ends; arrows move the focus, Enter/Space toggle. |
+| `Md3SegmentedButton` | `new(name, segments, SegmentedButtonMode)` returning `Result` | 2 to 5 `SegmentedButtonSegment`; `Single` or `Multi`; `with_selected_indices(impl Into<Prop<Vec<usize>>>)` (two-way with a writable signal), `set_selected_indices(&[usize])`, `with_on_change(Fn(&[usize]))`; check on the selected one, connected outline with corners only at the ends; arrows move the focus, Enter/Space toggle. |
 | `Md3Tabs` | `new(name, Vec<TabItem>, TabsVariant)` | `Primary` (3 dp indicator at content width, stacked icon) and `Secondary` (2 dp at tab width); spring indicator; arrows/Home/End; scrolls horizontally (wheel) when it does not fit and reveals the selected tab; `with_on_selected(Fn(usize))`; `TabList`/`Tab` roles. Independent of the docking tab bar. |
 | `Md3Snackbar` + `SnackbarController` | `Md3Snackbar::new(controller)` | `show(SnackbarMessage::new(text).with_action(..).with_dismiss_action().with_duration(..))` enqueues; `SnackbarDuration::{Short (4 s), Long (10 s), Indefinite, Seconds(f32)}` counted by `tick`; `set_on_result` receives `SnackbarResult::{ActionPerformed, Dismissed, TimedOut}` once per message; Escape closes; with no message the component collapses to zero height and rests. |
 
@@ -782,8 +782,8 @@ let mut root = FlexContainer::col();
 root.add_child(
     Md3IconButton::new(Md3IconPaths::FAVORITE_BORDER, "Favorite")
         .with_variant(IconButtonVariant::Filled)
-        .toggleable(Some(Md3IconPaths::FAVORITE), false)
-        .with_on_toggle(move |on| {
+        .toggleable(Some(Md3IconPaths::FAVORITE))
+        .with_on_change(move |on| {
             feedback.show(SnackbarMessage::new(if on { "Favorited" } else { "Removed" }))
         }),
 );

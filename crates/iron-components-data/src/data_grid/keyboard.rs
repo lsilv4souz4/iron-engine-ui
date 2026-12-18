@@ -539,18 +539,20 @@ impl Md3DataGrid {
                 self.set_width_dc(dc, start_w + x - start_x);
             }
             HeaderDrag::Pending { dc, start_x } => {
-                if (x - start_x).abs() < DRAG_SLOP {
+                if (x - start_x).abs() < drag_threshold_dp() {
                     return Some(EventResponse::Ignored);
                 }
                 self.drag = Some(HeaderDrag::Reorder { dc, x });
             }
             HeaderDrag::RowPending { view, start } => {
                 let (dx, dy) = (x - start.0, y - start.1);
-                if dx.abs() < DRAG_SLOP && dy.abs() < DRAG_SLOP {
+                let slop = drag_threshold_dp();
+                if dx.abs() < slop && dy.abs() < slop {
                     return Some(EventResponse::Ignored);
                 }
                 if dy.abs() >= dx.abs() {
                     self.drag = Some(HeaderDrag::RowMove { view, y });
+                    self.start_row_session(view, x, y);
                 } else {
                     // Mostly sideways: the cell range selection, as before.
                     self.drag = None;
@@ -609,7 +611,12 @@ impl Md3DataGrid {
             }
             HeaderDrag::RowMove { view, y } => {
                 self.suppress_click = true;
-                self.drop_row(view, y);
+                // A target outside the grid may have taken the row.
+                let here = drag_target().is_none_or(|target| target == self.id);
+                release_unrouted_drag(self.id);
+                if here {
+                    self.drop_row(view, y);
+                }
             }
         }
         EventResponse::Consumed

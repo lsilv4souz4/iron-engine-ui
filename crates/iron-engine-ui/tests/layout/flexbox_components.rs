@@ -80,7 +80,7 @@ fn test_outlined_text_field_html5_validation() {
 
     field.set_value("invalid-email".to_string());
     assert!(!field.validate_email());
-    assert!(field.error_text().is_some());
+    assert!(field.error().is_some());
 }
 
 #[test]

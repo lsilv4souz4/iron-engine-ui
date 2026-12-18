@@ -185,7 +185,7 @@ fn theme_loads_from_json_and_toml_and_rejects_bad_input() -> Result<(), String> 
 
     assert!(matches!(
         load_theme_str("{\"seed\": 5", Format::Json),
-        Err(ScreenLoadError::Parse { .. })
+        Err(ScreenLoadError::Json(_))
     ));
     assert!(matches!(
         load_theme_str(r##"{"seed":"nope"}"##, Format::Json),
@@ -193,7 +193,7 @@ fn theme_loads_from_json_and_toml_and_rejects_bad_input() -> Result<(), String> 
     ));
     assert!(matches!(
         load_theme_str("seed = ", Format::Toml),
-        Err(ScreenLoadError::Parse { .. })
+        Err(ScreenLoadError::Toml(_))
     ));
     Ok(())
 }

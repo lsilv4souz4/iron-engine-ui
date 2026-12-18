@@ -676,7 +676,7 @@ impl Md3Chart {
         width: f32,
         height: f32,
         theme: &ThemeManager,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<Vec<u8>, iron_engine_core::image::ImageError> {
         let plot = LayoutRect::new(0.0, 0.0, width.max(1.0), height.max(1.0));
         let geo = self.geometry_for_plot(plot);
         let mut canvas = Canvas2D::new(plot.width, plot.height, 1.0);
@@ -692,7 +692,7 @@ impl Md3Chart {
                 }
             }
         }
-        iron_engine_core::image::encode_png_rgba(w, h, &rgba).map_err(|e| e.to_string())
+        iron_engine_core::image::encode_png_rgba(w, h, &rgba)
     }
 
     // ------------------------------------------------------------- domain

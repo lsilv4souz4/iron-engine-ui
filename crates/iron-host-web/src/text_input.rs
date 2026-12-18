@@ -18,6 +18,9 @@
 //!   preedit/commit.
 
 use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::core::text_input::{
+    AutofillHint, Capitalization, EnterAction, KeyboardKind, TextInputTraits,
+};
 
 /// What a `keydown` / `keyup` looks like, reduced to the facts the rules need.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -319,26 +322,121 @@ pub fn placement(
     }
 }
 
-/// Attributes of the hidden input for a field kind.
+/// Attributes of the hidden input for the focused field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InputAttributes {
-    /// `type`.
+    /// `type`: `text` or `password`, the two types that keep the text
+    /// selection and composition APIs the bridge relies on.
     pub input_type: &'static str,
+    /// `inputmode`: the on-screen keyboard; `None` removes the attribute
+    /// (the browser's default text keyboard).
+    pub input_mode: Option<&'static str>,
     /// `autocomplete`.
     pub autocomplete: &'static str,
+    /// `enterkeyhint`.
+    pub enter_key_hint: &'static str,
+    /// `autocapitalize`.
+    pub autocapitalize: &'static str,
+    /// `autocorrect` (`on` or `off`).
+    pub autocorrect: &'static str,
     /// `spellcheck`.
     pub spellcheck: bool,
 }
 
-/// Attributes for a normal or a password field. A password field uses
-/// `type=password` so the browser and password managers treat it as one (no
-/// suggestions, no input-method history) but with `new-password` so no
-/// credential is offered into it.
-pub fn attributes(password: bool) -> InputAttributes {
+/// `inputmode` of a keyboard kind; `None` for the default text keyboard.
+pub fn input_mode(keyboard: KeyboardKind) -> Option<&'static str> {
+    match keyboard {
+        KeyboardKind::Text | KeyboardKind::Password => None,
+        KeyboardKind::Number => Some("numeric"),
+        KeyboardKind::Decimal => Some("decimal"),
+        KeyboardKind::Phone => Some("tel"),
+        KeyboardKind::Email => Some("email"),
+        KeyboardKind::Url => Some("url"),
+        KeyboardKind::Search => Some("search"),
+    }
+}
+
+/// The `autocomplete` token of an autofill hint (HTML autofill field names).
+pub fn autocomplete_token(hint: AutofillHint) -> &'static str {
+    match hint {
+        AutofillHint::Username => "username",
+        AutofillHint::Password => "current-password",
+        AutofillHint::NewPassword => "new-password",
+        AutofillHint::OneTimeCode => "one-time-code",
+        AutofillHint::Email => "email",
+        AutofillHint::Name => "name",
+        AutofillHint::GivenName => "given-name",
+        AutofillHint::FamilyName => "family-name",
+        AutofillHint::Phone => "tel",
+        AutofillHint::StreetAddress => "street-address",
+        AutofillHint::City => "address-level2",
+        AutofillHint::Region => "address-level1",
+        AutofillHint::PostalCode => "postal-code",
+        AutofillHint::Country => "country-name",
+        AutofillHint::Organization => "organization",
+        AutofillHint::CreditCardNumber => "cc-number",
+        AutofillHint::CreditCardExpiry => "cc-exp",
+        AutofillHint::CreditCardSecurityCode => "cc-csc",
+        AutofillHint::CreditCardName => "cc-name",
+        AutofillHint::Birthday => "bday",
+        AutofillHint::Url => "url",
+    }
+}
+
+/// `enterkeyhint` of an Enter action. The platform's choice and a line break
+/// are both `enter`, the value the input has always had.
+pub fn enter_key_hint(action: EnterAction) -> &'static str {
+    match action {
+        EnterAction::Default | EnterAction::NewLine => "enter",
+        EnterAction::Done => "done",
+        EnterAction::Go => "go",
+        EnterAction::Next => "next",
+        EnterAction::Previous => "previous",
+        EnterAction::Search => "search",
+        EnterAction::Send => "send",
+    }
+}
+
+/// `autocapitalize` of a capitalization mode.
+pub fn autocapitalize(capitalization: Capitalization) -> &'static str {
+    match capitalization {
+        Capitalization::None => "off",
+        Capitalization::Words => "words",
+        Capitalization::Sentences => "sentences",
+        Capitalization::Characters => "characters",
+    }
+}
+
+/// Attributes of the hidden input for a field's text input traits.
+///
+/// The default traits give the attributes the input is created with
+/// (`type=text`, no `inputmode`, `autocomplete=off`, `enterkeyhint=enter`,
+/// nothing capitalized, corrected or spell-checked).
+///
+/// A secret field uses `type=password` so the browser and password managers
+/// treat it as one (no suggestions, no input-method history), never
+/// capitalizes or corrects, and with no autofill hint says `new-password` so
+/// no saved credential is offered into it. The keyboard still follows the
+/// traits (`inputmode=numeric` for a PIN).
+pub fn attributes(traits: &TextInputTraits) -> InputAttributes {
+    let secret = traits.is_secret();
+    let assisted = traits.allows_autocorrect();
     InputAttributes {
-        input_type: if password { "password" } else { "text" },
-        autocomplete: if password { "new-password" } else { "off" },
-        spellcheck: false,
+        input_type: if secret { "password" } else { "text" },
+        input_mode: input_mode(traits.keyboard),
+        autocomplete: match traits.autofill {
+            Some(hint) => autocomplete_token(hint),
+            None if secret => "new-password",
+            None => "off",
+        },
+        enter_key_hint: enter_key_hint(traits.resolved_enter()),
+        autocapitalize: if secret {
+            "off"
+        } else {
+            autocapitalize(traits.capitalization)
+        },
+        autocorrect: if assisted { "on" } else { "off" },
+        spellcheck: assisted,
     }
 }
 
@@ -679,11 +777,165 @@ mod tests {
 
     #[test]
     fn password_fields_are_password_inputs() {
-        let normal = attributes(false);
-        let secret = attributes(true);
+        let normal = attributes(&TextInputTraits::new());
+        let secret = attributes(&TextInputTraits::password());
         assert_eq!(normal.input_type, "text");
         assert_eq!(secret.input_type, "password");
         assert_eq!(secret.autocomplete, "new-password");
         assert!(!secret.spellcheck);
+    }
+
+    /// The default traits must leave the hidden input exactly as
+    /// `TextBridge::new` creates it.
+    #[test]
+    fn default_traits_keep_the_attributes_the_input_is_created_with() {
+        assert_eq!(
+            attributes(&TextInputTraits::default()),
+            InputAttributes {
+                input_type: "text",
+                input_mode: None,
+                autocomplete: "off",
+                enter_key_hint: "enter",
+                autocapitalize: "off",
+                autocorrect: "off",
+                spellcheck: false,
+            }
+        );
+    }
+
+    #[test]
+    fn each_keyboard_maps_to_its_inputmode() {
+        let table = [
+            (KeyboardKind::Text, None),
+            (KeyboardKind::Number, Some("numeric")),
+            (KeyboardKind::Decimal, Some("decimal")),
+            (KeyboardKind::Phone, Some("tel")),
+            (KeyboardKind::Email, Some("email")),
+            (KeyboardKind::Url, Some("url")),
+            (KeyboardKind::Search, Some("search")),
+            (KeyboardKind::Password, None),
+        ];
+        assert_eq!(table.len(), KeyboardKind::ALL.len());
+        for (keyboard, mode) in table {
+            let attrs = attributes(&TextInputTraits::new().with_keyboard(keyboard));
+            assert_eq!(attrs.input_mode, mode, "{keyboard:?}");
+            assert_eq!(
+                attrs.input_type,
+                if keyboard == KeyboardKind::Password {
+                    "password"
+                } else {
+                    "text"
+                },
+                "{keyboard:?}: only text and password keep the selection APIs"
+            );
+        }
+    }
+
+    #[test]
+    fn autofill_hints_map_to_distinct_html_tokens() {
+        let tokens: std::collections::HashSet<_> = AutofillHint::ALL
+            .iter()
+            .map(|hint| autocomplete_token(*hint))
+            .collect();
+        assert_eq!(tokens.len(), AutofillHint::ALL.len());
+        assert!(!tokens.contains("off") && !tokens.contains("on"));
+        for (hint, token) in [
+            (AutofillHint::Username, "username"),
+            (AutofillHint::Password, "current-password"),
+            (AutofillHint::NewPassword, "new-password"),
+            (AutofillHint::OneTimeCode, "one-time-code"),
+            (AutofillHint::Email, "email"),
+            (AutofillHint::GivenName, "given-name"),
+            (AutofillHint::FamilyName, "family-name"),
+            (AutofillHint::Phone, "tel"),
+            (AutofillHint::StreetAddress, "street-address"),
+            (AutofillHint::PostalCode, "postal-code"),
+            (AutofillHint::CreditCardNumber, "cc-number"),
+        ] {
+            assert_eq!(
+                attributes(&TextInputTraits::new().with_autofill(hint)).autocomplete,
+                token,
+                "{hint:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_secret_field_with_a_hint_lets_the_password_manager_fill_it() {
+        let login = attributes(&TextInputTraits::password().with_autofill(AutofillHint::Password));
+        assert_eq!(login.input_type, "password");
+        assert_eq!(login.autocomplete, "current-password");
+        // A numeric PIN: hidden, with the digits keyboard.
+        let pin = attributes(
+            &TextInputTraits::new()
+                .with_keyboard(KeyboardKind::Number)
+                .with_secret(true),
+        );
+        assert_eq!(pin.input_type, "password");
+        assert_eq!(pin.input_mode, Some("numeric"));
+        assert_eq!(pin.autocomplete, "new-password");
+    }
+
+    #[test]
+    fn enter_actions_map_to_enterkeyhint() {
+        let table = [
+            (EnterAction::Default, "enter"),
+            (EnterAction::Done, "done"),
+            (EnterAction::Go, "go"),
+            (EnterAction::Next, "next"),
+            (EnterAction::Previous, "previous"),
+            (EnterAction::Search, "search"),
+            (EnterAction::Send, "send"),
+            (EnterAction::NewLine, "enter"),
+        ];
+        assert_eq!(table.len(), EnterAction::ALL.len());
+        for (action, hint) in table {
+            assert_eq!(enter_key_hint(action), hint, "{action:?}");
+            assert_eq!(
+                attributes(&TextInputTraits::new().with_enter(action)).enter_key_hint,
+                hint
+            );
+        }
+        // A search field with no explicit action offers to search.
+        assert_eq!(
+            attributes(&TextInputTraits::new().with_keyboard(KeyboardKind::Search)).enter_key_hint,
+            "search"
+        );
+    }
+
+    #[test]
+    fn capitalization_and_correction_follow_the_traits_but_never_a_secret() {
+        let table = [
+            (Capitalization::None, "off"),
+            (Capitalization::Words, "words"),
+            (Capitalization::Sentences, "sentences"),
+            (Capitalization::Characters, "characters"),
+        ];
+        assert_eq!(table.len(), Capitalization::ALL.len());
+        for (capitalization, value) in table {
+            assert_eq!(
+                attributes(&TextInputTraits::new().with_capitalization(capitalization))
+                    .autocapitalize,
+                value
+            );
+        }
+        let prose = attributes(&TextInputTraits::prose());
+        assert_eq!(prose.autocorrect, "on");
+        assert!(prose.spellcheck);
+        assert_eq!(prose.autocapitalize, "sentences");
+        assert_eq!(prose.enter_key_hint, "enter");
+        let secret = attributes(&TextInputTraits::prose().with_secret(true));
+        assert_eq!(secret.autocorrect, "off");
+        assert!(!secret.spellcheck);
+        assert_eq!(secret.autocapitalize, "off");
+        let code = attributes(
+            &TextInputTraits::new()
+                .with_autocorrect(true)
+                .with_autofill(AutofillHint::OneTimeCode),
+        );
+        assert_eq!(
+            code.autocorrect, "off",
+            "a sensitive hint is never corrected"
+        );
     }
 }

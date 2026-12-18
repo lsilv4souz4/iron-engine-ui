@@ -1,6 +1,7 @@
 //! # Base Primitives of Material Design 3
 //!
-//! Md3Surface, Md3Ripple, Md3FocusRing, Md3Icon, Md3Divider and Md3Badge.
+//! Md3Surface, Md3Icon, Md3Divider and Md3Badge. The press ripple lives in
+//! [`ripple`](super::ripple) and the focus ring in the core.
 //! All internal nodes use Flexbox containers (Display::Flex).
 
 use super::style::{paint_surface, resolve, StyleOverride};

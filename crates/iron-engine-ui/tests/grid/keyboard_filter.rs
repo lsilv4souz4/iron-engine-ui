@@ -194,8 +194,20 @@ fn clipboard_failures_reach_on_error() -> Result<(), String> {
     assert_eq!(errors.len(), 2, "{errors:?}");
     assert!(errors.iter().all(|e| matches!(e, GridError::Clipboard(_))));
     let failure = ServiceError::Clipboard("denied".into());
-    let english = GridError::Clipboard(failure.to_string_in(Locale::EnUs));
-    assert!(errors.iter().all(|e| *e == english), "{errors:?}");
+    for e in errors.iter() {
+        // The named source, not its text: `{e}`, `source()` and
+        // `to_string_in` all work on what `on_error` receives.
+        let source = std::error::Error::source(e).map(ToString::to_string);
+        assert_eq!(source, Some(failure.to_string()), "{e:?}");
+        assert_eq!(
+            e.to_string_in(Locale::EnUs),
+            failure.to_string_in(Locale::EnUs)
+        );
+        assert_eq!(
+            e.to_string_in(Locale::PtBr),
+            failure.to_string_in(Locale::PtBr)
+        );
+    }
     assert_ne!(
         failure.to_string_in(Locale::EnUs),
         failure.to_string_in(Locale::PtBr)
@@ -221,9 +233,11 @@ fn csv_export_dialog_title_follows_the_layout_locale() -> Result<(), String> {
         &CssContext::new(W, H).with_locale(Locale::DeDe),
     );
     let (done, answered) = std::sync::mpsc::channel();
-    m.grid()?.export_csv_to_file(&dialogs, move |result| {
-        let _ = done.send(result);
-    })?;
+    m.grid()?
+        .export_csv_to_file(&dialogs, move |result| {
+            let _ = done.send(result);
+        })
+        .map_err(|e| e.to_string())?;
     let result = answered
         .recv_timeout(std::time::Duration::from_secs(5))
         .map_err(|e| e.to_string())?;

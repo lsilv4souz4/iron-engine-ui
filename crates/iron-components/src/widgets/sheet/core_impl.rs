@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::widgets::rtl_support::mirror_rect;
+use iron_controls::widget_kit::style::{OwnLook, VariantMode};
 
 impl SheetCore {
     /// The sheet's own overlay paint (scrim, panel, handle): with glass on, a
@@ -59,6 +60,9 @@ impl SheetCore {
             laid_out_open: Cell::new(None),
             follow,
             reduced: None,
+            style: StyleOverride::NONE,
+            surface_fade: StateFade::default(),
+            parts_fade: ItemFade::default(),
             kind,
             id: WidgetId::next(),
             base: Box::new(base),
@@ -98,6 +102,124 @@ impl SheetCore {
             stamp: iron_engine_core::core::modal_order::ModalStamp::new(),
             back: 0.0,
         }
+    }
+
+    /// The per-instance style of the panel.
+    pub(super) fn style(&self) -> &StyleOverride {
+        &self.style
+    }
+
+    /// Changes the per-instance style of the panel and repaints, only if
+    /// it changed.
+    pub(super) fn set_style(&mut self, style: StyleOverride) {
+        if self.style != style {
+            self.style = style;
+            self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+        }
+    }
+
+    /// The style slot of the panel.
+    pub(super) fn surface_slot(&self) -> StyleSlot {
+        if self.kind == Kind::Side && !self.modal {
+            StyleSlot::SheetDocked
+        } else {
+            StyleSlot::Sheet
+        }
+    }
+
+    /// The interaction state the panel's style follows: dragged while a
+    /// drag or a wheel drag moves the sheet.
+    pub(super) fn surface_state(&self) -> InteractionState {
+        InteractionState::REST
+            .dragged(self.drag.is_some_and(|d| d.moved) || self.wheel_drag.is_some())
+    }
+
+    /// The pointer and focus flags of a part. The focus of the sheet shows
+    /// on the handle of a bottom sheet and on the close button of a side
+    /// sheet.
+    fn part_flags(&self, part: SheetPart) -> InteractionFlags {
+        match (part, self.kind) {
+            (SheetPart::Handle, _) => InteractionFlags {
+                focused: self.focused,
+                ..self.handle
+            },
+            (SheetPart::Close, Kind::Side) => InteractionFlags {
+                focused: self.focused && self.shows_close(),
+                ..self.close_flags
+            },
+            (SheetPart::Close, Kind::Bottom) => self.close_flags,
+        }
+    }
+
+    /// The interaction state of the drag handle or of the close button.
+    pub(super) fn part_state(&self, part: SheetPart) -> InteractionState {
+        self.part_flags(part)
+            .interaction(false, InteractionState::REST)
+    }
+
+    /// The part that is hovered, pressed or focused, with its state.
+    pub(super) fn hot_part(&self) -> Option<(SheetPart, InteractionState)> {
+        let parts: &[SheetPart] = match self.kind {
+            Kind::Bottom => &[SheetPart::Close, SheetPart::Handle],
+            Kind::Side => &[SheetPart::Close],
+        };
+        parts.iter().find_map(|part| {
+            let state = self.part_state(*part);
+            (!state.is_rest()).then_some((*part, state))
+        })
+    }
+
+    /// The state style of a part `height` dp tall.
+    pub(super) fn part_mix(&self, theme: &ThemeManager, part: SheetPart, height: f32) -> StateMix {
+        self.parts_fade.mix(
+            theme,
+            StyleSlot::ToolbarItem,
+            &self.style,
+            height,
+            part,
+            || self.part_state(part),
+        )
+    }
+
+    /// The panel: its own `fill` and `radii`, with what the instance style
+    /// sets at rest (border, elevation and, on a bottom sheet, corners; the
+    /// fill already comes in `fill`) and the style of its interaction state
+    /// on top. A side sheet keeps its own corners at rest: which of them are
+    /// round follows the side it is docked to.
+    pub(super) fn panel_shape(
+        &self,
+        theme: &ThemeManager,
+        panel: LayoutRect,
+        clip: LayoutRect,
+        radii: [f32; 4],
+        fill: Argb,
+    ) -> GpuPrimitiveInstance {
+        let slot = self.surface_slot();
+        let mix = self
+            .surface_fade
+            .mix(theme, slot, &self.style, panel.height, || {
+                self.surface_state()
+            });
+        if mix.is_empty() && self.style.rest_is_empty() {
+            return shape(panel, clip, radii, fill, Argb::TRANSPARENT, 0.0);
+        }
+        let local = match self.kind {
+            Kind::Bottom => self.style,
+            Kind::Side => StyleOverride {
+                corner: None,
+                radii: None,
+                ..self.style
+            },
+        };
+        let look = OwnLook::flat(fill, radii, Argb::TRANSPARENT).styled(
+            theme,
+            slot,
+            &local,
+            VariantMode::Resting,
+            panel.height,
+            &mix,
+        );
+        look.shape(panel, clip)
     }
 
     pub(super) fn set_id(&mut self, id: WidgetId) {

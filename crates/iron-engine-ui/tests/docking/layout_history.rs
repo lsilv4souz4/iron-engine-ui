@@ -97,7 +97,9 @@ fn workspace(controller: &DockHistoryController) -> Result<DockWorkspaceView, St
             zone: DockZone::CenterTab,
         })
         .map_err(|e| format!("{e:?}"))?;
-    DockWorkspaceView::new(model, registry).with_history(controller.clone())
+    DockWorkspaceView::new(model, registry)
+        .with_history(controller.clone())
+        .map_err(|e| e.to_string())
 }
 
 fn split(host: &Host) -> Option<(f32, LayoutRect)> {

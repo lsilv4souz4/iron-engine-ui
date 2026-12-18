@@ -24,6 +24,9 @@ impl Widget for ExpansionSection {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        self.height.set_motion(&ctx.motion);
+        self.chevron.set_motion(&ctx.motion);
         self.sync_props();
         let header = self.look.header_height(&ctx.ui_metrics, self.two_line);
         let visible = self.body_visible();

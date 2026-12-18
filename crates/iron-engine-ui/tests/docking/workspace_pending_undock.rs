@@ -3,7 +3,7 @@
 use iron_engine_core::docking::{DockNode, NodeIndex, TabGroupModel, WorkspaceModel};
 use iron_engine_ui::{
     core::{coords::LogicalPoint, widget::Widget},
-    docking::{DockDragSession, DockWorkspaceView, PanelMetadata, PanelRegistry},
+    docking::{DockWorkspaceView, PanelMetadata, PanelRegistry},
     js::events::DomEvent,
     layout::engine::LayoutRect,
     prelude::*,
@@ -32,12 +32,11 @@ fn drag_and_release(
     end: (f32, f32),
     area: LayoutRect,
 ) {
-    ws.drag_session = Some(DockDragSession::new(
-        panel.clone(),
-        panel.as_str(),
-        LogicalPoint::new(start.0, start.1),
-    ));
-    // The session learns the pointer position from moves, as in a real gesture.
+    // The workspace starts the drag session the way its tab does; it lays
+    // out at `area` first, as a mounted workspace has.
+    ws.handle_event(&DomEvent::pointer_move(start.0, start.1), area);
+    assert!(ws.start_panel_drag(panel, LogicalPoint::new(start.0, start.1)));
+    // The pointer moves, as in a real gesture.
     ws.handle_event(&DomEvent::pointer_move(end.0, end.1), area);
     ws.handle_event(&DomEvent::pointer_up(end.0, end.1, 0), area);
 }

@@ -845,6 +845,9 @@ impl Widget for Md3Inspector {
     fn ime_caret_area(&self, r: LayoutRect) -> Option<LayoutRect> {
         self.inner.ime_caret_area(r)
     }
+    fn text_input_traits(&self) -> Option<iron_engine_core::core::text_input::TextInputTraits> {
+        self.inner.text_input_traits()
+    }
     fn handle_event(&mut self, e: &DomEvent, r: LayoutRect) -> EventResponse {
         self.inner.handle_event(e, r)
     }
@@ -946,6 +949,9 @@ impl Widget for Md3Inspector {
     }
     fn wants_tab(&self) -> bool {
         self.inner.wants_tab()
+    }
+    fn visit_focus_parts(&self, visit: &mut dyn FnMut(WidgetId)) {
+        self.inner.visit_focus_parts(visit);
     }
     fn z_layer(&self) -> u32 {
         self.inner.z_layer()

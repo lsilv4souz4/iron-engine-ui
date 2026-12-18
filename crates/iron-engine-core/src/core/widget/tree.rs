@@ -384,6 +384,9 @@ pub fn render_widget_tree(
         .with_direction(theme.text_direction())
         .with_glass_slots(theme.glass_slots())
         .with_state_layers(theme.state_layers())
+        .with_motion(theme.motion())
+        .with_effects(theme.interaction_effects())
+        .with_styled_states(theme.styled_state_slots())
         .with_locale(crate::locale::Locale::of_theme(theme))
         // Safe areas and keyboard for `env()` and the viewport units.
         .with_env(engine.css_env(screen_width, screen_height));
@@ -423,6 +426,7 @@ pub fn render_widget_tree(
         output.overlay_text.clear();
         output.hit_boxes.clear();
         output.box_map.clear();
+        crate::core::interaction::outside_press::clear_root(root.id());
         if let Some(scene) = &mut output.scene {
             scene.clear();
         }
@@ -536,6 +540,8 @@ pub fn render_widget_tree(
     FLOATING_OVERLAY.with(|f| f.set(false));
     MODAL_OVERLAYS.with(|m| m.borrow_mut().clear());
     crate::core::visibility::begin_paint_pass(engine.id());
+    // The outside-press watches are rebuilt by every walk, like the hit boxes.
+    crate::core::interaction::outside_press::begin_walk(root.id());
     // The window is the outermost stacking context: what is raised
     // outside any other lands at the end of the base layer.
     // The buffers of the stack live in the paint cache between frames.
@@ -555,6 +561,7 @@ pub fn render_widget_tree(
     }
     output.swap_raised_with_cache();
     crate::core::visibility::end_paint_pass();
+    crate::core::interaction::outside_press::end_walk();
     raise_modal_overlays(output);
     if !ordered {
         output.scene = inactive_scene;
@@ -623,6 +630,42 @@ pub fn layout_run() -> u64 {
     LAYOUT_RUN.with(std::cell::Cell::get)
 }
 
+thread_local! {
+    /// The root whose layout runs now on this thread (the outermost one: an
+    /// MDI subtree laid out inside keeps its window's root).
+    static LAYOUT_ROOT: std::cell::Cell<Option<WidgetId>> = const { std::cell::Cell::new(None) };
+}
+
+/// The root whose layout ([`layout_widget_tree_in`]) runs now on this
+/// thread, if any: the window a request made during the layout belongs to
+/// (a deferred focus request is kept for that window's layouts).
+pub(crate) fn layout_root() -> Option<WidgetId> {
+    LAYOUT_ROOT.with(std::cell::Cell::get)
+}
+
+/// Marks `root` as the root being laid out until dropped, unless an outer
+/// layout already marked its own.
+struct LayoutRootScope(Option<WidgetId>);
+
+impl LayoutRootScope {
+    fn enter(root: WidgetId) -> Self {
+        let outer = LAYOUT_ROOT.with(|r| {
+            let outer = r.get();
+            if outer.is_none() {
+                r.set(Some(root));
+            }
+            outer
+        });
+        Self(outer)
+    }
+}
+
+impl Drop for LayoutRootScope {
+    fn drop(&mut self) {
+        LAYOUT_ROOT.with(|r| r.set(self.0));
+    }
+}
+
 /// Starts a new layout run without a layout: for code that drives
 /// `prepare_layout` itself (tests, headless hosts).
 pub fn begin_layout_run() {
@@ -642,6 +685,7 @@ pub fn layout_widget_tree_in(
     fill: bool,
 ) -> NodeId {
     begin_layout_run();
+    let _root_scope = LayoutRootScope::enter(root.id());
     let mut root_node;
     // The engine's map, with the room the last layout left in it.
     let mut geometry = std::mem::take(&mut engine.geometry);
@@ -953,6 +997,7 @@ pub(crate) fn render_widget_recursive(
         .as_deref()
         .map_or(0, crate::core::paint_cache::PaintCache::box_log_len);
     let hit_start = output.hit_boxes.len();
+    let watch_start = crate::core::interaction::outside_press::walk_len();
     // A transformed subtree records its boxes in a map of its own,
     // merged back once transformed, instead of snapshotting every key above.
     let outer_boxes = transformed.then(|| std::mem::take(&mut *output.box_map));
@@ -1125,7 +1170,18 @@ pub(crate) fn render_widget_recursive(
         },
     );
     let overlay_marks = (output.hit_boxes.len(), output.box_map.len());
+    let overlay_watches = crate::core::interaction::outside_press::walk_len();
+    #[cfg(debug_assertions)]
+    let check = crate::core::keyboard::begin_focus_parts_check();
     widget.collect_overlay_hit_boxes(rect, overlay_clip, output.hit_boxes, output.box_map);
+    #[cfg(debug_assertions)]
+    check.finish(
+        widget,
+        output.hit_boxes.get(overlay_marks.0..).unwrap_or_default(),
+    );
+    // An outside-press watch is registered by the walk: a subtree that
+    // holds one is never copied from the paint cache (the copy would drop it).
+    let watched = crate::core::interaction::outside_press::walk_len() != overlay_watches;
     let above_modals = widget.overlay_above_modals();
     if widget.overlay_is_modal() || above_modals {
         MODAL_OVERLAYS.with(|m| {
@@ -1145,7 +1201,8 @@ pub(crate) fn render_widget_recursive(
     }
     let no_overlay = p_start == output.overlay_instances.len()
         && t_start == output.overlay_text.len()
-        && overlay_marks == (output.hit_boxes.len(), output.box_map.len());
+        && overlay_marks == (output.hit_boxes.len(), output.box_map.len())
+        && !watched;
     let subtree_whole = subtree_cacheable
         && retainable
         && children_cacheable
@@ -1185,6 +1242,7 @@ pub(crate) fn render_widget_recursive(
             output.box_map,
             None,
         );
+        crate::core::interaction::outside_press::transform_since(watch_start, matrix);
         let inner = std::mem::replace(&mut *output.box_map, outer);
         output.box_map.extend(inner);
         for (scene, start) in [

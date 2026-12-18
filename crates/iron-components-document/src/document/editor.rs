@@ -35,6 +35,8 @@ pub struct Md3DocumentEditor {
     /// Last painted area (viewport for keyboard commands).
     pub(super) view: Cell<LayoutRect>,
     pub(super) ime_area: Cell<Option<LayoutRect>>,
+    /// What the app set over the derived text-input traits.
+    pub(super) input_traits: iron_controls::widget_kit::text_input::TextInputOverrides,
     pub(super) visible: Cell<(usize, usize)>,
     pub(super) on_change: Option<ChangeHandler>,
     /// Stable ids of the accessibility nodes per block (raw blocks),

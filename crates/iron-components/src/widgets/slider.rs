@@ -2,14 +2,28 @@
 //!
 //! Continuous or discrete (steps with ticks), range with clamp, keyboard
 //! (arrows, PageUp/PageDown, Home/End), drag with pointer capture,
-//! value label during the drag and `on_change`. Expressive look: 16 dp
-//! track, 4 × 44 dp vertical bar handle and 6 dp gap in the track.
+//! value label (while dragging by default; see [`SliderValueLabel`]) and
+//! `on_change`. Expressive look: 16 dp track, 4 × 44 dp vertical bar handle
+//! and 6 dp gap in the track; the sizes come from the theme's
+//! [`SliderMetrics`] (`ComponentMetrics::slider`).
+//!
+//! Colors come from three style slots, each with its state patches:
+//! `StyleSlot::Slider` (the handle; the content color of a state is the
+//! active track), `StyleSlot::SliderTrack` (the inactive track) and
+//! `StyleSlot::SliderTick` (tick marks and stop indicators).
 
+use iron_controls::widget_kit::callback::Callback;
 use iron_controls::widget_kit::expressive_support::baseline_offset;
+use iron_controls::widget_kit::interaction_events::InteractionEvents;
 use std::rc::Rc;
 
+use iron_controls::widget_kit::state_fade::{StateFade, StateMix};
+use iron_controls::widget_kit::style::{resolve, OwnLook, StyleOverride, VariantMode};
 use iron_engine_core::layout::NodeId;
-use md3_design::color::{Argb, DynamicScheme};
+use md3_design::app_style::{InteractionState, ResolvedSlot, StyleSlot};
+use md3_design::color::Argb;
+use md3_design::tokens::{CornerRadius4, Elevation};
+use md3_design::SliderMetrics;
 
 use iron_engine_core::core::accessibility::{
     AccessibilityRole, AccessibleNode, AccessibleOrientation, AccessibleRange,
@@ -32,23 +46,6 @@ use super::expressive_support::{
     KEY_UP,
 };
 
-/// Height of the slider track, in dp.
-pub const SLIDER_TRACK_HEIGHT: f32 = 16.0;
-/// Width of the handle at rest, in dp.
-pub const SLIDER_HANDLE_WIDTH: f32 = 4.0;
-/// Width of the handle when pressed, in dp.
-pub const SLIDER_HANDLE_PRESSED_WIDTH: f32 = 2.0;
-/// Height of the handle, in dp.
-pub const SLIDER_HANDLE_HEIGHT: f32 = 44.0;
-
-/// Handle width for the idle or pressed/dragged state (shared by paint and focus).
-fn handle_width_for(pressed: bool) -> f32 {
-    if pressed {
-        SLIDER_HANDLE_PRESSED_WIDTH
-    } else {
-        SLIDER_HANDLE_WIDTH
-    }
-}
 /// Gap between the track and the handle, in dp.
 pub const SLIDER_TRACK_GAP: f32 = 6.0;
 const STOP_INDICATOR: f32 = 4.0;
@@ -59,6 +56,234 @@ const LABEL_MIN_WIDTH: f32 = 48.0;
 pub const SLIDER_VERTICAL_LENGTH: f32 = 200.0;
 
 pub(crate) type Formatter = Rc<dyn Fn(f32) -> String>;
+
+/// When a slider shows its tick marks and stop indicators.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum SliderTicks {
+    /// A tick at every step of a discrete slider; a continuous one shows a
+    /// stop indicator at each end the inactive track reaches.
+    #[default]
+    Auto,
+    /// No tick and no stop indicator.
+    Hidden,
+    /// As [`Self::Auto`], and a continuous slider also shows the stop
+    /// indicator of an end the active track covers.
+    Always,
+}
+
+/// When a slider shows the label with its value next to the handle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum SliderValueLabel {
+    /// While the handle is dragged.
+    #[default]
+    WhileDragging,
+    /// All the time.
+    Always,
+    /// While the slider has the focus or the handle is dragged.
+    OnFocus,
+    /// Never.
+    Never,
+}
+
+impl SliderValueLabel {
+    /// Whether the label shows for a handle that is `dragged` or `focused`.
+    pub fn shows(self, dragged: bool, focused: bool) -> bool {
+        match self {
+            Self::WhileDragging => dragged,
+            Self::Always => true,
+            Self::OnFocus => dragged || focused,
+            Self::Never => false,
+        }
+    }
+}
+
+/// What the slider and the range slider show besides the track and the
+/// handles: the tick marks and the value label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct SliderDisplay {
+    pub ticks: SliderTicks,
+    pub value_label: SliderValueLabel,
+}
+
+/// `with_ticks`, `set_ticks`, `ticks`, `with_value_label`,
+/// `set_value_label` and `value_label`, the same on the slider and the range
+/// slider. The component keeps a [`SliderDisplay`] in `self.display` and a
+/// `Retained` in `self.retained`.
+macro_rules! slider_display_builders {
+    () => {
+        /// When the tick marks and stop indicators show (default
+        /// [`SliderTicks::Auto`](crate::widgets::slider::SliderTicks::Auto)).
+        #[must_use]
+        pub fn with_ticks(mut self, ticks: $crate::widgets::slider::SliderTicks) -> Self {
+            self.display.ticks = ticks;
+            self.retained
+                .mark(::iron_engine_core::core::dirty::Dirty::PAINT);
+            self
+        }
+
+        /// Changes when the tick marks and stop indicators show, and marks
+        /// the slider for paint, but only if it changed.
+        pub fn set_ticks(&mut self, ticks: $crate::widgets::slider::SliderTicks) {
+            if self.display.ticks != ticks {
+                self.display.ticks = ticks;
+                self.retained
+                    .mark(::iron_engine_core::core::dirty::Dirty::PAINT);
+            }
+        }
+
+        /// When the tick marks and stop indicators show.
+        pub fn ticks(&self) -> $crate::widgets::slider::SliderTicks {
+            self.display.ticks
+        }
+
+        /// When the value label shows next to the handle (default
+        /// [`SliderValueLabel::WhileDragging`](crate::widgets::slider::SliderValueLabel::WhileDragging)).
+        #[must_use]
+        pub fn with_value_label(
+            mut self,
+            label: $crate::widgets::slider::SliderValueLabel,
+        ) -> Self {
+            self.display.value_label = label;
+            self.retained.mark(
+                ::iron_engine_core::core::dirty::Dirty::PAINT
+                    | ::iron_engine_core::core::dirty::Dirty::TEXT,
+            );
+            self
+        }
+
+        /// Changes when the value label shows next to the handle, and marks
+        /// the slider for paint (the label and its text), but only if it
+        /// changed.
+        pub fn set_value_label(&mut self, label: $crate::widgets::slider::SliderValueLabel) {
+            if self.display.value_label != label {
+                self.display.value_label = label;
+                self.retained.mark(
+                    ::iron_engine_core::core::dirty::Dirty::PAINT
+                        | ::iron_engine_core::core::dirty::Dirty::TEXT,
+                );
+            }
+        }
+
+        /// When the value label shows next to the handle.
+        pub fn value_label(&self) -> $crate::widgets::slider::SliderValueLabel {
+            self.display.value_label
+        }
+    };
+}
+pub(crate) use slider_display_builders;
+
+/// The state styles of the inactive track (`StyleSlot::SliderTrack`) and of
+/// the tick marks (`StyleSlot::SliderTick`). Both follow the interaction
+/// state the handle follows; neither has an instance style.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct PartFades {
+    track: StateFade,
+    tick: StateFade,
+}
+
+impl PartFades {
+    /// Call from `layout`; see [`StateFade::sync`]. `true` when the presence
+    /// of state patches changed.
+    pub(crate) fn sync(&mut self, ctx: &CssContext, state: impl Fn() -> InteractionState) -> bool {
+        let track = self
+            .track
+            .sync(StyleSlot::SliderTrack, &StyleOverride::NONE, ctx, &state);
+        let tick = self
+            .tick
+            .sync(StyleSlot::SliderTick, &StyleOverride::NONE, ctx, &state);
+        track || tick
+    }
+
+    /// Whether either slot has state patches.
+    pub(crate) fn is_styled(&self) -> bool {
+        self.track.is_styled() || self.tick.is_styled()
+    }
+
+    /// Call from `tick`; `true` while a style is changing.
+    pub(crate) fn tick(&mut self, state: InteractionState, dt: f32) -> bool {
+        let track = self.track.tick(|| state, dt);
+        let tick = self.tick.tick(|| state, dt);
+        track || tick
+    }
+
+    /// See [`StateFade::set_reduced_motion`].
+    pub(crate) fn set_reduced_motion(&mut self, reduced: bool) {
+        self.track.set_reduced_motion(reduced);
+        self.tick.set_reduced_motion(reduced);
+    }
+
+    /// The mixes of the track and of the ticks to paint.
+    pub(crate) fn mixes(
+        &self,
+        theme: &ThemeManager,
+        geometry: SliderMetrics,
+        state: impl Fn() -> InteractionState,
+    ) -> (StateMix, StateMix) {
+        let none = &StyleOverride::NONE;
+        (
+            self.track.mix(
+                theme,
+                StyleSlot::SliderTrack,
+                none,
+                geometry.track_height,
+                &state,
+            ),
+            self.tick
+                .mix(theme, StyleSlot::SliderTick, none, STOP_INDICATOR, &state),
+        )
+    }
+}
+
+/// The value label of a handle at distance `d` on `axis`: its box, from the
+/// width of `text`.
+pub(crate) fn value_label_box(
+    axis: &TrackAxis,
+    metrics: &iron_engine_core::core::metrics::UiMetrics,
+    d: f32,
+    text: &str,
+) -> LayoutRect {
+    let style = metrics.type_style(TypeRole::LabelMedium);
+    let width = (styled_text_width(text, &style) + 24.0).max(LABEL_MIN_WIDTH);
+    axis.label_rect(d, width)
+}
+
+/// Paints the container of a value label on `label`.
+pub(crate) fn paint_value_label(
+    label: LayoutRect,
+    clip: LayoutRect,
+    theme: &ThemeManager,
+    out: &mut Vec<GpuPrimitiveInstance>,
+) {
+    out.push(shape(
+        label,
+        clip,
+        [LABEL_HEIGHT * 0.5; 4],
+        theme.scheme().inverse_surface,
+        Argb::TRANSPARENT,
+        0.0,
+    ));
+}
+
+/// Draws `text` centered in the value label `label`.
+pub(crate) fn paint_value_label_text(
+    metrics: &iron_engine_core::core::metrics::UiMetrics,
+    text: String,
+    label: LayoutRect,
+    clip: LayoutRect,
+    theme: &ThemeManager,
+    out: &mut Vec<TextDrawCommand>,
+) {
+    let style = metrics.type_style(TypeRole::LabelMedium);
+    let x = label.x + (label.width - styled_text_width(&text, &style)) * 0.5;
+    out.push(TextDrawCommand::styled(
+        text,
+        x,
+        label.y + label.height * 0.5 + baseline_offset(style.size),
+        &style,
+        theme.scheme().inverse_on_surface.to_linear_f32_rgba(),
+        clip.intersect(label).to_array(),
+    ));
+}
 
 /// Slider axis. When vertical, the minimum is at the bottom and Up increases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
@@ -79,15 +304,27 @@ pub(crate) struct TrackAxis {
     /// Horizontal mirrored (RTL): the start of the track is at the
     /// right edge. Only applies to the horizontal axis.
     mirrored: bool,
+    /// Track and handle sizes from the theme.
+    geometry: SliderMetrics,
 }
 
 impl TrackAxis {
-    pub(crate) fn new(rect: LayoutRect, orientation: SliderOrientation) -> Self {
+    pub(crate) fn new(
+        rect: LayoutRect,
+        orientation: SliderOrientation,
+        geometry: SliderMetrics,
+    ) -> Self {
         Self {
             rect,
             vertical: orientation == SliderOrientation::Vertical,
             mirrored: false,
+            geometry,
         }
+    }
+
+    /// Track and handle sizes of this axis.
+    pub(crate) fn geometry(&self) -> SliderMetrics {
+        self.geometry
     }
 
     /// Turns on horizontal mirroring (no effect when vertical).
@@ -106,7 +343,7 @@ impl TrackAxis {
 
     /// Distances along which the center of the handle (and each tick) travels.
     pub(crate) fn travel(&self) -> (f32, f32) {
-        let inset = SLIDER_TRACK_HEIGHT * 0.5;
+        let inset = self.geometry.track_height * 0.5;
         (inset, (self.length() - inset).max(inset))
     }
 
@@ -188,9 +425,10 @@ impl TrackAxis {
     /// Value label: above the handle when horizontal, beside it when vertical.
     pub(crate) fn label_rect(&self, d: f32, width: f32) -> LayoutRect {
         let (cx, cy) = self.point(d);
+        let handle_height = self.geometry.handle_height;
         if self.vertical {
             LayoutRect::new(
-                cx + SLIDER_HANDLE_HEIGHT * 0.5 + 4.0,
+                cx + handle_height * 0.5 + 4.0,
                 cy - LABEL_HEIGHT * 0.5,
                 width,
                 LABEL_HEIGHT,
@@ -198,11 +436,100 @@ impl TrackAxis {
         } else {
             LayoutRect::new(
                 cx - width * 0.5,
-                cy - SLIDER_HANDLE_HEIGHT * 0.5 - 4.0 - LABEL_HEIGHT,
+                cy - handle_height * 0.5 - 4.0 - LABEL_HEIGHT,
                 width,
                 LABEL_HEIGHT,
             )
         }
+    }
+}
+
+/// The handle of a slider as the theme's `Slider` slot would hold it, with
+/// the state style `mix` written in: the handle's own `color` and pill
+/// corners stand for whatever the state leaves alone. `active` rides along as
+/// the content color, so [`active_color`] can tell a content color the state
+/// names from the one its fill implies.
+fn handle_slot(
+    theme: &ThemeManager,
+    local: &StyleOverride,
+    mix: &StateMix,
+    (width, height): (f32, f32),
+    color: Argb,
+    active: Argb,
+) -> ResolvedSlot {
+    let mut slot = resolve(theme, StyleSlot::Slider, local, height);
+    slot.fill = color;
+    slot.on_fill = active;
+    slot.border = None;
+    slot.elevation = Elevation::Level0;
+    slot.radii = CornerRadius4::all(width * 0.5);
+    slot.radii_pressed = None;
+    mix.apply(&mut slot);
+    slot
+}
+
+/// The handle primitive: a `width` dp pill in `color`, with what the
+/// instance sets at rest (fill, border, elevation, corners) and the state
+/// style `mix` over it.
+pub(crate) fn handle_shape(
+    theme: &ThemeManager,
+    local: &StyleOverride,
+    mix: &StateMix,
+    rect: LayoutRect,
+    clip: LayoutRect,
+    width: f32,
+    color: Argb,
+) -> GpuPrimitiveInstance {
+    let look = OwnLook {
+        fill: color,
+        border: None,
+        elevation: Elevation::Level0,
+        radii: [width * 0.5; 4],
+        content: color,
+    }
+    .styled(
+        theme,
+        StyleSlot::Slider,
+        local,
+        VariantMode::Resting,
+        rect.height,
+        mix,
+    );
+    let (border, border_width) = look.border.unwrap_or((Argb::TRANSPARENT, 0.0));
+    let handle = shape(rect, clip, look.radii, look.fill, border, border_width);
+    if look.elevation == Elevation::Level0 {
+        handle
+    } else {
+        handle.with_elevation(look.elevation)
+    }
+}
+
+/// The active-track color under the state style `mix`: the content color the
+/// state names. The color a state's fill implies for content over it belongs
+/// to the handle, not to the track, and is left out.
+fn active_color(
+    theme: &ThemeManager,
+    local: &StyleOverride,
+    mix: &StateMix,
+    colors: &SliderColors,
+    geometry: SliderMetrics,
+) -> Argb {
+    if mix.is_empty() {
+        return colors.active;
+    }
+    let content = mix.content(colors.active);
+    let slot = handle_slot(
+        theme,
+        local,
+        mix,
+        (geometry.handle_width, geometry.handle_height),
+        colors.handle,
+        colors.active,
+    );
+    if content == slot.on_fill {
+        colors.active
+    } else {
+        content
     }
 }
 
@@ -216,18 +543,29 @@ pub(crate) struct TrackPaint<'a> {
     /// Active span, in distances.
     pub active: (f32, f32),
     pub steps: u32,
+    /// When the tick marks and stop indicators show.
+    pub ticks: SliderTicks,
+    /// Colors with the state styles of every part written in.
     pub colors: &'a SliderColors,
     /// Corner where two segments meet (theme `Minimal`).
     pub inside: f32,
+    pub theme: &'a ThemeManager,
+    /// Per-instance state styles over the theme's `Slider` slot.
+    pub style: &'a StyleOverride,
+    /// State style of each handle, in the order of `handles`; a handle with
+    /// none paints its own look.
+    pub mixes: &'a [StateMix],
 }
 
 impl TrackPaint<'_> {
     pub(crate) fn paint(&self, out: &mut Vec<GpuPrimitiveInstance>) {
         let axis = self.axis;
+        let geometry = axis.geometry();
         let c = self.colors;
         let none = Argb::TRANSPARENT;
         let length = axis.length();
-        let outer = SLIDER_TRACK_HEIGHT * 0.5;
+        let track = geometry.track_height;
+        let outer = track * 0.5;
         let in_gap = |d: f32| {
             self.handles.iter().any(|(h, w)| {
                 d > h - w * 0.5 - SLIDER_TRACK_GAP && d < h + w * 0.5 + SLIDER_TRACK_GAP
@@ -244,7 +582,7 @@ impl TrackPaint<'_> {
                     c.inactive
                 };
                 out.push(shape(
-                    axis.bar(from, to, SLIDER_TRACK_HEIGHT),
+                    axis.bar(from, to, track),
                     self.clip,
                     axis.radii(start, end),
                     color,
@@ -273,43 +611,138 @@ impl TrackPaint<'_> {
                 0.0,
             ));
         };
-        if self.steps > 0 {
-            let count = self.steps + 2;
-            for i in 0..count {
-                let d = axis.dist_of(i as f32 / (count - 1) as f32);
-                if in_gap(d) {
-                    continue;
+        match self.ticks {
+            SliderTicks::Hidden => {}
+            _ if self.steps > 0 => {
+                let count = self.steps + 2;
+                for i in 0..count {
+                    let d = axis.dist_of(i as f32 / (count - 1) as f32);
+                    if in_gap(d) {
+                        continue;
+                    }
+                    let color = if in_active(d) {
+                        c.tick_active
+                    } else {
+                        c.tick_inactive
+                    };
+                    dot(d, color, out);
                 }
-                let color = if in_active(d) {
-                    c.tick_active
-                } else {
-                    c.tick_inactive
-                };
-                dot(d, color, out);
             }
-        } else {
-            let (a, b) = axis.travel();
-            for d in [a, b] {
-                if !in_gap(d) && !in_active(d) {
-                    dot(d, c.active, out);
+            ticks => {
+                let (a, b) = axis.travel();
+                for d in [a, b] {
+                    if in_gap(d) {
+                        continue;
+                    }
+                    if !in_active(d) {
+                        dot(d, c.stop, out);
+                    } else if ticks == SliderTicks::Always {
+                        dot(d, c.tick_active, out);
+                    }
                 }
             }
         }
-        for (h, w) in self.handles {
-            out.push(shape(
-                axis.bar(h - w * 0.5, h + w * 0.5, SLIDER_HANDLE_HEIGHT),
+        for (i, (h, w)) in self.handles.iter().enumerate() {
+            out.push(handle_shape(
+                self.theme,
+                self.style,
+                self.mixes.get(i).unwrap_or(&StateMix::NONE),
+                axis.bar(h - w * 0.5, h + w * 0.5, geometry.handle_height),
                 self.clip,
-                [w * 0.5; 4],
+                *w,
                 c.handle,
-                none,
-                0.0,
             ));
         }
     }
 }
 
+/// The colors a slider paints in its current state.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SliderColors {
+    /// Active track.
+    pub active: Argb,
+    /// Inactive track.
+    pub inactive: Argb,
+    /// Handle, before the state style of the `Slider` slot.
+    pub handle: Argb,
+    /// Tick mark over the active track.
+    pub tick_active: Argb,
+    /// Tick mark over the inactive track.
+    pub tick_inactive: Argb,
+    /// Stop indicator at an end of a continuous slider.
+    pub stop: Argb,
+}
+
+impl SliderColors {
+    /// The resting colors from the scheme: the active track and the handle
+    /// in `primary`, the inactive track in `secondary_container`, each tick in
+    /// the color that reads over the track under it and the stop indicator
+    /// in the active-track color. Disabled colors when `disabled`.
+    pub(crate) fn resting(disabled: bool, theme: &ThemeManager) -> Self {
+        let s = theme.scheme();
+        let levels = theme.state_layers();
+        if disabled {
+            let content = disabled_content_with(s.on_surface, &levels);
+            Self {
+                active: content,
+                inactive: disabled_container_with(s.on_surface, &levels),
+                handle: content,
+                tick_active: s.inverse_on_surface,
+                tick_inactive: content,
+                stop: content,
+            }
+        } else {
+            Self {
+                active: s.primary,
+                inactive: s.secondary_container,
+                handle: s.primary,
+                tick_active: s.on_primary,
+                tick_inactive: s.on_secondary_container,
+                stop: s.primary,
+            }
+        }
+    }
+
+    /// The colors to paint: the resting colors with the state style `handle`
+    /// of the `Slider` slot (its content color is the active track, and the
+    /// stop indicator follows it), `track` of the `SliderTrack` slot (its
+    /// fill is the inactive track, its content color the ticks over it) and
+    /// `tick` of the `SliderTick` slot (its fill is every tick and stop
+    /// indicator).
+    pub(crate) fn styled(
+        disabled: bool,
+        theme: &ThemeManager,
+        local: &StyleOverride,
+        geometry: SliderMetrics,
+        handle: &StateMix,
+        (track, tick): (&StateMix, &StateMix),
+    ) -> Self {
+        let mut c = Self::resting(disabled, theme);
+        c.active = active_color(theme, local, handle, &c, geometry);
+        c.stop = c.active;
+        if !track.is_empty() {
+            let look = track.over(OwnLook::flat(c.inactive, [0.0; 4], c.tick_inactive));
+            c.inactive = look.fill;
+            c.tick_inactive = look.content;
+        }
+        if !tick.is_empty() {
+            let paint = |color: Argb| tick.over(OwnLook::flat(color, [0.0; 4], color)).fill;
+            c.tick_active = paint(c.tick_active);
+            c.tick_inactive = paint(c.tick_inactive);
+            c.stop = paint(c.stop);
+        }
+        c
+    }
+}
+
 /// Horizontal slider. `on_change` fires once per distinct value produced by
 /// pointer, keyboard or assistive input; `set_value` is silent.
+///
+/// The start and the end of a drag are the press of the handle:
+/// `with_on_press_change(true)` when the pointer goes down on the slider
+/// (the drag starts and `on_change` follows the pointer) and
+/// `with_on_press_change(false)` when it is released or cancelled, after
+/// `on_release`.
 pub struct Md3Slider {
     metrics: iron_engine_core::core::metrics::UiMetrics,
     /// Widget id of the slider.
@@ -318,6 +751,8 @@ pub struct Md3Slider {
     // setters that mark, so the paint can be retained.
     name: String,
     disabled: bool,
+    /// The initial focus ([`with_autofocus`](Self::with_autofocus)).
+    autofocus: iron_controls::widget_kit::autofocus::Autofocus,
     /// Accessible description of the slider.
     accessible_description: Option<String>,
     value: f32,
@@ -326,9 +761,9 @@ pub struct Md3Slider {
     steps: u32,
     dragging: bool,
     flags: InteractionFlags,
-    on_change: Option<Rc<dyn Fn(f32)>>,
+    on_change: Callback<dyn Fn(f32)>,
     /// End of a drag or confirmation by the keyboard.
-    on_release: Option<Rc<dyn Fn(f32)>>,
+    on_release: Callback<dyn Fn(f32)>,
     orientation: SliderOrientation,
     formatter: Option<Formatter>,
     /// Numeric format of the label when there is no `formatter`.
@@ -336,10 +771,23 @@ pub struct Md3Slider {
     /// Reactive sources (None = fixed); `value_bind` is two-way.
     value_bind: Option<Bind<f32>>,
     disabled_bind: Option<Bind<bool>>,
+    /// Per-instance state styles over the theme's `Slider` slot.
+    style: StyleOverride,
+    /// Style of the current interaction state, and the change between states.
+    fade: StateFade,
+    /// The same for the inactive track and the tick marks.
+    parts: PartFades,
+    /// Tick marks and value label.
+    display: SliderDisplay,
     /// Retained layout (the sheet is a single node; value and state are paint only).
     retained: Retained,
     /// Text direction of the last layout (horizontal mirrored in RTL).
     rtl: bool,
+    /// The interaction events reported to the app (hover, focus, press,
+    /// long press, double click) and the signals they are published to.
+    interaction: InteractionEvents,
+    /// The error and the required flag.
+    status: iron_controls::widget_kit::field_status::FieldStatus,
 }
 
 impl std::fmt::Debug for Md3Slider {
@@ -379,6 +827,7 @@ impl Md3Slider {
             id: WidgetId::next(),
             name: name.into(),
             disabled: false,
+            autofocus: iron_controls::widget_kit::autofocus::Autofocus::NONE,
             accessible_description: None,
             value: min,
             min,
@@ -386,13 +835,19 @@ impl Md3Slider {
             steps: 0,
             dragging: false,
             flags: InteractionFlags::default(),
-            on_change: None,
-            on_release: None,
+            interaction: InteractionEvents::NONE,
+            status: iron_controls::widget_kit::field_status::FieldStatus::new(),
+            on_change: Callback::none(),
+            on_release: Callback::none(),
             orientation: SliderOrientation::Horizontal,
             formatter: None,
             number_format: None,
             value_bind,
             disabled_bind: None,
+            style: StyleOverride::NONE,
+            fade: StateFade::default(),
+            parts: PartFades::default(),
+            display: SliderDisplay::default(),
             retained,
             rtl: false,
         };
@@ -401,6 +856,21 @@ impl Md3Slider {
     }
 
     with_id_builder!();
+    iron_controls::style_override_builders!();
+    slider_display_builders!();
+    // A slider has no line under it and no error colors of its own: the
+    // status reaches the `error` style state and assistive technology.
+    iron_controls::field_status_builders!(field status, retained retained, no_supporting);
+    iron_controls::autofocus!(builders field autofocus);
+
+    /// The interaction state the style follows; `dragged` while the handle
+    /// is being dragged.
+    fn interaction_state(&self) -> InteractionState {
+        self.status.state(
+            self.flags
+                .interaction(self.disabled, InteractionState::REST.dragged(self.dragging)),
+        )
+    }
 
     /// Discrete slider: `steps` intermediate stops between the ends, as in
     /// Compose (`steps = 4` over 0..=100 gives 0, 20, 40, 60, 80, 100).
@@ -418,7 +888,7 @@ impl Md3Slider {
 
     /// Sets the callback called with the new value (builder).
     pub fn with_on_change(mut self, callback: impl Fn(f32) + 'static) -> Self {
-        self.on_change = Some(Rc::new(callback));
+        self.on_change.set(Rc::new(callback));
         self
     }
 
@@ -434,7 +904,7 @@ impl Md3Slider {
     /// value) and on every change confirmed by the keyboard or by assistive
     /// technology. `on_change` keeps being called on every intermediate value.
     pub fn with_on_release(mut self, callback: impl Fn(f32) + 'static) -> Self {
-        self.on_release = Some(Rc::new(callback));
+        self.on_release.set(Rc::new(callback));
         self
     }
 
@@ -500,6 +970,13 @@ impl Md3Slider {
         self.dragging
     }
 
+    /// Whether the value label shows now (see [`Self::with_value_label`]).
+    pub fn shows_value_label(&self) -> bool {
+        self.display
+            .value_label
+            .shows(self.dragging, self.flags.focused && !self.disabled)
+    }
+
     /// Programmatic change (clamped and snapped); does not invoke `on_change`.
     pub fn set_value(&mut self, value: f32) {
         self.value = self.snap(value);
@@ -540,6 +1017,7 @@ impl Md3Slider {
     /// Applies pending changes of reactive properties; true when something changed.
     fn sync_props(&mut self) -> bool {
         let mut changed = Bind::sync(self.disabled_bind.as_ref(), &mut self.disabled);
+        changed |= self.status.sync();
         if let Some(value) = self.value_bind.as_ref().and_then(Bind::take) {
             let next = self.snap(value);
             if (next - self.value).abs() > f32::EPSILON {
@@ -587,7 +1065,7 @@ impl Md3Slider {
     /// Horizontal span on which the handle center (and every tick) travels:
     /// the track inset by half its height, so the ends keep their round cap.
     pub fn track_span(&self, rect: LayoutRect) -> (f32, f32) {
-        let inset = SLIDER_TRACK_HEIGHT * 0.5;
+        let inset = self.geometry().track_height * 0.5;
         let left = rect.x + inset;
         (left, (rect.x + rect.width - inset).max(left))
     }
@@ -612,23 +1090,33 @@ impl Md3Slider {
         self.rtl && self.orientation == SliderOrientation::Horizontal
     }
 
+    /// Track and handle sizes, from the theme of the last layout.
+    pub fn geometry(&self) -> SliderMetrics {
+        self.metrics.components().slider
+    }
+
+    /// The track axis on `rect`, mirrored in RTL.
+    fn axis(&self, rect: LayoutRect) -> TrackAxis {
+        TrackAxis::new(rect, self.orientation, self.geometry()).mirrored(self.mirrored())
+    }
+
     /// Center (x, y) of the handle on both axes.
     pub fn handle_center(&self, rect: LayoutRect) -> (f32, f32) {
-        let axis = TrackAxis::new(rect, self.orientation).mirrored(self.mirrored());
+        let axis = self.axis(rect);
         axis.point(axis.dist_of(self.fraction()))
     }
 
-    /// Rectangle of the value label shown above the handle while dragging
-    /// (beside it when vertical).
+    /// Rectangle of the value label above the handle (beside it when
+    /// vertical); it shows as [`Self::with_value_label`] says.
     pub fn value_label_rect(&self, rect: LayoutRect) -> LayoutRect {
         let style = self.metrics.type_style(TypeRole::LabelMedium);
         let width =
             (styled_text_width(&self.formatted_value(), &style) + 24.0).max(LABEL_MIN_WIDTH);
         if self.orientation == SliderOrientation::Vertical {
-            let axis = TrackAxis::new(rect, self.orientation);
+            let axis = self.axis(rect);
             return axis.label_rect(axis.dist_of(self.fraction()), width);
         }
-        let handle_top = rect.y + (rect.height - SLIDER_HANDLE_HEIGHT) * 0.5;
+        let handle_top = rect.y + (rect.height - self.geometry().handle_height) * 0.5;
         LayoutRect::new(
             self.handle_x(rect) - width * 0.5,
             handle_top - 4.0 - LABEL_HEIGHT,
@@ -641,10 +1129,24 @@ impl Md3Slider {
     fn commit_and_release(&mut self, value: f32) -> EventResponse {
         let before = self.value;
         let response = self.commit(value);
-        if (self.value - before).abs() > f32::EPSILON {
-            if let Some(cb) = &self.on_release {
-                cb(self.value);
-            }
+        let changed = (self.value - before).abs() > f32::EPSILON;
+        // A key is one step: the new value, or the end it was already at.
+        let at_limit =
+            (value >= self.max && before >= self.max) || (value <= self.min && before <= self.min);
+        iron_controls::widget_kit::feedback::stepped(changed, at_limit);
+        if changed {
+            self.on_release.call(self.value);
+        }
+        response
+    }
+
+    /// The pointer moved the handle. A discrete slider announces each stop
+    /// it crosses; a continuous one changes per pixel and announces nothing.
+    fn drag_to(&mut self, value: f32) -> EventResponse {
+        let before = self.value;
+        let response = self.commit(value);
+        if self.steps > 0 && (self.value - before).abs() > f32::EPSILON {
+            iron_controls::widget_kit::feedback::selection();
         }
         response
     }
@@ -657,16 +1159,14 @@ impl Md3Slider {
             if let Some(bind) = &self.value_bind {
                 bind.write(next);
             }
-            if let Some(cb) = &self.on_change {
-                cb(next);
-            }
+            self.on_change.call(next);
         }
         EventResponse::Consumed
     }
 
     fn value_at_point(&self, rect: LayoutRect, x: f32, y: f32) -> f32 {
         if self.orientation == SliderOrientation::Vertical {
-            let t = TrackAxis::new(rect, self.orientation).t_at(x, y);
+            let t = self.axis(rect).t_at(x, y);
             return self.min + (self.max - self.min) * t;
         }
         self.value_at(rect, x)
@@ -693,48 +1193,6 @@ impl Md3Slider {
             None => (self.max - self.min) / 100.0,
         }
     }
-
-    fn colors(
-        &self,
-        s: &DynamicScheme,
-        levels: &md3_design::tokens::StateLayerOpacity,
-    ) -> SliderColors {
-        slider_colors(self.disabled, s, levels)
-    }
-}
-
-pub(crate) fn slider_colors(
-    disabled: bool,
-    s: &DynamicScheme,
-    levels: &md3_design::tokens::StateLayerOpacity,
-) -> SliderColors {
-    {
-        if disabled {
-            SliderColors {
-                active: disabled_content_with(s.on_surface, levels),
-                inactive: disabled_container_with(s.on_surface, levels),
-                handle: disabled_content_with(s.on_surface, levels),
-                tick_active: s.inverse_on_surface,
-                tick_inactive: disabled_content_with(s.on_surface, levels),
-            }
-        } else {
-            SliderColors {
-                active: s.primary,
-                inactive: s.secondary_container,
-                handle: s.primary,
-                tick_active: s.on_primary,
-                tick_inactive: s.on_secondary_container,
-            }
-        }
-    }
-}
-
-pub(crate) struct SliderColors {
-    pub active: Argb,
-    pub inactive: Argb,
-    pub handle: Argb,
-    pub tick_active: Argb,
-    pub tick_inactive: Argb,
 }
 
 /// Vertical slider box (touch target thickness, fixed length).
@@ -752,199 +1210,28 @@ pub(crate) fn vertical_style(
     style
 }
 
-impl Widget for Md3Slider {
-    fn id(&self) -> WidgetId {
-        self.id
-    }
+impl Md3Slider {
+    iron_controls::interaction_event_builders!(field interaction);
 
-    iron_engine_core::retained_leaf!(retained);
-    /// The slider paints again on every painted frame. Its setters
-    /// mark, but copying a retained paint of four shapes costs
-    /// more than drawing them: measured on 200 sliders, a hover took about
-    /// 1.1 µs longer with the paint retained.
-    fn retains_paint(&self) -> bool {
-        false
-    }
-
-    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
-        self.sync_props();
-        self.metrics = ctx.ui_metrics;
-        self.rtl = ctx.is_rtl();
-        let height = SLIDER_HANDLE_HEIGHT.max(self.metrics.components().touch_target);
-        let style = if self.orientation == SliderOrientation::Vertical {
-            vertical_style(height, &self.metrics)
+    /// The component's own tick, besides the hold of the interaction events.
+    fn tick_inner(&mut self, dt: f32) -> bool {
+        let changed = self.sync_props();
+        let styled = self.fade.is_styled() || self.parts.is_styled();
+        let live = if styled {
+            self.interaction_state()
         } else {
-            let mut style = FlexDivStyle::row()
-                .with_width(CssValue::Percent(100.0))
-                .with_height(CssValue::Dp(height));
-            style.min_width = CssValue::Dp(self.metrics.components().touch_target * 2.0);
-            style.min_height = CssValue::Dp(height);
-            style.flex_shrink = 0.0;
-            style
+            InteractionState::default()
         };
-        let key = 0;
-        if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
-            return node;
+        let fading = self.fade.tick(|| live, dt) | self.parts.tick(live, dt);
+        if fading {
+            self.retained.mark(Dirty::PAINT);
         }
-        let start = engine.slot_cursor();
-        let node = engine
-            .create_flex_node(&style, ctx)
-            .unwrap_or_else(|_| engine.fallback_leaf_node());
-        self.retained.record(engine, start, node, ctx, &style, key)
+        changed || fading
     }
 
-    fn render(
-        &self,
-        rect: LayoutRect,
-        clip: LayoutRect,
-        theme: &ThemeManager,
-        out: &mut Vec<GpuPrimitiveInstance>,
-    ) {
-        let c = self.colors(theme.scheme(), &theme.state_layers());
-        let inside = theme
-            .tokens()
-            .shape
-            .radius(md3_design::tokens::CornerRole::Minimal, 0.0);
-        let handle_w = handle_width_for(self.dragging || self.flags.pressed);
-        if self.orientation == SliderOrientation::Vertical {
-            let axis = TrackAxis::new(rect, self.orientation);
-            let d = axis.dist_of(self.fraction());
-            TrackPaint {
-                axis,
-                clip,
-                handles: &[(d, handle_w)],
-                active: (0.0, d),
-                steps: self.steps,
-                colors: &c,
-                inside,
-            }
-            .paint(out);
-            return;
-        }
-        let (left, right) = (rect.x, rect.x + rect.width);
-        let mark_span = self.track_span(rect);
-        let cy = rect.y + rect.height * 0.5;
-        let track_y = cy - SLIDER_TRACK_HEIGHT * 0.5;
-        let outer = SLIDER_TRACK_HEIGHT * 0.5;
-        let hx = self.handle_x(rect);
-        let gap_left = hx - handle_w * 0.5 - SLIDER_TRACK_GAP;
-        let gap_right = hx + handle_w * 0.5 + SLIDER_TRACK_GAP;
-        let none = Argb::TRANSPARENT;
-        // In RTL the active segment is to the right of the handle.
-        let mirrored = self.mirrored();
-        let (left_color, right_color) = if mirrored {
-            (c.inactive, c.active)
-        } else {
-            (c.active, c.inactive)
-        };
-        if gap_left > left {
-            let r = LayoutRect::new(left, track_y, gap_left - left, SLIDER_TRACK_HEIGHT);
-            let radii = [outer, inside, inside, outer];
-            out.push(shape(r, clip, radii, left_color, none, 0.0));
-        }
-        if right > gap_right {
-            let r = LayoutRect::new(gap_right, track_y, right - gap_right, SLIDER_TRACK_HEIGHT);
-            let radii = [inside, outer, outer, inside];
-            out.push(shape(r, clip, radii, right_color, none, 0.0));
-        }
-        let dot = |x: f32, color: Argb| {
-            shape(
-                LayoutRect::new(
-                    x - STOP_INDICATOR * 0.5,
-                    cy - STOP_INDICATOR * 0.5,
-                    STOP_INDICATOR,
-                    STOP_INDICATOR,
-                ),
-                clip,
-                [STOP_INDICATOR * 0.5; 4],
-                color,
-                none,
-                0.0,
-            )
-        };
-        // Marks sit at the handle positions, inside the round caps.
-        if self.steps > 0 {
-            let count = self.steps + 2;
-            for i in 0..count {
-                let t = i as f32 / (count - 1) as f32;
-                let x = mark_span.0 + (mark_span.1 - mark_span.0) * t;
-                if x > gap_left && x < gap_right {
-                    continue;
-                }
-                let before_handle = if mirrored { x > hx } else { x < hx };
-                let color = if before_handle {
-                    c.tick_active
-                } else {
-                    c.tick_inactive
-                };
-                out.push(dot(x, color));
-            }
-        } else if mark_span.1 > gap_right {
-            out.push(dot(mark_span.1, c.active));
-        }
-        let handle = LayoutRect::new(
-            hx - handle_w * 0.5,
-            cy - SLIDER_HANDLE_HEIGHT * 0.5,
-            handle_w,
-            SLIDER_HANDLE_HEIGHT,
-        );
-        out.push(shape(
-            handle,
-            clip,
-            [handle_w * 0.5; 4],
-            c.handle,
-            none,
-            0.0,
-        ));
-    }
-
-    fn render_overlay(
-        &self,
-        rect: LayoutRect,
-        clip: LayoutRect,
-        theme: &ThemeManager,
-        out: &mut Vec<GpuPrimitiveInstance>,
-    ) {
-        if !self.dragging {
-            return;
-        }
-        let s = theme.scheme();
-        let label = self.value_label_rect(rect);
-        out.push(shape(
-            label,
-            clip,
-            [LABEL_HEIGHT * 0.5; 4],
-            s.inverse_surface,
-            Argb::TRANSPARENT,
-            0.0,
-        ));
-    }
-
-    fn render_overlay_text(
-        &self,
-        rect: LayoutRect,
-        clip: LayoutRect,
-        theme: &ThemeManager,
-        out: &mut Vec<TextDrawCommand>,
-    ) {
-        if !self.dragging {
-            return;
-        }
-        let style = self.metrics.type_style(TypeRole::LabelMedium);
-        let text = self.formatted_value();
-        let label = self.value_label_rect(rect);
-        let x = label.x + (label.width - styled_text_width(&text, &style)) * 0.5;
-        out.push(TextDrawCommand::styled(
-            text,
-            x,
-            label.y + label.height * 0.5 + baseline_offset(style.size),
-            &style,
-            theme.scheme().inverse_on_surface.to_linear_f32_rgba(),
-            clip.intersect(label).to_array(),
-        ));
-    }
-
-    fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+    /// The component's own handling of an event, before the interaction
+    /// events are reported.
+    fn handle_event_inner(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
         // Drag, focus and press change the paint; an ignored event
         // (a move that is not a drag and changes no hover) marks nothing.
         let response = 'respond: {
@@ -954,17 +1241,15 @@ impl Widget for Md3Slider {
                     DomEventKind::PointerDown { x, y, .. } if inside => {
                         self.dragging = true;
                         self.flags.pressed = true;
-                        break 'respond self.commit(self.value_at_point(rect, x, y));
+                        break 'respond self.drag_to(self.value_at_point(rect, x, y));
                     }
                     DomEventKind::PointerMove { x, y } if self.dragging => {
-                        break 'respond self.commit(self.value_at_point(rect, x, y));
+                        break 'respond self.drag_to(self.value_at_point(rect, x, y));
                     }
                     DomEventKind::PointerUp { .. } if self.dragging => {
                         self.dragging = false;
                         self.flags.pressed = false;
-                        if let Some(cb) = &self.on_release {
-                            cb(self.value);
-                        }
+                        self.on_release.call(self.value);
                         break 'respond EventResponse::Consumed;
                     }
                     DomEventKind::Click if inside => break 'respond EventResponse::Consumed,
@@ -1008,6 +1293,160 @@ impl Widget for Md3Slider {
         }
         response
     }
+}
+
+impl Widget for Md3Slider {
+    iron_controls::autofocus!(widget field autofocus);
+    fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    iron_controls::interactive_leaf!(retained, interaction);
+    /// The slider paints again on every painted frame. Its setters
+    /// mark, but copying a retained paint of four shapes costs
+    /// more than drawing them: measured on 200 sliders, a hover took about
+    /// 1.1 µs longer with the paint retained.
+    fn retains_paint(&self) -> bool {
+        false
+    }
+
+    fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.autofocus.on_layout(self.id, !self.disabled);
+        self.sync_props();
+        self.metrics = ctx.ui_metrics;
+        self.rtl = ctx.is_rtl();
+        let state = self.interaction_state();
+        let restyled = self
+            .fade
+            .sync(StyleSlot::Slider, &self.style, ctx, || state)
+            | self.parts.sync(ctx, || state);
+        if restyled {
+            self.retained.mark(Dirty::PAINT);
+        }
+        let height = self
+            .geometry()
+            .handle_height
+            .max(self.metrics.components().touch_target);
+        let style = if self.orientation == SliderOrientation::Vertical {
+            vertical_style(height, &self.metrics)
+        } else {
+            let mut style = FlexDivStyle::row()
+                .with_width(CssValue::Percent(100.0))
+                .with_height(CssValue::Dp(height));
+            style.min_width = CssValue::Dp(self.metrics.components().touch_target * 2.0);
+            style.min_height = CssValue::Dp(height);
+            style.flex_shrink = 0.0;
+            style
+        };
+        let key = 0;
+        if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
+            return node;
+        }
+        let start = engine.slot_cursor();
+        let node = engine
+            .create_flex_node(&style, ctx)
+            .unwrap_or_else(|_| engine.fallback_leaf_node());
+        self.retained.record(engine, start, node, ctx, &style, key)
+    }
+
+    fn render(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        let geometry = self.geometry();
+        // What the theme or the instance sets for the current state: the
+        // fill and border are the handle's, the content color is the active
+        // track's; the inactive track and the ticks follow their own slots.
+        let mix = self.fade.mix(
+            theme,
+            StyleSlot::Slider,
+            &self.style,
+            geometry.handle_height,
+            || self.interaction_state(),
+        );
+        let (track, tick) = self
+            .parts
+            .mixes(theme, geometry, || self.interaction_state());
+        let c = SliderColors::styled(
+            self.disabled,
+            theme,
+            &self.style,
+            geometry,
+            &mix,
+            (&track, &tick),
+        );
+        let inside = theme
+            .tokens()
+            .shape
+            .radius(md3_design::tokens::CornerRole::Minimal, 0.0);
+        let handle_w = geometry.handle_width_for(self.dragging || self.flags.pressed);
+        // In RTL the axis starts at the right edge, so the active segment is
+        // to the right of the handle.
+        let axis = self.axis(rect);
+        let d = axis.dist_of(self.fraction());
+        TrackPaint {
+            axis,
+            clip,
+            handles: &[(d, handle_w)],
+            active: (0.0, d),
+            steps: self.steps,
+            ticks: self.display.ticks,
+            colors: &c,
+            inside,
+            theme,
+            style: &self.style,
+            mixes: std::slice::from_ref(&mix),
+        }
+        .paint(out);
+    }
+
+    fn render_overlay(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        if self.shows_value_label() {
+            paint_value_label(self.value_label_rect(rect), clip, theme, out);
+        }
+    }
+
+    fn render_overlay_text(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<TextDrawCommand>,
+    ) {
+        if self.shows_value_label() {
+            paint_value_label_text(
+                &self.metrics,
+                self.formatted_value(),
+                self.value_label_rect(rect),
+                clip,
+                theme,
+                out,
+            );
+        }
+    }
+
+    fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        if self.interaction.intercepts(event) {
+            return EventResponse::Consumed;
+        }
+        let response = self.handle_event_inner(event, rect);
+        self.interaction.observe(
+            event,
+            self.flags.snapshot(),
+            self.disabled,
+            Some(self.retained.flags()),
+        );
+        response
+    }
 
     fn active_capture_widget(&self) -> Option<WidgetId> {
         self.dragging.then_some(self.id)
@@ -1020,35 +1459,38 @@ impl Widget for Md3Slider {
     fn focus_ring(
         &self,
         rect: LayoutRect,
-        _theme: &iron_engine_core::core::theme::ThemeManager,
+        theme: &iron_engine_core::core::theme::ThemeManager,
     ) -> iron_engine_core::core::widget::FocusRing {
-        // The focus ring follows the painted handle (a pill of the handle width).
-        let w = handle_width_for(self.dragging || self.flags.pressed);
-        let handle = if self.orientation == SliderOrientation::Vertical {
-            let axis = TrackAxis::new(rect, self.orientation);
-            let d = axis.dist_of(self.fraction());
-            axis.bar(d - w * 0.5, d + w * 0.5, SLIDER_HANDLE_HEIGHT)
-        } else {
-            LayoutRect::new(
-                self.handle_x(rect) - w * 0.5,
-                rect.y + (rect.height - SLIDER_HANDLE_HEIGHT) * 0.5,
-                w,
-                SLIDER_HANDLE_HEIGHT,
-            )
-        };
+        // The focus ring follows the painted handle (a pill of the handle width),
+        // outside it: the handle is filled in the focus color.
+        let geometry = self.geometry();
+        let w = geometry.handle_width_for(self.dragging || self.flags.pressed);
+        let axis = self.axis(rect);
+        let d = axis.dist_of(self.fraction());
         iron_engine_core::core::widget::FocusRing::Shape {
-            rect: handle,
+            rect: axis.bar(d - w * 0.5, d + w * 0.5, geometry.handle_height),
             radii: [w * 0.5; 4],
         }
+        .outside(theme)
     }
 
-    fn tick(&mut self, _dt: f32) -> bool {
-        self.sync_props()
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.fade.set_reduced_motion(reduced);
+        self.parts.set_reduced_motion(reduced);
+    }
+
+    fn tick(&mut self, dt: f32) -> bool {
+        // The component's own tick applies a bound `disabled` first.
+        let active = self.tick_inner(dt);
+        let hold = self.interaction.tick(self.disabled);
+        active || hold.waiting
     }
 
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.interaction.set_wake(&wake);
         Bind::wake(self.value_bind.as_ref(), &wake);
         Bind::wake(self.disabled_bind.as_ref(), &wake);
+        self.status.set_wake(&wake);
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
@@ -1057,18 +1499,20 @@ impl Widget for Md3Slider {
             range = range.with_step(((self.max - self.min) / (self.steps + 1) as f32) as f64);
         }
         Some(
-            AccessibleNode::new(self.id, AccessibilityRole::Slider, rect)
-                .with_orientation(match self.orientation {
-                    SliderOrientation::Horizontal => AccessibleOrientation::Horizontal,
-                    SliderOrientation::Vertical => AccessibleOrientation::Vertical,
-                })
-                .with_label(self.name.clone())
-                .with_value(self.formatted_value())
-                .with_description(self.accessible_description.clone())
-                .with_range(range)
-                .with_focusable(!self.disabled)
-                .with_focused(self.flags.focused && !self.disabled)
-                .with_disabled(self.disabled),
+            self.status.annotate(
+                AccessibleNode::new(self.id, AccessibilityRole::Slider, rect)
+                    .with_orientation(match self.orientation {
+                        SliderOrientation::Horizontal => AccessibleOrientation::Horizontal,
+                        SliderOrientation::Vertical => AccessibleOrientation::Vertical,
+                    })
+                    .with_label(self.name.clone())
+                    .with_value(self.formatted_value())
+                    .with_description(self.accessible_description.clone())
+                    .with_range(range)
+                    .with_focusable(!self.disabled)
+                    .with_focused(self.flags.focused && !self.disabled)
+                    .with_disabled(self.disabled),
+            ),
         )
     }
 }

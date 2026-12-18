@@ -594,6 +594,7 @@ impl BackoffPolicy {
 
 /// Why [`retry_with_backoff`] gave up.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RetryError<E> {
     /// Every attempt failed; `last` is the last error.
     Exhausted {

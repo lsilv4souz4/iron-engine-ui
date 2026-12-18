@@ -25,6 +25,7 @@
 //! ```
 
 mod calendar;
+mod calendar_names;
 mod mask;
 mod number;
 mod plural;

@@ -11,17 +11,32 @@ pub enum FocusTiming {
     AfterLayout,
 }
 
+/// A pending focus request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Pending {
+    target: WidgetId,
+    timing: FocusTiming,
+    /// The root of the window the request belongs to: the one laid out when
+    /// it was made, or the first whose layout holds the target. Only that
+    /// window's layouts count the target absent or drop the request; `None`
+    /// until a window is known.
+    owner: Option<WidgetId>,
+}
+
 thread_local! {
     /// The only pending focus request of this thread.
-    static FOCUS_REQUEST: std::cell::Cell<Option<(WidgetId, FocusTiming)>> =
+    static FOCUS_REQUEST: std::cell::Cell<Option<Pending>> =
         const { std::cell::Cell::new(None) };
+    /// The owner of the deferred request taken by the reconcile running now,
+    /// put back with it by [`keep_deferred_focus_request`].
+    static TAKEN_OWNER: std::cell::Cell<Option<WidgetId>> = const { std::cell::Cell::new(None) };
 }
 
 fn take_request(timing: FocusTiming) -> Option<WidgetId> {
     FOCUS_REQUEST.with(|r| match r.get() {
-        Some((target, t)) if t == timing => {
+        Some(pending) if pending.timing == timing => {
             r.set(None);
-            Some(target)
+            Some(pending.target)
         }
         _ => None,
     })
@@ -35,11 +50,44 @@ fn take_request(timing: FocusTiming) -> Option<WidgetId> {
 /// (or outside the active focus scope) yet, such as the field of a sheet that
 /// is still opening, keeps the request for up to 60 layouts; then it is dropped.
 /// A pointer press on a focusable widget drops it too (the user's focus wins).
+///
+/// The request belongs to one window: the one being laid out when it is
+/// made (a control's `with_autofocus` at its first layout), or else the
+/// first whose layout holds the target. Only that window's layouts and
+/// presses count it absent or drop it, so a control in a secondary window
+/// gets its focus while the main window lays out every frame.
 pub fn request_focus_after_layout(target: WidgetId) {
     FOCUS_CLEAR.with(|c| c.set(false));
     DEFERRED_LAYOUTS_LEFT.with(|l| l.set(DEFERRED_LAYOUTS));
     DEFERRED_ABSENT_LEFT.with(|l| l.set(DEFERRED_ABSENT_LAYOUTS));
-    FOCUS_REQUEST.with(|r| r.set(Some((target, FocusTiming::AfterLayout))));
+    FOCUS_REQUEST.with(|r| {
+        r.set(Some(Pending {
+            target,
+            timing: FocusTiming::AfterLayout,
+            owner: crate::core::widget::layout_root(),
+        }));
+    });
+}
+
+/// Takes the deferred request for the layout of the window whose root is
+/// `root`, where `mounted` tells whether a widget is in that layout. A
+/// request of another window whose target is not here stays pending,
+/// untouched: this layout neither counts it absent nor spends its layouts.
+/// A target found here makes this window the request's owner.
+pub(super) fn take_deferred_focus_request_for(
+    root: WidgetId,
+    mounted: impl Fn(WidgetId) -> bool,
+) -> Option<WidgetId> {
+    FOCUS_REQUEST.with(|r| {
+        let pending = r.get().filter(|p| p.timing == FocusTiming::AfterLayout)?;
+        let here = mounted(pending.target);
+        if pending.owner.is_some_and(|owner| owner != root) && !here {
+            return None;
+        }
+        r.set(None);
+        TAKEN_OWNER.with(|o| o.set(if here { Some(root) } else { pending.owner }));
+        Some(pending.target)
+    })
 }
 
 /// Layouts a deferred request waits for its target to become focusable: the
@@ -81,21 +129,34 @@ pub(super) fn keep_deferred_focus_request(target: WidgetId, mounted: bool) -> bo
     if left == 0 {
         return false;
     }
+    let owner = TAKEN_OWNER.with(std::cell::Cell::get);
     FOCUS_REQUEST.with(|r| {
         if r.get().is_none() {
-            r.set(Some((target, FocusTiming::AfterLayout)));
+            r.set(Some(Pending {
+                target,
+                timing: FocusTiming::AfterLayout,
+                owner,
+            }));
         }
     });
     true
 }
 
-/// Drops a pending [`FocusTiming::AfterLayout`] request: a press on a
-/// focusable widget is the user's choice and wins over a deferred restore.
-/// A request the pressed widget makes while handling the press comes after
-/// this and stays.
-pub(super) fn drop_deferred_focus_request() {
-    let _ = take_request(FocusTiming::AfterLayout);
-    DEFERRED_LAYOUTS_LEFT.with(|l| l.set(0));
+/// Drops a pending [`FocusTiming::AfterLayout`] request of the window whose
+/// root is `root` (or of no window yet): a press on a focusable widget is
+/// the user's choice and wins over a deferred restore. A press in another
+/// window leaves the request alone. A request the pressed widget makes
+/// while handling the press comes after this and stays.
+pub(super) fn drop_deferred_focus_request(root: WidgetId) {
+    let mine = FOCUS_REQUEST.with(|r| {
+        r.get().is_some_and(|p| {
+            p.timing == FocusTiming::AfterLayout && p.owner.is_none_or(|owner| owner == root)
+        })
+    });
+    if mine {
+        let _ = take_request(FocusTiming::AfterLayout);
+        DEFERRED_LAYOUTS_LEFT.with(|l| l.set(0));
+    }
 }
 
 /// Takes the pending [`FocusTiming::AfterLayout`] request, if that is the
@@ -110,7 +171,13 @@ pub fn take_deferred_focus_request() -> Option<WidgetId> {
 /// `target` is in the focus order and the active scope; the last request wins.
 pub fn request_focus(target: WidgetId) {
     FOCUS_CLEAR.with(|c| c.set(false));
-    FOCUS_REQUEST.with(|r| r.set(Some((target, FocusTiming::AfterEvent))));
+    FOCUS_REQUEST.with(|r| {
+        r.set(Some(Pending {
+            target,
+            timing: FocusTiming::AfterEvent,
+            owner: None,
+        }));
+    });
 }
 
 /// Asks the host to leave keyboard focus on no widget after the
@@ -178,7 +245,7 @@ pub fn focused_widget_hint() -> Option<WidgetId> {
 
 /// The pending focus request and when it applies, without taking it.
 pub fn pending_focus_request() -> Option<(WidgetId, FocusTiming)> {
-    FOCUS_REQUEST.with(|r| r.get())
+    FOCUS_REQUEST.with(|r| r.get().map(|p| (p.target, p.timing)))
 }
 
 thread_local! {

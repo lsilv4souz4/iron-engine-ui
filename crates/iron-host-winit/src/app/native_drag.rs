@@ -1,6 +1,11 @@
-//! Native drag of panels between windows (native docking) and between tab groups.
+//! Native drag of panels between windows (native docking): the handle of a
+//! panel window drags the whole window, as a drag session the host drives
+//! (no source widget) with the panel as payload. Tabs dragged between the
+//! windows are ordinary drag sessions routed by [`super::shared_drag`].
 
+use super::shared_drag::{DragPlace, DragStep};
 use super::*;
+use iron_engine_core::core::drag_drop;
 pub(super) fn client_geometry(
     window: &Window,
 ) -> Option<iron_components::docking::NativeClientGeometry> {
@@ -43,7 +48,7 @@ impl WinitApp {
         &mut self,
         event_loop: &ActiveEventLoop,
         mut transfer: iron_components::docking::NativePanelTransfer,
-    ) -> Result<WindowId, String> {
+    ) -> Result<WindowId, PanelDockingError> {
         let panel = transfer.origin.metadata.id.clone();
         match self.try_spawn_secondary_window_with_panel(
             event_loop,
@@ -72,259 +77,55 @@ impl WinitApp {
                     transfer.widget = widget;
                     self.recoverable_native_panels.push(transfer);
                 }
-                Err(error.to_string())
+                Err(PanelDockingError::WindowNotCreated(error))
             }
         }
     }
 
-    pub(super) fn native_target_at(
-        &self,
-        source: WindowId,
-        screen: [f64; 2],
-    ) -> Option<(WindowId, iron_components::docking::NativeDockTarget)> {
-        let origin = self.secondary_windows.get(&source)?.origin.as_ref()?;
-        self.native_target_for_panel(source, screen, &origin.metadata.id, origin.workspace)
-    }
-
-    pub(super) fn native_target_for_panel(
-        &self,
-        source: WindowId,
-        screen: [f64; 2],
-        panel: &iron_engine_core::docking::PanelId,
-        origin: WidgetId,
-    ) -> Option<(WindowId, iron_components::docking::NativeDockTarget)> {
-        let find = |window: &Window, root: &dyn Widget, hits: &[WidgetHitBox]| {
-            if !native_window_at(window, screen) {
-                return None;
-            }
-            let point = client_geometry(window)?.screen_to_logical(screen)?;
-            iron_components::docking::native_drag::visible_native_dock_target(
-                root, point, panel, origin, hits,
-            )
-            .map(|target| (window.id(), target))
-        };
-        if self.lifecycle.is_active()
-            && self.surface.is_some()
-            && self.layout_engine.stabilization.converged
-        {
-            if let (Some(win), Some(root)) = (&self.window, &self.root_widget) {
-                if win.id() != source {
-                    if let Some(target) = find(win, root.as_ref(), &self.hit_boxes) {
-                        return Some(target);
-                    }
-                }
-            }
-        }
-        self.secondary_windows
-            .values()
-            .filter(|window| {
-                window.id != source
-                    && window.lifecycle.is_active()
-                    && window.surface.is_some()
-                    && window.layout_engine.stabilization.converged
-            })
-            .find_map(|window| {
-                find(
-                    &window.window,
-                    window.root_widget.as_ref(),
-                    &window.hit_boxes,
-                )
-            })
-    }
-
-    pub(super) fn continuous_tab_drag_event(
-        &mut self,
-        source: WindowId,
-        event: &WindowEvent,
-    ) -> bool {
-        if !crate::native_queries::drag_supported() || self.native_drag.is_some() {
-            return false;
-        }
-        let cancel = matches!(
-            event,
-            WindowEvent::Focused(false)
-                | WindowEvent::Destroyed
-                | WindowEvent::CloseRequested
-                | WindowEvent::Occluded(true)
-        ) || matches!(event,WindowEvent::Resized(size) if size.width==0 || size.height==0)
-            || matches!(event,WindowEvent::KeyboardInput{event,..} if event.state==ElementState::Pressed && event.logical_key==winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape));
-        if cancel && self.continuous_tab_source == Some(source) {
-            self.cancel_continuous_tab_drag();
-            return false;
-        }
-        let is_release = matches!(
-            event,
-            WindowEvent::MouseInput {
-                state: ElementState::Released,
-                button: MouseButton::Left,
-                ..
-            }
-        );
-        if !is_release && !matches!(event, WindowEvent::CursorMoved { .. }) {
-            return false;
-        }
-        let (root, window) = if let Some(sec) = self.secondary_windows.get(&source) {
-            (sec.root_widget.as_ref(), sec.window.as_ref())
-        } else if let (Some(root), Some(window)) = (&self.root_widget, &self.window) {
-            if window.id() != source {
-                return false;
-            }
-            (root.as_ref(), window.as_ref())
-        } else {
-            return false;
-        };
-        let Some((origin, panel)) = iron_components::docking::host::active_tab_drag(root) else {
-            if self.continuous_tab_source == Some(source) {
-                self.cancel_continuous_tab_drag();
-            }
-            return false;
-        };
-        self.continuous_tab_source = Some(source);
-        let screen = match event {
-            WindowEvent::CursorMoved { position, .. } => client_geometry(window).map(|geometry| {
-                [
-                    geometry.origin[0] + position.x,
-                    geometry.origin[1] + position.y,
-                ]
-            }),
-            _ => crate::native_queries::pointer_screen(),
-        };
-        let target =
-            screen.and_then(|screen| self.native_target_for_panel(source, screen, &panel, origin));
-        if let (Some(d), Some((destination, _))) = (&self.diagnostics, &target) {
-            d.redirect_active(host_id(source), host_id(*destination));
-        }
-        if !is_release {
-            self.set_native_preview(target);
-            return false;
-        }
-        self.continuous_tab_source = None;
-        self.set_native_preview(None);
-        let Some((_, target)) = target else {
-            return false;
-        };
-        // Temporarily take the source root, so both workspace borrows remain
-        // disjoint. The source window/capture stays alive throughout this event.
-        let is_main = self
-            .window
-            .as_ref()
-            .is_some_and(|window| window.id() == source);
-        let Some(mut source_root) = (if is_main {
-            self.root_widget.take()
-        } else {
-            self.secondary_windows.get_mut(&source).map(|window| {
-                std::mem::replace(
-                    &mut window.root_widget,
-                    Box::new(iron_engine_core::core::widget::FlexContainer::col()),
-                )
-            })
-        }) else {
-            return false;
-        };
-        let result = self
-            .native_owner_root_mut(target.workspace)
-            .and_then(|root| iron_components::docking::find_workspace_mut(root, target.workspace))
-            .zip(iron_components::docking::find_workspace_mut(
-                source_root.as_mut(),
-                origin,
-            ))
-            .ok_or_else(|| "Workspace missing".to_string())
-            .and_then(|(destination, source)| {
-                source.transfer_panel_to(
-                    destination,
-                    &panel,
-                    target.candidate.target_group,
-                    target.candidate.zone,
-                )
-            });
-        if is_main {
-            self.interaction_manager
-                .deactivate(&mut source_root, &self.box_map);
-            self.root_widget = Some(source_root);
-        } else if let Some(window) = self.secondary_windows.get_mut(&source) {
-            window
-                .interaction_manager
-                .deactivate(&mut source_root, &window.box_map);
-            window.root_widget = source_root;
-        }
-        if let Err(error) = result {
-            log_warn!("[iron-engine-ui] Continuous transfer: {error}");
-        }
-        self.redraw_invalidated = true;
-        if let Some(window) = &self.window {
-            request_redraw(window, &self.diagnostics);
-        }
-        for window in self.secondary_windows.values() {
-            request_redraw(&window.window, &self.diagnostics);
-        }
-        true
-    }
-
-    pub(super) fn cancel_continuous_tab_drag(&mut self) {
-        if let Some(source) = self.continuous_tab_source.take() {
-            if let Some(window) = self.secondary_windows.get_mut(&source) {
-                window
-                    .interaction_manager
-                    .deactivate(&mut window.root_widget, &window.box_map);
-            } else if let Some(root) = &mut self.root_widget {
-                self.interaction_manager.deactivate(root, &self.box_map);
-            }
-            self.set_native_preview(None);
-        }
-    }
-
-    pub(super) fn set_native_preview(
-        &mut self,
-        target: Option<(WindowId, iron_components::docking::NativeDockTarget)>,
-    ) {
-        if let (Some(diagnostics), Some(drag), Some((destination, _))) =
-            (&self.diagnostics, &self.native_drag, &target)
-        {
-            diagnostics.redirect_active(host_id(drag.source), host_id(*destination));
-        }
-        let main = self.window.as_ref().and_then(|w| {
-            target
-                .as_ref()
-                .filter(|(id, _)| *id == w.id())
-                .map(|(_, t)| t.candidate.preview_rect)
-        });
-        if self.docking_preview != main {
-            self.docking_preview = main;
-            if let Some(win) = &self.window {
-                request_redraw(win, &self.diagnostics);
-            }
-        }
-        for window in self.secondary_windows.values_mut() {
-            let preview = target
-                .as_ref()
-                .filter(|(id, _)| *id == window.id)
-                .map(|(_, t)| t.candidate.preview_rect);
-            if window.docking_preview != preview {
-                window.docking_preview = preview;
-                request_redraw(&window.window, &self.diagnostics);
-            }
-        }
-    }
-
-    /// Cancels the native panel drag in progress, if any.
+    /// Cancels the native panel drag in progress, if any: the session the
+    /// host published for it ends and every target leaves.
     pub fn cancel_native_panel_drag(&mut self) {
-        self.cancel_continuous_tab_drag();
         if let Some(drag) = self.native_drag.take() {
             if let Some(window) = self.secondary_windows.get_mut(&drag.source) {
                 window.window.set_cursor(winit::window::CursorIcon::Default);
                 window.applied_cursor = Some(winit::window::CursorIcon::Default);
             }
+            if drag.published {
+                self.route_drag(None, DragPlace::Outside, DragStep::Cancel);
+                drag_drop::end_host_drag();
+            }
         }
-        self.set_native_preview(None);
     }
 
+    /// Routes the published panel drag to the window under its screen
+    /// position (windows move under a still pointer too).
     pub(super) fn refresh_native_drag(&mut self) {
-        let target = self
+        let Some((source, screen)) = self
             .native_drag
             .as_ref()
-            .filter(|drag| drag.gesture.is_dragging())
-            .and_then(|drag| self.native_target_at(drag.source, drag.screen));
-        self.set_native_preview(target);
+            .filter(|drag| drag.published)
+            .map(|drag| (drag.source, drag.screen))
+        else {
+            return;
+        };
+        let place = self.window_at_screen(Some(source), screen);
+        if let (Some(diagnostics), DragPlace::Window(destination, _)) = (&self.diagnostics, place) {
+            diagnostics.redirect_active(host_id(source), host_id(destination));
+        }
+        self.route_drag(None, place, DragStep::Move);
+    }
+
+    /// The gesture of the panel window became a drag: the host publishes a
+    /// drag session with a [`DockPanelDrag`] payload, so the workspaces of
+    /// every window answer it as they answer a tab.
+    ///
+    /// [`DockPanelDrag`]: iron_components::docking::DockPanelDrag
+    fn publish_native_drag(&mut self) {
+        let Some(drag) = self.native_drag.as_mut().filter(|drag| !drag.published) else {
+            return;
+        };
+        let start = drag.drag.start;
+        drag.published = drag_drop::start_host_drag(start, drag.drag.clone().drag_start());
     }
 
     /// The winit Windows backend captures on mouse-down and releases on mouse-up.
@@ -369,7 +170,9 @@ impl WinitApp {
                     });
                     if let (Some(screen), Some(drag)) = (screen, &mut self.native_drag) {
                         drag.screen = screen;
-                        drag.gesture.update(screen);
+                        if drag.gesture.update(screen) {
+                            self.publish_native_drag();
+                        }
                     }
                     self.refresh_native_drag();
                     return true;
@@ -383,28 +186,41 @@ impl WinitApp {
                         if let Some(point) = crate::native_queries::pointer_screen() {
                             drag.screen = point;
                         }
-                        let target = drag
-                            .gesture
-                            .update(drag.screen)
-                            .then(|| self.native_target_at(drag.source, drag.screen))
-                            .flatten();
-                        self.set_native_preview(None);
                         if let Some(source) = self.secondary_windows.get_mut(&drag.source) {
                             source.window.set_cursor(winit::window::CursorIcon::Default);
                             source.applied_cursor = Some(winit::window::CursorIcon::Default);
                         }
-                        if let Some((destination, target)) = target {
-                            if let Some(diagnostics) = &self.diagnostics {
-                                diagnostics
-                                    .redirect_active(host_id(drag.source), host_id(destination));
-                            }
-                            if let Err(error) = self.dock_secondary_into_workspace(
-                                drag.source,
-                                target.workspace,
-                                target.candidate.target_group,
-                                target.candidate.zone,
-                            ) {
-                                log_warn!("[iron-engine-ui] Docking cancelled: {error}");
+                        if drag.gesture.update(drag.screen) && !drag.published {
+                            self.native_drag = Some(drag);
+                            self.publish_native_drag();
+                            let Some(published) = self.native_drag.take() else {
+                                return true;
+                            };
+                            drag = published;
+                        }
+                        if drag.published {
+                            // The drop reaches the target under the pointer,
+                            // which records where it took the panel.
+                            let place = self.window_at_screen(Some(drag.source), drag.screen);
+                            self.route_drag(None, place, DragStep::Release);
+                            drag_drop::end_host_drag();
+                            if let Some(landing) = drag.drag.landing() {
+                                if let Some(diagnostics) = &self.diagnostics {
+                                    if let DragPlace::Window(destination, _) = place {
+                                        diagnostics.redirect_active(
+                                            host_id(drag.source),
+                                            host_id(destination),
+                                        );
+                                    }
+                                }
+                                if let Err(error) = self.dock_secondary_into_workspace(
+                                    drag.source,
+                                    landing.workspace,
+                                    landing.target_group,
+                                    landing.zone,
+                                ) {
+                                    log_warn!("[iron-engine-ui] Docking cancelled: {error}");
+                                }
                             }
                         }
                     }
@@ -430,12 +246,18 @@ impl WinitApp {
             {
                 let pos = source.last_cursor_logical;
                 let hit = InteractionManager::hit_test(&source.hit_boxes, pos);
-                if source.origin.is_some()
-                    && !iron_components::docking::host::native_docking_blocked(
+                let origin = source.origin.as_ref().filter(|_| {
+                    !iron_components::docking::host::native_docking_blocked(
                         source.root_widget.as_ref(),
-                    )
-                    && hit.is_some_and(|h| Some(h.id) == source.docking_handle)
-                {
+                    ) && hit.is_some_and(|h| Some(h.id) == source.docking_handle)
+                });
+                if let Some(origin) = origin {
+                    let drag = iron_components::docking::DockPanelDrag::new(
+                        origin.metadata.id.clone(),
+                        source.title.clone(),
+                        origin.workspace,
+                        pos,
+                    );
                     if let Some(screen) =
                         client_geometry(&source.window).and_then(|g| g.logical_to_screen(pos))
                     {
@@ -454,6 +276,8 @@ impl WinitApp {
                                 source: id,
                                 gesture,
                                 screen,
+                                drag,
+                                published: false,
                             });
                             return true;
                         }

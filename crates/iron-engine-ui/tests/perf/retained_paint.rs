@@ -39,7 +39,7 @@ fn tree() -> Tree {
         ids.push(button.id);
         row.add_child(button);
         let icon = Md3IconButton::new(md3_icons::Md3IconPaths::CHECK, "Check")
-            .toggleable(Some(md3_icons::Md3IconPaths::CHECK), false);
+            .toggleable(Some(md3_icons::Md3IconPaths::CHECK));
         ids.push(icon.id);
         row.add_child(icon);
         let switch = Md3Switch::new(false).with_label("Switch");

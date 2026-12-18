@@ -64,6 +64,7 @@ pub enum TrackSample {
 
 /// Why a [`Track`] is refused by [`Track::validate`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum AnimationError {
     /// The track has no keyframe times.
     NoKeyframes,

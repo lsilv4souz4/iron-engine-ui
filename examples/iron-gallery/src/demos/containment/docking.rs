@@ -138,11 +138,11 @@ pub(in crate::demos) fn build_docking_demo_with_persistence(
     );
 
     if let Err(error) = view.attach_persistence(persistence.clone()) {
-        return Box::new(Label::new(error));
+        return Box::new(Label::new(error.to_string()));
     }
     let history = DockHistoryController::new();
     if let Err(error) = view.attach_history(history.clone()) {
-        return Box::new(Label::new(error));
+        return Box::new(Label::new(error.to_string()));
     }
     let mut page = FlexContainer::col();
     page.style.gap_row = CssValue::Dp(12.0);

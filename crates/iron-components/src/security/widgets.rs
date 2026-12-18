@@ -234,17 +234,20 @@ impl Md3SecuritySettings {
             SegmentedButtonMode::Single,
         ) {
             let (p, h) = (policy.clone(), hooks.clone());
-            root.add_child(presets.with_selected(&[selected]).with_on_change(
-                move |indices: &[usize]| {
-                    let Some(preset) = indices.first().and_then(|i| SecurityPreset::ALL.get(*i))
-                    else {
-                        return;
-                    };
-                    p.borrow_mut().apply_preset(*preset);
-                    h.refresh(&p);
-                    h.changed(&p, preset.id());
-                },
-            ));
+            root.add_child(
+                presets
+                    .with_selected_indices(vec![selected])
+                    .with_on_change(move |indices: &[usize]| {
+                        let Some(preset) =
+                            indices.first().and_then(|i| SecurityPreset::ALL.get(*i))
+                        else {
+                            return;
+                        };
+                        p.borrow_mut().apply_preset(*preset);
+                        h.refresh(&p);
+                        h.changed(&p, preset.id());
+                    }),
+            );
         }
         let effective = policy.borrow().effective();
         for key in BOOL_KEYS {

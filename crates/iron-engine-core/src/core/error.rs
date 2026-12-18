@@ -4,6 +4,7 @@
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Errors of the UI engine.
+#[non_exhaustive]
 pub enum UiError {
     /// Layout failure, with a message.
     LayoutError(String),

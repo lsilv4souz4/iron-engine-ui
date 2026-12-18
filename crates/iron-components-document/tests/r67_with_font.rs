@@ -26,6 +26,7 @@ const VK_DELETE: u32 = 46;
 fn register_roboto() -> Result<(), String> {
     let bytes = md3_fonts::roboto().ok_or("md3-fonts has no Roboto")?;
     iron_engine_core::text::font_system::register_embedded_font(Arc::from(bytes), 0)
+        .map_err(|e| e.to_string())
 }
 
 /// The wall-clock budgets run only when `IRON_TIME_BUDGETS` is set (the

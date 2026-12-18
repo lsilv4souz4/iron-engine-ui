@@ -188,7 +188,7 @@ fn csv_export_round_trips_through_the_save_dialog() -> Result<(), String> {
     for (v, line) in rows.iter().skip(1).enumerate() {
         let row = g.row_at(v).ok_or("row")?;
         for (c, field) in line.iter().enumerate() {
-            let back = g.parse_value(&ids[c], field)?;
+            let back = g.parse_value(&ids[c], field).map_err(|e| e.to_string())?;
             assert_eq!(back, g.cell_value(row, &ids[c]), "row {row}, {}", ids[c]);
         }
     }
@@ -202,10 +202,12 @@ fn csv_export_round_trips_through_the_save_dialog() -> Result<(), String> {
     let (tx, rx) = std::sync::mpsc::channel();
     g.export_csv_to_file(&dialogs, move |r| {
         let _ = tx.send(r);
-    })?;
+    })
+    .map_err(|e| e.to_string())?;
     let saved = rx
         .recv_timeout(std::time::Duration::from_secs(10))
-        .map_err(|e| e.to_string())??;
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
     assert_eq!(saved.as_deref(), Some(path.as_path()));
     let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
     assert_eq!(text, csv);
@@ -215,10 +217,12 @@ fn csv_export_round_trips_through_the_save_dialog() -> Result<(), String> {
     let (tx, rx) = std::sync::mpsc::channel();
     g.export_csv_to_file(&dialogs, move |r| {
         let _ = tx.send(r);
-    })?;
+    })
+    .map_err(|e| e.to_string())?;
     assert_eq!(
         rx.recv_timeout(std::time::Duration::from_secs(10))
-            .map_err(|e| e.to_string())??,
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?,
         None
     );
     Ok(())

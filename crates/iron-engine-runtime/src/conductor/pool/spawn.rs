@@ -8,6 +8,7 @@ use super::*;
 /// caller handles (drop a progress update, retry later), not an OS error.
 /// `From<SpawnError> for io::Error` keeps `?` working in I/O code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SpawnError {
     /// The executor already holds its capacity of jobs not yet started.
     Full(TaskKind),

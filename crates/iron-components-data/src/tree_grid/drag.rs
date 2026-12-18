@@ -51,7 +51,9 @@ impl Md3TreeGrid {
             }
             DomEventKind::PointerMove { x, y } => {
                 let mut drag = self.drag?;
-                let active = drag.moved(&self.shared.borrow(), x, y, |x, y| self.row_hit(x, y));
+                let active = drag.moved(self.id, &self.shared.borrow(), x, y, |x, y| {
+                    self.row_hit(x, y)
+                });
                 self.drag = Some(drag);
                 if active {
                     self.retained.mark(Dirty::PAINT);
@@ -67,17 +69,55 @@ impl Md3TreeGrid {
                 }
                 self.suppress_click = true;
                 self.retained.mark(Dirty::PAINT);
-                if let Some(drop) = drag.drop() {
+                let drop = drag.drop(self.id);
+                drag.released(self.id);
+                if let Some(drop) = drop {
                     self.finish_drop(drop);
                 }
                 Some(EventResponse::Consumed)
             }
             DomEventKind::PointerCancel if self.drag.is_some() => {
+                self.abandon_drag();
+                Some(EventResponse::Handled)
+            }
+            // The session asks whether the node can land here.
+            DomEventKind::DragOver => {
+                let takes = self.drag.is_some_and(|drag| {
+                    drag.asked(
+                        self.id,
+                        &self.shared.borrow(),
+                        event.client_x,
+                        event.client_y,
+                        |x, y| self.row_hit(x, y),
+                    )
+                });
+                Some(if takes {
+                    EventResponse::Handled
+                } else {
+                    EventResponse::Ignored
+                })
+            }
+            // The move itself happens at the release, which follows.
+            DomEventKind::DragEnter | DomEventKind::DragLeave | DomEventKind::Drop
+                if self.drag.is_some_and(|d| d.active) =>
+            {
+                Some(EventResponse::Handled)
+            }
+            // The session ended (dropped elsewhere, or cancelled).
+            DomEventKind::DragEnd { .. } if self.drag.is_some() => {
                 self.drag = None;
                 self.retained.mark(Dirty::PAINT);
                 Some(EventResponse::Handled)
             }
             _ => None,
+        }
+    }
+
+    /// Gives up the press or the drag in progress.
+    pub(super) fn abandon_drag(&mut self) {
+        if let Some(drag) = self.drag.take() {
+            drag.released(self.id);
+            self.retained.mark(Dirty::PAINT);
         }
     }
 
@@ -130,7 +170,9 @@ impl Md3TreeGrid {
                 list.scroll_by(delta);
             }
             let (x, y) = drag.pointer;
-            drag.moved(&self.shared.borrow(), x, y, |x, y| self.row_hit(x, y));
+            drag.moved(self.id, &self.shared.borrow(), x, y, |x, y| {
+                self.row_hit(x, y)
+            });
         }
         self.drag = Some(drag);
         if let Some(node) = expand {

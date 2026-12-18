@@ -2,12 +2,13 @@
 //! OS, opens a window, launches a process or reads a clock.
 
 use crate::{
-    storage::check_key, Clipboard, FileDialogRequest, GpuAdapterId, GpuMemoryMonitor,
-    KeyValueStorage, MenuActionFn, MessageRequest, MessageResponse, NativeDialogs, NativeMenu,
-    NativeMenuBar, NativeWindowHandle, NativeWindowQueries, OsFamily, OsMemoryBudget,
-    OsVideoMemorySample, PickRequest, PlatformError, PlatformResult, PlatformServices,
-    PointerMetrics, PreferencesSubscription, ProcessMetrics, SafeAreaInsets, StorageProvider,
-    SystemPreferences, SystemPreferencesProvider, UrlOpener, WakeFn, WindowCapabilities,
+    storage::check_key, Clipboard, Feedback, FeedbackKind, FileDialogRequest, GpuAdapterId,
+    GpuMemoryMonitor, KeyValueStorage, MenuActionFn, MessageRequest, MessageResponse,
+    NativeDialogs, NativeMenu, NativeMenuBar, NativeWindowHandle, NativeWindowQueries, OsFamily,
+    OsMemoryBudget, OsVideoMemorySample, PickRequest, PlatformError, PlatformResult,
+    PlatformServices, PointerMetrics, PreferencesSubscription, ProcessMetrics, SafeAreaInsets,
+    StorageProvider, SystemPreferences, SystemPreferencesProvider, UrlOpener, WakeFn,
+    WindowCapabilities,
 };
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -119,6 +120,9 @@ struct State {
     presented: Option<PresentedPixels>,
     presents: usize,
     present_ends: usize,
+    feedback_calls: Vec<FeedbackCall>,
+    haptics_supported: bool,
+    sounds_supported: bool,
 }
 
 /// The last frame handed to [`NativeWindowQueries::present_pixels`].
@@ -132,6 +136,24 @@ pub struct PresentedPixels {
     pub height: u32,
     /// RGBA rows, top to bottom.
     pub rgba: Vec<u8>,
+}
+
+/// Channel of a [`FeedbackCall`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FeedbackChannel {
+    /// [`Feedback::haptic`].
+    Haptic,
+    /// [`Feedback::sound`].
+    Sound,
+}
+
+/// One call the mock's [`Feedback`] played.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FeedbackCall {
+    /// Channel asked.
+    pub channel: FeedbackChannel,
+    /// What happened in the interface.
+    pub kind: FeedbackKind,
 }
 
 /// Implements all contracts with inspectable state.
@@ -175,6 +197,7 @@ impl MockPlatform {
             window: mock.clone(),
             process: mock.clone(),
             menu: mock.clone(),
+            feedback: mock.clone(),
         };
         (services, mock)
     }
@@ -299,6 +322,41 @@ impl MockPlatform {
     /// (`end_present_pixels`).
     pub fn present_end_count(&self) -> usize {
         lock(&self.state).present_ends
+    }
+
+    /// Turns the simulated haptics and interface sounds on or off (both
+    /// off by default, as on a desktop).
+    pub fn set_feedback_supported(&self, haptics: bool, sounds: bool) {
+        let mut state = lock(&self.state);
+        state.haptics_supported = haptics;
+        state.sounds_supported = sounds;
+    }
+
+    /// Feedback played so far, in order (calls to an unsupported channel are
+    /// refused and not listed).
+    pub fn feedback_calls(&self) -> Vec<FeedbackCall> {
+        lock(&self.state).feedback_calls.clone()
+    }
+
+    /// Forgets the feedback played so far.
+    pub fn clear_feedback_calls(&self) {
+        lock(&self.state).feedback_calls.clear();
+    }
+
+    fn play_feedback(&self, channel: FeedbackChannel, kind: FeedbackKind) -> PlatformResult<()> {
+        let mut state = lock(&self.state);
+        let (supported, feature) = match channel {
+            FeedbackChannel::Haptic => (state.haptics_supported, "haptics"),
+            FeedbackChannel::Sound => (state.sounds_supported, "interface sounds"),
+        };
+        if !supported {
+            return Err(PlatformError::Unsupported {
+                platform: "mock",
+                feature,
+            });
+        }
+        state.feedback_calls.push(FeedbackCall { channel, kind });
+        Ok(())
     }
 
     /// Activates an item as the system would; `false` without installed menus.
@@ -517,6 +575,28 @@ impl NativeMenuBar for MockPlatform {
     }
 }
 
+impl Feedback for MockPlatform {
+    fn feedback_platform(&self) -> &'static str {
+        "mock"
+    }
+
+    fn supports_haptics(&self) -> bool {
+        lock(&self.state).haptics_supported
+    }
+
+    fn supports_sounds(&self) -> bool {
+        lock(&self.state).sounds_supported
+    }
+
+    fn haptic(&self, kind: FeedbackKind) -> PlatformResult<()> {
+        self.play_feedback(FeedbackChannel::Haptic, kind)
+    }
+
+    fn sound(&self, kind: FeedbackKind) -> PlatformResult<()> {
+        self.play_feedback(FeedbackChannel::Sound, kind)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -551,6 +631,49 @@ mod tests {
         assert_eq!(mock.fire_preferences_changed(), 0);
         assert_eq!(count.load(Ordering::Relaxed), 1);
         assert!(services.preferences.subscribe(0, Arc::new(|| {})).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn feedback_records_the_kinds_in_order_per_supported_channel() -> PlatformResult<()> {
+        let (services, mock) = MockPlatform::services();
+        assert!(!services.feedback.is_supported());
+        assert!(services
+            .feedback
+            .haptic(FeedbackKind::Tap)
+            .is_err_and(|e| e.is_unsupported()));
+        assert!(
+            mock.feedback_calls().is_empty(),
+            "a refused call is not listed"
+        );
+        mock.set_feedback_supported(true, false);
+        assert!(services.feedback.supports_haptics() && !services.feedback.supports_sounds());
+        services.feedback.haptic(FeedbackKind::Tap)?;
+        services.feedback.perform(FeedbackKind::Error)?;
+        assert!(services
+            .feedback
+            .sound(FeedbackKind::Error)
+            .is_err_and(|e| e.is_unsupported()));
+        mock.set_feedback_supported(true, true);
+        services.feedback.perform(FeedbackKind::Success)?;
+        let haptic = |kind| FeedbackCall {
+            channel: FeedbackChannel::Haptic,
+            kind,
+        };
+        assert_eq!(
+            mock.feedback_calls(),
+            vec![
+                haptic(FeedbackKind::Tap),
+                haptic(FeedbackKind::Error),
+                haptic(FeedbackKind::Success),
+                FeedbackCall {
+                    channel: FeedbackChannel::Sound,
+                    kind: FeedbackKind::Success,
+                },
+            ]
+        );
+        mock.clear_feedback_calls();
+        assert!(mock.feedback_calls().is_empty());
         Ok(())
     }
 

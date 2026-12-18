@@ -1,19 +1,33 @@
-//! App-F2: window-wide OS file drop, shared by the hosts, `WinitApp::with_on_file_drop`
-//! and the `FileDropTarget` widget.
+//! Files dragged in from the operating system, shared by the hosts,
+//! `WinitApp::with_on_file_drop` and the drop targets (`Md3DropTarget`,
+//! `FileDropTarget`, `Md3FileDropZone`).
 //!
-//! Native hosts deliver one `DomEventKind::FileDrop(path)` per file (winit
-//! sends one `DroppedFile` per file). A [`FileDropBatcher`] collects the files
-//! of one gesture and hands them over together at the next idle point (the
-//! host's `about_to_wait`, the widget's next `tick`), as a [`FileDropBatch`].
+//! A file drag is a session of [`crate::core::drag_drop`] with no source
+//! widget: when files come over a window the host opens it with
+//! [`start_host_drag`](crate::core::drag_drop::start_host_drag) and a
+//! [`FileDropBatch`] payload ([`FileDropBatch::drag_start`]), routes it with
+//! the pointer the operating system reports, and closes it on the drop or
+//! when the files leave. Targets take it like any payload: `DragOver`,
+//! `DragEnter`, `DragLeave`, `Drop`.
+//!
+//! **While the files hover**, the batch holds the files the platform names
+//! at that point (Windows, macOS and X11 do, the browser does not): an
+//! empty `files` means "files, not yet named". **At the drop** the host
+//! replaces the payload with the delivered files
+//! ([`set_host_drag_data`](crate::core::drag_drop::set_host_drag_data)),
+//! all of one gesture together (winit sends one `DroppedFile` per file; a
+//! [`FileDropBatcher`] collects them), so a target hears one `Drop`.
 //!
 //! The browser has no paths: the web host reads each dropped `File` and
 //! [stashes](stash_web_file) its bytes under a synthetic `web-drop://<n>/<name>`
-//! path before delivering the same `FileDrop` event, so the batch carries
-//! [`DroppedFile::bytes`] there instead of a real path.
+//! path before delivering it, so the batch carries [`DroppedFile::bytes`]
+//! there instead of a real path.
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+use crate::core::coords::LogicalPoint;
 
 /// Prefix of the synthetic paths the web host gives dropped browser files.
 pub const WEB_DROP_PREFIX: &str = "web-drop://";
@@ -32,7 +46,14 @@ pub struct DroppedFile {
 impl DroppedFile {
     /// Builds the entry for a delivered path, taking stashed browser bytes.
     pub fn from_delivered(path: &str) -> Self {
-        let bytes = take_web_file(path);
+        Self {
+            bytes: take_web_file(path),
+            ..Self::named(path)
+        }
+    }
+    /// The entry of a file the platform names while it hovers: its path and
+    /// name, no contents (stashed browser bytes stay for the drop).
+    pub fn named(path: &str) -> Self {
         let name = path
             .strip_prefix(WEB_DROP_PREFIX)
             .and_then(|rest| rest.split_once('/').map(|(_, name)| name.to_owned()))
@@ -45,7 +66,7 @@ impl DroppedFile {
         Self {
             path: PathBuf::from(path),
             name,
-            bytes,
+            bytes: None,
         }
     }
     /// Lower-case extension without the dot (`"mp4"`), if any.
@@ -63,13 +84,91 @@ pub struct FileDropBatch {
     pub files: Vec<DroppedFile>,
     /// Files the extension filter turned down.
     pub rejected: Vec<DroppedFile>,
-    /// Drop position in window logical pixels (last known pointer position).
-    pub position: (f32, f32),
+    /// Where the files are (dropped, or hovering), in the window's logical
+    /// pixels: the point the platform reported last.
+    pub position: LogicalPoint,
 }
+
+/// Names a label lists before it counts the rest.
+const LABEL_NAMES: usize = 3;
 impl FileDropBatch {
     /// Paths of the accepted files.
     pub fn paths(&self) -> Vec<PathBuf> {
         self.files.iter().map(|f| f.path.clone()).collect()
+    }
+
+    /// The label of the drag session: the first names, comma separated,
+    /// and how many more there are (`"a.mp4, b.txt, c.png +1998"`); empty
+    /// while the platform has not named them. Its cost does not grow with
+    /// the number of files.
+    ///
+    /// ```
+    /// use iron_engine_core::core::file_drop::{DroppedFile, FileDropBatch};
+    ///
+    /// let mut batch = FileDropBatch::default();
+    /// batch.files = ["a.mp4", "b.txt"].map(DroppedFile::named).to_vec();
+    /// assert_eq!(batch.label(), "a.mp4, b.txt");
+    /// batch.files.extend((0..5).map(|i| DroppedFile::named(&format!("{i}.png"))));
+    /// assert_eq!(batch.label(), "a.mp4, b.txt, 0.png +4");
+    /// ```
+    pub fn label(&self) -> String {
+        let mut label = String::new();
+        for file in self.files.iter().chain(&self.rejected).take(LABEL_NAMES) {
+            if !label.is_empty() {
+                label.push_str(", ");
+            }
+            label.push_str(&file.name);
+        }
+        let more = (self.files.len() + self.rejected.len()).saturating_sub(LABEL_NAMES);
+        if more > 0 {
+            label.push_str(&format!(" +{more}"));
+        }
+        label
+    }
+
+    /// The same files sorted again by `filter`: the ones it turns down go
+    /// to `rejected`. A target with its own extensions calls it on the
+    /// batch it receives.
+    pub fn filtered(&self, filter: &ExtensionFilter) -> Self {
+        let (files, rejected) = self
+            .files
+            .iter()
+            .chain(&self.rejected)
+            .cloned()
+            .partition(|file| filter.accepts(file));
+        Self {
+            files,
+            rejected,
+            position: self.position,
+        }
+    }
+
+    /// Whether `filter` lets at least one of the files through, or the
+    /// files are not named yet (a hover in the browser): what a target
+    /// that filters by extension answers while the files hover.
+    pub fn may_pass(&self, filter: &ExtensionFilter) -> bool {
+        (self.files.is_empty() && self.rejected.is_empty())
+            || self
+                .files
+                .iter()
+                .chain(&self.rejected)
+                .any(|f| filter.accepts(f))
+    }
+
+    /// The drag session of this batch, for
+    /// [`start_host_drag`](crate::core::drag_drop::start_host_drag): a copy
+    /// labelled with the file names, with no preview (the operating system
+    /// draws its own image).
+    pub fn drag_start(self) -> crate::core::drag_drop::DragStart {
+        crate::core::drag_drop::DragStart::new(self.drag_data())
+            .with_effects(crate::core::drag_drop::DragEffect::Copy)
+            .with_preview(crate::core::drag_drop::DragPreview::Hidden)
+    }
+
+    /// The batch as a drag payload, labelled with the file names.
+    pub fn drag_data(self) -> crate::core::drag_drop::DragData {
+        let label = self.label();
+        crate::core::drag_drop::DragData::new(self).with_label(label)
     }
 }
 
@@ -116,7 +215,7 @@ impl FileDropBatcher {
         self.filter = filter;
     }
     /// Records one delivered file at `position`.
-    pub fn push(&mut self, path: &str, position: (f32, f32)) {
+    pub fn push(&mut self, path: &str, position: LogicalPoint) {
         let file = DroppedFile::from_delivered(path);
         let batch = self.pending.get_or_insert_with(FileDropBatch::default);
         batch.position = position;
@@ -176,17 +275,69 @@ mod tests {
     fn batches_and_filters() {
         let mut b = FileDropBatcher::new(ExtensionFilter::of([".MP4", "mov"]));
         assert!(!b.has_pending());
-        b.push("C:/v/a.mp4", (1.0, 2.0));
-        b.push("C:/v/b.txt", (1.0, 2.0));
-        b.push("C:/v/c.MOV", (3.0, 4.0));
+        b.push("C:/v/a.mp4", LogicalPoint::new(1.0, 2.0));
+        b.push("C:/v/b.txt", LogicalPoint::new(1.0, 2.0));
+        b.push("C:/v/c.MOV", LogicalPoint::new(3.0, 4.0));
         let batch = b.take();
         assert!(batch.is_some());
         let batch = batch.unwrap_or_default();
         assert_eq!(batch.files.len(), 2);
         assert_eq!(batch.rejected.len(), 1);
-        assert_eq!(batch.position, (3.0, 4.0));
+        assert_eq!(batch.position, LogicalPoint::new(3.0, 4.0));
         assert_eq!(batch.files.first().map(|f| f.name.as_str()), Some("a.mp4"));
         assert!(b.take().is_none());
+    }
+
+    #[test]
+    fn a_batch_names_its_files_refilters_and_starts_a_copy_without_preview() {
+        let mut b = FileDropBatcher::default();
+        b.push("C:/v/a.mp4", LogicalPoint::new(1.0, 2.0));
+        b.push("C:/v/b.txt", LogicalPoint::new(1.0, 2.0));
+        let batch = b.take().unwrap_or_default();
+        assert_eq!(batch.label(), "a.mp4, b.txt");
+        let only_video = ExtensionFilter::of(["mp4"]);
+        let sorted = batch.filtered(&only_video);
+        assert_eq!(sorted.files.len(), 1);
+        assert_eq!(sorted.rejected.len(), 1);
+        assert!(batch.may_pass(&only_video));
+        assert!(!batch.may_pass(&ExtensionFilter::of(["png"])));
+        // Not named yet (a browser hover): any filter may pass.
+        assert!(FileDropBatch::default().may_pass(&ExtensionFilter::of(["png"])));
+        let start = batch.drag_start();
+        assert_eq!(start.data.label(), "a.mp4, b.txt");
+        assert!(start.data.is::<FileDropBatch>());
+        assert_eq!(
+            start.effects,
+            crate::core::drag_drop::DragEffect::Copy.into()
+        );
+        assert!(matches!(
+            start.preview,
+            crate::core::drag_drop::DragPreview::Hidden
+        ));
+    }
+
+    #[test]
+    fn the_label_of_many_files_is_capped() {
+        let batch = FileDropBatch {
+            files: (0..2_000)
+                .map(|i| DroppedFile::named(&format!("C:/v/{i}.mp4")))
+                .collect(),
+            rejected: vec![DroppedFile::named("C:/v/x.txt")],
+            ..FileDropBatch::default()
+        };
+        assert_eq!(batch.label(), "0.mp4, 1.mp4, 2.mp4 +1998");
+        assert_eq!(batch.drag_data().label(), "0.mp4, 1.mp4, 2.mp4 +1998");
+    }
+
+    #[test]
+    fn a_named_file_leaves_its_bytes_for_the_drop() {
+        let path = web_drop_path(7_001, "clip.mp4");
+        stash_web_file(&path, Arc::from(&b"xyz"[..]));
+        let hovered = DroppedFile::named(&path);
+        assert_eq!(hovered.name, "clip.mp4");
+        assert!(hovered.bytes.is_none());
+        let dropped = DroppedFile::from_delivered(&path);
+        assert_eq!(dropped.bytes.as_deref(), Some(&b"xyz"[..]));
     }
 
     #[test]

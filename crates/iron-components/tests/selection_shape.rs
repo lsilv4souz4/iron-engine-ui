@@ -24,16 +24,18 @@ fn scheme() -> DynamicScheme {
 #[test]
 fn icon_button_keeps_round_shape_when_selected() {
     let unselected = Md3IconButton::new("star", "Favorito")
-        .toggleable(None, false)
+        .toggleable(None)
         .corner_radii(&iron_engine_core::core::theme::ThemeManager::default());
     let selected = Md3IconButton::new("star", "Favorito")
-        .toggleable(None, true)
+        .toggleable(None)
+        .with_selected(true)
         .corner_radii(&iron_engine_core::core::theme::ThemeManager::default());
     assert_eq!(selected, unselected);
 
     let expressive = Md3IconButton::new("star", "Favorito")
         .with_expressive_selection(true)
-        .toggleable(None, true)
+        .toggleable(None)
+        .with_selected(true)
         .corner_radii(&iron_engine_core::core::theme::ThemeManager::default());
     assert!(expressive.top_left < unselected.top_left);
 }
@@ -43,7 +45,8 @@ fn selected_outlined_icon_button_keeps_outline() {
     let s = scheme();
     let (_, _, outline) = Md3IconButton::new("star", "Favorito")
         .with_variant(IconButtonVariant::Outlined)
-        .toggleable(None, true)
+        .toggleable(None)
+        .with_selected(true)
         .resolve_colors(&s);
     assert_ne!(outline, Argb::TRANSPARENT);
 }
@@ -84,14 +87,14 @@ fn group(variant: ButtonGroupVariant, expressive: bool) -> Md3ButtonGroup {
         g
     };
     g.with_selection(ButtonGroupSelection::Single)
-        .with_selected(&[1])
+        .with_selected_indices(vec![1])
 }
 
 #[test]
 fn button_group_keeps_shape_when_selected() {
     for variant in [ButtonGroupVariant::Standard, ButtonGroupVariant::Connected] {
         let g = group(variant, false);
-        let plain = group(variant, false).with_selected(&[]);
+        let plain = group(variant, false).with_selected_indices(vec![]);
         assert_eq!(
             g.corner_radii(1, 40.0, &md3_design::ThemeManager::default()),
             plain.corner_radii(1, 40.0, &md3_design::ThemeManager::default()),

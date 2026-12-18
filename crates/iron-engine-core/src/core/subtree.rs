@@ -201,6 +201,10 @@ impl SubtreeLayout {
                 .collect::<std::collections::HashSet<_>>()
         });
         let hit_start = hits.len();
+        // The debug check of the overlay collect above this one knows
+        // the widgets it walked (see `keyboard::FocusPartsCheck::finish`).
+        #[cfg(debug_assertions)]
+        crate::core::keyboard::note_collected_widget(w);
         boxes.insert(w.id(), r);
         if w.is_hit_testable() {
             hits.push(WidgetHitBox {
@@ -242,7 +246,11 @@ impl SubtreeLayout {
         } else {
             clip
         };
+        #[cfg(debug_assertions)]
+        let (overlay_start, check) = (hits.len(), crate::core::keyboard::begin_focus_parts_check());
         w.collect_overlay_hit_boxes(r, overlay, hits, boxes);
+        #[cfg(debug_assertions)]
+        check.finish(w, hits.get(overlay_start..).unwrap_or_default());
         if let Some(existing) = existing {
             crate::core::widget::transform_geometry(
                 matrix,

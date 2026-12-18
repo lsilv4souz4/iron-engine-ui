@@ -6,6 +6,7 @@ use super::*;
 
 /// Why the server refuses to start.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum McpError {
     /// The security profile does not allow MCP (`mcp_allowed`).
     DisabledByProfile,
@@ -201,6 +202,41 @@ pub struct TokenDelivery {
     pub place: String,
 }
 
+/// Why [`deliver_token`] or [`remove_token_file`] failed. The text names the
+/// place, never the token.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum McpTokenFileError {
+    /// The token file in the app's data folder could not be written or
+    /// removed.
+    File {
+        /// The token file.
+        path: std::path::PathBuf,
+        /// What the system answered.
+        source: std::io::Error,
+    },
+    /// The app's storage (web, Android) refused the token.
+    Storage(iron_platform::PlatformError),
+}
+
+impl std::fmt::Display for McpTokenFileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::File { path, source } => write!(f, "token file {}: {source}", path.display()),
+            Self::Storage(e) => write!(f, "token in the app's storage: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for McpTokenFileError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::File { source, .. } => Some(source),
+            Self::Storage(e) => Some(e),
+        }
+    }
+}
+
 /// The token file of `application` in the user's data folder
 /// (`%LOCALAPPDATA%\<application>\mcp-token`,
 /// `~/Library/Application Support/<application>/mcp-token`,
@@ -228,12 +264,13 @@ pub fn token_file_path(application: &str) -> Option<std::path::PathBuf> {
 /// [`TOKEN_FILE`]. Overwrites the token of an earlier run.
 ///
 /// # Errors
-/// The text says what failed; the server works without a delivery, and no
-/// client can read the token then.
-pub fn deliver_token(application: &str, token: &str) -> Result<TokenDelivery, String> {
+/// [`McpTokenFileError`] says what failed; the server works without a
+/// delivery, and no client can read the token then.
+pub fn deliver_token(application: &str, token: &str) -> Result<TokenDelivery, McpTokenFileError> {
     if let Some(path) = token_file_path(application) {
-        iron_platform_detect::write_private_file(&path, token.as_bytes())
-            .map_err(|e| format!("token file {}: {e}", path.display()))?;
+        if let Err(source) = iron_platform_detect::write_private_file(&path, token.as_bytes()) {
+            return Err(McpTokenFileError::File { path, source });
+        }
         return Ok(TokenDelivery {
             place: path.display().to_string(),
             path: Some(path),
@@ -243,7 +280,7 @@ pub fn deliver_token(application: &str, token: &str) -> Result<TokenDelivery, St
         .storage
         .open(application)
         .and_then(|storage| storage.write(TOKEN_FILE, token.as_bytes()))
-        .map_err(|e| format!("token in the app's storage: {e}"))?;
+        .map_err(McpTokenFileError::Storage)?;
     Ok(TokenDelivery {
         path: None,
         place: format!("the app's storage, key {TOKEN_FILE}"),
@@ -253,19 +290,19 @@ pub fn deliver_token(application: &str, token: &str) -> Result<TokenDelivery, St
 /// Deletes the token [`deliver_token`] wrote: an app calls it when it stops
 /// serving MCP or exits, so a file never outlives the token it holds.
 /// Nothing to delete is not an error.
-pub fn remove_token_file(application: &str) -> Result<(), String> {
+pub fn remove_token_file(application: &str) -> Result<(), McpTokenFileError> {
     if let Some(path) = token_file_path(application) {
         return match std::fs::remove_file(&path) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(format!("token file {}: {e}", path.display())),
+            Err(source) => Err(McpTokenFileError::File { path, source }),
         };
     }
     iron_platform_detect::detect()
         .storage
         .open(application)
         .and_then(|storage| storage.remove(TOKEN_FILE))
-        .map_err(|e| format!("token in the app's storage: {e}"))
+        .map_err(McpTokenFileError::Storage)
 }
 
 /// Whether the address query `search` (`"?mcp=1&x=2"`, with or without the
@@ -441,7 +478,38 @@ mod tests {
                     assert!(remove_token_file(app).is_ok());
                 }
             }
-            (Some(_), Err(why)) => assert_eq!(why, "", "the data folder refused the token"),
+            (Some(_), Err(why)) => {
+                assert_eq!(why.to_string(), "", "the data folder refused the token")
+            }
         }
+    }
+
+    #[test]
+    fn mcp_token_file_error_names_the_place_and_keeps_the_cause() {
+        use std::error::Error as _;
+        let path = std::path::PathBuf::from("data").join(TOKEN_FILE);
+        let file = McpTokenFileError::File {
+            path: path.clone(),
+            source: std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied"),
+        };
+        assert!(matches!(&file, McpTokenFileError::File { path: p, .. } if *p == path));
+        assert_eq!(
+            file.to_string(),
+            format!("token file {}: denied", path.display())
+        );
+        assert_eq!(
+            file.source().map(|e| e.to_string()).as_deref(),
+            Some("denied")
+        );
+        let storage =
+            McpTokenFileError::Storage(iron_platform::PlatformError::Failed("full".into()));
+        assert!(matches!(storage, McpTokenFileError::Storage(_)));
+        assert!(
+            storage
+                .to_string()
+                .starts_with("token in the app's storage: "),
+            "{storage}"
+        );
+        assert!(storage.source().is_some());
     }
 }

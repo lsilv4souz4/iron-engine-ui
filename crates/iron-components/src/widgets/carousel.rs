@@ -835,6 +835,12 @@ impl Widget for Md3Carousel {
         engine: &mut LayoutEngine,
         context: &CssContext,
     ) -> iron_engine_core::layout::NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        iron_controls::widget_kit::expressive_support::sync_spring(
+            &mut self.spring,
+            SpringPreset::DefaultSpatial,
+            &context.motion,
+        );
         self.rtl = context.is_rtl();
         self.strings = context.strings();
         // Only a change of the engine's policy is applied here (the

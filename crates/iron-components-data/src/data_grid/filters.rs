@@ -365,23 +365,15 @@ impl Md3DataGrid {
 
     /// "120 de 50.000 linhas" (pt-BR) with a filter; otherwise as [`Self::count_text`].
     pub fn filter_count_text(&self) -> String {
-        let shown = self.visible_row_count();
-        let total = self.row_count();
         if self.filters.iter().all(Option::is_none) {
             return self.count_text();
         }
-        let s = self.strings;
         let locale = self.data.borrow().locale;
-        let fmt = NumberFormat::for_locale(locale).with_fraction_digits(0, 0);
-        let noun = match locale.plural(total as f64) {
-            PluralCategory::One => s.row_one,
-            _ => s.row_other,
-        };
-        let shown_text = fmt.format(shown as f64);
-        let total_text = format!("{} {}", s.of_word, fmt.format(total as f64));
-        fill(
-            s.grid_count_filtered_template,
-            &[shown_text.as_str(), total_text.as_str(), noun],
+        crate::grid_common::filtered_count_text(
+            self.strings,
+            locale,
+            self.visible_row_count(),
+            self.row_count(),
         )
     }
 
@@ -571,7 +563,7 @@ impl Md3DataGrid {
                 {
                     return;
                 }
-                if let Err(e) = self.export_csv_to_file(&dialogs, |_| {}) {
+                if let Err(e) = self.export_csv_to_file(&dialogs, self.export_reporter()) {
                     self.report_error(GridError::Export(e));
                 }
             }
@@ -644,8 +636,8 @@ pub(super) fn filter_content(
                 data.strings.grid_filter_compare_label,
                 [data.strings.contains, data.strings.equals],
             )
-            .with_on_change(move |i| {
-                d.borrow_mut().mode = Some(if i == 1 {
+            .with_on_change(move |selected| {
+                d.borrow_mut().mode = Some(if selected.first() == Some(&1) {
                     TextMatch::Equals
                 } else {
                     TextMatch::Contains
@@ -776,39 +768,8 @@ fn row_passes(data: &GridData, active: &[(usize, PreparedFilter)], row: usize) -
             return true;
         };
         let value = data.provider.cell(row, &column.id);
-        // An ASCII text cell under a text filter is compared in
-        // place. The text of such a cell is the value itself (no formatter),
-        // so no formatted copy and no lowercase copy are made per row.
-        if let (PreparedFilter::Text(mode, needle), CellValue::Text(text), None) =
-            (f, &value, column.formatter.as_ref())
-        {
-            if text.is_ascii() && needle.is_ascii() {
-                return ascii_text_matches(*mode, needle, text);
-            }
-        }
-        let text = if f.needs_text() {
-            data.format(column, &value)
-        } else {
-            String::new()
-        };
-        f.matches(&value, &text)
+        crate::grid_common::cell_passes(column, &value, f, || data.format(column, &value))
     })
-}
-
-/// The text filter on ASCII texts, without copies: the same answer as
-/// lowercasing both sides, because ASCII lowercasing keeps the length and
-/// the needle is already lowercase. `needle` must be ASCII.
-fn ascii_text_matches(mode: TextMatch, needle: &str, text: &str) -> bool {
-    match mode {
-        TextMatch::Equals => text.eq_ignore_ascii_case(needle),
-        TextMatch::Contains => {
-            let (hay, pat) = (text.as_bytes(), needle.as_bytes());
-            pat.is_empty()
-                || hay
-                    .windows(pat.len())
-                    .any(|window| window.eq_ignore_ascii_case(pat))
-        }
-    }
 }
 
 /// How provider rows `a` and `b` compare under the sort `keys`, by the

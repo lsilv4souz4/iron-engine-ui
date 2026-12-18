@@ -146,7 +146,8 @@ impl Md3DiffView {
                     .with_id(inline)
                     .with_symbol("view_agenda")
                     .with_tooltip(strings.diff_inline)
-                    .toggleable(None, mode == DiffMode::Inline)
+                    .toggleable(None)
+                    .with_selected(mode == DiffMode::Inline)
                     .with_on_click(send(Command::Mode(DiffMode::Inline))),
             ),
             Box::new(
@@ -154,7 +155,8 @@ impl Md3DiffView {
                     .with_id(side)
                     .with_symbol("vertical_split")
                     .with_tooltip(strings.diff_side_by_side)
-                    .toggleable(None, mode == DiffMode::SideBySide)
+                    .toggleable(None)
+                    .with_selected(mode == DiffMode::SideBySide)
                     .with_on_click(send(Command::Mode(DiffMode::SideBySide))),
             ),
         ]

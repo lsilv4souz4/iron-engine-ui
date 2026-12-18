@@ -11,7 +11,7 @@ use crate::presentation::Label;
 use crate::template::{column, section, Playground, GAP_PAGE};
 use iron_engine_ui::core::widget::Widget;
 use iron_engine_ui::prelude::Signal;
-use iron_engine_ui::widgets::Md3Slider;
+use iron_engine_ui::widgets::{Md3Slider, SliderTicks, SliderValueLabel};
 
 pub fn build_sliders_demo() -> Box<dyn Widget> {
     let mut col = column(GAP_PAGE);
@@ -39,6 +39,25 @@ pub fn build_sliders_demo() -> Box<dyn Widget> {
                     format!("Quality: {v:.0}")
                 })
             }),
+    ));
+    // Tick marks and the value label: when each one shows.
+    let mut marks = column(GAP_PAGE);
+    marks.add_child(
+        Md3Slider::new(tr("Brightness"), 0.0, 100.0, 70.0)
+            .with_ticks(SliderTicks::Always)
+            .with_value_label(SliderValueLabel::Always)
+            .with_value_formatter(|v| format!("{v:.0}%")),
+    );
+    marks.add_child(
+        Md3Slider::new(tr("Rating"), 0.0, 10.0, 6.0)
+            .with_steps(9)
+            .with_ticks(SliderTicks::Hidden)
+            .with_value_label(SliderValueLabel::OnFocus),
+    );
+    col.add_child(section(
+        tr("Tick marks and value label"),
+        tr("Brightness: stop indicators at both ends and the label always visible. Rating: discrete with no ticks, the label shows while the slider has the focus."),
+        marks,
     ));
     col.add_child(section(
         tr("Disabled"),

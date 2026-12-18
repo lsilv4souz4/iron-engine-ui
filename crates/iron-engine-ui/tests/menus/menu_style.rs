@@ -180,10 +180,13 @@ fn the_menu_button_ring_is_the_engines_on_the_painted_corners() {
     let rect = LayoutRect::new(0.0, 0.0, 120.0, 40.0);
     let button =
         Md3MenuButton::new("Go", items()).with_style(StyleOverride::NONE.corner(CornerRole::Small));
+    // The button is filled in the focus color: its ring goes outside the
+    // painted shape, concentric with its corners.
     let want = FocusRing::Shape {
         rect,
         radii: [8.0; 4],
-    };
+    }
+    .outside(&theme);
     assert_eq!(button.focus_ring(rect, &theme), want, "the engine's ring");
     let mut root: Box<dyn Widget> = Box::new(button);
     root.handle_event(&DomEvent::new(DomEventKind::Focus), rect);

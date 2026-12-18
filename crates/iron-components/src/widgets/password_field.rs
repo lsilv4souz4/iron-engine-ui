@@ -184,11 +184,13 @@ impl Md3PasswordField {
         self
     }
 
-    /// Supporting text under the field (above the meter).
-    pub fn with_supporting_text(mut self, text: impl Into<String>) -> Self {
-        self.field = self.field.with_supporting_text(text);
-        self
-    }
+    // The supporting text and the error show under the field, above the meter.
+    iron_controls::field_status_builders!(delegate | this | this.field);
+    // The validators judge the password as typed.
+    iron_controls::field_status_builders!(validators delegate | this | this.field);
+    iron_controls::text_input_builders!(delegate | this | this.field);
+    iron_controls::interaction_event_builders!(delegate | this | this.field);
+    iron_controls::autofocus!(builders delegate |this| this.field);
 
     /// 24 dp icon at the start of the field.
     pub fn with_leading_icon(mut self, icon: &'static str) -> Self {
@@ -200,6 +202,26 @@ impl Md3PasswordField {
     pub fn with_variant(mut self, variant: TextFieldVariant) -> Self {
         self.field.set_variant(variant);
         self
+    }
+
+    /// Explicit changes over the theme's slot of the inner text field
+    /// (`TextField` or `TextFieldFilled`), its interaction states included.
+    pub fn style(&self) -> &iron_controls::widget_kit::style::StyleOverride {
+        self.field.style()
+    }
+
+    /// Per-instance style of the inner text field: what it sets replaces the
+    /// theme's value for this field only.
+    #[must_use]
+    pub fn with_style(mut self, style: iron_controls::widget_kit::style::StyleOverride) -> Self {
+        self.field.set_style(style);
+        self
+    }
+
+    /// Changes the per-instance style of the inner text field and repaints,
+    /// only if it changed.
+    pub fn set_style(&mut self, style: iron_controls::widget_kit::style::StyleOverride) {
+        self.field.set_style(style);
     }
 
     /// Initial value (or bound to a signal).
@@ -397,6 +419,8 @@ impl Widget for Md3PasswordField {
         self.field.id
     }
 
+    iron_controls::autofocus!(widget delegate |this| this.field);
+
     fn is_focusable(&self) -> bool {
         self.field.is_focusable()
     }
@@ -419,7 +443,15 @@ impl Widget for Md3PasswordField {
         self.field.ime_caret_area(field)
     }
 
+    fn text_input_traits(&self) -> Option<iron_engine_core::core::text_input::TextInputTraits> {
+        self.field.text_input_traits()
+    }
+
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        for spring in &mut self.segments {
+            spring.set_motion(&ctx.motion);
+        }
         self.metrics = ctx.ui_metrics;
         self.strings = ctx.strings();
         // An attempt made by another control (an unlock button).

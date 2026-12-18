@@ -272,6 +272,7 @@ pub struct GridArea {
 
 /// Why `grid-template-areas` text is invalid.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum GridAreasError {
     /// A row has a different number of cells than the first one.
     UnevenRow {

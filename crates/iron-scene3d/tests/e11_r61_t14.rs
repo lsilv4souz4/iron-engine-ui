@@ -10,7 +10,7 @@ extern crate iron_wasm_test;
 use iron_engine_core::core::widget::{EventResponse, Widget};
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
 use iron_engine_core::layout::engine::LayoutRect;
-use iron_scene3d::render::RenderError;
+use iron_scene3d::render::SceneRenderError;
 use iron_scene3d::{
     Camera, Image, Light, LinearRgba, Material, Md3Scene3D, Mesh, Node, RenderSettings,
     RenderTarget, Scene, SceneRenderer, TextureRef, Vec3,
@@ -61,7 +61,7 @@ async fn a_target_the_renderer_cannot_draw_is_not_marked_as_drawn() -> TestResul
     let result = renderer.render(&device, &queue, &scene, &camera, &target, &settings);
     assert_eq!(
         result.unwrap_err(),
-        RenderError::SampleCountMismatch {
+        SceneRenderError::SampleCountMismatch {
             target: 4,
             renderer: 1
         }
@@ -126,7 +126,10 @@ async fn a_mesh_over_the_buffer_limit_is_an_error_not_a_gpu_validation_failure()
     );
     let error = scope.pop().await;
     assert!(
-        matches!(result, Err(RenderError::MeshTooLarge { limit: 4096, .. })),
+        matches!(
+            result,
+            Err(SceneRenderError::MeshTooLarge { limit: 4096, .. })
+        ),
         "{result:?}"
     );
     assert!(error.is_none(), "the GPU saw an invalid buffer: {error:?}");

@@ -2,15 +2,6 @@
 
 use super::*;
 
-/// Local overrides of the central state-layer opacities: the tiered menu trigger
-/// keeps these values whatever `ThemeManager::state_layers` says. Remove them to
-/// follow the theme.
-///
-/// Open title (its menu is showing).
-const TRIGGER_OPEN_OPACITY: f32 = 0.12;
-/// Hovered title.
-const TRIGGER_HOVER_OPACITY: f32 = 0.08;
-
 // ---------------------------------------------------------------- TieredMenu
 
 /// Tiered menu: vertical list with side submenus (see the module).
@@ -47,8 +38,11 @@ pub struct Md3TieredMenu {
     glass: bool,
     /// Floating surfaces of the last overlay paint (they become glass).
     surfaces: crate::widget_kit::glass_chrome::SurfaceMarks,
-    /// Explicit changes over the theme's `Menu` slot (every level).
+    /// Explicit changes over the theme's `Menu` slot (every level); its
+    /// state patches style the rows (`MenuItem` slot).
     style: crate::widget_kit::style::StyleOverride,
+    /// Style by state of the rows of every level.
+    rows: RowFade<MenuRowKey>,
 }
 
 impl std::fmt::Debug for Md3TieredMenu {
@@ -85,6 +79,7 @@ impl Md3TieredMenu {
             glass: false,
             surfaces: Default::default(),
             style: Default::default(),
+            rows: RowFade::default(),
         }
     }
 
@@ -400,6 +395,12 @@ impl Widget for Md3TieredMenu {
         self.rtl = ctx.is_rtl();
         self.glass = ctx.is_glass(md3_design::StyleSlot::Menu);
         self.cascade.rtl = self.rtl;
+        if let Some(reduced) = engine.reduced_motion {
+            self.rows.set_reduced_motion(reduced);
+        }
+        if self.rows.sync(StyleSlot::MenuItem, &self.style, ctx) {
+            self.touched();
+        }
         let mm = self.mm();
         let (w, h) = match &self.trigger {
             Some(label) => (
@@ -445,10 +446,13 @@ impl Widget for Md3TieredMenu {
                     Argb::TRANSPARENT,
                     0.0,
                 ));
+                // The theme's opacities: an open trigger (its menu is
+                // showing) over a hovered one.
+                let levels = theme.state_layers();
                 let opacity = if self.cascade.is_open() {
-                    TRIGGER_OPEN_OPACITY
+                    crate::widget_kit::state_layer::activated_opacity(&levels)
                 } else if self.trigger_hovered {
-                    TRIGGER_HOVER_OPACITY
+                    levels.hover
                 } else {
                     0.0
                 };
@@ -481,6 +485,7 @@ impl Widget for Md3TieredMenu {
                         false,
                         |depth| self.trigger.is_some() || depth > 0,
                         &self.style,
+                        &self.rows,
                         &self.mm(),
                         theme,
                         clip,
@@ -538,6 +543,8 @@ impl Widget for Md3TieredMenu {
                     &self.cascade,
                     shown,
                     0,
+                    &self.style,
+                    &self.rows,
                     &self.mm(),
                     theme,
                     clip,
@@ -606,6 +613,7 @@ impl Widget for Md3TieredMenu {
                 false,
                 |depth| self.trigger.is_some() || depth > 0,
                 &self.style,
+                &self.rows,
                 &self.mm(),
                 theme,
                 clip,
@@ -629,6 +637,8 @@ impl Widget for Md3TieredMenu {
                 &self.cascade,
                 &rects,
                 self.overlay_levels(),
+                &self.style,
+                &self.rows,
                 &self.mm(),
                 theme,
                 clip,
@@ -694,18 +704,30 @@ impl Widget for Md3TieredMenu {
 
     fn tick(&mut self, dt: f32) -> bool {
         let active = self.cascade.tick(&self.items, dt);
-        if active {
+        let hot = self
+            .rows
+            .is_styled()
+            .then(|| cascade_hot(&self.items, &self.cascade))
+            .flatten();
+        let fading = self.rows.tick(|| hot, dt);
+        if active || fading {
             self.touched();
         }
-        active
+        active || fading
+    }
+
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.rows.set_reduced_motion(reduced);
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
         let mut node = match &self.trigger {
-            Some(label) => AccessibleNode::new(self.id, AccessibilityRole::Button, rect)
-                .with_label(label.clone())
-                .with_has_popup(AccessibleHasPopup::Menu)
-                .with_expanded(self.cascade.is_open()),
+            // The button controls its open menu (`aria-controls`).
+            Some(label) => link_trigger(
+                AccessibleNode::new(self.id, AccessibilityRole::Button, rect)
+                    .with_label(label.clone()),
+                cascade_link(&self.cascade, &self.ids, &[]),
+            ),
             None => AccessibleNode::new(self.id, AccessibilityRole::Menu, rect)
                 .with_label(self.strings.menu),
         }
@@ -719,6 +741,12 @@ impl Widget for Md3TieredMenu {
         let rects = self.levels(rect, self.viewport.get());
         let mut out = Vec::new();
         let label = self.trigger.clone().unwrap_or_default();
+        // Without a trigger, the static list is this widget's own `Menu` node.
+        let root = if self.trigger.is_some() {
+            LevelRoot::Menu
+        } else {
+            LevelRoot::Widget
+        };
         level_nodes(
             &self.cascade,
             &self.items,
@@ -727,12 +755,9 @@ impl Widget for Md3TieredMenu {
             &self.ids,
             &[],
             &label,
+            root,
             &mut out,
         );
-        if self.trigger.is_none() && !out.is_empty() {
-            // The static list is this widget's own `Menu` node.
-            out.remove(0);
-        }
         out
     }
 }

@@ -71,19 +71,23 @@ mod gpu_completion;
 mod gpu_completion;
 pub use gestures::TouchGestureRouter;
 pub use gpu_completion::GpuCompletionService;
+mod gpu_completion_error;
+pub use gpu_completion_error::GpuCompletionError;
 pub use iron_engine_core::gestures;
 pub use iron_engine_core::lifecycle;
 pub use iron_engine_core::pacing;
 pub use iron_engine_core::recovery;
 pub use recovery::{
-    GpuFault, GpuRecovery, GpuRecoveryPolicy, GpuRecoverySnapshot, GpuRecoveryStatus,
+    GpuFault, GpuRecovery, GpuRecoveryPolicy, GpuRecoveryPolicyError, GpuRecoverySnapshot,
+    GpuRecoveryStatus,
 };
 mod native_queries;
 
 pub use app::{
-    post_cursor_move, FlatDamageTally, FrameImage, GpuCacheStorage, IncomingUrlStats,
-    InputRecorder, KeyValueStateStore, MainCloseOutcome, PresentedFrameReader, UserInput,
-    UserTouch, WinitApp, SAVED_STATE_KEY,
+    post_cursor_move, FlatDamageTally, FrameCaptureError, FrameImage, GpuCacheStorage,
+    IncomingUrlStats, InputRecorder, KeyValueStateStore, MainCloseOutcome, PanelDockingError,
+    PresentedFrameReadError, PresentedFrameReader, UserInput, UserTouch, WindowIconError, WinitApp,
+    SAVED_STATE_KEY,
 };
 // The inspector lives in the core, so the MCP needs no winit.
 #[cfg(feature = "inspector")]

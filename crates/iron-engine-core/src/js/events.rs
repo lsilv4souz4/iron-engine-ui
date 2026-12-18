@@ -51,6 +51,19 @@ pub enum DomEventKind {
         /// Pointer button that was pressed.
         button: u32,
     },
+    /// A pointer button was pressed outside the area this widget watches
+    /// with [`crate::core::interaction::watch_outside_press`]. Sent before
+    /// the press is dispatched; the response never stops the press, which
+    /// still reaches the widget under the pointer (a non-modal surface closes
+    /// here and lets the press through).
+    PointerDownOutside {
+        /// Horizontal pointer position, in logical coordinates.
+        x: f32,
+        /// Vertical pointer position, in logical coordinates.
+        y: f32,
+        /// Pointer button that was pressed.
+        button: u32,
+    },
     /// Pointer moved.
     PointerMove {
         /// Horizontal pointer position, in logical coordinates.
@@ -111,12 +124,38 @@ pub enum DomEventKind {
         /// Platform key code.
         key_code: u32,
     },
-    /// A file is being dragged over the window.
-    FileDragEnter,
-    /// The dragged file left the window.
-    FileDragLeave,
-    /// A file was dropped, with its path.
-    FileDrop(String),
+    /// A drag session is over this widget or one of its descendants; sent
+    /// on every move while a drag is active. A widget that takes the payload
+    /// answers with `core::drag_drop::accept_drag` and a response other than
+    /// `Ignored`. The payload is read from the session, not from the event.
+    DragOver,
+    /// The drag session chose this widget as its target.
+    DragEnter,
+    /// This widget is no longer the target of the drag session.
+    DragLeave,
+    /// The payload of the drag session was released on this widget, its
+    /// current target.
+    Drop,
+    /// Sent to the source of a drag session when it ends. Exactly one of
+    /// three outcomes: a target took the payload (`dropped`), the drag was
+    /// cancelled (`cancelled`: Escape, a cancelled pointer, its window lost
+    /// the focus or was hidden), or the payload was released where no
+    /// target took it (neither; `outside` then says whether that was outside
+    /// every window of the app).
+    DragEnd {
+        /// A target took the payload.
+        dropped: bool,
+        /// Where the payload was released: the screen position of the
+        /// release, in the logical coordinates of the source's window (it
+        /// may lie outside that window). By keyboard, where the preview
+        /// rested.
+        position: crate::core::coords::LogicalPoint,
+        /// The release was outside every window of the app (a panel torn
+        /// off into a window of its own). Never set for a drop or a cancel.
+        outside: bool,
+        /// The drag was cancelled.
+        cancelled: bool,
+    },
     /// Text was typed.
     TextInput(String),
     /// Programmatic assistive action validated by the host, not an IME commit.
@@ -184,6 +223,7 @@ impl DomEvent {
     pub fn new(kind: DomEventKind) -> Self {
         let (cx, cy) = match &kind {
             DomEventKind::PointerDown { x, y, .. }
+            | DomEventKind::PointerDownOutside { x, y, .. }
             | DomEventKind::PointerMove { x, y }
             | DomEventKind::PointerUp { x, y, .. } => (*x, *y),
             DomEventKind::Pinch { x, y, .. } => (*x, *y),
@@ -235,6 +275,11 @@ impl DomEvent {
     /// Creates a pointer down event at the given coordinates and button.
     pub fn pointer_down(x: f32, y: f32, button: u32) -> Self {
         Self::new(DomEventKind::PointerDown { x, y, button })
+    }
+
+    /// Creates a press-outside event (see [`DomEventKind::PointerDownOutside`]).
+    pub fn pointer_down_outside(x: f32, y: f32, button: u32) -> Self {
+        Self::new(DomEventKind::PointerDownOutside { x, y, button })
     }
 
     /// Creates a pointer up event at the given coordinates and button.

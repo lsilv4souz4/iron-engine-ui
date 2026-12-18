@@ -11,6 +11,7 @@ use std::fmt;
 
 /// Why a text is not a URI reference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum UriError {
     /// A space, an ASCII control or one of `"<>\^`{|}`.
     InvalidCharacter(char),

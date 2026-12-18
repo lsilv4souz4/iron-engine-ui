@@ -8,7 +8,7 @@
 /// keep their own copies of this arithmetic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CalendarDate {
-    /// Ano.
+    /// Year.
     pub year: i32,
     /// Month, from 1 to 12.
     pub month: u8, // 1..=12
@@ -97,6 +97,28 @@ impl CalendarDate {
         Self::from_days(self.to_days().saturating_add(days))
     }
 
+    /// The same day `months` months later (earlier when negative), across
+    /// year ends. The day is clamped to the length of the target month, so
+    /// January 31 plus one month is February 28 (29 in a leap year). The
+    /// year saturates at the ends of `i32`.
+    pub fn add_months(&self, months: i64) -> Self {
+        let index = i64::from(self.year) * 12 + i64::from(self.month.clamp(1, 12)) - 1;
+        let index = index.saturating_add(months);
+        let year = index
+            .div_euclid(12)
+            .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        // rem_euclid(12) is in 0..12.
+        let month = index.rem_euclid(12) as u8 + 1;
+        let day = self.day.clamp(1, Self::days_in_month(year, month));
+        Self::new(year, month, day)
+    }
+
+    /// The same day `years` years later (earlier when negative). February 29
+    /// becomes February 28 in a common year.
+    pub fn add_years(&self, years: i64) -> Self {
+        self.add_months(years.saturating_mul(12))
+    }
+
     /// Formats the date as DD/MM/YYYY.
     pub fn to_formatted_string(&self) -> String {
         format!("{:02}/{:02}/{:04}", self.day, self.month, self.year)
@@ -106,9 +128,10 @@ impl CalendarDate {
 /// Represents the exact 42-cell grid (6 rows x 7 columns) of a month in the DatePicker
 #[derive(Debug, Clone, PartialEq)]
 pub struct MonthGrid {
-    /// Year shown in the grid.
+    /// Year shown in the grid, in the grid's calendar system.
     pub year: i32,
-    /// Month shown in the grid, from 1 to 12.
+    /// Month shown in the grid, in the grid's calendar system: 1 to 12,
+    /// or 13 in a Hebrew leap year and in the Coptic and Ethiopian years.
     pub month: u8,
     /// Grid cells: 6 weeks of 7 days.
     pub cells: [CalendarDate; 42],
@@ -125,47 +148,18 @@ impl CalendarEngine {
     pub fn generate_month(year: i32, month: u8) -> MonthGrid {
         let month = month.clamp(1, 12);
         let first_day = CalendarDate::new(year, month, 1);
-        let starting_dow = first_day.day_of_week(); // Days of the previous month to show
-
-        let (prev_year, prev_month) = if month == 1 {
-            (year - 1, 12)
-        } else {
-            (year, month - 1)
-        };
-        let prev_month_days = CalendarDate::days_in_month(prev_year, prev_month);
-
-        let current_month_days = CalendarDate::days_in_month(year, month);
-        let mut cells = [CalendarDate::new(year, month, 1); 42];
+        // The grid starts on the Sunday on or before the 1st.
+        let start = first_day.add_days(-i64::from(first_day.day_of_week()));
+        let mut cells = [first_day; 42];
         let mut is_current_month = [false; 42];
-
         for (i, (cell, is_current)) in cells
             .iter_mut()
             .zip(is_current_month.iter_mut())
             .enumerate()
         {
-            if i < starting_dow as usize {
-                // Days of the previous month
-                let day = prev_month_days - (starting_dow - 1 - i as u8);
-                *cell = CalendarDate::new(prev_year, prev_month, day);
-                *is_current = false;
-            } else if i < (starting_dow as usize + current_month_days as usize) {
-                // Days of the current month
-                let day = (i - starting_dow as usize + 1) as u8;
-                *cell = CalendarDate::new(year, month, day);
-                *is_current = true;
-            } else {
-                // Days of the next month
-                let day = (i - starting_dow as usize - current_month_days as usize + 1) as u8;
-                let (next_year, next_month) = if month == 12 {
-                    (year + 1, 1)
-                } else {
-                    (year, month + 1)
-                };
-                *cell = CalendarDate::new(next_year, next_month, day);
-                *is_current = false;
-            }
+            *cell = start.add_days(i as i64);
+            *is_current = cell.year == year && cell.month == month;
         }
-
         MonthGrid {
             year,
             month,
@@ -222,6 +216,45 @@ mod revision_8_tests {
             );
             previous = date;
         }
+        assert!(d(2026, 2, 1) > d(2026, 1, 31));
+        assert!(d(2027, 1, 1) > d(2026, 12, 31));
+        assert_eq!(d(2026, 5, 5).max(d(2026, 5, 4)), d(2026, 5, 5));
+    }
+
+    /// Month and year steps clamp the day to the target month and cross
+    /// year ends both ways.
+    #[test]
+    fn month_and_year_steps_clamp_the_day() {
+        let d = CalendarDate::new;
+        assert_eq!(d(2026, 1, 31).add_months(1), d(2026, 2, 28));
+        assert_eq!(d(2024, 1, 31).add_months(1), d(2024, 2, 29));
+        assert_eq!(d(2026, 3, 31).add_months(-1), d(2026, 2, 28));
+        assert_eq!(d(2026, 12, 15).add_months(1), d(2027, 1, 15));
+        assert_eq!(d(2026, 1, 15).add_months(-1), d(2025, 12, 15));
+        assert_eq!(d(2026, 5, 31).add_months(-17), d(2024, 12, 31));
+        assert_eq!(d(2026, 5, 31).add_months(25), d(2028, 6, 30));
+        assert_eq!(d(1, 1, 1).add_months(-1), d(0, 12, 1));
+        assert_eq!(d(2024, 2, 29).add_years(1), d(2025, 2, 28));
+        assert_eq!(d(2024, 2, 29).add_years(4), d(2028, 2, 29));
+        assert_eq!(d(2024, 2, 29).add_years(-1), d(2023, 2, 28));
+        assert_eq!(d(i32::MAX, 12, 1).add_months(1).year, i32::MAX);
+        // Twelve months is one year, every month of a leap and a common year.
+        for month in 1..=12 {
+            for day in [1, 15, 28, 31] {
+                let date = d(
+                    2023,
+                    month,
+                    day.min(CalendarDate::days_in_month(2023, month)),
+                );
+                assert_eq!(date.add_months(12), date.add_years(1));
+                assert!(date.add_months(1).add_months(-1).day <= date.day);
+            }
+        }
+    }
+
+    #[test]
+    fn date_order_still_follows_fields() {
+        let d = CalendarDate::new;
         assert!(d(2026, 2, 1) > d(2026, 1, 31));
         assert!(d(2027, 1, 1) > d(2026, 12, 31));
         assert_eq!(d(2026, 5, 5).max(d(2026, 5, 4)), d(2026, 5, 5));

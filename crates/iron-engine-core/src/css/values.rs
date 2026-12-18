@@ -67,6 +67,23 @@ pub struct CssContext {
     /// Widgets that compute their state layer outside `render` (animation
     /// targets set in `tick` or on events) cache it in `layout`.
     pub state_layers: md3_design::tokens::StateLayerOpacity,
+    /// Slots the theme styles per interaction state, copied from
+    /// [`ThemeManager::styled_state_slots`](crate::core::theme::ThemeManager::styled_state_slots).
+    /// A component reads it in `layout` to know whether its state changes
+    /// animate a style change.
+    pub styled_states: md3_design::SlotSet,
+    /// Motion of the theme (spring scheme, duration and easing tokens, tuned
+    /// springs, reduced motion), copied from
+    /// [`ThemeManager::motion`](crate::core::theme::ThemeManager::motion).
+    /// A component reads it in `layout` and hands it to its animations
+    /// (`InteractiveTransition::set_motion`, `SpringTrack::set_motion`), so
+    /// a `ThemeScope` changes the motion of its subtree.
+    pub motion: md3_design::MotionTokens,
+    /// The state layer switch and the press ripple of the theme, copied from
+    /// [`ThemeManager::interaction_effects`](crate::core::theme::ThemeManager::interaction_effects).
+    /// A pressable component reads the ripple in `layout`; the state layer
+    /// switch is already applied to [`Self::state_layers`].
+    pub effects: md3_design::tokens::InteractionEffects,
     /// Safe areas and keyboard (CSS `env()`); read through
     /// [`Self::env`], which records the read so retained layouts know they
     /// depend on it.
@@ -216,6 +233,9 @@ impl Default for CssContext {
             scale_factor: 1.0,
             glass_slots: md3_design::SlotSet::EMPTY,
             state_layers: md3_design::tokens::StateLayerOpacity::DEFAULT,
+            styled_states: md3_design::SlotSet::EMPTY,
+            motion: md3_design::MotionTokens::default(),
+            effects: md3_design::tokens::InteractionEffects::DEFAULT,
             env: CssEnv::default(),
         }
     }
@@ -237,6 +257,9 @@ impl CssContext {
             scale_factor: 1.0,
             glass_slots: md3_design::SlotSet::EMPTY,
             state_layers: md3_design::tokens::StateLayerOpacity::DEFAULT,
+            styled_states: md3_design::SlotSet::EMPTY,
+            motion: md3_design::MotionTokens::default(),
+            effects: md3_design::tokens::InteractionEffects::DEFAULT,
             env: CssEnv::default(),
         }
     }
@@ -261,15 +284,43 @@ impl CssContext {
     }
     /// Equal in everything but the environment, and in that too when
     /// `with_env` (retained layouts that read it).
+    ///
+    /// Runs for every clean retained widget on every layout pass, so it
+    /// compares the two contexts in place, field by field, the small fields
+    /// first (the motion tokens are the largest and come last).
     pub fn same_as(&self, other: &Self, with_env: bool) -> bool {
-        if with_env {
-            self == other
-        } else {
-            Self {
-                env: other.env,
-                ..*self
-            } == *other
-        }
+        // Every field is named: a new one does not compile until it is
+        // compared here.
+        let Self {
+            ui_metrics,
+            viewport_width,
+            viewport_height,
+            root_font_size,
+            parent_font_size,
+            direction,
+            locale,
+            scale_factor,
+            glass_slots,
+            state_layers,
+            styled_states,
+            motion,
+            effects,
+            env,
+        } = self;
+        *viewport_width == other.viewport_width
+            && *viewport_height == other.viewport_height
+            && *root_font_size == other.root_font_size
+            && *parent_font_size == other.parent_font_size
+            && *scale_factor == other.scale_factor
+            && *direction == other.direction
+            && *locale == other.locale
+            && *glass_slots == other.glass_slots
+            && *styled_states == other.styled_states
+            && *state_layers == other.state_layers
+            && *effects == other.effects
+            && *ui_metrics == other.ui_metrics
+            && *motion == other.motion
+            && (!with_env || *env == other.env)
     }
 
     /// MD3 window size class derived from the viewport width.
@@ -307,6 +358,21 @@ impl CssContext {
         state_layers: md3_design::tokens::StateLayerOpacity,
     ) -> Self {
         self.state_layers = state_layers;
+        self
+    }
+    /// Sets the motion of the theme.
+    pub fn with_motion(mut self, motion: md3_design::MotionTokens) -> Self {
+        self.motion = motion;
+        self
+    }
+    /// Sets the state layer switch and the press ripple of the theme.
+    pub fn with_effects(mut self, effects: md3_design::tokens::InteractionEffects) -> Self {
+        self.effects = effects;
+        self
+    }
+    /// Sets the slots the theme styles per interaction state.
+    pub fn with_styled_states(mut self, slots: md3_design::SlotSet) -> Self {
+        self.styled_states = slots;
         self
     }
     /// Central state-layer opacities of the theme.

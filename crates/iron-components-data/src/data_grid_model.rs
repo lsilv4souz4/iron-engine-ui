@@ -778,13 +778,61 @@ pub enum CellEditor {
     Checkbox,
 }
 
+/// Why a cell's edit text is not a value of its column. The grid shows and
+/// announces [`to_string_in`](Self::to_string_in) in its layout language.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CellValueParseError {
+    /// No column has this id.
+    UnknownColumn {
+        /// The id asked for.
+        column: String,
+    },
+    /// Not a decimal number in the locale's format.
+    InvalidNumber,
+    /// Not an integer.
+    InvalidInteger,
+    /// Not one of the options of a select column.
+    OutsideList,
+    /// Not a short date of the locale.
+    InvalidDate,
+    /// Not a yes or no of a checkbox column.
+    NotYesOrNo,
+}
+
+impl CellValueParseError {
+    /// Message in the requested language (`cell_*` and
+    /// `grid_unknown_column_template` keys of `UiStrings`).
+    pub fn to_string_in(&self, locale: Locale) -> String {
+        let strings = UiStrings::of(locale);
+        match self {
+            Self::UnknownColumn { column } => {
+                fill(strings.grid_unknown_column_template, &[column.as_str()])
+            }
+            Self::InvalidNumber => strings.cell_invalid_number.to_string(),
+            Self::InvalidInteger => strings.cell_invalid_integer.to_string(),
+            Self::OutsideList => strings.cell_value_outside_list.to_string(),
+            Self::InvalidDate => strings.cell_invalid_date.to_string(),
+            Self::NotYesOrNo => strings.cell_bool_hint.to_string(),
+        }
+    }
+}
+
+impl std::fmt::Display for CellValueParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.to_string_in(Locale::default()))
+    }
+}
+
+impl std::error::Error for CellValueParseError {}
+
 /// Value of `text` for editor `editor` (empty text becomes `Empty`).
 pub fn parse_cell_text(
     editor: &CellEditor,
     text: &str,
     locale: Locale,
     calendar: &CalendarLocale,
-) -> Result<CellValue, String> {
+) -> Result<CellValue, CellValueParseError> {
     let t = text.trim();
     if t.is_empty() && !matches!(editor, CellEditor::Text) {
         return Ok(CellValue::Empty);
@@ -797,11 +845,11 @@ pub fn parse_cell_text(
         }),
         CellEditor::Number => parse_number(t, locale)
             .map(CellValue::Number)
-            .ok_or_else(|| UiStrings::of(locale).cell_invalid_number.to_string()),
+            .ok_or(CellValueParseError::InvalidNumber),
         CellEditor::Integer => parse_number(t, locale)
             .filter(|v| v.fract() == 0.0 && v.abs() < 9.0e15)
             .map(|v| CellValue::Integer(v as i64))
-            .ok_or_else(|| UiStrings::of(locale).cell_invalid_integer.to_string()),
+            .ok_or(CellValueParseError::InvalidInteger),
         CellEditor::Select(options) => {
             let lower = |s: &str| s.chars().flat_map(char::to_lowercase).collect::<String>();
             let wanted = lower(t);
@@ -809,18 +857,18 @@ pub fn parse_cell_text(
                 .iter()
                 .find(|o| lower(o) == wanted)
                 .map(|o| CellValue::Text(o.clone()))
-                .ok_or_else(|| UiStrings::of(locale).cell_value_outside_list.to_string())
+                .ok_or(CellValueParseError::OutsideList)
         }
         CellEditor::Date => DateFormat::short(calendar)
             .parse(t)
             .map(CellValue::Date)
-            .ok_or_else(|| UiStrings::of(locale).cell_invalid_date.to_string()),
+            .ok_or(CellValueParseError::InvalidDate),
         CellEditor::Checkbox => match lower_ascii(t).as_str() {
             "sim" | "s" | "yes" | "y" | "true" | "verdadeiro" | "1" | "x" => {
                 Ok(CellValue::Bool(true))
             }
             "não" | "nao" | "n" | "no" | "false" | "falso" | "0" => Ok(CellValue::Bool(false)),
-            _ => Err(UiStrings::of(locale).cell_bool_hint.to_string()),
+            _ => Err(CellValueParseError::NotYesOrNo),
         },
     }
 }
@@ -1219,5 +1267,62 @@ mod r80_lenient_tests {
         assert_eq!(ColumnState::header_version("other header"), None);
         assert_eq!(ColumnState::header_version("iron-grid-columns x"), None);
         assert_eq!(ColumnState::header_version(""), None);
+    }
+}
+
+#[cfg(test)]
+mod cell_value_parse_error_tests {
+    use super::*;
+
+    #[test]
+    fn cell_value_parse_error_names_the_fault_in_the_locale() {
+        let locale = Locale::EnUs;
+        let calendar = CalendarLocale::for_locale(locale);
+        let strings = UiStrings::of(locale);
+        let number = parse_cell_text(&CellEditor::Number, "abc", locale, &calendar).err();
+        assert_eq!(number, Some(CellValueParseError::InvalidNumber));
+        assert_eq!(
+            number.map(|e| e.to_string()).as_deref(),
+            Some(strings.cell_invalid_number)
+        );
+        let yes_no = parse_cell_text(&CellEditor::Checkbox, "maybe", locale, &calendar).err();
+        assert_eq!(yes_no, Some(CellValueParseError::NotYesOrNo));
+        let column = CellValueParseError::UnknownColumn {
+            column: "age".into(),
+        };
+        assert_eq!(column.to_string(), "Unknown column: age");
+    }
+
+    /// The error holds the fault, not a message: the same value reads in
+    /// whatever language it is shown in, and a pt-BR parse does not leak
+    /// pt-BR text into an English report.
+    #[test]
+    fn cell_value_parse_error_is_translated_where_it_is_shown() {
+        let pt = Locale::PtBr;
+        let calendar = CalendarLocale::for_locale(pt);
+        let error = parse_cell_text(&CellEditor::Integer, "1,5x", pt, &calendar).err();
+        assert_eq!(error, Some(CellValueParseError::InvalidInteger));
+        let error = CellValueParseError::InvalidInteger;
+        for locale in [
+            Locale::PtBr,
+            Locale::EnUs,
+            Locale::EsEs,
+            Locale::DeDe,
+            Locale::FrFr,
+            Locale::JaJp,
+        ] {
+            assert_eq!(
+                error.to_string_in(locale),
+                UiStrings::of(locale).cell_invalid_integer
+            );
+        }
+        let column = CellValueParseError::UnknownColumn {
+            column: "idade".into(),
+        };
+        assert_eq!(
+            column.to_string_in(pt),
+            fill(UiStrings::of(pt).grid_unknown_column_template, &["idade"])
+        );
+        assert_eq!(error.to_string(), error.to_string_in(Locale::default()));
     }
 }

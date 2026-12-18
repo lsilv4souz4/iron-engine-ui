@@ -106,7 +106,7 @@ pub fn tool_scope(tool: &str) -> Option<Scope> {
         "assert_perf" | "read_platform_accessibility" | "animation_list" => Scope::Debug,
         "animation_seek" | "animation_speed" | "animation_pause" => Scope::Environment,
         "windows" | "type_keys" => Scope::Interact,
-        "read_notices" => Scope::Read,
+        "read_notices" | "read_text_input" | "read_feedback" => Scope::Read,
         "focus" | "click" | "type" | "press_keys" | "scroll" | "select" | "navigate"
         | "run_command" | "hover" | "drag" | "run_script" | "pointer" | "wheel" | "touch"
         | "ime" | "paste" | "drop_files" | "system_back" => Scope::Interact,

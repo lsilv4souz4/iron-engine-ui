@@ -19,7 +19,7 @@ use crate::page::Page;
 use crate::presentation::Label;
 use crate::template::section;
 use iron_engine_ui::core::conductor::current_main_handle;
-use iron_engine_ui::core::file_drop::DroppedFile;
+use iron_engine_ui::core::file_drop::{DroppedFile, FileDropBatch};
 use iron_engine_ui::core::widget::{FlexContainer, Widget};
 use iron_engine_ui::css::flexbox::FlexDivStyle;
 use iron_engine_ui::css::values::CssValue;
@@ -249,7 +249,7 @@ pub fn build_with(dialogs: FileDialogService) -> Box<dyn Widget> {
         move || state.showing_file.try_get().unwrap_or(false),
         move |&showing: &bool| {
             let choice = iron_engine_ui::prelude::untrack(|| state.choice.try_get()).unwrap_or(0);
-            let selected: &[usize] = if showing { &[] } else { &[choice] };
+            let selected: Vec<usize> = if showing { Vec::new() } else { vec![choice] };
             Md3SegmentedButton::new(
                 tr("Sample image"),
                 SAMPLES
@@ -261,7 +261,7 @@ pub fn build_with(dialogs: FileDialogService) -> Box<dyn Widget> {
             .map(|group| {
                 Box::new(
                     group
-                        .with_selected(selected)
+                        .with_selected_indices(selected)
                         .with_on_change(move |indices| {
                             if let Some(index) = indices.first() {
                                 state.choice.set(*index);
@@ -337,13 +337,34 @@ pub fn build_with(dialogs: FileDialogService) -> Box<dyn Widget> {
     let mut drop = FlexContainer::col();
     drop.style.gap_row = CssValue::Dp(8.0);
     drop.add_child(pick);
-    drop.add_child(Md3FileDropZone::default());
+    // The zone and the page take a dropped image the same way: the first
+    // file becomes the shown image.
+    let take_drop: Rc<dyn Fn(&FileDropBatch)> = {
+        let dropped = inbox.clone();
+        Rc::new(move |batch: &FileDropBatch| {
+            let Some(file) = batch.files.first() else {
+                return;
+            };
+            if let Ok(mut slot) = dropped.lock() {
+                *slot = Some(opened_from_drop(file));
+            }
+            state.opened_rev.update(|n| *n += 1);
+            state.showing_file.set(true);
+        })
+    };
+    drop.add_child(
+        Md3FileDropZone::default()
+            .with_file_extensions(["png", "bmp"])
+            .with_on_drop({
+                let take_drop = take_drop.clone();
+                move |batch, _info| take_drop(batch)
+            }),
+    );
     drop.add_child(
         Label::new(tr("Or drag a PNG or BMP image anywhere on the page."))
             .with_role(TypeRole::BodySmall),
     );
     col.add_child(section(tr("Image"), "", drop));
-    let dropped = inbox.clone();
 
     let view = DynamicView::new(
         move || {
@@ -374,17 +395,8 @@ pub fn build_with(dialogs: FileDialogService) -> Box<dyn Widget> {
     // (the first one, if several arrive).
     let target = FileDropTarget::new(col)
         .with_layout_style(FlexDivStyle::col().with_width(CssValue::Percent(100.0)))
-        .with_extensions(["png", "bmp"])
-        .with_on_drop(move |batch| {
-            let Some(file) = batch.files.first() else {
-                return;
-            };
-            if let Ok(mut slot) = dropped.lock() {
-                *slot = Some(opened_from_drop(file));
-            }
-            state.opened_rev.update(|n| *n += 1);
-            state.showing_file.set(true);
-        });
+        .with_file_extensions(["png", "bmp"])
+        .with_on_drop(move |batch, _info| take_drop(batch));
 
     Box::new(StateObserver::new(target, move |_| {
         let _owned = &owner;
@@ -611,8 +623,10 @@ mod tests {
 
     #[test]
     fn dropping_an_image_with_bytes_replaces_the_candidates() -> Result<(), String> {
-        use iron_engine_ui::core::file_drop::stash_web_file;
-        use iron_engine_ui::js::events::{DomEvent, DomEventKind};
+        use iron_engine_ui::core::coords::LogicalPoint;
+        use iron_engine_ui::core::drag_drop::{end_host_drag, set_host_drag_data, start_host_drag};
+        use iron_engine_ui::core::file_drop::{stash_web_file, FileDropBatch, FileDropBatcher};
+        use iron_engine_ui::core::interaction::InteractionManager;
         let hexes = |frame: &Frame| -> Vec<String> {
             frame
                 .text
@@ -628,13 +642,21 @@ mod tests {
         let target =
             crate::demos::common::test_frame::find_id::<Md3FileDropZone>(root.as_ref(), |_| true)
                 .ok_or("drop zone")?;
+        let zone = frame.boxes.get(&target).copied().ok_or("drop zone box")?;
+        let at = LogicalPoint::new(zone.x + 10.0, zone.y + 10.0);
         let path = "web-drop://7/badge.bmp";
         stash_web_file(path, Arc::from(BADGE_BMP));
-        root.dispatch_event_to_target(
-            target,
-            &DomEvent::with_coords(DomEventKind::FileDrop(path.into()), 10.0, 10.0),
-            Default::default(),
-        );
+        // The host's session for the files: over the zone, then the drop.
+        let mut manager = InteractionManager::new();
+        assert!(start_host_drag(at, FileDropBatch::default().drag_start()));
+        manager.drag_over(at, &frame.hits, &mut root, &frame.boxes);
+        let mut files = FileDropBatcher::default();
+        files.push(path, at);
+        assert!(set_host_drag_data(
+            files.take().unwrap_or_default().drag_data()
+        ));
+        manager.drag_drop_at(at, &frame.hits, &mut root, &frame.boxes);
+        assert!(end_host_drag());
         let _ = root.tick(1.0 / 60.0);
         let mut frame = Frame::default();
         frame.draw(&mut root);

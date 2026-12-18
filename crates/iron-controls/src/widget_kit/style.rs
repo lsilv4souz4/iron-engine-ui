@@ -11,6 +11,7 @@
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::FocusRing;
 use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_design::app_style::{BorderRole, FillPolicy, MaterialKind, ResolvedSlot, StyleSlot};
 use md3_design::color::Argb;
 use md3_design::tokens::{CornerRole, Elevation};
@@ -154,6 +155,123 @@ pub fn with_variant(
         out.elevation = elevation.unwrap_or(r.elevation);
     }
     (out, m)
+}
+
+/// The container a component computes by itself, from its own variant table
+/// and geometry, for a component whose slot has no resting table behind it.
+/// [`Self::styled`] lets the theme, the instance and the interaction state
+/// change it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OwnLook {
+    /// Fill color.
+    pub fill: Argb,
+    /// Border color and width in dp.
+    pub border: Option<(Argb, f32)>,
+    /// Elevation level.
+    pub elevation: Elevation,
+    /// Corner radii in dp.
+    pub radii: [f32; 4],
+    /// Text and icon color.
+    pub content: Argb,
+}
+
+impl OwnLook {
+    /// A look with no border and no elevation.
+    pub fn flat(fill: Argb, radii: [f32; 4], content: Argb) -> Self {
+        Self {
+            fill,
+            border: None,
+            elevation: Elevation::default(),
+            radii,
+            content,
+        }
+    }
+
+    /// Whether the look has an elevation above the ground level.
+    pub fn is_raised(&self) -> bool {
+        self.elevation != Elevation::default()
+    }
+
+    /// Whether the look shows a fill or a border.
+    pub fn is_visible(&self) -> bool {
+        self.fill.a() > 0 || self.border.is_some_and(|(c, w)| c.a() > 0 && w > 0.0)
+    }
+
+    /// The primitive of this look on `rect`: fill, border, corners, and the
+    /// shadow when it is raised.
+    pub fn shape(&self, rect: LayoutRect, clip: LayoutRect) -> GpuPrimitiveInstance {
+        let (border, width) = self.border.unwrap_or((Argb::TRANSPARENT, 0.0));
+        let out = GpuPrimitiveInstance {
+            bounds: rect.to_array(),
+            clip_bounds: clip.to_array(),
+            corner_radii: self.radii,
+            bg_color: self.fill.to_linear_f32_rgba(),
+            border_color: border.to_linear_f32_rgba(),
+            notch_data: [0.0, 0.0, if border.a() == 0 { 0.0 } else { width }, 0.0],
+            ..Default::default()
+        };
+        if self.is_raised() {
+            out.with_elevation(self.elevation)
+        } else {
+            out
+        }
+    }
+
+    /// This look with the instance's `local` style and the state `mix` on
+    /// top, for a box `height` dp tall.
+    ///
+    /// The theme's resting entry for `slot` is not read: the component's own
+    /// values are its resting look, so a theme that patches a group changes
+    /// nothing here. What `local` sets at rest replaces the component's value
+    /// as `mode` allows (as in [`with_variant`]): the fill, with the content
+    /// color that reads over it, the border, the elevation and the corners.
+    /// With nothing set the look comes back as it went in, after two tests.
+    #[inline]
+    pub fn styled(
+        self,
+        theme: &ThemeManager,
+        slot: StyleSlot,
+        local: &StyleOverride,
+        mode: VariantMode,
+        height: f32,
+        mix: &super::state_fade::StateMix,
+    ) -> Self {
+        if mix.is_empty() && local.rest_is_empty() {
+            return self;
+        }
+        self.styled_slow(theme, slot, local, mode, height, mix)
+    }
+
+    fn styled_slow(
+        mut self,
+        theme: &ThemeManager,
+        slot: StyleSlot,
+        local: &StyleOverride,
+        mode: VariantMode,
+        height: f32,
+        mix: &super::state_fade::StateMix,
+    ) -> Self {
+        if !local.rest_is_empty() && mode != VariantMode::Disabled {
+            // What the instance moved, after the accessibility filter: the
+            // difference between the slot with and without it.
+            let with = resolve(theme, slot, local, height);
+            let base = theme.slot(slot, height);
+            if with.fill != base.fill && mode == VariantMode::Resting {
+                self.fill = with.fill;
+                self.content = with.on_fill;
+            }
+            if with.border != base.border {
+                self.border = with.border;
+            }
+            if with.elevation != base.elevation {
+                self.elevation = with.elevation;
+            }
+            if with.radii != base.radii {
+                self.radii = with.radii.to_array();
+            }
+        }
+        mix.over(self)
+    }
 }
 
 /// Keyboard focus ring that follows the corners `slot` paints for this

@@ -8,6 +8,67 @@ use super::*;
 /// tuple as `FrameImage`).
 pub type FrameImage = (u32, u32, Vec<u8>);
 
+/// Why a host could not capture a window ([`McpHost::capture_rgba`],
+/// [`McpHost::take_frame_capture`], [`McpHost::capture_secondary_rgba`],
+/// [`McpHost::take_secondary_capture`]). The host's own error (the
+/// platform's window capture, the GPU frame capture) is the
+/// [`source`](std::error::Error::source) of [`McpCaptureError::Failed`].
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum McpCaptureError {
+    /// This host has no window capture for its main window.
+    WindowCaptureUnavailable,
+    /// This host cannot capture its other windows.
+    SecondaryCaptureUnavailable,
+    /// No secondary window with this id.
+    NoSecondaryWindow(u64),
+    /// The capture ran and failed; the host's error.
+    Failed(std::sync::Arc<dyn std::error::Error + Send + Sync>),
+}
+
+impl McpCaptureError {
+    /// [`McpCaptureError::Failed`] from any error, or from a message
+    /// (`McpCaptureError::failed("no capture")`).
+    pub fn failed(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self {
+        Self::Failed(std::sync::Arc::from(error.into()))
+    }
+}
+
+impl std::fmt::Display for McpCaptureError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::WindowCaptureUnavailable => {
+                f.write_str("window capture is not available on this host")
+            }
+            Self::SecondaryCaptureUnavailable => {
+                f.write_str("this host cannot capture its other windows")
+            }
+            Self::NoSecondaryWindow(window) => write!(f, "no secondary window {window}"),
+            Self::Failed(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for McpCaptureError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Failed(error) => Some(error.as_ref()),
+            _ => None,
+        }
+    }
+}
+
+/// What a host answers to `read_feedback`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FeedbackReport {
+    /// The app's switch for feedback.
+    pub settings: iron_engine_core::core::feedback::FeedbackSettings,
+    /// Requests handled in the run, including the ones no longer kept.
+    pub total: u64,
+    /// The requests asked for, oldest first.
+    pub records: Vec<iron_engine_core::core::feedback::FeedbackRecord>,
+}
+
 /// What the server needs from the window host (implemented for `WinitApp`
 /// with the `winit` feature, and by fakes in tests). Called on the UI thread;
 /// [`attach`](crate::attach) installs the server on any host that implements it.
@@ -46,7 +107,7 @@ pub trait McpHost {
     /// Theme and color tokens.
     fn theme_json(&self) -> Json;
     /// Client area as RGBA8.
-    fn capture_rgba(&mut self) -> Result<(u32, u32, Vec<u8>), String>;
+    fn capture_rgba(&mut self) -> Result<(u32, u32, Vec<u8>), McpCaptureError>;
     /// Telemetry of the run, as JSON text.
     fn telemetry_json(&self) -> Option<String>;
     /// The request being handled reads counters and changes nothing:
@@ -176,6 +237,21 @@ pub trait McpHost {
     fn lifecycle(&mut self, _event: LifecycleEvent) -> Result<String, String> {
         Err("this host cannot simulate life-cycle events".to_owned())
     }
+    /// The focused text field as last handed to the platform's keyboard
+    /// (its id, caret and text input traits); the inner `None` while no text
+    /// field has the focus. The outer `None` (the default): this host does
+    /// not report it.
+    fn text_input_state(
+        &mut self,
+    ) -> Option<Option<iron_engine_core::core::host_bridge::ImeState>> {
+        None
+    }
+    /// The feedback requests the host handled (pending ones are handled
+    /// first), the ones after `since` only, with the app's settings. `None`
+    /// (the default): this host has no feedback service.
+    fn feedback_report(&mut self, _since: u64) -> Option<FeedbackReport> {
+        None
+    }
     /// The tree the platform's screen reader receives, as text (`None`: this
     /// host has no platform accessibility bridge).
     fn platform_accessibility(&mut self) -> Option<String> {
@@ -189,7 +265,7 @@ pub trait McpHost {
     }
     /// The frame asked for by [`request_frame_capture`](Self::request_frame_capture)
     /// as `(width, height, RGBA8)`, once ready.
-    fn take_frame_capture(&mut self) -> Option<Result<FrameImage, String>> {
+    fn take_frame_capture(&mut self) -> Option<Result<FrameImage, McpCaptureError>> {
         None
     }
     /// Scrolls node `id` into view (the scroll views around it reveal it,
@@ -227,8 +303,11 @@ pub trait McpHost {
     }
     /// The pixels of secondary window `window` (RGBA rows, top
     /// down), as the platform's window capture copies them.
-    fn capture_secondary_rgba(&mut self, _window: u64) -> Result<(u32, u32, Vec<u8>), String> {
-        Err("this host cannot capture its other windows".to_owned())
+    fn capture_secondary_rgba(
+        &mut self,
+        _window: u64,
+    ) -> Result<(u32, u32, Vec<u8>), McpCaptureError> {
+        Err(McpCaptureError::SecondaryCaptureUnavailable)
     }
     /// Asks for a copy of the next frame of secondary window
     /// `window` through the GPU, as [`request_frame_capture`](Self::request_frame_capture)
@@ -239,7 +318,10 @@ pub trait McpHost {
     }
     /// The frame asked for by
     /// [`request_secondary_capture`](Self::request_secondary_capture), once ready.
-    fn take_secondary_capture(&mut self, _window: u64) -> Option<Result<FrameImage, String>> {
+    fn take_secondary_capture(
+        &mut self,
+        _window: u64,
+    ) -> Option<Result<FrameImage, McpCaptureError>> {
         None
     }
     /// Closes secondary window `window` as its close button does.
@@ -374,4 +456,34 @@ pub struct EnvironmentChange {
     pub rtl: Option<bool>,
     /// Reduced motion.
     pub reduced_motion: Option<bool>,
+}
+
+#[cfg(test)]
+mod capture_error_tests {
+    use super::McpCaptureError;
+    use std::error::Error as _;
+
+    #[test]
+    fn mcp_capture_error_variants_and_text() {
+        let failed = McpCaptureError::failed("no 2d context");
+        assert!(matches!(failed, McpCaptureError::Failed(_)));
+        assert_eq!(failed.to_string(), "no 2d context");
+        assert_eq!(
+            failed.source().map(ToString::to_string).as_deref(),
+            Some("no 2d context")
+        );
+        assert_eq!(
+            McpCaptureError::NoSecondaryWindow(7).to_string(),
+            "no secondary window 7"
+        );
+        assert_eq!(
+            McpCaptureError::WindowCaptureUnavailable.to_string(),
+            "window capture is not available on this host"
+        );
+        assert_eq!(
+            McpCaptureError::SecondaryCaptureUnavailable.to_string(),
+            "this host cannot capture its other windows"
+        );
+        assert!(McpCaptureError::NoSecondaryWindow(7).source().is_none());
+    }
 }

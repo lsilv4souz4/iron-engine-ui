@@ -38,8 +38,8 @@ pub fn build_icon_buttons_demo() -> Box<dyn Widget> {
                 },
             )
             .with_variant(variant)
-            .toggleable(Some(Md3IconPaths::FAVORITE), false)
-            .with_on_toggle(move |on| {
+            .toggleable(Some(Md3IconPaths::FAVORITE))
+            .with_on_change(move |on| {
                 text.set(if is_pt() {
                     format!("{name}: selecionado = {on}")
                 } else {
@@ -97,7 +97,7 @@ pub fn build_icon_buttons_demo() -> Box<dyn Widget> {
             )
             .with_variant(IconButtonVariant::Tonal)
             .with_size(size)
-            .toggleable(None, false),
+            .toggleable(None),
         );
     }
     let mut widths = wrap_row(8.0);
@@ -139,7 +139,7 @@ pub fn build_icon_buttons_demo() -> Box<dyn Widget> {
         let text = status.signal();
         toggles.add_child(
             Md3ToggleButton::new(name, variant)
-                .with_on_toggle(move |on| text.set(format!("Toggle {name}: {on}"))),
+                .with_on_change(move |on| text.set(format!("Toggle {name}: {on}"))),
         );
     }
     let text = status.signal();
@@ -147,7 +147,7 @@ pub fn build_icon_buttons_demo() -> Box<dyn Widget> {
         Md3ToggleButton::new(tr("With icon"), ToggleButtonVariant::Filled)
             .with_icon(Md3IconPaths::CHECK)
             .with_selected(true)
-            .with_on_toggle(move |on| {
+            .with_on_change(move |on| {
                 text.set(if is_pt() {
                     format!("Toggle com ícone: {on}")
                 } else {
@@ -175,7 +175,8 @@ pub fn build_icon_buttons_demo() -> Box<dyn Widget> {
         Md3IconButton::new(Md3IconPaths::FAVORITE_BORDER, tr("Expressive favorite"))
             .with_variant(IconButtonVariant::Outlined)
             .with_expressive_selection(true)
-            .toggleable(Some(Md3IconPaths::FAVORITE), true),
+            .toggleable(Some(Md3IconPaths::FAVORITE))
+            .with_selected(true),
     );
     col.add_child(section(
         tr("Expressive selection (optional)"),
@@ -219,7 +220,7 @@ pub fn build_icon_buttons_playground() -> Box<dyn Widget> {
             .with_variant(variant)
             .with_size(size);
         let button = if toggleable {
-            button.toggleable(Some(Md3IconPaths::FAVORITE), false)
+            button.toggleable(Some(Md3IconPaths::FAVORITE))
         } else {
             button
         };
@@ -233,7 +234,7 @@ pub fn build_icon_buttons_playground() -> Box<dyn Widget> {
         let variant = ["Standard", "Filled", "Tonal", "Outlined"][variant.min(3)];
         let size = ["ExtraSmall", "Small", "Medium", "Large", "ExtraLarge"][size.min(4)];
         let toggle = if toggleable {
-            "\n    .toggleable(Some(Md3IconPaths::FAVORITE), false)"
+            "\n    .toggleable(Some(Md3IconPaths::FAVORITE))"
         } else {
             ""
         };
@@ -244,7 +245,7 @@ pub fn build_icon_buttons_playground() -> Box<dyn Widget> {
     .build()
 }
 
-pub const PAGE: Page = Page::new("icon_buttons",build_icon_buttons_demo,GallerySection::Components,"Actions","Icon and toggle buttons","Four variants and five sizes, 48 dp target, color changes on selection (optional Expressive).","let like = Md3IconButton::new(Md3IconPaths::FAVORITE_BORDER, \"Favorite\")\n    .with_variant(IconButtonVariant::Filled)\n    .with_size(IconButtonSize::Medium)\n    .toggleable(Some(Md3IconPaths::FAVORITE), false)\n    .with_on_toggle(|on| println!(\"{on}\"));\nlet bold = Md3ToggleButton::new(\"Bold\", ToggleButtonVariant::Outlined);").with_a11y(keys::ACTIONS).with_playground(build_icon_buttons_playground);
+pub const PAGE: Page = Page::new("icon_buttons",build_icon_buttons_demo,GallerySection::Components,"Actions","Icon and toggle buttons","Four variants and five sizes, 48 dp target, color changes on selection (optional Expressive).","let like = Md3IconButton::new(Md3IconPaths::FAVORITE_BORDER, \"Favorite\")\n    .with_variant(IconButtonVariant::Filled)\n    .with_size(IconButtonSize::Medium)\n    .toggleable(Some(Md3IconPaths::FAVORITE))\n    .with_on_change(|on| println!(\"{on}\"));\nlet bold = Md3ToggleButton::new(\"Bold\", ToggleButtonVariant::Outlined);").with_a11y(keys::ACTIONS).with_playground(build_icon_buttons_playground);
 
 #[cfg(test)]
 mod tests {

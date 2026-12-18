@@ -16,17 +16,21 @@
 //! });
 //! assert_eq!(theme.contrast(), ContrastLevel::High);
 //! assert!(theme.reduced_transparency());
-//! # Ok::<(), &'static str>(())
+//! # Ok::<(), md3_design::UiMetricsError>(())
 //! ```
 
 use crate::color::{Argb, ContrastLevel, DynamicScheme, Variant};
-use crate::motion::{MotionScheme, ReducedMotion};
+use crate::motion::{
+    CubicBezier, DurationToken, EasingToken, MotionScheme, MotionSpec, ReducedMotion, SpringPreset,
+};
 use crate::tokens::StateLayerOpacity;
 
+use crate::app_tokens::{AppTokens, TokenValue};
+use crate::color_role::{ColorOverrides, ColorRole};
 use crate::components::ComponentMetrics;
 use crate::config::{DesignConfig, MotionPolicy};
-use crate::design_tokens::{color_scheme, DesignTokens};
-use crate::metrics::{UiDensity, UiMetrics};
+use crate::design_tokens::{color_scheme, DesignTokens, MotionTokens};
+use crate::metrics::{UiDensity, UiMetrics, UiMetricsError};
 use crate::shape::CornerGeometry;
 
 /// Unknown native preference values preserve application choices.
@@ -176,7 +180,7 @@ impl ThemeManager {
     }
 
     /// Theme resolved from a complete configuration.
-    pub fn from_config(config: DesignConfig) -> Result<Self, &'static str> {
+    pub fn from_config(config: DesignConfig) -> Result<Self, UiMetricsError> {
         let mut theme = Self::default();
         theme.set_config(config)?;
         Ok(theme)
@@ -188,10 +192,13 @@ impl ThemeManager {
     }
 
     /// Replaces the whole configuration; fails only on an invalid text scale.
-    pub fn set_config(&mut self, config: DesignConfig) -> Result<(), &'static str> {
+    /// The values are stored in their ranges, as the single setters store
+    /// them (a field of `config` written directly may hold anything), so a
+    /// configuration always compares equal to itself and a later change
+    /// that changes nothing keeps the revision.
+    pub fn set_config(&mut self, config: DesignConfig) -> Result<(), UiMetricsError> {
         let metrics = UiMetrics::new(config.text_scale, config.density)?;
-        let family = config.shape_family;
-        self.config = config.with_shape_family(family);
+        self.config = config.sanitized();
         self.rebuild(metrics);
         Ok(())
     }
@@ -253,7 +260,7 @@ impl ThemeManager {
         self.rebuild(metrics);
     }
     /// Text zoom changes logical typography, not monitor DPI or icon size.
-    pub fn set_text_scale(&mut self, scale: f32) -> Result<(), &'static str> {
+    pub fn set_text_scale(&mut self, scale: f32) -> Result<(), UiMetricsError> {
         let metrics = self.tokens.metrics.with_text_scale(scale)?;
         self.config.text_scale = scale;
         self.rebuild(metrics);
@@ -351,10 +358,122 @@ impl ThemeManager {
         self.config.motion = scheme;
         self.rebuild(self.tokens.metrics);
     }
+    /// Resolved motion: the scheme, the duration and easing tokens, the
+    /// springs, and whether motion is reduced.
+    pub fn motion(&self) -> MotionTokens {
+        self.tokens.motion
+    }
+    /// The duration and easing tokens, the duration scale and the tuned
+    /// springs of the application.
+    pub fn motion_spec(&self) -> MotionSpec {
+        self.config.motion_spec
+    }
+    /// Replaces the duration and easing tokens, the duration scale and the
+    /// tuned springs at once (`MotionSpec::default()` goes back to the
+    /// Material 3 table). The spec is stored
+    /// [`normalized`](MotionSpec::normalized): an entry set to its Material 3
+    /// value is the same as an entry not set. The revision changes only if
+    /// the value does.
+    pub fn set_motion_spec(&mut self, spec: MotionSpec) {
+        let spec = spec.normalized();
+        if self.config.motion_spec != spec {
+            self.config.motion_spec = spec;
+            self.rebuild(self.tokens.metrics);
+        }
+    }
+    /// Seconds the duration `token` lasts, the duration scale applied.
+    pub fn duration(&self, token: DurationToken) -> f32 {
+        self.tokens.motion.duration(token)
+    }
+    /// Sets the seconds the duration `token` lasts (before the scale).
+    pub fn set_duration(&mut self, token: DurationToken, seconds: f32) {
+        self.set_motion_spec(self.config.motion_spec.with_duration(token, seconds));
+    }
+    /// The curve of the easing `token`.
+    pub fn easing(&self, token: EasingToken) -> CubicBezier {
+        self.tokens.motion.easing(token)
+    }
+    /// Sets the curve of the easing `token`.
+    pub fn set_easing(&mut self, token: EasingToken, curve: CubicBezier) {
+        self.set_motion_spec(self.config.motion_spec.with_easing(token, curve));
+    }
+    /// Stiffness and damping ratio of the spring of `preset`: the tuned ones,
+    /// or the ones of the motion scheme.
+    pub fn spring(&self, preset: SpringPreset) -> (f32, f32) {
+        self.tokens.motion.spring(preset)
+    }
+    /// Tunes the spring of `preset` with `Some((stiffness, damping_ratio))`,
+    /// or gives it back to the motion scheme with `None`.
+    pub fn set_spring(&mut self, preset: SpringPreset, params: Option<(f32, f32)>) {
+        let spec = self.config.motion_spec;
+        self.set_motion_spec(match params {
+            Some((stiffness, damping_ratio)) => spec.with_spring(preset, stiffness, damping_ratio),
+            None => spec.without_spring(preset),
+        });
+    }
+    /// Factor over every token duration.
+    pub fn duration_scale(&self) -> f32 {
+        self.tokens.motion.duration_scale()
+    }
+    /// Sets the factor over every token duration (`0.5` runs twice as fast).
+    pub fn set_duration_scale(&mut self, scale: f32) {
+        self.set_motion_spec(self.config.motion_spec.with_duration_scale(scale));
+    }
+    /// Seconds the short fade of reduced motion lasts.
+    pub fn reduced_fade(&self) -> f32 {
+        self.tokens.motion.reduced_fade()
+    }
+    /// Sets the seconds the short fade of reduced motion lasts, limited to
+    /// `0..=60` (`0` lands at once).
+    pub fn set_reduced_fade(&mut self, seconds: f32) {
+        self.set_motion_spec(self.config.motion_spec.with_reduced_fade(seconds));
+    }
     /// Central state-layer opacities, the single source widgets read
-    /// unless they declare a local override.
+    /// unless they declare a local override. With the state layer turned
+    /// off ([`Self::set_state_layer`]) hover, focus, press and drag are zero
+    /// here; the configured values stay in `config().state_layers`.
     pub fn state_layers(&self) -> StateLayerOpacity {
         self.tokens.state
+    }
+    /// The state layer switch and the press ripple in force.
+    pub fn interaction_effects(&self) -> crate::tokens::InteractionEffects {
+        self.tokens.effects
+    }
+    /// Changes the state layer switch and the press ripple together; the
+    /// revision changes only if the value does.
+    pub fn set_interaction_effects(&mut self, effects: crate::tokens::InteractionEffects) {
+        let effects = effects.sanitized();
+        if self.config.interaction != effects {
+            self.config.interaction = effects;
+            self.rebuild(self.tokens.metrics);
+        }
+    }
+    /// The press ripple in force.
+    pub fn ripple(&self) -> crate::tokens::RippleStyle {
+        self.tokens.effects.ripple
+    }
+    /// Changes the press ripple (on or off, color, opacity, durations).
+    pub fn set_ripple(&mut self, ripple: crate::tokens::RippleStyle) {
+        self.set_interaction_effects(self.config.interaction.with_ripple(ripple));
+    }
+    /// Whether hover, focus, press and drag tint the components.
+    pub fn state_layer(&self) -> bool {
+        self.tokens.effects.state_layer
+    }
+    /// Turns the state layer on or off. Off, [`Self::state_layers`] gives
+    /// zero for hover, focus, press and drag; disabled controls keep their
+    /// look.
+    pub fn set_state_layer(&mut self, state_layer: bool) {
+        self.set_interaction_effects(self.config.interaction.with_state_layer(state_layer));
+    }
+    /// The color a ripple with `style` paints over content of color
+    /// `content`: the style's color, or `content` when it has none and under
+    /// high contrast and forced colors.
+    pub fn ripple_color(&self, style: &crate::tokens::RippleStyle, content: Argb) -> Argb {
+        match style.color {
+            Some(color) if !self.style_filter().plain => color.color(&self.tokens.color),
+            _ => content,
+        }
     }
     /// Changes the central state-layer opacities. Bumps the revision
     /// (retained paint is redrawn) only when the value changed.
@@ -436,6 +555,53 @@ impl ThemeManager {
             },
         )
     }
+    /// The slots with at least one state patch in this theme.
+    pub fn styled_state_slots(&self) -> crate::app_style::SlotSet {
+        self.tokens.style.styled_state_slots()
+    }
+    /// What `state` changes for `slot` on this instance: the state patches of
+    /// the theme under the instance's own (`local.states`), with the
+    /// accessibility filter applied. [`ResolvedState::NONE`](crate::app_style::ResolvedState::NONE)
+    /// at rest and when no patch applies, so a component that paints its own
+    /// state colors keeps them.
+    pub fn state_style(
+        &self,
+        slot: crate::app_style::StyleSlot,
+        height: f32,
+        local: &crate::app_style::StyleOverride,
+        state: crate::app_style::InteractionState,
+    ) -> crate::app_style::ResolvedState {
+        self.tokens.style.state(
+            slot,
+            height,
+            local,
+            state,
+            &crate::app_style::SlotEnv {
+                shape: &self.tokens.shape,
+                scheme: &self.tokens.color,
+                rtl: self.direction.is_rtl(),
+                filter: self.style_filter(),
+            },
+        )
+    }
+    /// [`Self::slot_with`] in the interaction `state`: the resting slot with
+    /// the state's fill, border, elevation and radii written in. The second
+    /// value carries the content and state-layer fields the state sets.
+    pub fn slot_state(
+        &self,
+        slot: crate::app_style::StyleSlot,
+        height: f32,
+        local: &crate::app_style::StyleOverride,
+        state: crate::app_style::InteractionState,
+    ) -> (
+        crate::app_style::ResolvedSlot,
+        crate::app_style::ResolvedState,
+    ) {
+        let mut resolved = self.slot_with(slot, height, local);
+        let changes = self.state_style(slot, height, local, state);
+        changes.apply(&mut resolved);
+        (resolved, changes)
+    }
     /// The accessibility filter that [`Self::slot_with`] applies last.
     pub fn style_filter(&self) -> crate::app_style::StyleFilter {
         let high = self.contrast() == ContrastLevel::High;
@@ -483,6 +649,36 @@ impl ThemeManager {
         patch: crate::app_style::SlotPatch,
     ) {
         let style = self.config.style.clone().with_slot(slot, patch);
+        if self.config.style != style {
+            self.config.style = style;
+            self.rebuild(self.tokens.metrics);
+        }
+    }
+    /// What the slots of `group` change in the state `kind`.
+    pub fn set_group_state(
+        &mut self,
+        group: crate::app_style::SurfaceGroup,
+        kind: crate::app_style::StateKind,
+        patch: crate::app_style::StatePatch,
+    ) {
+        let style = self
+            .config
+            .style
+            .clone()
+            .with_group_state(group, kind, patch);
+        if self.config.style != style {
+            self.config.style = style;
+            self.rebuild(self.tokens.metrics);
+        }
+    }
+    /// What `slot` changes in the state `kind`.
+    pub fn set_slot_state(
+        &mut self,
+        slot: crate::app_style::StyleSlot,
+        kind: crate::app_style::StateKind,
+        patch: crate::app_style::StatePatch,
+    ) {
+        let style = self.config.style.clone().with_slot_state(slot, kind, patch);
         if self.config.style != style {
             self.config.style = style;
             self.rebuild(self.tokens.metrics);
@@ -578,6 +774,75 @@ impl ThemeManager {
         self.rebuild(self.tokens.metrics);
     }
 
+    /// The color the application pinned `role` to. `None` when the role is
+    /// generated from the seed. The pin is reported even while high contrast
+    /// or forced colors ignore it; [`Self::scheme`] has the color in use.
+    pub fn pinned_color(&self, role: ColorRole) -> Option<Argb> {
+        self.config.colors.get(role)
+    }
+    /// Every color the application pinned.
+    pub fn colors(&self) -> ColorOverrides {
+        self.config.colors
+    }
+    /// Pins `role` to an exact color with `Some`, or gives it back to the
+    /// generated scheme with `None`. The seed and the other roles stay; the
+    /// content role of a pinned fill stays readable unless it is pinned too
+    /// (see [`ColorOverrides`]). Under high contrast and forced colors the
+    /// pins are kept but not applied, so nothing resolved changes and the
+    /// revision stays; otherwise the revision changes only if the pin does.
+    pub fn set_color(&mut self, role: ColorRole, color: Option<Argb>) {
+        if self.config.colors.set(role, color) {
+            self.rebuild(self.tokens.metrics);
+        }
+    }
+    /// Replaces every pinned color at once.
+    pub fn set_colors(&mut self, colors: ColorOverrides) {
+        if self.config.colors != colors {
+            self.config.colors = colors;
+            self.rebuild(self.tokens.metrics);
+        }
+    }
+    /// The application tokens of this theme.
+    pub fn app_tokens(&self) -> &AppTokens {
+        &self.tokens.app
+    }
+    /// The application token `name`, as registered.
+    pub fn token(&self, name: &str) -> Option<TokenValue> {
+        self.tokens.app.get(name)
+    }
+    /// The color of the application token `name` in the current scheme: a
+    /// token that references a role follows dark mode, the seed and the
+    /// pinned colors. `None` when there is no such token or it is a number.
+    pub fn token_color(&self, name: &str) -> Option<Argb> {
+        self.tokens.app.color(name, &self.tokens.color)
+    }
+    /// The number of the application token `name`. `None` when there is no
+    /// such token or it is a color.
+    pub fn token_number(&self, name: &str) -> Option<f32> {
+        self.tokens.app.number(name)
+    }
+    /// The application token `name` as a fill of the app style, resolved in
+    /// the current scheme.
+    pub fn token_fill(&self, name: &str) -> Option<crate::app_style::FillRole> {
+        self.token(name)
+            .and_then(|value| value.fill(&self.tokens.color))
+    }
+    /// Registers the application token `name` with `Some` (an [`Argb`], a
+    /// [`ColorRole`] or an `f32`, through `.into()`), or removes it with
+    /// `None`. The revision changes only if the value does.
+    pub fn set_token(&mut self, name: &'static str, value: Option<TokenValue>) {
+        if self.config.tokens.set(name, value) {
+            self.rebuild(self.tokens.metrics);
+        }
+    }
+    /// Replaces every application token at once.
+    pub fn set_tokens(&mut self, tokens: AppTokens) {
+        if self.config.tokens != tokens {
+            self.config.tokens = tokens;
+            self.rebuild(self.tokens.metrics);
+        }
+    }
+
     /// Dynamic color variant.
     pub fn variant(&self) -> Variant {
         self.config.variant
@@ -608,10 +873,19 @@ impl ThemeManager {
         self.rebuild(self.tokens.metrics);
     }
 
-    /// Configuration with the system preferences applied.
+    /// Configuration with the system preferences applied: what the tokens
+    /// are resolved from. A setting that is not applied is left out (the
+    /// pinned colors under high contrast and forced colors), so changing it
+    /// arrives at the same effective configuration and resolves nothing.
     fn effective_config(&self) -> DesignConfig {
+        let contrast = self.contrast();
         DesignConfig {
-            contrast: self.contrast(),
+            contrast,
+            colors: if contrast == ContrastLevel::High {
+                ColorOverrides::NONE
+            } else {
+                self.config.colors
+            },
             reduced_motion: self
                 .config
                 .resolves_reduced_motion(self.system_requests_reduced_motion()),
@@ -628,9 +902,9 @@ impl ThemeManager {
     /// are a function of the effective configuration and the metrics, so:
     /// - the same ones as before resolve nothing and keep the revision (a
     ///   setter given the value it already had does not redraw the window);
-    /// - the colours are solved only when a colour input changed (seed,
-    ///   variant, dark, effective contrast), and a scheme this thread solved
-    ///   before comes from the memo of [`color_scheme`].
+    /// - the colours are resolved only when a colour input changed (seed,
+    ///   variant, dark, effective contrast, pinned colours), and a scheme
+    ///   this thread solved before comes from the memo of [`color_scheme`].
     fn rebuild(&mut self, metrics: UiMetrics) {
         // The resolved text scale is always the application's scale times the
         // system factor, recomputed from the configuration (never compounded).
@@ -646,7 +920,8 @@ impl ThemeManager {
         let same_colors = effective.seed == self.resolved.seed
             && effective.variant == self.resolved.variant
             && effective.dark == self.resolved.dark
-            && effective.contrast == self.resolved.contrast;
+            && effective.contrast == self.resolved.contrast
+            && effective.colors == self.resolved.colors;
         let color = if same_colors {
             self.tokens.color
         } else {

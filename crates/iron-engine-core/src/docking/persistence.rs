@@ -31,6 +31,7 @@ fn migrate(value: serde_json::Value, from: u32) -> Result<serde_json::Value, Per
 
 /// Error during workspace save or recovery operations.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum PersistenceError {
     /// Read or write failure.
     Io(std::io::Error),

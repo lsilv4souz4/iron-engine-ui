@@ -83,17 +83,24 @@ pub mod motion {
 }
 
 /// What a custom widget paints with (`Widget::render` fills a
-/// `Vec<GpuPrimitiveInstance>`) and the GPU fault and recovery types of the
-/// window.
+/// `Vec<GpuPrimitiveInstance>`), custom press painters and the GPU fault and
+/// recovery types of the window.
 pub mod gpu {
+    pub use crate::widgets::ripple::{
+        press_effect_painter, register_press_effect, PressEffectFrame, PressEffectPainter,
+        PressPaint,
+    };
+    #[cfg(feature = "native-host")]
+    pub use crate::window::recovery::GpuRecoveryPolicyError;
     #[cfg(feature = "native-host")]
     pub use crate::window::{GpuFault, GpuRecoveryPolicy, GpuRecoverySnapshot, GpuRecoveryStatus};
     pub use iron_engine_core::scene::GpuPrimitiveInstance;
+    pub use md3_design::tokens::{PressEffect, PressEffectId};
 }
 
 // Application and windows
 pub use crate::core::coords::{LogicalPoint, LogicalSize, PhysicalPoint, PhysicalSize};
-pub use crate::core::metrics::{TypeRole, TypeStyle, UiDensity, UiMetrics};
+pub use crate::core::metrics::{TypeRole, TypeStyle, UiDensity, UiMetrics, UiMetricsError};
 pub use crate::core::theme::{SystemUiPreferences, ThemeManager, ThemeOverride};
 pub use crate::design::{
     ComponentMetrics, DesignConfig, DesignTokens, FontFamily, FontSettings, OpticalSizing,
@@ -143,6 +150,10 @@ pub use crate::widgets::{
     Md3TimePicker, Md3Tooltip, Md3TopAppBar, NavigationItem, NavigationMode, SelectDensity,
     TextFieldVariant, TrailingAction,
 };
+// Interaction events for any content, and the reactive interaction state.
+pub use crate::widgets::{InteractionSignals, Md3Interaction};
+// Drag and drop for any content.
+pub use crate::widgets::{DropInfo, Md3DragSource, Md3DropTarget};
 // Multiline text area.
 pub use crate::widgets::Md3TextArea;
 // Password field with strength meter.
@@ -237,11 +248,11 @@ pub use crate::widgets::rich_text::{
 pub use crate::widgets::{Md3Transform, TransformPose};
 // M3 Expressive components, batch 1
 pub use crate::widgets::{
-    IconButtonSize, IconButtonVariant, IconButtonWidth, Md3IconButton, Md3RadioButton,
-    Md3RadioGroup, Md3SegmentedButton, Md3Slider, Md3Snackbar, Md3Tabs, Md3ToggleButton,
-    RadioGroupController, SegmentedButtonMode, SegmentedButtonSegment, SnackbarController,
-    SnackbarDuration, SnackbarMessage, SnackbarResult, TabItem, TabsDensity, TabsVariant,
-    ToggleButtonVariant,
+    ButtonMetrics, ButtonSize, IconButtonSize, IconButtonVariant, IconButtonWidth, Md3IconButton,
+    Md3RadioButton, Md3RadioGroup, Md3SegmentedButton, Md3Slider, Md3Snackbar, Md3Tabs,
+    Md3ToggleButton, RadioGroupController, SegmentedButtonMode, SegmentedButtonSegment,
+    SnackbarController, SnackbarDuration, SnackbarMessage, SnackbarResult, TabItem, TabsDensity,
+    TabsVariant, ToggleButtonVariant,
 };
 // M3 Expressive components, batch 2
 pub use crate::widgets::{
@@ -316,6 +327,12 @@ pub use crate::widgets::{
     Md3ColorField, Md3DateField, Md3DateRangeField, Md3DateWheel, Md3SpectrumPicker, Md3TimeField,
     Md3TimeWheel, Md3Wheel, PickerStyle,
 };
+// Rules and values shared by the fields and pickers.
+pub use crate::widgets::{
+    CalendarKind, DateLimitError, DateLimits, DatePickerMode, SegmentedButtonError,
+    SelectIndexError, SelectItem, SelectOption, TimeLimitError, TimeLimits, TooltipAction,
+    TypedDateError, ValidationResponder,
+};
 // The data grid is optional (`components-data`), so its view enum is too.
 #[cfg(feature = "components-data")]
 pub use crate::widgets::DataGridView;
@@ -341,7 +358,8 @@ pub use crate::widgets::{
     Notification, NotificationAction, NotificationCallback, NotificationController,
     NotificationDuration, NotificationId, NotificationResult, ObserveHud, PaletteItem, PaletteRow,
     PaletteSource, PanelMenuSection, PopoverController, PopoverTrigger, PopupContent, PopupHost,
-    PreviewMode, SkeletonShape, SliderOrientation, SplitPaneAxis, Suggestion, SuggestionPanel,
-    SuggestionResponder, SuggestionSource, ToastPosition, ToolbarArrangement, ToolbarIcon,
-    ToolbarItem, ToolbarItemKind, ToolbarSlot, VirtualItemProvider, VirtualList, WindowControl,
+    PreviewMode, SkeletonShape, SliderOrientation, SliderTicks, SliderValueLabel, SplitPaneAxis,
+    Suggestion, SuggestionPanel, SuggestionResponder, SuggestionSource, ToastPosition,
+    ToolbarArrangement, ToolbarIcon, ToolbarItem, ToolbarItemKind, ToolbarSlot,
+    VirtualItemProvider, VirtualList, WindowControl,
 };

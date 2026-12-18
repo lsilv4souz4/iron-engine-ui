@@ -11,6 +11,7 @@
 //! Space activate. `List`/`ListItem` roles without selection and
 //! `ListBox`/`ListBoxOption` with selection.
 
+use crate::widget_kit::index_selection::{self, SelectIndexError};
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
@@ -32,7 +33,10 @@ use crate::widget_kit::expressive_support::{
     disabled_content_with, is_activation_key, is_activation_repeat, key_code, shape, state_layer,
     styled_text_width, with_opacity, InteractionFlags,
 };
+use crate::widget_kit::ripple::RippleTarget;
+use crate::widget_kit::state_fade::StateMix;
 use iron_engine_core::core::keyboard::{KeyCode, RovingFocus, TypeAhead};
+use md3_design::app_style::{InteractionState, StyleSlot};
 
 /// Local override of the central disabled-container opacity: the
 /// avatar of a disabled item keeps `on_surface` at 12 % whatever
@@ -204,11 +208,20 @@ pub struct Md3List {
     press_row: Option<Option<usize>>,
     on_click: Option<IndexCallback>,
     on_change: Option<SelectionCallback>,
+    /// The selection's source, written back on a user change.
+    selected_bind: Option<iron_engine_core::core::prop::Bind<Vec<usize>>>,
     metrics: UiMetrics,
     type_ahead: TypeAhead,
     retained: Retained,
     /// Search text whose matches are marked in the rows.
     search: Option<iron_engine_core::core::graph::Signal<String>>,
+    /// Explicit changes over the theme's `ListRow` slot, state patches
+    /// included.
+    style: crate::widget_kit::style::StyleOverride,
+    /// Style by state of the rows, keyed by row index.
+    rows: crate::menus::menu_cascade::RowFade<usize>,
+    /// MD3 press ripple, on the row that was pressed.
+    ripple: crate::widget_kit::ripple::ItemRipple<usize>,
 }
 
 impl std::fmt::Debug for Md3List {
@@ -249,7 +262,7 @@ impl Md3List {
     /// ];
     /// let list = Md3List::new("Folders", items)
     ///     .with_selection(ListSelection::Single)
-    ///     .with_selected(&[1]);
+    ///     .with_selected_indices(vec![1]);
     /// assert_eq!(list.selected_indices(), vec![1]);
     /// ```
     pub fn new(name: impl Into<String>, items: Vec<ListItem>) -> Self {
@@ -271,14 +284,52 @@ impl Md3List {
             press_row: None,
             on_click: None,
             on_change: None,
+            selected_bind: None,
             metrics: UiMetrics::default(),
             type_ahead: TypeAhead::default(),
             retained: Retained::new(),
             search: None,
+            style: crate::widget_kit::style::StyleOverride::NONE,
+            rows: Default::default(),
+            ripple: Default::default(),
         }
     }
 
     with_id_builder!();
+    crate::style_override_builders!();
+
+    /// The interaction state row `i` is painted in: a selected row is
+    /// `selected`; a disabled row is only `disabled`.
+    fn row_state(&self, i: usize) -> InteractionState {
+        let disabled = self.items.get(i).is_some_and(|item| item.disabled);
+        InteractionFlags {
+            hovered: self.hovered == Some(i),
+            pressed: self.pressed == Some(i),
+            focused: self.focused && self.focus_index == i,
+        }
+        .interaction(
+            disabled,
+            InteractionState::REST.selected(self.is_selected(i)),
+        )
+    }
+
+    /// The hot row for the style by state: the one under the pointer, else
+    /// the one with keyboard focus.
+    fn hot_row(&self) -> Option<(usize, InteractionState)> {
+        let i = self
+            .pressed
+            .or(self.hovered)
+            .or(self.focused.then_some(self.focus_index))?;
+        Some((i, self.row_state(i)))
+    }
+
+    /// What the state of row `i` changes, on a row `height` dp tall.
+    fn row_mix(&self, theme: &ThemeManager, i: usize, height: f32) -> StateMix {
+        self.rows
+            .mix(theme, StyleSlot::ListRow, &self.style, height, i, || {
+                self.row_state(i)
+            })
+    }
 
     /// Marks the matches of `query` in the rows' headline and
     /// supporting text (the settings page search). The list paints every
@@ -428,9 +479,24 @@ impl Md3List {
             .collect()
     }
 
-    /// Sets the initially selected indices.
-    pub fn with_selected(mut self, indices: &[usize]) -> Self {
-        self.set_selected_indices(indices);
+    /// The selected indices: fixed indices or a signal the list follows
+    /// (the same builder as `Md3Select`, `Md3List`, `Md3ButtonGroup` and
+    /// `Md3SegmentedButton`). Each user change writes the new indices back
+    /// into a writable signal (two-way), before `on_change` runs.
+    /// Indices beyond what the [`selection`](Self::selection) mode allows
+    /// are dropped.
+    pub fn with_selected_indices(
+        mut self,
+        selected: impl Into<iron_engine_core::core::prop::Prop<Vec<usize>>>,
+    ) -> Self {
+        let (initial, bind) = selected.into().into_parts();
+        self.apply_bound_indices(&initial);
+        self.selected_bind = bind.map(|b| {
+            b.marking(
+                self.retained.handle(),
+                Dirty::PAINT | Dirty::TEXT | Dirty::TICK,
+            )
+        });
         self
     }
 
@@ -446,24 +512,47 @@ impl Md3List {
         self
     }
 
-    /// Programmatic selection; does not invoke callbacks.
-    pub fn set_selected_indices(&mut self, indices: &[usize]) {
-        self.selected.iter_mut().for_each(|s| *s = false);
-        let limit = match self.selection {
+    /// Programmatic selection (empty clears it); single selection keeps
+    /// the first index and `ListSelection::None` selects nothing. Does not
+    /// invoke callbacks nor write a bound signal.
+    ///
+    /// One index with no item refuses the whole call and leaves the
+    /// selection as it was, the same rule as `Md3Select`, `Md3ButtonGroup`
+    /// and `Md3SegmentedButton`.
+    /// ```
+    /// use iron_controls::inputs::SelectIndexError;
+    /// use iron_controls::list::{ListItem, ListSelection, Md3List};
+    ///
+    /// let mut list = Md3List::new("Fruits", vec![ListItem::new("Apple"), ListItem::new("Pear")])
+    ///     .with_selection(ListSelection::Multi);
+    /// assert_eq!(
+    ///     list.set_selected_indices(&[1, 9]),
+    ///     Err(SelectIndexError { index: 9, len: 2 })
+    /// );
+    /// assert!(list.selected_indices().is_empty());
+    /// ```
+    pub fn set_selected_indices(&mut self, indices: &[usize]) -> Result<(), SelectIndexError> {
+        let limit = self.selection_limit();
+        index_selection::select_flags(&mut self.selected, indices, limit)?;
+        self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        Ok(())
+    }
+
+    /// Applies indices a bound signal brought; indices with no item are
+    /// skipped.
+    fn apply_bound_indices(&mut self, indices: &[usize]) {
+        let limit = self.selection_limit();
+        index_selection::apply_flags(&mut self.selected, indices, limit);
+        self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+    }
+
+    /// How many items the selection mode keeps.
+    fn selection_limit(&self) -> usize {
+        match self.selection {
             ListSelection::None => 0,
             ListSelection::Single => 1,
             ListSelection::Multi => usize::MAX,
-        };
-        for &i in indices
-            .iter()
-            .filter(|i| **i < self.items.len())
-            .take(limit)
-        {
-            if let Some(s) = self.selected.get_mut(i) {
-                *s = true;
-            }
         }
-        self.retained.mark(Dirty::PAINT | Dirty::TEXT);
     }
 
     /// Whether item `i` is selected (out of range counts as not selected).
@@ -599,6 +688,7 @@ impl Md3List {
         if self.items.get(index).is_none_or(|i| i.disabled) {
             return EventResponse::Ignored;
         }
+        crate::widget_kit::feedback::tap();
         self.focus_index = index;
         let changed = match self.selection {
             ListSelection::None => false,
@@ -621,8 +711,12 @@ impl Md3List {
             cb(index);
         }
         if changed {
+            let selected = self.selected_indices();
+            if let Some(bind) = &self.selected_bind {
+                bind.write(selected.clone());
+            }
             if let Some(cb) = &self.on_change {
-                cb(&self.selected_indices());
+                cb(&selected);
             }
         }
         EventResponse::Consumed
@@ -677,6 +771,14 @@ impl Widget for Md3List {
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
         self.rtl = ctx.is_rtl();
+        if let Some(reduced) = engine.reduced_motion {
+            self.rows.set_reduced_motion(reduced);
+            self.ripple.set_reduced_motion(reduced);
+        }
+        if self.rows.sync(StyleSlot::ListRow, &self.style, ctx) | self.ripple.sync(ctx, &self.style)
+        {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
         let height: f32 = self.items.iter().map(|i| self.item_height(i)).sum();
         let mut style = FlexDivStyle::col()
             .with_width(CssValue::Percent(100.0))
@@ -724,10 +826,44 @@ impl Widget for Md3List {
             } else {
                 0.0
             };
-            if container.a() > 0 || opacity > 0.0 {
-                let mut p = shape(r, clip, [radius; 4], container, Argb::TRANSPARENT, 0.0);
-                p.state_color = state_layer(content, opacity);
-                out.push(p);
+            let mix = self.row_mix(theme, i, r.height);
+            // The press wave rides in the row's primitive, or is one of its
+            // own on a row that paints nothing else.
+            let rippling = self.ripple.item() == Some(i);
+            if mix.is_empty() {
+                if container.a() > 0 || opacity > 0.0 {
+                    let mut p = shape(r, clip, [radius; 4], container, Argb::TRANSPARENT, 0.0);
+                    p.state_color = state_layer(content, opacity);
+                    let wave = self.ripple.paint(theme, i, &mut p, r, content);
+                    out.push(p);
+                    out.extend(wave);
+                } else if rippling {
+                    out.extend(self.ripple.overlay(theme, i, r, [radius; 4], clip, content));
+                }
+            } else {
+                // The row's own container with what the state changes.
+                let mut look = theme.slot(StyleSlot::ListRow, r.height);
+                look.fill = container;
+                look.border = None;
+                let own = look.radii;
+                mix.apply(&mut look);
+                let radii = if look.radii == own {
+                    [radius; 4]
+                } else {
+                    look.radii.to_array()
+                };
+                let (border, width) = look.border.unwrap_or((Argb::TRANSPARENT, 0.0));
+                let opacity = mix.layer_opacity(opacity);
+                let tint = mix.layer_color(mix.content(content));
+                if look.fill.a() > 0 || opacity > 0.0 || (border.a() > 0 && width > 0.0) {
+                    let mut p = shape(r, clip, radii, look.fill, border, width);
+                    p.state_color = state_layer(tint, opacity);
+                    let wave = self.ripple.paint(theme, i, &mut p, r, tint);
+                    out.push(p);
+                    out.extend(wave);
+                } else if rippling {
+                    out.extend(self.ripple.overlay(theme, i, r, radii, clip, tint));
+                }
             }
             if let (ListLeading::Avatar(_), Some(a)) = (&item.leading, self.leading_rect(item, r)) {
                 let fill = if item.disabled {
@@ -753,12 +889,16 @@ impl Widget for Md3List {
                     continue;
                 };
                 let (_, headline_color, support_color) = self.colors(s, &theme.state_layers(), i);
+                let mix = self.row_mix(theme, i, r.height);
+                let (headline_color, support_color) =
+                    (mix.content(headline_color), mix.content(support_color));
                 for (line, marks) in self.item_lines(item, r, clip, headline_color, support_color) {
                     line.push_boxes(out, &marks, background);
                 }
             }
         }
         for d in self.divider_rects(rect) {
+            // style-variant: a list divider is a hairline in the outline-variant role
             out.push(shape(
                 d,
                 clip,
@@ -789,6 +929,9 @@ impl Widget for Md3List {
                 continue;
             };
             let (_, headline_color, support_color) = self.colors(s, &theme.state_layers(), i);
+            let mix = self.row_mix(theme, i, r.height);
+            let (headline_color, support_color) =
+                (mix.content(headline_color), mix.content(support_color));
             let c = clip.intersect(r);
             if let Some(a) = self.leading_rect(item, r) {
                 match &item.leading {
@@ -873,6 +1016,16 @@ impl Widget for Md3List {
             }
             _ => None,
         };
+        let item = match self.ripple.target(event, false) {
+            RippleTarget::None => None,
+            RippleTarget::Pointed => hit,
+            RippleTarget::Focused => Some(self.focus_index)
+                .filter(|i| self.items.get(*i).is_some_and(|item| !item.disabled)),
+        }
+        .and_then(|i| Some((i, *self.item_rects(rect).get(i)?)));
+        if self.ripple.track(event, item) {
+            self.retained.mark(Dirty::PAINT);
+        }
         // Every handled event changes what the list paints (focus, hover,
         // press, selection); the layout never changes after construction.
         let response = match event.kind {
@@ -977,8 +1130,33 @@ impl Widget for Md3List {
         }
     }
 
-    fn tick(&mut self, _dt: f32) -> bool {
-        false
+    fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        iron_engine_core::core::prop::Bind::wake(self.selected_bind.as_ref(), &wake);
+    }
+
+    fn tick(&mut self, dt: f32) -> bool {
+        let bound = self
+            .selected_bind
+            .as_ref()
+            .and_then(iron_engine_core::core::prop::Bind::take);
+        if let Some(indices) = &bound {
+            self.apply_bound_indices(indices);
+        }
+        let hot = self.rows.is_styled().then(|| self.hot_row()).flatten();
+        let fading = self.rows.tick(|| hot, dt);
+        if fading {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+        let wave = self.ripple.tick(dt);
+        if wave.repaint {
+            self.retained.mark(Dirty::PAINT);
+        }
+        bound.is_some() || fading || wave.more
+    }
+
+    fn set_reduced_motion(&mut self, reduced: bool) {
+        self.rows.set_reduced_motion(reduced);
+        self.ripple.set_reduced_motion(reduced);
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
@@ -1090,6 +1268,28 @@ mod tests {
         let mut l = list(ListDividers::None);
         l.set_dividers(ListDividers::Full);
         assert_eq!(divider_count(&l), 2);
+    }
+
+    #[test]
+    fn bound_indices_follow_the_signal_and_a_user_change_writes_them() {
+        let chosen = iron_engine_core::core::graph::Signal::new(vec![1_usize]);
+        let mut l = list(ListDividers::None)
+            .with_selection(ListSelection::Multi)
+            .with_selected_indices(chosen);
+        assert_eq!(l.selected_indices(), vec![1], "the initial value");
+        chosen.set(vec![0, 2]);
+        l.tick(0.016);
+        assert_eq!(
+            l.selected_indices(),
+            vec![0, 2],
+            "the signal moves the list"
+        );
+        l.activate(1);
+        assert_eq!(l.selected_indices(), vec![0, 1, 2]);
+        assert_eq!(chosen.get(), vec![0, 1, 2], "two-way");
+        // A programmatic change does not write the signal.
+        assert_eq!(l.set_selected_indices(&[2]), Ok(()));
+        assert_eq!(chosen.get(), vec![0, 1, 2]);
     }
 
     #[test]

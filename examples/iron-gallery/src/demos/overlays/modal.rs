@@ -127,9 +127,9 @@ pub fn build_modal_demo() -> Box<dyn Widget> {
     let content = FlexContainer::col()
         .with_child(Md3Text::heading(tr("Library dialog")))
         .with_child(Md3Text::new(tr(
-            "Title, field and action are spaced by the library: nothing to configure.",
+            "Title, field and action are spaced by the library: nothing to configure. The field asks for the initial focus (with_autofocus).",
         )))
-        .with_child(Md3TextField::new(tr("Name in the dialog")))
+        .with_child(Md3TextField::new(tr("Name in the dialog")).with_autofocus(true))
         .with_child(
             Md3Button::new(tr("Complete dialog"), ButtonVariant::Filled)
                 .with_on_click(move || close.close()),

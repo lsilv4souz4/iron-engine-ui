@@ -145,6 +145,7 @@ fn encode_frame(
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Why a remote call failed.
+#[non_exhaustive]
 pub enum RemoteError {
     /// The transport failed.
     Transport(TransportError),

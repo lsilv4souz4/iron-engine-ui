@@ -1,6 +1,6 @@
 //! Client-area native panel dragging. Coordinates cross native windows in physical
 //! screen pixels; candidate geometry remains in the destination's logical space.
-use super::{DockDragSession, DropCandidate};
+use super::{DockPanelDrag, DropCandidate};
 use iron_controls::widget_kit::expressive_support::baseline_offset;
 use iron_engine_core::core::coords::LogicalPoint;
 use iron_engine_core::core::metrics::TypeRole;
@@ -185,9 +185,8 @@ pub fn native_drop_candidate(
                 preview_rect: bounds,
             });
     }
-    let mut drag = DockDragSession::new(panel.clone(), "", point);
-    drag.update_pointer(point, bounds, groups);
-    drag.active_candidate
+    DockPanelDrag::new(panel.clone(), "", WidgetId(0), point)
+        .calculate_candidate(point, bounds, groups)
 }
 
 /// Public detached-panel chrome. Hosts can extract the original widget before

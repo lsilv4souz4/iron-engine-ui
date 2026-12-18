@@ -1114,10 +1114,16 @@ fn fab_menu_keyboard_escape_light_dismiss_a11y_and_reduced_motion() -> Result<()
     assert_eq!(node.role, AccessibilityRole::Button);
     assert_eq!(node.expanded, Some(true));
     assert_eq!(node.active_descendant, Some(fab.item_ids()[0]));
+    // APG menu button: the items nest in the `Menu` the FAB controls.
     let nodes = fab.virtual_accessibility_nodes(rect);
-    assert_eq!(nodes.len(), 3);
-    assert!(nodes.iter().all(|n| n.role == AccessibilityRole::MenuItem));
-    assert!(nodes[1].is_disabled);
+    assert_eq!(nodes.len(), 4);
+    assert_eq!(nodes[0].role, AccessibilityRole::Menu);
+    assert_eq!(node.controls, vec![nodes[0].id]);
+    let items = &nodes[1..];
+    assert!(items.iter().all(|n| n.role == AccessibilityRole::MenuItem));
+    assert!(items.iter().all(|n| n.virtual_parent == Some(nodes[0].id)));
+    assert!(items[1].is_disabled);
+    crate::support::A11yQuery::of_widget(&fab, rect).assert_tree_valid()?;
     fab.handle_event(&key(SPACE), rect);
     assert_eq!(*picked.borrow(), vec![0]);
     assert!(!fab.is_expanded());
@@ -1399,16 +1405,21 @@ fn date_range_picker_layout_selection_steps_and_callbacks() -> Result<(), String
                 .push(((s.day, s.month), e.map(|d| (d.day, d.month))));
         });
     let rect = std_layout(&mut picker, 800.0)?;
+    // The days are read with the long date, as in Md3DatePicker.
+    let pt = CalendarLocale::pt_br();
+    let long = |day: u8| {
+        DateFormat::long(&pt).format(md3_design::motion::CalendarDate::new(2026, 10, day))
+    };
     assert_eq!(rect.width, 360.0, "capped at the 360 dp container");
     // Header = LabelLarge (20) + HeadlineSmall (32) + 2 × 8 dp.
     assert!(close(rect.height, 68.0 + 56.0 + 40.0 + 6.0 * 48.0 + 12.0));
-    let a = day_rect(&picker, rect, "05/10/2026").ok_or("day 5")?;
+    let a = day_rect(&picker, rect, &long(5)).ok_or("day 5")?;
     assert!(a.height >= MIN_TOUCH_TARGET_DP && a.width >= MIN_TOUCH_TARGET_DP);
     // First click: start only.
     click_center(&mut picker, rect, a);
     assert_eq!(*log.borrow(), vec![((5, 10), None)]);
     // Second click: end; the days between become selected cells.
-    let b = day_rect(&picker, rect, "12/10/2026").ok_or("day 12")?;
+    let b = day_rect(&picker, rect, &long(12)).ok_or("day 12")?;
     click_center(&mut picker, rect, b);
     assert_eq!(log.borrow().len(), 2);
     assert_eq!(log.borrow()[1], ((5, 10), Some((12, 10))));
@@ -1418,7 +1429,7 @@ fn date_range_picker_layout_selection_steps_and_callbacks() -> Result<(), String
     // Third click restarts; an earlier day also restarts.
     click_center(&mut picker, rect, a);
     assert_eq!(log.borrow().last(), Some(&((5, 10), None)));
-    let before = day_rect(&picker, rect, "02/10/2026").ok_or("day 2")?;
+    let before = day_rect(&picker, rect, &long(2)).ok_or("day 2")?;
     click_center(&mut picker, rect, before);
     assert_eq!(log.borrow().last(), Some(&((2, 10), None)));
     // The same day makes a one-day range.
@@ -1506,7 +1517,9 @@ fn date_range_picker_month_navigation_keyboard_and_disabled() -> Result<(), Stri
         .with_disabled(true)
         .with_on_range_change(move |_, _| c.set(c.get() + 1));
     let rect = std_layout(&mut off, 800.0)?;
-    let day = day_rect(&off, rect, "10/05/2026").ok_or("day")?;
+    let october_5 = DateFormat::long(&CalendarLocale::default())
+        .format(md3_design::motion::CalendarDate::new(2026, 10, 5));
+    let day = day_rect(&off, rect, &october_5).ok_or("day")?;
     assert_eq!(click_center(&mut off, rect, day), EventResponse::Ignored);
     assert_eq!(off.handle_event(&key(ENTER), rect), EventResponse::Ignored);
     assert_eq!(n.get(), 0);

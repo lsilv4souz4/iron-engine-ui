@@ -12,6 +12,7 @@ use super::values::{CssEnvVar, CssValue};
 
 /// Why [`CssValue::parse`] rejected a text.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CssParseError {
     /// Nothing to parse.
     Empty,

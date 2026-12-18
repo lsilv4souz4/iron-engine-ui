@@ -1,0 +1,27 @@
+{
+  "name": "Fields: validation by a function and an asynchronous check",
+  "page": "inputs",
+  "steps": [
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "focus", "arguments": { "role": "textfield", "label": "Even number", "label_exact": true } },
+    { "tool": "type_keys", "arguments": { "text": "3" }, "expect_effect": true },
+    { "tool": "press_keys", "arguments": { "keys": "Tab" } },
+    { "tool": "assert", "arguments": { "role": "textfield", "label": "Even number", "label_exact": true, "state": "invalid" } },
+    { "tool": "focus", "arguments": { "role": "textfield", "label": "Even number", "label_exact": true } },
+    { "tool": "press_keys", "arguments": { "keys": "Ctrl+A" } },
+    { "tool": "type_keys", "arguments": { "text": "4" }, "expect_effect": true },
+    { "tool": "assert", "arguments": { "role": "textfield", "label": "Even number", "label_exact": true, "state": "valid", "value_equals": "4" } },
+    { "tool": "focus", "arguments": { "role": "textfield", "label": "New user name", "label_exact": true } },
+    { "tool": "type_keys", "arguments": { "text": "admin" }, "expect_effect": true },
+    { "tool": "press_keys", "arguments": { "keys": "Tab" } },
+    { "tool": "wait_for", "arguments": { "role": "textfield", "label": "New user name", "label_exact": true, "state": "invalid", "max_frames": 240 } },
+    { "tool": "focus", "arguments": { "role": "textfield", "label": "New user name", "label_exact": true } },
+    { "tool": "press_keys", "arguments": { "keys": "Ctrl+A" } },
+    { "tool": "type_keys", "arguments": { "text": "ana_lima" }, "expect_effect": true },
+    { "tool": "wait_for", "arguments": { "role": "textfield", "label": "New user name", "label_exact": true, "state": "valid", "max_frames": 240 } },
+    { "tool": "press_keys", "arguments": { "keys": "Ctrl+A" } },
+    { "tool": "type_keys", "arguments": { "text": "root" }, "expect_effect": true },
+    { "tool": "wait_for", "arguments": { "role": "textfield", "label": "New user name", "label_exact": true, "state": "invalid", "max_frames": 240 } },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

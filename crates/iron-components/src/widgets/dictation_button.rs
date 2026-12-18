@@ -161,7 +161,8 @@ pub fn dictation_error_text(strings: &UiStrings, error: &SpeechError) -> &'stati
     match error {
         SpeechError::PermissionDenied => strings.dictation_denied,
         SpeechError::Unsupported => strings.dictation_unsupported,
-        SpeechError::NoMatch | SpeechError::Network | SpeechError::Other(_) => {
+        _ => {
+            // No match, the network, or another failure.
             strings.dictation_error
         }
     }

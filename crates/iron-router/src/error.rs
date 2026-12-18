@@ -9,6 +9,7 @@ use crate::pattern::RoutePatternError;
 
 /// Why a route table could not be built.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TableError {
     /// A pattern text is malformed.
     Pattern {
@@ -41,6 +42,7 @@ impl std::error::Error for TableError {}
 
 /// Why a URL did not become a route.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RouteError {
     /// The text is not a URL.
     InvalidUrl(UriError),

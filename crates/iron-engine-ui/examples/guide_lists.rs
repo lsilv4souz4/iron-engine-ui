@@ -17,7 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ],
     )
     .with_selection(ListSelection::Single)
-    .with_selected(&[0]);
+    .with_selected_indices(vec![0]);
 
     // Filter chips (selectable) and action chips.
     let chips = FlexContainer::row()

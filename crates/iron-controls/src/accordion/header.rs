@@ -56,8 +56,42 @@ impl ExpansionHeader {
         self.toggleable && !self.disabled
     }
 
+    /// The slot whose state patches style this header, with `selected`
+    /// standing for expanded: the accordion's own slot of the look. A header
+    /// that does not toggle has no interaction state, and the fieldset and
+    /// card looks borrow the slots of the cards, whose states are the
+    /// cards'.
+    pub(super) fn state_slot(&self) -> Option<md3_design::app_style::StyleSlot> {
+        let own = matches!(
+            self.look,
+            ExpansionLook::ListItem | ExpansionLook::Disclosure | ExpansionLook::Panel
+        );
+        (self.toggleable && own).then(|| self.look.slot())
+    }
+
+    /// What the theme sets for the state the header is in
+    /// ([`StateMix::NONE`](crate::widget_kit::state_fade::StateMix::NONE)
+    /// with no state patch).
+    pub(super) fn state_mix(
+        &self,
+        theme: &ThemeManager,
+        height: f32,
+    ) -> crate::widget_kit::state_fade::StateMix {
+        match self.state_slot() {
+            Some(slot) => self.state.mix(
+                theme,
+                slot,
+                &crate::widget_kit::style::StyleOverride::NONE,
+                height,
+                !self.interactive(),
+            ),
+            None => crate::widget_kit::state_fade::StateMix::NONE,
+        }
+    }
+
     pub(super) fn set_motion(&mut self, expanded: bool, chevron: f32) {
         if self.expanded != expanded || (self.chevron - chevron).abs() > f32::EPSILON {
+            self.state.set_selected(expanded);
             self.expanded = expanded;
             self.chevron = chevron;
             self.retained.mark(Dirty::PAINT);

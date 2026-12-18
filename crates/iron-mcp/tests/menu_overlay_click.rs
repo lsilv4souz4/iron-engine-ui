@@ -301,7 +301,11 @@ fn a_select_is_clicked_by_its_accessible_label() {
         page.add_child(
             Md3Select::new("Insert 1", ["Nenhum", "Reverb", "Delay"])
                 .with_accessible_label(format!("Insert 1 da trilha {track}"))
-                .with_on_change(move |i| sink.borrow_mut().push((column, i))),
+                .with_on_change(move |selected| {
+                    if let Some(&i) = selected.first() {
+                        sink.borrow_mut().push((column, i));
+                    }
+                }),
         );
     }
     let mut session = Session::new(page);

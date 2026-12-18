@@ -1,35 +1,84 @@
 # Iron Engine UI
 
+**Native, GPU-rendered Material Design 3 interfaces in pure Rust — with a built-in MCP server so AI agents and tests drive the real app.**
+
+[![crates.io](https://img.shields.io/crates/v/iron-engine-ui.svg)](https://crates.io/crates/iron-engine-ui)
+[![docs.rs](https://img.shields.io/docsrs/iron-engine-ui)](https://docs.rs/iron-engine-ui)
 [![Rust 1.90+](https://img.shields.io/badge/rust-1.90%2B-blue.svg)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
-Rust library for native interfaces with more than **140 Material Design 3 components**, Flexbox/Grid layout, spring-based motion and panel docking. It renders on the GPU with SDF shaders and keeps `unsafe` out of the UI code. Every app can carry a built-in **MCP server**, so AI agents and end-to-end tests drive the real running app.
-
 ![The Iron Gallery home page: navigation rail, search, and cards that open live component examples](.github/images/gallery-home.png)
 
-> **Version 0.1, in development.** **Windows** and **Android** are the tested platforms. Linux, macOS and iOS have platform code that has not been run yet. `iron-engine-ui` compiles to `wasm32` and the gallery runs in Chrome/Edge with WebGPU (see [examples/iron-gallery/README.md](examples/iron-gallery/README.md)).
+> **Version 0.3, pre-1.0:** the API still changes between minor versions (see [CHANGELOG.md](CHANGELOG.md)). **Windows** and **Android** are the tested platforms; the browser build (wasm32 + WebGPU) runs in Chrome and Edge. Linux, macOS and iOS have platform code that compiles but has not been run yet.
+
+## Why Iron Engine UI
+
+| | What you get |
+|---|---|
+| **AI agents and E2E tests drive the real app** | An optional MCP server inside your app exposes the live accessibility tree, theme and telemetry, and acts like a user (click, type, scroll, navigate). `iron test` turns it into end-to-end scripts on desktop, Android and the browser. Off by default, loopback-only, token and scope protected, every call audited. |
+| **A complete Material Design 3 kit** | More than 140 components: fields with validation (sync and async), selects with multiple choice and filter, date and time pickers with limits and 12 calendar systems, data grid, treegrid, menus, dialogs, charts and panel docking (also across native windows). |
+| **One theme, applied everywhere** | `md3-design` is the single source of color (HCT), shape, density, motion and component metrics. Local overrides are explicit (`ThemeScope`, per-instance style), so an app stays consistent by default. |
+| **Fast by construction** | GPU rendering with SDF shaders, our own Flexbox/Grid engine, fine-grained reactivity (`Signal`, `Computed`, `Effect`) and an idle loop that draws 0 frames when nothing changes. |
+| **Safe by default** | `unsafe` is denied in the workspace and forbidden in the core, layout, renderer, host, component and design crates; operating system calls are isolated in the platform crates. |
+| **Few dependencies, in-house core** | Layout, JSON, JSON-RPC, the MCP server, PNG/BMP decoding and store packaging (MSIX, Android App Bundle) are written in-house. A missing platform service answers `Unsupported` instead of pretending to work. |
+| **Accessible and international** | Native accessibility through AccessKit on desktop and a DOM mirror in the browser; IME, right-to-left layout, text at 200%, six built-in locales (en-US, pt-BR, es-ES, de-DE, fr-FR, ja-JP). |
+| **Free for any use** | MIT OR Apache-2.0, including closed-source apps and app stores. |
+
+## Quick start
+
+```toml
+[dependencies]
+iron-engine-ui = "0.3"
+```
+
+```rust
+use iron_engine_ui::prelude::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The text exposes its Signal; the button writes to it and the host redraws on its own.
+    let status = Md3Text::new("Counter: 0");
+    let label = status.signal();
+    let count = Signal::new(0u32);
+
+    let form = FlexContainer::col()
+        .with_child(Md3TextField::new("User name"))
+        .with_child(Md3Switch::new(true))
+        .with_child(
+            Md3Button::new("Increment", ButtonVariant::Filled).with_on_click(move || {
+                count.update(|c| *c += 1);
+                label.set(format!("Counter: {}", count.get()));
+            }),
+        )
+        .with_child(status);
+
+    WinitApp::new("My MD3 app", 800, 600)
+        .with_root(Md3ScrollView::new(form))
+        .run()
+}
+```
+
+This is [`readme_quickstart.rs`](crates/iron-engine-ui/examples/readme_quickstart.rs), compiled by the test suite. A docking workspace is in [`readme_docking.rs`](crates/iron-engine-ui/examples/readme_docking.rs). From a clone of this repository:
+
+```powershell
+cargo run --release -p iron-engine-ui --example readme_quickstart
+cargo run --release -p iron-gallery
+```
+
+The gallery shows every component live, with a command palette (Ctrl+K) and settings for text size, density, contrast, font and motion. See [examples/iron-gallery/README.md](examples/iron-gallery/README.md), also for the web version.
+
+**Features of `iron-engine-ui`:** the default turns on the native host, `native-accessibility`, `font-geist`, `font-roboto`, `image-png`, docking and the data and media components. `charts` and `symbols-outlined` / `symbols-rounded` / `symbols-sharp` (Material Symbols fonts) are optional. `--no-default-features` gives the minimal build. Full API guide, contracts and limits: [crates/iron-engine-ui/README.md](crates/iron-engine-ui/README.md) and [docs.rs](https://docs.rs/iron-engine-ui).
 
 ## Built-in MCP: agents and tests drive the real app
 
-An Iron Engine UI app can run a [Model Context Protocol](https://modelcontextprotocol.io) server inside itself (crate [`iron-mcp`](crates/iron-mcp/README.md), feature `mcp` of `iron-engine-ui`). An AI agent or a test script talks to the live app. It does not use a mock, and it does not guess from screen pixels.
+An app can run a [Model Context Protocol](https://modelcontextprotocol.io) server inside itself (crate [`iron-mcp`](crates/iron-mcp/README.md), feature `mcp`). It talks over stdio, loopback HTTP or, in the browser, a JS function.
 
-- **It reads the app as it is:**
-  - the accessibility tree: roles, labels, values, states and ids that stay stable for the run;
-  - the theme tokens and the current page;
-  - telemetry and window captures.
-- **It acts like a user:** focus, click, type, key chords, scroll, select, navigate and app commands. It finds nodes by id, label or role.
-- **It waits for frames, not timers:** `wait_for_frame` and `wait_for` answer after the next settled frame, so scripts need no fixed sleeps.
-- **One server for production and tests:**
-  - in a shipped app, it gives end users automation;
-  - in a development build it adds screenshot baselines, `assert`, environment changes (theme, locale, direction, motion), logs and fault reports.
-- **It is off by default:** it runs only when the app's security profile allows it.
-  - HTTP listens on loopback only and needs a per-session token.
-  - Every tool belongs to a scope (read, interact, environment, debug, capture), and each session gets only the scopes granted to it.
-  - The server also applies a rate limit and session expiry, and passwords are always masked.
-  - An audit log records every call and every refusal.
-- **It is written in-house:** its own JSON-RPC 2.0 and JSON code, with no third-party crates. It talks over stdio, over loopback HTTP, or, in the browser, through a JS function.
+- **Reads the app as it is:** accessibility tree with stable ids, theme tokens, current page, telemetry and window captures.
+- **Acts like a user:** focus, click, type, key chords, scroll, select, navigate; finds nodes by id, label or role.
+- **Waits for frames, not timers:** `wait_for` answers after the next settled frame, so scripts need no sleeps.
+- **One server for production and tests:** end-user automation in a shipped app; screenshot baselines, assertions, environment changes (theme, locale, direction, motion) and fault reports in a development build.
+- **Secure:** enabled only by the app's security profile; per-session token, scopes (read, interact, environment, debug, capture), rate limit, session expiry, masked passwords and an audit log of every call and refusal.
 
-The `iron test` command turns the server into end-to-end tests. It launches the app, connects to its MCP server and runs JSON scripts step by step. It runs on the desktop and on Android (through `adb`), and it has a web mode that uses headless Chrome. A script reads like what a person does:
+A test script reads like what a person does:
 
 ```json
 {
@@ -44,17 +93,47 @@ The `iron test` command turns the server into end-to-end tests. It launches the 
 }
 ```
 
-In this script:
-- `expect_effect` fails the step if the click does not change the screen;
-- `read_faults` fails if the app recorded any fault.
-
-The gallery's scripts are in [examples/iron-gallery/scripts](examples/iron-gallery/scripts). The full test battery (`tools/battery.sh`) runs them on Windows and Android:
-
 ```powershell
 cargo run --release -p iron-engine-cli -- test examples/iron-gallery/scripts --launch target/release/iron-gallery.exe --platform desktop
 ```
 
-## Crates
+## Platforms
+
+| Platform | Status |
+|---|---|
+| Windows | Tested: unit, GPU and end-to-end scripts |
+| Android | Tested: gallery package and scripts through `adb` |
+| Browser (wasm32 + WebGPU) | Compiles; the gallery runs in Chrome and Edge |
+| Linux, macOS, iOS | Platform code compiles; not run yet |
+
+<details>
+<summary><b>Status by feature</b></summary>
+
+"Test" means an automated test passes. "Native acceptance" means a check in a real window by a person; no automated test replaces that column.
+
+| Feature | Implemented | Test | Native acceptance |
+|---|---|---|---|
+| MD3 components, more than 140 | Yes, partial catalog of M3 Expressive | Yes | Pending |
+| Fields: text, area, number, mask, password, OTP, rating, sliders, chips, autocomplete, select; validation by function and async | Yes | Yes | Pending |
+| Date and time: pickers, wheels, fields, limits, 12 calendar systems | Yes | Yes | Pending |
+| Containment, overlays, menus and command palette | Yes | Yes | Pending |
+| Data: virtual list and grid, data grid (sorting, filters, editing, grouping, CSV/XLSX), lazy tree, treegrid | Yes | Yes | Pending |
+| Media and charts (`md3-charts`, feature `charts`) | Yes | Yes | Pending |
+| Flexbox/Grid layout, density and text at 200% | Yes | Yes | Pending |
+| Spring motion, animated transforms, materials with blur | Yes | Yes | Pending |
+| Docking: splits, tabs, floating, persistence; between native windows on Windows | Yes | Yes | Pending |
+| Accessibility (AccessKit on desktop; DOM mirror in the browser) | Partial | Yes | Pending |
+| IME and international text | Partial | Yes | Pending |
+| Reactivity, idle without redraw, conductor, per-run telemetry | Yes | Yes | Pending |
+
+</details>
+
+## Architecture
+
+The facade `iron-engine-ui` re-exports everything an app needs through `iron_engine_ui::prelude`. The core crates have no GPU and no window and compile to `wasm32`.
+
+<details>
+<summary><b>Crate map</b></summary>
 
 Each box is a layer and lists its crates. An arrow means "depends on". Dashed arrows are optional (features) or only for one target.
 
@@ -126,104 +205,25 @@ flowchart TD
     PIMPL --> PL
 ```
 
-Tools, outside the library: `iron` (command line: `iron test`, `iron serve`, `iron bundle`, `iron icons`), `iron-dev` (live preview), `iron-guide` (user guide site) and `iron-export` (store packages: MSIX and Android App Bundle, written in pure Rust).
+Tools, outside the library: `iron` (command line: `iron test`, `iron serve`, `iron bundle`, `iron icons`), `iron-dev` (live preview), `iron-guide` (user guide site) and `iron-export` (MSIX and Android App Bundle, in pure Rust).
 
-- **Central appearance:** `md3-design` is the only place that defines appearance (color, shape, density, motion, component metrics). `iron-engine-ui` (the facade) re-exports it as `iron_engine_ui::design`; it depends on neither GPU nor window and compiles to `wasm32-unknown-unknown`. See [crates/md3-design/README.md](crates/md3-design/README.md).
-- **Memory safety:** the workspace denies `unsafe_code`, and the core, layout, renderer, host, component, design and runtime crates forbid it outright (`#![forbid(unsafe_code)]`). The `unsafe` needed for operating system and driver calls is isolated in a few crates and allowed per module there:
-  - Win32/DXGI (`iron-platform-windows`), JNI (`iron-platform-android`) and the Apple frameworks (`iron-platform-macos`, `iron-platform-ios`);
-  - the WebView backends;
-  - the Vulkan bridges of `iron-video` and `iron-gpu-cache`;
-  - the C ABI of `iron-ffi`.
-- **Platform contracts:** they live in `iron-platform`, which has no dependencies and compiles to `wasm32`. A missing service answers `Unsupported` instead of pretending to work.
-  - In the browser, `iron-platform-web` implements preferences, `localStorage` storage, clipboard, URL opening and `DomSemantics` (a DOM mirror of the accessibility tree).
-  - In the browser, native dialogs, the GPU memory budget and native windows still answer `Unsupported`.
-  - See [crates/iron-platform/README.md](crates/iron-platform/README.md).
-- **Main dependencies:** winit 0.30 (our modified copy, the crate `iron-engine-winit`: Android mouse wheel, hover and Back, Windows title bar and popups), wgpu 30, swash 0.2, fontdb 0.24 and accesskit 0.25 with its platform adapters (optional). Layout is our own engine (`iron-layout`); Taffy appears only as a development dependency, for a speed comparison.
+Main dependencies: winit 0.30 (our modified copy, `iron-engine-winit`), wgpu 30, swash, fontdb and accesskit (optional). Layout is our own engine (`iron-layout`).
 
-## Status by feature
-
-"Implemented" means code in the library. "Test" means an automated test passes. "Native acceptance" means a check in a real window by a person; no automated test replaces that column.
-
-| Feature | Implemented | Test | Native acceptance |
-|---|---|---|---|
-| MD3 components, more than 140 (buttons, fields, selection, cards, table, menus, modal, pickers, navigation, progress, carousel) | Yes, partial catalog of M3 Expressive | Yes | Pending |
-| Fields: `Md3TextField` (filled/outlined, input group), text area, number with locale, mask, password, OTP, rating, range and vertical slider, chips, autocomplete | Yes | Yes | Pending |
-| Containment: accordion, disclosure, panel, fieldset, expansion panel, breadcrumb, stepper, tabs with panels, toolbar, split pane | Yes | Yes | Pending |
-| Overlays: popover, confirmation and dialog service, notification queue, inline alert, skeleton, blocker, in-place edit, back to top, deferred mount | Yes | Yes | Pending |
-| Menus: menu bar, cascading, panel and mega menus, command palette | Yes | Yes | Pending |
-| Data: virtual list and grid, data grid (levels 1 to 4: sorting, pager, pinned columns, filters, editing, clipboard, grouping, totals, CSV), lazy tree, treegrid | Yes | Yes | Pending |
-| Media: `Md3Image` (own PNG and BMP, feature `image-png`), avatar and group, meters, timeline; external texture and 2D canvas | Yes | Yes | Pending |
-| Charts (`md3-charts`, feature `charts`, off by default): line, area, bars, scatter, pie, donut, zoom and pan, CSV and PNG | Yes | Yes | Pending |
-| Embedded fonts: Geist (default, feature `font-geist`) and Roboto (fallback, `font-roboto`), variable weight | Yes | Yes | Pending |
-| Flexbox/Grid layout, density and text at 200% | Yes | Yes | Pending |
-| Spring motion and animated transforms | Yes | Yes | Pending |
-| Materials with blur and continuous corners | Yes | Yes (offscreen pixels) | Pending |
-| Docking: splits, tabs, floating, persistence | Yes, with known defects | Yes | Pending |
-| Docking between native windows | Yes, Windows only | Yes (state machine) | Pending |
-| Accessibility (AccessKit on desktop; DOM mirror in the browser) | Partial | Yes (semantic tree and DOM plan) | Pending (Narrator/NVDA; NVDA/VoiceOver/TalkBack on the web) |
-| IME and international text | Partial | Yes (synthetic corpus) | Pending |
-| Reactivity (`Signal`, `Computed`, `Effect`) | Yes; retained layout and dirty flags exist (partial) | Yes | n/a |
-| Idle without redraw | Yes: idle probe with 0 frames and about 0% CPU | Yes | Pending |
-| Conductor: timers, urgent and normal queues, Io and Compute executors | Yes | Yes | Pending |
-| Per-run telemetry (native and web JSON) | Yes | Yes | Pending |
-| Probes: `--idle-probe`, `--timer-probe`, `--load-probe` | Yes | Yes | Pending |
-| Windows | Yes | Yes | Pending |
-| Android | Yes | Yes (gallery package and scripts in the battery) | Pending |
-| Linux, macOS, iOS | Code exists, never run | No | No |
-| Browser (wasm32/WebGPU) | Yes: `iron-engine-ui` compiles to `wasm32` and the gallery runs in Chrome/Edge | Compilation and pure rules on desktop | Pending |
-
-## Quick start
-
-The examples below are files compiled by the test suite; the full code is in `crates/iron-engine-ui/examples/`.
-
-- [`readme_quickstart.rs`](crates/iron-engine-ui/examples/readme_quickstart.rs): a form with a button that updates a text through a `Signal`.
-- [`readme_docking.rs`](crates/iron-engine-ui/examples/readme_docking.rs): a workspace with two docked panels.
-
-```powershell
-cargo run --release -p iron-engine-ui --example readme_quickstart
-cargo run --release -p iron-engine-ui --example readme_docking
-```
-
-Features of the `iron-engine-ui` facade: the default turns on `native-accessibility`, `font-geist`, `font-roboto` and `image-png`. `charts` (charts, `iron_engine_ui::charts`) and `symbols-outlined`/`symbols-rounded`/`symbols-sharp` (Material Symbols fonts) are optional:
-
-```toml
-iron-engine-ui = { path = "crates/iron-engine-ui", features = ["charts"] }
-```
-
-Without `font-geist` and `font-roboto`, text uses the system fonts.
-
-The API documentation, with contracts and limitations, is in [crates/iron-engine-ui/README.md](crates/iron-engine-ui/README.md).
-
-## Gallery
-
-From the repository root:
-
-```powershell
-cargo run --release -p iron-gallery
-```
-
-`run_gallery.bat` opens the already built executable, and `run_gallery_web.bat` opens the web version (local server at 127.0.0.1:8765 and Chrome or Edge). `setup_shortcut.ps1` creates the Desktop shortcuts "Iron Gallery - Tests" (native) and "Iron Gallery Web", both with the icon from `examples/iron-gallery/assets`. The gallery has a navigation rail (Home, Components, Animations and Foundations) with a drawer that groups the pages by category in an accordion, a home page with the most used pages and the categories, a command palette with search on Ctrl+K and a settings popover for text, density, contrast, font and motion; Typography and Surfaces and color are in the Foundations section. A guide to exploring it is in [examples/iron-gallery/README.md](examples/iron-gallery/README.md).
+</details>
 
 ## Verification
 
 ```powershell
-cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --all-targets --locked
-cargo test --workspace --doc --locked
-cargo test -p iron-engine-ui --no-default-features --locked
 ```
 
-The GPU replay suites need a graphics adapter; on Windows, WARP works as a fallback. The full battery (Windows and Android) runs with `sh tools/battery.sh`. There is no CI server triggered on every push.
+The GPU replay suites need a graphics adapter (WARP works on Windows). The full battery for Windows and Android runs with `sh tools/battery.sh`.
 
 ## Feedback
 
-Bug reports and suggestions are welcome as issues. The project does not accept code contributions: every change is written by the maintainer, and pull requests are turned off. See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as described in [SECURITY.md](SECURITY.md).
-
-If you want to support the work financially, you can do it through [GitHub Sponsors](https://github.com/sponsors/lsilv4souz4). A sponsorship supports the project as a whole and carries no promised rewards or commitments.
+Bug reports and suggestions are welcome as issues. The project does not accept code contributions; pull requests are turned off. See [CONTRIBUTING.md](CONTRIBUTING.md), and report security problems privately as described in [SECURITY.md](SECURITY.md). You can support the work through [GitHub Sponsors](https://github.com/sponsors/lsilv4souz4); a sponsorship carries no promised rewards or commitments.
 
 ## License
 
-Dual license, at the user's option: [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE). It applies to any use, including closed-source applications and app stores, at no cost.
-
-Third-party notices are in [NOTICE.md](NOTICE.md). The Material Symbols fonts embedded by feature are Apache 2.0 from Google; provenance in [crates/md3-icons/assets/material-symbols/provenance.json](crates/md3-icons/assets/material-symbols/provenance.json).
+Dual license, at your option: [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), for any use, including closed-source applications and app stores. Third-party notices are in [NOTICE.md](NOTICE.md). The Material Symbols fonts (optional features) are Apache 2.0 from Google; provenance in [crates/md3-icons/assets/material-symbols/provenance.json](crates/md3-icons/assets/material-symbols/provenance.json).

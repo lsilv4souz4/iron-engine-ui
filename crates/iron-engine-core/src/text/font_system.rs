@@ -297,6 +297,76 @@ fn embedded_registry() -> &'static RwLock<EmbeddedFonts> {
     FONTS.get_or_init(|| RwLock::new((0, Vec::new())))
 }
 
+/// Most application fonts held at once: embedded ones (see
+/// [`register_embedded_font`]) and the fallbacks of one atlas each.
+pub(crate) const MAX_APP_FONTS: usize = 16;
+/// Most bytes of application fonts held at once, per budget (64 MiB).
+pub(crate) const MAX_APP_FONT_BYTES: usize = 64 * 1024 * 1024;
+
+/// Why a font was not loaded; returned by [`register_embedded_font`],
+/// `TextLayout::set_primary_font`, `TextLayout::add_fallback_font` and the
+/// [`GlyphAtlas`](super::GlyphAtlas) methods of the same names.
+///
+/// ```
+/// use iron_engine_core::text::{register_embedded_font, FontLoadError};
+/// use std::sync::Arc;
+///
+/// let bytes: Arc<[u8]> = Arc::from(&b"not a font"[..]);
+/// assert_eq!(
+///     register_embedded_font(bytes, 0),
+///     Err(FontLoadError::InvalidEmbeddedFont { index: 0 })
+/// );
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum FontLoadError {
+    /// The bytes hold no font face at `index` (primary font).
+    InvalidFont {
+        /// The face index asked for.
+        index: u32,
+    },
+    /// The bytes hold no font face at `index` (fallback font).
+    InvalidFallbackFont {
+        /// The face index asked for.
+        index: u32,
+    },
+    /// The bytes hold no font face at `index` (embedded font).
+    InvalidEmbeddedFont {
+        /// The face index asked for.
+        index: u32,
+    },
+    /// The atlas already holds 16 application fallbacks, or the new one
+    /// would take them past 64 MiB.
+    FallbackBudgetExceeded {
+        /// Application fallbacks already held.
+        fonts: usize,
+        /// Their bytes plus the bytes of the refused font.
+        bytes: usize,
+    },
+    /// The process already holds 16 embedded fonts, or the new one would
+    /// take them past 64 MiB.
+    EmbeddedBudgetExceeded {
+        /// Embedded fonts already registered.
+        fonts: usize,
+        /// Their bytes plus the bytes of the refused font.
+        bytes: usize,
+    },
+}
+
+impl std::fmt::Display for FontLoadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::InvalidFont { .. } => "Invalid font",
+            Self::InvalidFallbackFont { .. } => "Invalid fallback font",
+            Self::InvalidEmbeddedFont { .. } => "Invalid embedded font",
+            Self::FallbackBudgetExceeded { .. } => "Fallback budget exceeded",
+            Self::EmbeddedBudgetExceeded { .. } => "Embedded font budget exceeded",
+        })
+    }
+}
+
+impl std::error::Error for FontLoadError {}
+
 /// Registers an application font file for every atlas/shaper of the process.
 ///
 /// Fallback order of the primary face: platform system families, generic
@@ -305,9 +375,9 @@ fn embedded_registry() -> &'static RwLock<EmbeddedFonts> {
 /// for characters the primary face lacks. With system fonts available the
 /// primary face does not change; use `TextLayout::set_primary_font` to force one.
 /// At most 16 fonts / 64 MiB.
-pub fn register_embedded_font(data: Arc<[u8]>, index: u32) -> Result<(), String> {
+pub fn register_embedded_font(data: Arc<[u8]>, index: u32) -> Result<(), FontLoadError> {
     if swash::FontRef::from_index(&data, index as usize).is_none() {
-        return Err("Invalid embedded font".into());
+        return Err(FontLoadError::InvalidEmbeddedFont { index });
     }
     let mut registry = embedded_registry()
         .write()
@@ -320,8 +390,11 @@ pub fn register_embedded_font(data: Arc<[u8]>, index: u32) -> Result<(), String>
         return Ok(());
     }
     let used: usize = registry.1.iter().map(|(d, _)| d.len()).sum();
-    if registry.1.len() >= 16 || used + data.len() > 64 * 1024 * 1024 {
-        return Err("Embedded font budget exceeded".into());
+    if registry.1.len() >= MAX_APP_FONTS || used + data.len() > MAX_APP_FONT_BYTES {
+        return Err(FontLoadError::EmbeddedBudgetExceeded {
+            fonts: registry.1.len(),
+            bytes: used + data.len(),
+        });
     }
     registry.1.push((data, index));
     registry.0 = registry.0.wrapping_add(1);

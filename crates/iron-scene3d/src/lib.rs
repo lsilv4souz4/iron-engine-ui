@@ -67,7 +67,8 @@ pub use orbit::OrbitControls;
 pub use player::ClipPlayer;
 pub use ray::{Ray, TriangleHit};
 pub use render::{
-    RenderSettings, RenderStats, RenderTarget, SceneRenderer, ToneMapping, COLOR_FORMAT, MAX_LIGHTS,
+    RenderSettings, RenderStats, RenderTarget, SceneRenderError, SceneRenderer, ToneMapping,
+    COLOR_FORMAT, MAX_LIGHTS,
 };
 pub use scene::{
     Environment, MaterialId, MeshId, Node, NodeId, RaycastHit, Scene, Skin, SkinId, Transform,

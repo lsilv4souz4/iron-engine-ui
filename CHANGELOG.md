@@ -7,6 +7,854 @@ public API).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
+This release breaks the public API in several places (see **Changed** and
+**Removed**): every public error enum is now `#[non_exhaustive]` (add a `_`
+arm to exhaustive matches), the scene renderer error is `SceneRenderError`,
+`DragEnd` and `DragSnapshot::source` changed with the single drag mechanism,
+and several builders share one name (`with_on_change`, `with_selected`).
+
+### Added
+
+- Gallery: a "Date limits and calendars" page (earliest and latest dates,
+  weekends unavailable, time limits with a 15-minute step, a range that cannot
+  span a blocked day, and a playground with the twelve calendar systems), and
+  sections for the switch thumb icons and `with_on_change`, slider tick marks
+  and value label, button sizes, validation by a function and an asynchronous
+  check, a persistent rich tooltip with actions, the press effects in a
+  `ThemeScope` (with a custom painter), the code editor tab size, initial focus
+  in a dialog, and filter, cell editing and CSV export on the treegrid. Six
+  new test scripts cover validation, date limits, the treegrid filter, the
+  tooltip actions, the multiple-choice `Md3Select` with its filter, and
+  dragging a docking tab into another group.
+- Date limits on every date component (`Md3DatePicker`,
+  `Md3DateRangePicker`, `Md3DateWheel`, `Md3DateField`, `Md3DateRangeField`),
+  from one builder macro: `with_min_date`, `with_max_date`,
+  `with_date_unavailable(Fn(CalendarDate) -> bool)`, `with_date_limits` /
+  `set_date_limits(DateLimits)`, `date_limits`, `min_date`, `max_date`.
+  A day that cannot be chosen paints the disabled state of its `DateCell`
+  slot cell, is reported disabled to accessibility and is not selectable; the
+  keyboard skips to the next available day; the month arrows (disabled at
+  the ends), the year grid and the month grid stop at the limits; the wheel
+  lists only allowed years, months and days. A typed date outside them gives
+  the reason in the field's owner error slot (`DateLimitError`, new
+  `UiStrings` keys `date_before_min`, `date_after_max`, `date_unavailable` in
+  the six locales). A range cannot cross an unavailable day unless
+  `with_allow_unavailable_in_range(true)`.
+- Time limits on `Md3TimePicker` and `Md3TimeWheel`: `with_min_time`,
+  `with_max_time`, `with_minute_step`, `with_time_limits(TimeLimits)`, with
+  one clamping rule shared by the dial and the wheel.
+- `Md3DatePicker::with_mode_toggle(true)`: the MD3 pencil button switches
+  between picking and typing the date (`DatePickerMode`, `set_mode`,
+  `typed_text`, `typed_error`, `TypedDateError`; `UiStrings`
+  `date_input_mode`, `date_calendar_mode`).
+- Calendar systems (`md3_design::motion::calendars`, trait `CalendarSystem`,
+  `CalendarKind`): Gregorian, Japanese, Buddhist, ROC, Islamic civil, Islamic
+  tabular, Umm al-Qura (official table for 1300-1600 AH, civil arithmetic
+  outside), Persian, Hebrew, Indian, Coptic and Ethiopian. `with_calendar`
+  on the five date components; the value stays a Gregorian `CalendarDate`.
+  The month grid follows the system (13 months in a Hebrew leap year), and so
+  do the month and year steps. `CalendarLocale` gains `language`,
+  `calendar`, month and era names per system and language (English
+  transliteration as fallback), `weekday_abbreviations`, `with_calendar`,
+  `set_calendar`, `month_name_in`, `era_name`. `DateFormat` gains the `G`
+  (era) and `E`-`EEEE` (weekday) tokens and formats and reads in the
+  locale's system.
+- `CalendarDate::add_months` and `add_years` (day clamped to the target
+  month). `with_year_range`, `with_first_weekday` and `with_calendar` on the
+  date fields, which pass them, and today's date, to their pickers;
+  `with_year_range` and `with_calendar` on `Md3DateRangePicker` and
+  `Md3DateWheel`.
+
+- Swappable press effect: `PressEffect { Ripple, Highlight, None,
+  Custom(PressEffectId) }` in `RippleStyle::effect` / `RipplePatch::effect`
+  (`with_effect`, `effect`), so it is set in the theme, a `ThemeScope` or
+  per instance. `Highlight` is a flat overlay that fades in while pressed
+  and out after the release; `None` draws nothing for the press (hover and
+  focus layers unchanged). Custom painters are registered with
+  `register_press_effect` (a free function: painters belong to the UI
+  thread, not to a theme; in `prelude::gpu` with `press_effect_painter`,
+  `PressEffectFrame` and `PressEffectPainter`); an id with no painter
+  paints the wave. Reduced motion keeps the wave off; a
+  highlight or custom effect shows with no animation (`progress` already
+  adjusted). The effect in force is reported in the CSS variable
+  `--iron-sys-press-effect`.
+- `Md3Switch::with_on_change(Fn(bool))` and
+  `Md3Checkbox::with_on_change(Fn(CheckState))`: called once per user toggle
+  (pointer, keyboard, accessibility action) after the state and a bound
+  signal are written; never on `set_*`, `toggle` or a bound signal change.
+- `ButtonSize { ExtraSmall, Small, Medium, Large, ExtraLarge }` for
+  `Md3Button` (`with_size`, `set_size`, `size`, `ButtonSize::metrics`):
+  height, icon, padding, label type and pressed corner from the M3
+  Expressive tokens, one height scale shared with `IconButtonSize`
+  (`widget_kit::size_scale`). The default `Small` paints as before. The
+  button's corners morph to the size's pressed shape while pressed and its
+  focus ring follows the painted corners.
+- `with_autofocus(bool)` on `Md3Button`, `Md3IconButton`, `Md3Fab`,
+  `Md3Switch`, `Md3Checkbox`, `Md3Chip`, `Md3ToggleButton`, `Md3RadioButton`,
+  `Md3TextField`, `Md3Select`, `Md3Slider` and `Md3RangeSlider` (its first
+  thumb) (`widget_kit::autofocus`, `Widget::autofocus_target`): the
+  first layout after mount requests the focus once; `Md3Modal` gives a marked
+  descendant the initial focus over `InitialFocus` on every open.
+- `Md3Switch::with_thumb_icon` / `with_thumb_icon_unselected`: a 16 dp icon
+  in a 24 dp thumb (both states), coloured from the state.
+
+- Field validators: `with_validator(Fn(&str) -> Option<String>)` and
+  `with_async_validator(delay_ms, Fn(String, ValidationResponder))` (with
+  `add_validator`, `set_async_validator`, `is_validating`) on the text,
+  number, password and autocomplete fields, the text area, the OTP field and
+  the chips field. They run on blur, on submit and after each edit once
+  validated, after the built-in rules, into the field's own-validation slot;
+  the asynchronous one is debounced after edits, drops stale answers, shows
+  the kit spinner and reports busy, and holds a submit until it answers. One
+  runner: `widget_kit::field_validation::FieldValidation`.
+- `FocusRing::outside` and `FOCUS_GAP_DP`: a focus ring drawn outside the
+  painted shape, 2 dp away, with concentric corners.
+- Style by interaction state. A `StatePatch` (fill, content color, border,
+  elevation, corners, state-layer color and opacity) can be set for
+  `StateKind::{Hovered, Focused, Pressed, Dragged, Disabled, Selected, Error}`
+  on the theme (`set_group_state`, `set_slot_state`, `DesignConfig` and
+  `ThemeOverride` equivalents) and on an instance
+  (`StyleOverride::hovered(..)` and siblings). Components fade between state
+  styles and follow reduced motion; high contrast drops the state colors. A
+  component with no state patch paints what it painted before.
+- Style slots for the items of composite components, read for their state
+  patches: `MenuItem`, `Tab`, `NavigationItem`, `ToolbarItem`, `Slider`,
+  `Rating`, `StepperStep`, `DataRow`, `PageButton`, `DateCell`, `SearchBar`,
+  `Breadcrumb`, `CodeEditor`.
+- Slider parts: `StyleSlot::SliderTrack` (inactive track) and
+  `StyleSlot::SliderTick` (tick marks and stop indicators), with their own
+  state patches and fades on `Md3Slider` and `Md3RangeSlider`; default and
+  disabled colors unchanged. Slider sizes in `ComponentMetrics::slider`
+  (`SliderMetrics`: track height, handle width at rest and pressed, handle
+  height). `with_ticks(SliderTicks::{Auto, Hidden, Always})` and
+  `with_value_label(SliderValueLabel::{WhileDragging, Always, OnFocus,
+  Never})` on both sliders.
+- `Md3RangeSlider`: error and required (`with_error`, `with_required` and
+  siblings; style state and accessibility only), the interaction events
+  (`with_on_hover`, `with_on_focus_change`, `with_on_press_change`,
+  `with_on_long_press`, `with_on_double_click`, signals),
+  `with_accessible_description`.
+- `with_style` on components that had no per-instance style: toggle button,
+  radio, rating, sliders, segmented button, button group, split button,
+  stepper, tabs, navigation bar, rail and drawer, breadcrumb, toolbar, FAB
+  menu, search bar, list, autocomplete, OTP field, date pickers, snackbar,
+  toast host, sheets, tooltip, modal, internal window, code editor; and
+  `with_item_style` for the repeated parts of the data grid, tree grid, tree
+  view, virtual list and grid, paginator, dock tab group, title bar, floating
+  toolbar and FAB menu (`with_card_style` for data grid cards,
+  `with_field_style` on date, time, range and color fields).
+- `PopupContent` hooks for state styles (`sync_state_style`,
+  `tick_state_style`, `state_style_idle`,
+  `set_state_style_reduced_motion`), driven by `PopupHost`.
+- Widget kit: `StateFade`, `ItemFade`, `StateMix`, `OwnLook`,
+  `ThemeManager::restyled_slots` and `styled_state_slots`,
+  `CssContext::styled_states`, `Md3TextField::sync_state_style`.
+
+- Colors of single roles. `DesignConfig::with_color(role, color)`,
+  `ThemeManager::set_color(role, Option<Argb>)` / `pinned_color(role)` /
+  `set_colors` / `colors()`, `ThemeOverride::with_color` / `with_colors` (a
+  `ThemeScope` changes a role for its subtree) / `without_color` (it gives
+  an inherited pin back to the generated scheme) and `MainContext::set_color`
+  pin a `ColorRole` to an exact color without changing the seed
+  (`ColorOverrides`). The content role of a pinned fill stays readable unless
+  it is pinned too; high contrast and forced colors ignore the pins, and a
+  pin changed meanwhile keeps the revision.
+  `ColorRole::ALL` and `ColorRole::is_scheme_field`.
+- Application tokens. `TokenValue::{Color, Role, Number}` registered under a
+  name: `DesignConfig::with_token`,
+  `ThemeManager::set_token(name, Option<TokenValue>)` (`None` removes) /
+  `set_tokens` / `token` / `token_color` / `token_number` / `token_fill` /
+  `app_tokens`, `ThemeOverride::with_token` / `with_tokens` /
+  `without_token` (it removes an inherited token),
+  `MainContext::set_token(name, Option<TokenValue>)`
+  (`AppTokens`). A token that references a role follows dark mode. Exported
+  as the CSS variables `--app-<name>`.
+- Motion tokens. `DurationToken` (`Short1`..`ExtraLong4`) and `EasingToken`
+  with the Material 3 values, a duration scale and springs tuned per
+  `SpringPreset`, held in `MotionSpec`: `DesignConfig::with_duration` /
+  `with_easing` / `with_spring` / `with_duration_scale` / `with_motion_spec`,
+  `ThemeManager::duration` / `easing` / `spring` / `duration_scale` /
+  `motion` / `motion_spec` and their setters, `ThemeOverride::with_duration`
+  / `with_easing` / `with_spring` / `with_duration_scale` /
+  `with_motion_scheme` / `with_motion_spec`, `MainContext::set_motion_spec`.
+  The fade of reduced motion has the same three entries:
+  `DesignConfig::with_reduced_fade`, `ThemeManager::reduced_fade` /
+  `set_reduced_fade`, `ThemeOverride::with_reduced_fade`. A theme stores its
+  spec normalized (`MotionSpec::normalized`): an entry set to its Material 3
+  value is an entry not set, so it keeps the revision.
+  `MotionTokens::duration`, `easing`, `ease`, `duration_scale`,
+  `reduced_fade`, `solver`, `spring_ease`. CSS variables
+  `--md-sys-motion-duration-*`, `--md-sys-motion-easing-*` and
+  `--iron-sys-motion-duration-scale`.
+- `CssContext::motion` (`with_motion`): the motion of the theme in force,
+  filled by `render_widget_tree` and by `ThemeScope`.
+  `SpringTrack::set_motion` / `with_motion` / `set_spring` / `spring` /
+  `preset` and `InteractiveTransition::set_motion` / `with_motion` /
+  `set_spring` / `spring` / `reduced_fade` take the springs and the
+  reduced-motion fade of the theme; a spring in flight keeps its position and
+  velocity.
+- `SpringSolver::with_params` and `set_params`, `Ease::spring_with`,
+  `SpringPreset::ALL`.
+- Interaction events on every interactive component, from one
+  implementation: `with_on_hover`, `with_on_focus_change`,
+  `with_on_press_change` (`Fn(bool)`), `with_on_long_press`,
+  `with_on_double_click` (`Fn()`) and `with_interaction_signals` on
+  `Md3Button`, `Md3IconButton`, `Md3Fab`, `Md3Chip`, `Md3Switch`,
+  `Md3Checkbox`, `Md3RadioButton`, `Md3ToggleButton`, `Md3Slider`,
+  `Md3Rating` and `Md3SelectableTile`; hover, focus and signals on
+  `Md3TextField` and `Md3Select`. The release of a long press is not a
+  click. A component with none of them set pays one pointer and no frame.
+- Press-and-hold repeat: `with_repeat(true)` on `Md3Button`,
+  `Md3IconButton` and `Md3Fab` runs the click again after 400 ms and then
+  every 60 ms while held, and on the system's repeat of a held Enter or
+  Space.
+- `InteractionSignals { hovered, pressed, focused }`: the interaction state
+  of a component as signals, to bind labels, colors or props to it.
+- `Md3Interaction`: a wrapper that reports the hover, focus and press of its
+  whole subtree with the same builders, plus `with_on_click`,
+  `with_focusable` and `with_disabled`; `Md3Interaction::build` builds its
+  content from the interaction signals.
+- Widget kit: `interaction_events` (`InteractionEvents`,
+  `InteractionSnapshot`, `HoldTimer`, `HoldPoll`, `HoldTiming`), the macros
+  `interaction_event_builders!` and `interactive_leaf!`,
+  `StateLayer::snapshot`, `InteractionFlags::snapshot` and `track`.
+- Text input traits. `core::text_input::TextInputTraits` (`KeyboardKind`,
+  `AutofillHint`, `EnterAction`, `Capitalization`, autocorrect, multiline,
+  secret) says what a text widget expects of the system keyboard;
+  `Widget::text_input_traits` reports it (forwarded by `delegate_widget!`)
+  and `ImeState::traits` carries it to the host, with
+  `host_bridge::text_input_traits_of` falling back to the accessible
+  node's password flag. The web host sets `type`, `inputmode`,
+  `autocomplete`, `enterkeyhint`, `autocapitalize`, `autocorrect` and
+  `spellcheck` on its hidden input; the window host tells the input method
+  when a field is secret and hands the rest to the platform through
+  `NativeWindowQueries::set_text_input_hints` (`TextInputHints`,
+  implemented on iOS as `UITextInputTraits`).
+- Feedback (haptics and interface sounds).
+  `core::feedback::request_feedback(FeedbackKind)` posts a request from any
+  component; the window host hands it once per frame to the platform's new
+  `Feedback` service (`PlatformServices::feedback`): haptics on Android and
+  iOS, vibration in the browser, the system alert sound for warnings and
+  errors on Windows and macOS. `FeedbackSettings` (`WinitApp::with_feedback`,
+  `set_feedback_settings`) turns haptics and sounds on or off; sounds are
+  off by default. `MockPlatform` records the calls; telemetry records the
+  kind (`InputKind::Feedback`).
+- Text input traits on every text widget: `with_keyboard`, `with_autofill`,
+  `with_enter_action`, `with_capitalization` and `with_autocorrect` (from
+  `text_input_builders!` and `TextInputOverrides` in
+  `widget_kit::text_input`) on the text field, number field, password field,
+  autocomplete, text area, OTP field, chips field, search bar, date, time,
+  range and color fields, code editor and document editor. Each derives its
+  traits from its configuration (password and sensitive fields are secret,
+  e-mail validation asks for the e-mail keyboard, a numeric filter for a
+  number pad, a search bar for the search keyboard, an OTP field for the
+  one-time code) and the builders override one field at a time.
+- Components ask for feedback by themselves, from one mapping in
+  `widget_kit::feedback`: `Tap` for commands, `Toggle` for switches,
+  checkboxes, radios and toggle buttons, `Selection` for options, tabs,
+  segments, steps, ratings, sliders and wheels, `Limit` at the end of a
+  range or a full field, `Error` when a field turns invalid on blur or
+  submit, `LongPress`, and `Success`, `Warning` or `Error` for
+  notifications. Changes from code, disabled and loading components ask for
+  nothing.
+- Hover, focus and interaction signals on `Md3NumberField`,
+  `Md3PasswordField`, `Md3Autocomplete`, `Md3TextArea`, `Md3OtpField` and the
+  date, time, range and color fields.
+- `Md3Interaction::with_label`; a focusable or labelled `Md3Interaction` is
+  an accessibility node of its own (a button when it has a click callback).
+- `Md3OtpField` reports its caret box (`ime_caret_area`), so the system
+  keyboard opens for it and follows the focused cell.
+- MCP tools `read_text_input` (what the focused text field hands to the
+  system keyboard, never its text) and `read_feedback` (the feedback the app
+  asked for and what became of it); `McpHost::text_input_state` and
+  `feedback_report`.
+- Field status: error, required and supporting text with the same names
+  and the same look on every input. `with_error` (a message, a `Signal` or a
+  `Computed`), `set_error`, `error`, `is_invalid`, `with_required`,
+  `set_required`, `is_required`, `with_supporting_text`,
+  `set_supporting_text` and `supporting_text` on `Md3TextField`,
+  `Md3NumberField`, `Md3PasswordField`, `Md3Autocomplete`, `Md3TextArea`,
+  `Md3Select`, `Md3DateField`, `Md3TimeField`, `Md3DateRangeField`,
+  `Md3ColorField`, `Md3OtpField`, `Md3ChipsField` and `Md3RadioGroup`;
+  error and required (no line under them) on `Md3Checkbox`, `Md3Switch`,
+  `Md3SegmentedButton` and `Md3Slider`. Each one paints the error color,
+  sets the `error` style state and reports invalid, required and the message
+  to assistive technology. The kit has the one implementation:
+  `widget_kit::field_status` (`FieldStatus`, `field_status_builders!`,
+  `paint_support_line`, `support_row_height`).
+- A required field shows `*` after its label; the text field, the text
+  area, the OTP field and the chips field check that they are filled in when
+  the focus leaves and on submit (`UiStrings::field_required`).
+- Loading on action controls: `with_loading`, `set_loading` and `is_loading`
+  on `Md3Button`, `Md3IconButton`, `Md3Fab`, `Md3ToggleButton` and
+  `Md3SplitButton`. A loading control blocks activation, keeps the focus, is
+  not painted as disabled, shows a spinner in place of its icon and reports
+  `busy`. The kit has the one implementation: `widget_kit::loading`
+  (`Loading`, `loading_builders!`, `paint_spinner`).
+- `Md3TextField::validation_error`, `set_validation_error`, `shown_label`,
+  `check_required`, `sync_status` and `set_status_wake`, for components that
+  show their status through a text field.
+- `UiStrings::field_invalid_email`, in the six languages.
+- `LabelIcons::with_spinner_room`, `leading_rect` and `paint_beside_spinner`.
+- Drag and drop with typed data, between components and between windows.
+  `core::drag_drop` holds one session per UI thread: `DragData` (any value,
+  read with `get::<T>()`), `DragEffect` / `DragEffects`, `DragStart`,
+  `DragPreview`, `start_drag`, `start_keyboard_drag`, `accept_drag`,
+  `drag_session()` (signals), `drag_snapshot()`, `drag_threshold_dp()`. The
+  interaction manager routes it with the new events `DragOver`, `DragEnter`,
+  `DragLeave`, `Drop` and `DragEnd`; Escape, a cancelled pointer
+  and a window losing focus cancel. `Md3DragSource` and `Md3DropTarget`
+  (`iron_controls::drag_drop`, in the prelude with `DropInfo`) wrap any
+  content; a target also takes the files of the operating system as
+  `FileDropBatch`. Keyboard: Space or Enter picks up, Tab and the arrows
+  choose a target, Enter drops, Escape cancels, each step announced
+  (`UiStrings::drag_*`, in the six languages). On platforms with the native
+  panel drag the session continues over the other windows of the app. The
+  MCP tool `drag` reports the session it ran.
+- `tree_view::TreeNodeDrag` and `data_grid::GridRowDrag`: the payloads of a
+  tree node and of a data grid row, which any `Md3DropTarget` can take.
+
+- Interaction effects in the theme: `InteractionEffects { state_layer,
+  ripple }` with `RippleStyle` (on/off, color, opacity, expand and fade
+  times). Set with `DesignConfig::with_interaction_effects` / `with_ripple` /
+  `with_state_layer`, live with `ThemeManager::set_interaction_effects` /
+  `set_ripple` / `set_state_layer`, per subtree with
+  `ThemeOverride::with_state_layer` / `with_ripple` / `without_ripple`, from
+  a job with `MainContext::set_interaction_effects` and
+  per instance with `StyleOverride::ripple(RipplePatch)` /
+  `without_ripple()`. `CssContext::effects` carries them; new CSS variables
+  `--iron-sys-state-layer` and `--iron-sys-ripple*`. Under high contrast and
+  forced colors the ripple in force (`ThemeManager::ripple`,
+  `tokens().effects`, `--iron-sys-ripple-color`) has no color of its own:
+  it is the content color that is painted.
+- The press ripple on icon button, FAB, toggle button, chip, switch,
+  checkbox, accordion header, list rows and each button of a segmented
+  button, a button group and a split button, through one kit type
+  (`widget_kit::ripple::{Ripple, ItemRipple}`). With the ripple off a control
+  asks for no frame and adds no primitive.
+- `GpuPrimitiveInstance::with_ripple` / `set_ripple` / `ripple_tinted`: a
+  ripple in a color of its own, carried by a flag of the paint code and the
+  state color (the instance stays at 160 bytes).
+- `StateLayerOpacity::interaction_dragged` (drag over press, focus and hover)
+  and `without_interaction`; `widget_kit::state_layer::activated_opacity`.
+- `ExpressiveSpring::set_motion`, `StateFade::set_motion`,
+  `Loading::set_motion`, `MotionPlayer::set_motion` and
+  `expressive_support::sync_spring`.
+- `Md3Select` options: `SelectOption` (label, value, supporting line,
+  leading icon, disabled) and `SelectItem::{Option, Section, Divider}`;
+  strings still convert, and indices count the options only. `items()`,
+  `selected_option()`, bound selection `with_selected(Prop<Option<usize>>)`
+  (two-way), multiple selection (`with_multiple`, `with_selected_indices`,
+  `selected_indices`, `set_selected_indices`; checkboxes, the list stays
+  open, header "a, b" or "N selected"), a filter field (`with_filter`,
+  `filter_query`; matches marked, "no results" row), type-ahead without the
+  filter, disabled options skipped by the keyboard, and only the visible
+  rows of a long list painted and hit tested. The open list is a `ListBox`
+  (multiselectable) the combobox controls, with sections as `Group`s.
+  New `UiStrings` keys `select_selected_template` and
+  `select_filter_placeholder` in the six locales.
+
+- Rich tooltip with actions: `TooltipContent::with_action(label, Fn())` adds
+  up to two text buttons (`RICH_TOOLTIP_MAX_ACTIONS`, `Md3Button` text
+  variant; `TooltipContent::Rich` gains `actions: Vec<TooltipAction>`). The
+  tooltip is then drawn by an `Md3Popover` and is a non-modal `Dialog` named
+  by its title, not a `Tooltip` role. Opening never moves the focus; Tab from
+  the anchor enters the actions, Tab past the last one closes it and returns
+  to the anchor, Escape closes it and returns the focus, and an action closes
+  it before its callback runs. The pointer may cross from the anchor onto the
+  tooltip. `Md3TooltipBox::with_persistent(bool)` (`set_persistent`,
+  `is_persistent`) keeps a shown tooltip when the pointer leaves until an
+  action, Escape, a press outside it or the anchor losing the focus;
+  `Md3TooltipBox::action_ids`. `Md3Popover::with_focus_on_open(bool)` lets a
+  popover that opens on its own leave the focus on the trigger.
+- `Md3CodeEditor`: `with_on_change(Fn(&str))` (user edits only, never
+  programmatic ones), `with_word_wrap(bool)` / `set_word_wrap` / `word_wrap`
+  (soft wrap; Up/Down and the scroll go by visual rows, the gutter numbers
+  only the first row of a line), `with_tab_size(u8)` / `set_tab_size` /
+  `tab_size` (`DEFAULT_TAB_SIZE` 4, `MAX_TAB_SIZE` 16) and `indent(outdent)`.
+  Tab pads to the next tab stop, Tab and Shift+Tab with a selection indent and
+  outdent every selected line in one undo step. While editing the editor keeps
+  Tab (`wants_tab`); Escape and then Tab leaves it, and a read-only editor
+  never keeps Tab. `scroll_line_offset` counts visual rows when wrapping.
+- Treegrid filter, cell editing and export, built on the data grid's own
+  pieces (shared `grid_common` module, no copies):
+  `Md3TreeGrid::set_filter` / `clear_filters` / `filter` / `filter_count_text`
+  / `with_filter` take the data grid's `ColumnFilter`. A matching node shows
+  with its ancestors expanded, without changing the user's own expansion,
+  which comes back when the filters are cleared.
+  `with_on_cell_edit(Fn(&[TreeCellEdit]))` uses the data grid's editor and
+  keys (Enter or F2 opens, Enter commits, Escape cancels, Tab/Shift+Tab move)
+  and writes through the new `TreeProvider::set_cell` / `is_editable`
+  (implemented by `VecTreeProvider`). `export_csv`, `export_delimited`,
+  `export_xlsx`, `export_sheet` and the `_to_file` dialogs write the rows as
+  displayed, depth first, with the tree column indented by `EXPORT_INDENT`
+  spaces per level. `Md3TreeGrid::is_expanded` now reports the shown state,
+  which under a filter includes the ancestors it opens.
+- Drag sessions: `accept_drag_with(target, effect, DropHint)` lets a target
+  show where the payload would land; the session paints the area in the
+  target's window under the preview. Sessions with no source widget, driven
+  by the host: `start_host_drag`, `set_host_drag_data`, `end_host_drag`,
+  `drag_hosted`, `drag_hint`; `DragPreview::Hidden`.
+  `InteractionManager::window_deactivated` (a window that loses the focus or
+  is hidden cancels its drag and lets its target go), `routes_drag`,
+  `set_drag_outside` / `drag_outside`.
+- `FileDropBatch::label`, `filtered`, `may_pass`, `drag_start`, `drag_data`;
+  `DroppedFile::named` (a hovered file, without taking browser bytes).
+- Docking: `DockPanelDrag` (the payload of a panel drag, with
+  `calculate_candidate` and `landing`), `DockLanding`,
+  `DockWorkspaceView::start_panel_drag`, `panel_drag`,
+  `take_pending_dock_move`; `docking::host::PendingDockMove`,
+  `take_pending_dock_move`, `apply_dock_move`, `take_dock_move_notice`.
+- `WinitApp::inject_file_drag(FileDragStep, position)` and
+  `WinitApp::flush_file_drop`, for page hosts and automation.
+- Vendored winit: `WindowEvent::HoveredFileMoved(PhysicalPosition<f64>)`,
+  where files hover over the window (Windows `IDropTarget::DragOver`, macOS
+  `draggingUpdated:`, X11 `XdndPosition`).
+
+- `widget_kit::callback::Callback<F>`: one comparable callback type for
+  arguments by value, borrowed or unsized (`Callback<dyn Fn(&str)>`,
+  `Callback<dyn Fn(&[usize])>`), kept private by every control and set only
+  by its `with_on_*`.
+- `with_autofocus` / `set_autofocus` / `has_autofocus` on `Md3NumberField`,
+  `Md3PasswordField`, `Md3Autocomplete`, `Md3TextArea`, `Md3OtpField`,
+  `Md3ChipsField`, `Md3DateField`, `Md3TimeField`, `Md3DateRangeField` and
+  `Md3ColorField` (`autofocus!(builders delegate ..)` / `widget delegate`);
+  `set_autofocus` on every control that takes the mark.
+- `Widget::visit_focus_parts`: the focus parts a widget owns without being a
+  child (the range slider's thumbs), so a modal's focus trap includes them.
+- `Md3Slider` / `Md3RangeSlider`: `set_ticks` and `set_value_label`.
+- Kit trait `widget_kit::field_validation::ValidatedField` (`status_mut`,
+  `run_validation`, `validation`, `validation_spinner_area`) for components
+  built on a text field.
+- `AccessibleNode::virtual_parent` / `with_virtual_parent`: a widget nests its
+  virtual nodes. `Md3Select` publishes ComboBox -> ListBox -> one Group per
+  section -> options; `Md3Autocomplete` and `Md3SearchBar` nest their options
+  in their list.
+- `SelectIndexError { index, len }`; `Md3SegmentedButton::set_selected_indices`.
+- Date components: one set of calendar settings everywhere
+  (`calendar_view_builders!`): `with_` / `set_` and a getter for
+  `year_range`, `calendar` and `first_weekday` (no week on the date wheel).
+  The fields pass them, and their limits, to their picker.
+- `Md3DateRangeField::set_allow_unavailable_in_range` /
+  `allows_unavailable_in_range`; `Md3DateRangePicker::allows_unavailable_in_range`.
+- `Md3TimeField` takes time limits (`with_min_time`, `with_max_time`,
+  `with_minute_step`, `with_time_limits`, with getters); a typed time outside
+  them is refused with the reason.
+- `TimeLimits::with_min` / `with_max` / `with_minute_step` / `check` /
+  `minutes_of_hour` / `hours`, `TimeLimitError` (`BeforeMin`, `AfterMax`,
+  `OffStep`); strings `time_before_min`, `time_after_max`, `time_off_step`.
+- Date, time, range and color fields take the app's validators
+  (`with_validator`, `with_async_validator`) on their text; the field's own
+  format and limit errors win.
+- `Md3DatePicker::with_mode(DatePickerMode)`.
+- `CalendarKind::same_month_in(year, month, target_year)`: the same month by
+  name in another year, shared by `add_years`, the date wheel and the year
+  grid.
+- Re-exports: `ButtonSize`, `ButtonMetrics`, `ValidationResponder`,
+  `SelectIndexError`, `TimeLimitError`, `TypedDateError` in `widgets`; the
+  prelude adds those and `CalendarKind`, `DateLimits`, `DateLimitError`,
+  `DatePickerMode`, `SelectItem`, `SelectOption`, `TimeLimits`,
+  `TooltipAction`; `prelude::gpu` adds `PressEffect`, `PressEffectId`.
+
+- Docking by keyboard (WCAG 2.5.7): "Move Panel" in the tab menu or
+  Ctrl+Shift+M on a focused tab bar starts a keyboard drag of the panel on
+  the shared session. Tab or the arrows cycle the places (the zones of each
+  tab group, the workspace edges, a floating window, a new window when the
+  host opens windows), each one announced; Enter drops, Escape cancels.
+  `DockWorkspaceView::start_keyboard_move`, `TabAction::MoveWithKeyboard`,
+  `docking_ui::tab_group::MOVE_PANEL_SHORTCUT`, and
+  `DockPanelDrag::group_candidate` is public; 15 new `UiStrings` keys
+  (`tab_menu_move`, `dock_place_*`, `panel_floated_template`,
+  `panel_torn_off_template`).
+
+- `drag_drop::host_drag_stale`, `renew_host_drag`, `DragSnapshot::stale`;
+  `InteractionManager::set_window_bounds` / `window_bounds`;
+  `WinitApp::end_stale_host_drag`.
+- `FileDropTarget` and `Md3FileDropZone`: `with_on_hover(Fn(bool))`; the zone
+  gains `with_file_extensions`.
+
+- `core::interaction::watch_outside_press(owner, area)`: a non-modal surface
+  registers, on every paint walk, the area outside which it wants to hear a
+  press; it receives `DomEventKind::PointerDownOutside { x, y, button }`
+  before the press is dispatched and cannot consume it.
+  `outside_press_watches(root)` lists them.
+
+- `SegmentedButtonError { segments }` (Display, Error), exported with
+  `SelectIndexError`; `Md3Popover::into_anchor` gives back the trigger.
+- `iron_engine_core::core::keyboard::visit_focus_members` (the one walk a
+  focus trap uses) and `unknown_focus_parts(owner, pushed)`; debug builds
+  check every frame that each focusable hit box is a widget or a declared
+  focus part, so a missing `visit_focus_parts` fails the widget's tests.
+
+### Changed
+
+- One drag mechanism. Dock tabs and files of the operating system are drag
+  sessions of the core, like any other payload:
+  - `DragEnd` is `{ dropped, position, outside, cancelled }`: where the
+    pointer was released (source window logical pixels), whether that was
+    over no window of the app, and whether the drag was cancelled.
+  - `DragSnapshot::source` is an `Option<WidgetId>` (`None` for a session
+    the host drives); it also carries `hint` and `hosted`.
+  - A dragged dock tab starts a session with a `DockPanelDrag` payload at
+    `drag_threshold_dp()` (was a fixed 4 dp). Each workspace answers with
+    the zone under the pointer as a `DropHint`, in its window or another;
+    the drop docks there, across windows too. A release over no target
+    floats the panel, or tears it off into a window of its own when it is
+    outside the workspace or every window. The handle of a panel window
+    publishes a session the host drives, answered by the same workspaces.
+    The session paints the zone and the chip; the workspace paints no drag
+    overlay of its own.
+  - Files hovering over a window are a session with a `FileDropBatch`
+    payload (named where the platform names them), routed at the point the
+    system reports, with one `Drop` carrying every file of the gesture.
+    `Md3DropTarget`, `FileDropTarget` and `Md3FileDropZone` take them through
+    `DragOver`/`DragEnter`/`DragLeave`/`Drop`.
+    `FileDropTarget` takes every batch and still reports the refused files;
+    its highlight goes at the next tick when the session ends without a
+    `DragLeave`. A host that finds the files' session already open on its
+    thread joins it, and opens a new one when its own was ended elsewhere.
+  - The web host follows `dragover` with the files' session.
+- `CalendarLocale::month_names` is a `Vec<String>` (the months of its
+  calendar system, 13 for some) instead of `[String; 12]`.
+- `Md3DateRangePicker` shows the days of the neighbouring months (dimmed)
+  and lets them be chosen, as `Md3DatePicker` does, and reads its days to
+  accessibility with the long date instead of the short one.
+- The XLSX date serials and the chat's day labels use `CalendarDate`
+  arithmetic instead of their own copies of the civil-date formula (same
+  values).
+
+- `Ripple::paint`, `paint_centered`, `overlay`, `ItemRipple::paint`,
+  `overlay`, `StateLayer::styled_instance`, `styled_circle` and
+  `paint_ripple` return `PressPaint` (push it with `out.extend(..)`)
+  instead of `Option<GpuPrimitiveInstance>`, so a custom press painter can
+  add primitives.
+- `Md3MotionView` (ripple kind) presses through the kit `Ripple`: it follows
+  the theme's ripple and press effect, and paints the wave in the primary
+  color over its `primary_container` surface (it used to cover the surface
+  with the primary color and draw an untinted wave).
+- `Md3Select::with_on_change` takes `Fn(&[usize])` (the selected indices,
+  as `Md3List`, `Md3SegmentedButton` and `Md3ButtonGroup`) instead of
+  `Fn(usize)`, and the public field `on_change` is private;
+  `options()` returns `&[SelectOption]` instead of `&[String]`;
+  `set_options`/`with_options` take any `Into<SelectItem>`. The pending
+  index of `set_selected_index` is now the selection itself: an index with
+  no option yet reads as no selection until the options arrive.
+- One callback name for a value change: `Md3Chip::with_on_selected_change`,
+  `Md3ToggleButton::with_on_toggle` and `Md3IconButton::with_on_toggle` are
+  removed, `with_on_change` stays (the public fields `on_selected_change` and
+  `on_toggle` are now `on_change`). `Md3Chip::with_selected` and
+  `Md3ToggleButton::with_selected` take `impl Into<Prop<bool>>`, two-way with
+  a writable signal.
+- `Md3RangeSlider::name` and `disabled` are private: `name()`, `set_name`,
+  `is_disabled()`, `set_disabled` (`with_disabled` still takes a fixed or
+  reactive value). The constants `SLIDER_TRACK_HEIGHT`,
+  `SLIDER_HANDLE_WIDTH`, `SLIDER_HANDLE_PRESSED_WIDTH` and
+  `SLIDER_HANDLE_HEIGHT` are gone: the sizes are
+  `ComponentMetrics::slider` (`Md3Slider::geometry()`,
+  `Md3RangeSlider::geometry()`).
+- Submitting a text area (Ctrl+Enter, or Enter with `EnterKey::Submit`) now
+  runs its required check, as its blur does.
+- The built-in components read the motion tokens of the theme: every spring
+  takes the spring of its preset from `ctx.motion` in `layout`, so
+  `with_spring`, the motion scheme and a `ThemeScope` reach them; the state
+  layer and the change between state styles take the fast-effects spring and
+  the reduced-motion fade of the theme; the loading spinner follows the
+  duration scale; the glow of a glass surface fades in `DurationToken::Long1`.
+  With the default theme the timings are the same.
+- The button's press ripple is drawn in the content color at the theme's
+  ripple opacity (12 % at the press point) instead of white at 2.4 %.
+- Hover, focus and open layers that had fixed opacities now follow the
+  theme's `StateLayerOpacity`: rows and cells of the data grid, tree grid,
+  virtual list and grid, data grid cards, page buttons, the focused toast,
+  menu bar and mega menu titles, the tiered menu trigger, status bar buttons
+  (press and focus are now separate levels) and the drop highlight of the
+  tree view (`drag`).
+- `ThemeManager::state_layers()` answers the opacities in effect (zero for
+  hover, focus, press and drag with the state layer off);
+  `config().state_layers` keeps the configured ones.
+- `StateLayer::styled_instance` and `styled_circle` take the theme and
+  include the press ripple; `RippleState` has public `peak_opacity`,
+  `expand_seconds` and `fade_seconds`, and `start_press_with` takes a
+  `RippleStyle`.
+- `StyleOverride` has a new public field, `ripple`.
+- `MotionTokens` no longer implements `Eq` (it holds the motion tokens, which
+  are floats) and has a new public field, `spec`; `MotionTokens::spring`
+  answers the spring the theme tuned before the one of the scheme.
+- New public fields: `DesignConfig::colors`, `tokens` and `motion_spec`;
+  `ThemeOverride::colors`, `tokens`, `motion_scheme` and `motion`;
+  `DesignTokens::app`; `CssContext::motion`.
+- `CssVarRegistry::sync_design_tokens` removes the `--app-*` variables the
+  tokens no longer have.
+- Text fields, selects, the range slider, the OTP field, date pickers and the
+  tree view now track the pointer hover (read only by state styles).
+- `StyleOverride` has a new public field, `states`; `CssContext` has a new
+  public field, `styled_states`; `StyleSlot` has new variants.
+- `ImeState::password` is replaced by `ImeState::traits`; read
+  `ImeState::is_secret()`. `PlatformServices` has a new public field,
+  `feedback`.
+- `Md3TextField::set_error_text` is now `set_error`, and `error_text()` is
+  `error()`; `Md3TextArea::error_text()` is `error()`; `Md3ColorField::error_text()`
+  is `error()`.
+- `with_required` takes `impl Into<Prop<bool>>` and `with_supporting_text`
+  takes `impl Into<Prop<String>>` (a `&str`, a `String` or a signal) on
+  every input (an empty text is none).
+- The error an app sets on a text field is no longer erased by the field's
+  own validation, and the date, time, date range and color fields no longer
+  overwrite it: the two are separate sources and the app's shows first.
+  `is_invalid()` of `Md3NumberField`, `Md3DateField`, `Md3TimeField` and
+  `Md3DateRangeField` is also true while the app's error is set.
+- The messages of the e-mail and required validation of a text field are
+  the localized `UiStrings` texts instead of fixed English.
+- `Md3Autocomplete` paints its loading state with the kit spinner at the end
+  of the field (in `render_overlay`) and reports `busy`; it no longer holds a
+  `Md3LoadingIndicator`.
+- `inputs::support_row_height` now lives in `widget_kit::field_status` (the
+  old path re-exports it).
+- `Md3Questionnaire` hands the required flag and the error of a question to
+  the inputs it builds; a radio group, a text field and a text area show the
+  message on their own line instead of a separate text.
+- The tree view, the tree grid and the data grid (rows and column headers)
+  start a drag at the system's drag distance (`drag_threshold_dp()`, 4 dp by
+  default) instead of a fixed 6 dp, and their row drags run on the shared
+  drag session.
+- `ThemeManager::set_config` and `from_config` store the configuration in
+  range (`DesignConfig::sanitized`: state-layer opacities, interaction
+  effects, elevation, font settings, the motion spec normalized), as the
+  single setters do. A value that is not a number written into a field no
+  longer makes every later theme change take a new revision.
+- `CssContext::same_as` compares the two contexts in place, and two
+  `MotionSpec` with nothing set are equal by their mask alone: less work per
+  clean retained widget on a layout pass.
+
+- `Md3ToggleButton`, `Md3IconButton`, `Md3Chip`: `on_change` is private,
+  set with `with_on_change`.
+- `Md3IconButton::toggleable(selected_icon)` no longer takes the state;
+  `with_selected(impl Into<Prop<bool>>)` sets it two-way, like
+  `Md3ToggleButton` and `Md3Chip`.
+- `Md3Switch`: `with_thumb_icon(icon)` is the thumb icon in both states, or
+  the unselected one when `with_selected_thumb_icon(icon)` is set;
+  `thumb_icon_for(selected)`.
+- `with_async_validator` / `set_async_validator` take the delay in `u64`
+  milliseconds, like `Md3Autocomplete::with_delay_ms`.
+- `Md3List`, `Md3ButtonGroup`, `Md3SegmentedButton`: the indices of a
+  multiple selection are `with_selected_indices(impl Into<Prop<Vec<usize>>>)`,
+  two-way, as on `Md3Select`.
+- `Md3Select::set_selected_index` / `set_selected_indices` return
+  `Result<(), SelectIndexError>`.
+- `Md3Select` with a filter: the typed text is the combobox's value and the
+  number of matches is announced politely (the APG editable combobox); the
+  filter has no node of its own.
+- `Md3Select` caches each option's height per width, metrics and mode: a
+  filter keystroke measures nothing again.
+- The minute step of the time limits is a grid within each hour (0, step,
+  2*step, ...), shared by `clamp`, `allows`, the wheel and the dial; steps run
+  from 1 to 60.
+- A deferred focus request belongs to one window: another window's layout
+  neither takes nor spends it.
+
+- Docking: a drag over another workspace tries the layout model once per
+  group and zone (cached until the model changes) instead of on every move.
+- `Md3CodeEditor` with word wrap re-wraps only the edited lines, through the
+  same wrap cache as `Md3TextArea`; one long line wraps in linear work.
+- `Md3TreeGrid` announces the filter count only when the filter changes,
+  not on every refresh or edit, and refilters without cloning labels or
+  child lists.
+
+- `FileDropTarget` and `Md3FileDropZone` have the shape of `Md3DropTarget`:
+  `with_on_drop(Fn(&FileDropBatch, DropInfo))`, `is_over()`,
+  `with_file_extensions(..)` (`FileDropTarget::with_extensions` and
+  `is_hovering`, `Md3FileDropZone::{is_drag_over, set_drag_over,
+  with_drag_over}` renamed). `FileDropBatch::position` is a `LogicalPoint`.
+- Dragging thousands of files in publishes, routes and redraws once per
+  position event or idle point instead of once per file;
+  `FileDropBatch::label` lists three names and a count.
+- Vendored winit: X11 sends `HoveredFileMoved` after `HoveredFile`, only
+  when the point changes, and asks the window origin once per drag; macOS no
+  longer re-reads the file names on each update and skips repeated points.
+  The host routes nothing before the first real position (Wayland keeps the
+  cursor fallback).
+- "Outside" (`DragEnd::outside`, `drag_exit`) is measured against the window
+  bounds the host sets, not the root widget's box.
+
+- Menus publish a nested tree (APG menu button and menu bar): the items of
+  `Md3MenuButton`, `Md3ContextMenu` submenus, `Md3MenuBar`,
+  `Md3TieredMenu`, `Md3MegaMenu` (a `Group` per column), `Md3FabMenu` and
+  the breadcrumb, chat bubble and diff view menus sit inside their `Menu`
+  node; an open submenu's `Menu` sits beside the item that opens it.
+  `Md3ContextMenu::push_menu_nodes` is the one way to emit them
+  (`push_tree_nodes` is private). `Md3FabMenu` gains a `Menu` node,
+  `has_popup` and `controls`.
+- `Md3SegmentedButton::new` returns `Result<Self, SegmentedButtonError>`.
+
+- Errors carry their domain everywhere: every public fallible function
+  that returned `&'static str` or `String` now returns a named type with
+  Display, `Error` and `source()` (closures and traits the app implements,
+  such as validators, `WorkspaceStorage` and `SavedStateStore`, still hand
+  back the app's own text). `Md3Chart::export_png` and
+  `Md3Plot::export_png` return `ImageError`. `api_contract` fails on a new
+  public function whose return type has a bare text error, signatures over
+  several lines included. md3-design and core: `UiMetricsError`,
+  `GpuRecoveryPolicyError`, `TextCacheBudgetError`, `FontLoadError`. GPU,
+  platform and host: `GpuAdmissionError`, `MemoryBudgetError`,
+  `GpuProfilerError`, `TextureReadbackError`, `RenderError`,
+  `FileDialogError`, `ShellRevealError`, `WindowCaptureError`,
+  `WindowPresentError`, `VideoMemoryError`, `FrameCaptureError`,
+  `PresentedFrameReadError`, `PanelDockingError`, `WindowIconError`,
+  `GpuCompletionError`; `HostError::Gpu` carries `GpuAdmissionError` and
+  Android's missing app is `HostError::MissingAndroidApp`. MCP, web and
+  data: one `JsonParseError` (line, column, offset) for the MCP, declarative
+  and glTF readers, one `KeyChordError` (the core one, shared by the MCP
+  `press_keys` tool), `McpTokenFileError`, `McpCaptureError`,
+  `XmlWellFormedError`, `CellValueParseError`, `DockPersistenceError`,
+  `DockHistoryError`, `DockMoveError`, `PanelFactoryError`,
+  `GridExportError`; iron-web's `ScreenSession` returns
+  `ScreenLoadError`/`SessionError` (the JavaScript text is unchanged).
+- Revision 84 (three independent audits of the cycles after the gap
+  program, reports in `docs/revisao-84/`):
+  - Every public error enum is now `#[non_exhaustive]` (56 older ones
+    gained it; the three channel errors are documented closed sets), and
+    every widget error translates through `to_string_in(locale)`:
+    `DateLimitError`, `TimeLimitError`, `TypedDateError`,
+    `SegmentedButtonError` and `SelectIndexError` joined, with three new
+    `UiStrings` keys in all six locales. The 3D scene's `RenderError` is now
+    `SceneRenderError`, so no two public error types share a name.
+  - One key-chord reader: the MCP `press_keys` tool reads chords with
+    `KeyChord::parse_scriptable` and reports the core `KeyChordError`, which
+    gains `NotScriptable(KeyCode)`; `Ctrl+A+B` is refused (it was read as
+    `Ctrl+B`) and `KeyChord::parse` accepts zero-padded function keys (`F01`).
+  - JSON errors keep their position end to end: `GltfError::Json` and
+    `ScreenLoadError::Json` carry the reader's `JsonParseError` and return it
+    from `source()`. `ScreenLoadError` gains `Toml(TomlError)` and
+    `TooLarge { size, limit }`, its `Io` holds the `io::Error`, and
+    `position()` gives the line and column. `GltfError` gains `NotUtf8`.
+  - One JSON error and value type: the reader's error is `JsonParseError` at
+    its origin, `MAX_INPUT` lives only as `Json::MAX_INPUT`, glTF's
+    `parse_json` returns the shared `JsonValue`; iron-web's JavaScript API
+    reports every error with its `Display` text.
+  - Docking errors (`DockMoveError`, `DockPersistenceError`,
+    `DockHistoryError`, `PanelFactoryError`), `GridExportError` and
+    `CellValueParseError` gain `to_string_in(locale)` in the six built-in
+    locales; `RestoreLayoutError::Factory` no longer mixes English into
+    other languages.
+  - `GridError` implements `Display` and `std::error::Error`, with named
+    sources: `Clipboard(Arc<ServiceError>)` and the new `GridWriteError`.
+  - Every public error enum is `#[non_exhaustive]` (rule in
+    `convencoes-de-api.md`; older ones are listed in a guard test that only
+    shrinks).
+  - `PlatformError::System(SystemError)` (code `"system"`) carries a platform
+    crate's named error whole; `downcast_ref::<T>()` and `source()` reach it.
+    The Windows services return it for file dialog, reveal, window
+    capture/present, video memory and busy/OS clipboard failures, and
+    `ServiceError::{Clipboard, FileDialog, OpenUrl}` hold the `PlatformError`
+    instead of its text (same message).
+  - `Md3List`, `Md3ButtonGroup` and `Md3SegmentedButton::set_selected_indices`
+    return `Result<(), SelectIndexError>` like `Md3Select`: an index with no
+    item refuses the whole call. `Md3SegmentedButton::set_selected(index,
+    bool)` is renamed `set_segment_selected`.
+  - Re-exports beside their siblings: `iron_mcp::McpCaptureError`,
+    `window::{FrameImage, PresentedFrameReader, PresentedFrameReadError}`,
+    `text::TextCacheBudgetError`.
+  - Accessibility: every widget that opens a menu (`Md3ChatBubble`,
+    `Md3Breadcrumb`'s "…", `Md3DiffView`, `Md3MenuBar`, `Md3MegaMenu`,
+    `Md3TieredMenu`, menu button) declares `has_popup`, points to the open
+    `Menu` through `controls`, and the focused widget and the `Menu` node
+    carry the lit item as the active descendant. `push_menu_nodes` moved to
+    the kit trait `widget_kit::menu_nodes::MenuNodes` and returns a
+    `MenuLink`; `link_trigger` sets the same trigger semantics everywhere.
+  - The grid's menu export announces the written file ("Exported to
+    sales.csv") and reports a write failure on the dialog thread to
+    `with_on_error` on the next tick (it was dropped).
+  - Debug builds: the focus-parts check of overlay collects ends even when a
+    failure boundary catches a panic in the middle (the walked list no
+    longer grows every frame after one).
+- The sorted-key `Json` value and its writer live once, in
+  `iron_engine_runtime::common::json`; `iron_mcp::json::Json` and
+  `iron_engine_ui::declarative::json::Json` re-export it.
+
+### Fixed
+
+- A drag whose window was occluded, minimised or closed kept running; it is
+  cancelled now, whatever started it.
+- `DockWorkspaceView` collected the tab groups of a workspace nested in one
+  of its panels as its own drop zones.
+
+- Tab or blur after Enter with an async validator dropped the held submit;
+  a blur with the same text keeps the pending run.
+- The async validator's error was not announced; it is, politely, when it
+  appears or changes.
+- A modal ignored a marked `Md3RangeSlider`, and its thumbs were outside the
+  modal's focus trap.
+- A control marked for autofocus in a secondary window lost the request
+  while the main window laid out.
+- Screen readers read `Md3Select`'s list as empty: its options were siblings
+  of the list instead of its children.
+- Moving the year on the date wheel or the year grid kept the month number
+  in lunisolar calendars (Hebrew Nisan became Iyar); it keeps the month.
+- Leaving the date picker's input mode with the toggle dropped a valid typed
+  date; it is taken. Blur and Enter report the date only when it changes.
+- `TimeLimits::clamp` could return a time `allows` refused (a step that does
+  not divide 60); a step of 45 was cut to 30.
+- Typed ROC, Japanese and other non-Gregorian dates were taken only on Enter;
+  they are taken once the year cannot grow into another allowed date.
+
+- Docking announced only a panel docked in its own workspace; a floated
+  panel, a panel torn off into a window and a panel docked in another
+  workspace are announced too.
+- `Md3TreeGrid`: Tab after a commit that hid the edited row under a filter
+  went to the wrong row; it goes to the next listed node.
+
+- A drag of files from the system could leave the session open (a fast X11
+  drop before the selection arrived, a URI list that failed to parse, a
+  Windows drop of an invalid hover), which refused every drag of the app.
+  winit now ends every hover with the files or a cancel; a press in the app
+  cancels a host session, a release marks it stale, the host ends a stale
+  session at its idle point, and `start_drag` replaces it.
+- A keyboard drag cleared the `DropHint` a target published as it was
+  entered, so the zone was not highlighted.
+
+- A persistent `Md3TooltipBox` without actions covered the window while
+  shown: the first press elsewhere only closed it and the page lost its
+  hover. The press now reaches the control under it and closes the tooltip.
+
+- `Md3ColorField::with_picker`, `with_id` and `with_controller` rebuilt the
+  text field and dropped status, validators, autofocus and input settings
+  set before them; the order of the builders no longer matters.
+- Window capture and the present overlay clear the thread's last error
+  before each Win32 call, so `Os { code }` is never a stale code (0 when
+  the call gave no reason), and a failed `CreateCompatibleDC` is named as
+  such instead of `CreateDIBSection`. A page without a `document` reports
+  `PresentedFrameReadError::SurfaceMissing`.
+- Tab in a modal dialog did not reach the bezier editor's handles and
+  preset chips nor the toast host's toasts; the failure boundary and the
+  devtools inspector pass `visit_focus_parts` through.
+
+- `present_window_rgba` on a handle that is not a window returned
+  `OtherThread` and lost the Win32 code; it now returns
+  `WindowPresentError::Os { call: "GetWindowThreadProcessId", code }`
+  (1400), and `OtherThread` means only a window owned by another thread.
+- `OrderedRenderer::resize` past the budget or the device limit returned
+  `SceneOverBudget` on the half-float/High path; every over-budget resize
+  now returns `RenderError::ResizeOverBudget` and keeps the old size.
+  Both found by new tests that trigger the real OS and GPU failures.
+
+### Removed
+
+- `DomEventKind::FileDragEnter`, `FileDragLeave` and `FileDrop`: files of
+  the operating system are a drag session (no adapter).
+- `DockDragSession` and `DockWorkspaceView::drag_session` (replaced by
+  `DockPanelDrag` and `panel_drag`); `DockDragSession::render_overlay`.
+- `WinitApp::inject_file_event` (replaced by `inject_file_drag`).
+- The host's continuous tab drag between windows and its docking preview
+  (the session routes tabs between windows and paints the zone).
+
+- The keyboard focus ring was invisible on components filled with the focus
+  color. It is now drawn outside the shape on filled and tonal buttons and
+  icon buttons, the FAB (also in the FAB menu and the floating toolbar), a
+  checked checkbox, a switch that is on, a selected toggle button and the
+  slider handle. The ring is no longer clipped to the widget box.
+
 ## [0.2.3] - 2026-12-12
 
 ### Changed

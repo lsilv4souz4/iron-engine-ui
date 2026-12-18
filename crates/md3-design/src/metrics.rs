@@ -18,7 +18,7 @@
 //! let metrics = UiMetrics::new(2.0, UiDensity::Comfortable)?;
 //! assert_eq!(metrics.font_size(14), 28);
 //! assert_eq!(metrics.components().menu.item_height, 48.0);
-//! # Ok::<(), &'static str>(())
+//! # Ok::<(), md3_design::UiMetricsError>(())
 //! ```
 
 use crate::components::ComponentMetrics;
@@ -50,6 +50,40 @@ impl UiDensity {
     }
 }
 
+/// A text scale that is not finite or not within `0.5..=3.0`; returned by
+/// [`UiMetrics::new`], [`UiMetrics::with_text_scale`] and every theme and
+/// configuration call that validates the text scale.
+///
+/// ```
+/// use md3_design::{UiDensity, UiMetrics, UiMetricsError};
+///
+/// assert_eq!(
+///     UiMetrics::new(4.0, UiDensity::Standard),
+///     Err(UiMetricsError::TextScaleOutOfRange { text_scale: 4.0 })
+/// );
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub enum UiMetricsError {
+    /// The text scale is not finite or not within `0.5..=3.0`.
+    TextScaleOutOfRange {
+        /// The rejected text scale.
+        text_scale: f32,
+    },
+}
+
+impl std::fmt::Display for UiMetricsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TextScaleOutOfRange { .. } => {
+                f.write_str("Text scale must be finite and within 0.5..=3.0")
+            }
+        }
+    }
+}
+
+impl std::error::Error for UiMetricsError {}
+
 /// Validated per-tree metrics. Font sizes and line heights are logical dp;
 /// raster/device scale is applied later by the renderer, exactly once.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -71,9 +105,9 @@ impl Default for UiMetrics {
 }
 impl UiMetrics {
     /// Creates metrics; `text_scale` must be finite and within `0.5..=3.0`.
-    pub fn new(text_scale: f32, density: UiDensity) -> Result<Self, &'static str> {
+    pub fn new(text_scale: f32, density: UiDensity) -> Result<Self, UiMetricsError> {
         if !text_scale.is_finite() || !(0.5..=3.0).contains(&text_scale) {
-            return Err("Text scale must be finite and within 0.5..=3.0");
+            return Err(UiMetricsError::TextScaleOutOfRange { text_scale });
         }
         Ok(Self {
             text_scale,
@@ -99,7 +133,7 @@ impl UiMetrics {
         Self { density, ..self }
     }
     /// Same metrics with another text scale, validated like [`Self::new`].
-    pub fn with_text_scale(self, scale: f32) -> Result<Self, &'static str> {
+    pub fn with_text_scale(self, scale: f32) -> Result<Self, UiMetricsError> {
         Ok(Self {
             components: self.components,
             typography: self.typography,
@@ -128,7 +162,7 @@ impl UiMetrics {
     /// assert_eq!((label.size, label.weight, label.line_height), (14, 500, 20.0));
     /// let big = UiMetrics::new(2.0, UiDensity::Standard)?.type_style(TypeRole::LabelLarge);
     /// assert_eq!((big.size, big.line_height), (28, 40.0));
-    /// # Ok::<(), &'static str>(())
+    /// # Ok::<(), md3_design::UiMetricsError>(())
     /// ```
     pub fn type_style(&self, role: TypeRole) -> TypeStyle {
         let token = role.token(&self.typography);

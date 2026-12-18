@@ -75,7 +75,8 @@ fn restoring_before_any_save_says_so_in_the_users_language() -> Result<(), Strin
     let dir = missing_dir("load");
     let mut view = workspace()?;
     let c = DockPersistenceController::new(FileWorkspaceStorage::new(dir.join("workspace.json")));
-    view.attach_persistence(c.clone())?;
+    view.attach_persistence(c.clone())
+        .map_err(|e| e.to_string())?;
     let receive = notify(&mut view);
 
     assert!(c.load());
@@ -118,7 +119,8 @@ fn the_first_save_creates_the_folder_and_restore_then_works() -> Result<(), Stri
     let path = dir.join("workspace.json");
     let mut view = workspace()?;
     let c = DockPersistenceController::new(FileWorkspaceStorage::new(&path));
-    view.attach_persistence(c.clone())?;
+    view.attach_persistence(c.clone())
+        .map_err(|e| e.to_string())?;
     let receive = notify(&mut view);
 
     assert!(c.save());
@@ -163,7 +165,8 @@ fn retry_repeats_the_failed_operation() -> Result<(), String> {
     let c = DockPersistenceController::new(Flaky {
         calls: calls.clone(),
     });
-    view.attach_persistence(c.clone())?;
+    view.attach_persistence(c.clone())
+        .map_err(|e| e.to_string())?;
     let receive = notify(&mut view);
 
     assert!(!c.retry(), "nothing failed yet");
@@ -193,7 +196,8 @@ fn factory_layout_restores_the_layout_the_workspace_started_with() -> Result<(),
     let mut view = workspace()?;
     let factory = view.model.clone();
     let c = DockPersistenceController::new(FileWorkspaceStorage::new(dir.join("workspace.json")));
-    view.attach_persistence(c.clone())?;
+    view.attach_persistence(c.clone())
+        .map_err(|e| e.to_string())?;
     let receive = notify(&mut view);
 
     // The user rearranges the tabs, then a restore fails.
@@ -245,7 +249,8 @@ fn a_layout_from_an_older_version_is_not_reported_as_newer() -> Result<(), Strin
     std::fs::write(&path, r#"{"version": 0}"#).map_err(|e| e.to_string())?;
     let mut view = workspace()?;
     let c = DockPersistenceController::new(FileWorkspaceStorage::new(&path));
-    view.attach_persistence(c.clone())?;
+    view.attach_persistence(c.clone())
+        .map_err(|e| e.to_string())?;
     let receive = notify(&mut view);
 
     assert!(c.load());

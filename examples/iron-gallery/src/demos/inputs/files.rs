@@ -42,7 +42,7 @@ pub fn build_files_playground() -> Box<dyn Widget> {
     };
     Playground::new(key, |&(samples, highlight)| {
         let mut zone = Md3FileDropZone::default();
-        zone.set_drag_over(highlight);
+        zone.set_over(highlight);
         if samples {
             zone.set_dropped_files(SAMPLE_FILES.iter().map(|f| (*f).to_string()).collect());
         }
@@ -54,7 +54,7 @@ pub fn build_files_playground() -> Box<dyn Widget> {
         let (samples, highlight) = key();
         let mut code = String::from("let mut zone = Md3FileDropZone::default();");
         if highlight {
-            code.push_str("\nzone.set_drag_over(true);");
+            code.push_str("\nzone.set_over(true);");
         }
         if samples {
             code.push_str(

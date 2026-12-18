@@ -73,7 +73,7 @@ impl Md3TreeGrid {
             .with_focusable(self.row_nav && !disabled)
             .with_focused(self.row_nav && focused_row);
         if row.branch {
-            node = node.with_expanded(s.expanded.contains(&row.id));
+            node = node.with_expanded(s.is_open(row.id));
         }
         if row.loading {
             node = node.with_busy(true);

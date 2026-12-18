@@ -1,5 +1,7 @@
 //! Ripple Radial Wave Engine for Material Design 3
 
+use crate::tokens::RippleStyle;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 /// Phases of the ripple animation.
 pub enum RipplePhase {
@@ -31,6 +33,12 @@ pub struct RippleState {
     pub opacity: f32,
     /// Time elapsed in the expansion phase, in seconds.
     pub elapsed_time: f32,
+    /// Opacity the wave starts with ([`RippleStyle::opacity`]).
+    pub peak_opacity: f32,
+    /// Seconds the wave takes to reach the maximum radius.
+    pub expand_seconds: f32,
+    /// Seconds the wave takes to fade after the release.
+    pub fade_seconds: f32,
 }
 
 impl Default for RippleState {
@@ -43,13 +51,35 @@ impl Default for RippleState {
             current_radius: 0.0,
             opacity: 0.0,
             elapsed_time: 0.0,
+            peak_opacity: RippleStyle::OPACITY,
+            expand_seconds: RippleStyle::EXPAND,
+            fade_seconds: RippleStyle::FADE,
         }
     }
 }
 
 impl RippleState {
-    /// Starts the ripple effect at point (x, y) of a component with dimensions (width, height)
+    /// Starts the ripple effect at point (x, y) of a component with dimensions
+    /// (width, height), with the Material 3 opacity and durations
+    /// ([`RippleStyle::DEFAULT`]).
     pub fn start_press(&mut self, x: f32, y: f32, width: f32, height: f32) {
+        self.start_press_with(x, y, width, height, &RippleStyle::DEFAULT);
+    }
+
+    /// [`Self::start_press`] with the opacity and the durations of `style`
+    /// (its `enabled` and `color` are for the caller).
+    pub fn start_press_with(
+        &mut self,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        style: &RippleStyle,
+    ) {
+        let style = style.sanitized();
+        self.peak_opacity = style.opacity;
+        self.expand_seconds = style.expand;
+        self.fade_seconds = style.fade;
         let dx = x.max(width - x);
         let dy = y.max(height - y);
         let max_r = (dx * dx + dy * dy).sqrt() * 1.05;
@@ -59,7 +89,7 @@ impl RippleState {
         self.origin_y = y;
         self.max_radius = max_r;
         self.current_radius = 0.1 * max_r;
-        self.opacity = 0.12;
+        self.opacity = self.peak_opacity;
         self.elapsed_time = 0.0;
     }
 
@@ -85,7 +115,7 @@ impl RippleState {
         }
         let phase = self.phase;
         let measure = |r: &Self| match phase {
-            RipplePhase::Fading => (r.opacity / 0.12, 0.0),
+            RipplePhase::Fading => (r.opacity / r.peak_opacity.max(f32::EPSILON), 0.0),
             _ => (r.current_radius / r.max_radius.max(f32::EPSILON), 1.0),
         };
         let (from, _) = measure(self);
@@ -123,7 +153,11 @@ impl RippleState {
             RipplePhase::Idle => false,
             RipplePhase::Expanding => {
                 self.elapsed_time += dt;
-                let progress = (self.elapsed_time / 0.225).min(1.0); // 225 ms to expand
+                let progress = if self.expand_seconds > 0.0 {
+                    (self.elapsed_time / self.expand_seconds).min(1.0)
+                } else {
+                    1.0
+                };
                 self.current_radius = self.max_radius * progress;
                 if progress >= 1.0 {
                     // Fully grown: nothing changes until the release.
@@ -134,7 +168,11 @@ impl RippleState {
             }
             RipplePhase::Holding => false,
             RipplePhase::Fading => {
-                self.opacity -= dt / 0.150 * 0.12; // 150ms fade-out
+                if self.fade_seconds > 0.0 {
+                    self.opacity -= dt / self.fade_seconds * self.peak_opacity;
+                } else {
+                    self.opacity = 0.0;
+                }
                 if self.opacity <= 0.0 {
                     self.phase = RipplePhase::Idle;
                     self.opacity = 0.0;

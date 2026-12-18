@@ -6,11 +6,16 @@
 //! and disabled mode. Each star grows with an Expressive spring when it becomes filled.
 //! Each star occupies a 48 dp touch target (theme).
 
+use iron_controls::widget_kit::interaction_events::InteractionEvents;
 use std::rc::Rc;
 
+use iron_controls::widget_kit::state_fade::{StateFade, StateMix};
+use iron_controls::widget_kit::style::{OwnLook, StyleOverride, VariantMode};
 use iron_engine_core::layout::NodeId;
+use md3_design::app_style::{InteractionState, StyleSlot};
 use md3_design::color::{Argb, DynamicScheme};
 use md3_design::motion::SpringPreset;
+use md3_design::tokens::Elevation;
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode, AccessibleRange};
 use iron_engine_core::core::dirty::{Dirty, Retained};
@@ -25,9 +30,9 @@ use iron_engine_core::locale::{fill, Locale, NumberFormat, UiStrings};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::expressive_support::{
-    disabled_container_with, disabled_content_with, key_code, ExpressiveSpring, InteractionFlags,
-    KEY_DOWN, KEY_END, KEY_HOME, KEY_LEFT, KEY_PAGE_DOWN, KEY_PAGE_UP, KEY_RIGHT, KEY_UP,
-    MIN_TOUCH_TARGET_DP,
+    disabled_container_with, disabled_content_with, key_code, shape, state_layer, ExpressiveSpring,
+    InteractionFlags, KEY_DOWN, KEY_END, KEY_HOME, KEY_LEFT, KEY_PAGE_DOWN, KEY_PAGE_UP, KEY_RIGHT,
+    KEY_UP, MIN_TOUCH_TARGET_DP,
 };
 
 /// Star glyph size in dp (inside the 48 dp touch target).
@@ -90,11 +95,18 @@ pub struct Md3Rating {
     springs: Vec<ExpressiveSpring>,
     /// Touch target (theme), read from the `CssContext` at layout.
     min_touch: f32,
+    /// Per-instance state styles over the theme's `Rating` slot.
+    style: StyleOverride,
+    /// Style of the current interaction state, and the change between states.
+    fade: StateFade,
     retained: Retained,
     reduced_motion: bool,
     /// Text direction of the last layout; in RTL the first star
     /// is on the right, and Left increases.
     rtl: bool,
+    /// The interaction events reported to the app (hover, focus, press,
+    /// long press, double click) and the signals they are published to.
+    interaction: InteractionEvents,
 }
 
 impl std::fmt::Debug for Md3Rating {
@@ -135,12 +147,15 @@ impl Md3Rating {
             symbol: md3_icons::find_symbol(DEFAULT_SYMBOL).map(|s| s.codepoint),
             dragging: false,
             flags: InteractionFlags::default(),
+            interaction: InteractionEvents::NONE,
             on_change: None,
             value_bind: None,
             disabled_bind: None,
             readonly_bind: None,
             springs: make_springs(5),
             min_touch: MIN_TOUCH_TARGET_DP,
+            style: StyleOverride::NONE,
+            fade: StateFade::default(),
             retained: Retained::new(),
             reduced_motion: false,
             rtl: false,
@@ -155,6 +170,27 @@ impl Md3Rating {
     }
 
     with_id_builder!();
+    iron_controls::style_override_builders!();
+
+    /// The interaction state the style follows: hover and press only while
+    /// the rating takes input, `dragged` while the pointer drags over the
+    /// stars.
+    fn interaction_state(&self) -> InteractionState {
+        if self.readonly && !self.disabled {
+            return InteractionState::REST.focused(self.flags.focus_shown());
+        }
+        self.flags
+            .interaction(self.disabled, InteractionState::REST.dragged(self.dragging))
+    }
+
+    /// What the theme and the instance set for the current interaction
+    /// state, for a rating `height` dp tall.
+    fn state_mix(&self, theme: &ThemeManager, height: f32) -> StateMix {
+        self.fade
+            .mix(theme, StyleSlot::Rating, &self.style, height, || {
+                self.interaction_state()
+            })
+    }
 
     /// Number of stars (minimum 1).
     pub fn with_max(mut self, max: u32) -> Self {
@@ -326,6 +362,7 @@ impl Md3Rating {
     fn commit(&mut self, target: f32) -> EventResponse {
         let next = self.snap(target);
         if (next - self.current()).abs() > f32::EPSILON {
+            iron_controls::widget_kit::feedback::selection();
             self.store(next);
             if let Some(bind) = &self.value_bind {
                 bind.write(next);
@@ -422,14 +459,84 @@ impl Md3Rating {
     }
 }
 
+impl Md3Rating {
+    iron_controls::interaction_event_builders!(field interaction);
+
+    /// The component's own tick, besides the hold of the interaction events.
+    fn tick_inner(&mut self, dt: f32) -> bool {
+        let changed = self.sync_props();
+        let mut active = false;
+        for spring in &mut self.springs {
+            active |= spring.tick(dt);
+        }
+        let live = self.fade.is_styled().then(|| self.interaction_state());
+        active |= self.fade.tick(|| live.unwrap_or_default(), dt);
+        if active || changed {
+            self.retained.mark(Dirty::PAINT);
+        }
+        changed || active
+    }
+
+    /// The component's own handling of an event, before the interaction
+    /// events are reported.
+    fn handle_event_inner(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        let inside = rect.contains_point(event.client_x, event.client_y);
+        if self.interactive() {
+            match event.kind {
+                DomEventKind::PointerDown { x, .. } if inside => {
+                    self.dragging = true;
+                    self.flags.pressed = true;
+                    let target = self.value_at(rect, x);
+                    return self.commit(target);
+                }
+                DomEventKind::PointerMove { x, .. } if self.dragging => {
+                    let target = self.value_at(rect, x);
+                    return self.commit(target);
+                }
+                DomEventKind::PointerUp { .. } if self.dragging => {
+                    self.dragging = false;
+                    self.flags.pressed = false;
+                    return EventResponse::Consumed;
+                }
+                DomEventKind::Click if inside => return EventResponse::Consumed,
+                DomEventKind::PointerCancel | DomEventKind::Blur => self.dragging = false,
+                _ => {}
+            }
+        }
+        if let Some(response) = self.flags.handle(event, rect, self.disabled) {
+            return response;
+        }
+        if !self.interactive() {
+            return EventResponse::Ignored;
+        }
+        if let DomEventKind::AccessibilitySetValue(text) = &event.kind {
+            return match text.trim().parse::<f32>() {
+                Ok(v) => self.commit(v),
+                Err(_) => EventResponse::Ignored,
+            };
+        }
+        let Some(key) = key_code(event) else {
+            return EventResponse::Ignored;
+        };
+        match self.key_target(key) {
+            Some(target) => self.commit(target),
+            None => EventResponse::Ignored,
+        }
+    }
+}
+
 impl Widget for Md3Rating {
-    iron_engine_core::retained_leaf!(retained);
+    iron_controls::interactive_leaf!(retained, interaction);
 
     fn id(&self) -> WidgetId {
         self.id
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        for spring in &mut self.springs {
+            spring.set_motion(&ctx.motion);
+        }
         if ctx.locale != self.locale {
             self.locale = ctx.locale;
             self.retained.mark(Dirty::PAINT);
@@ -443,6 +550,13 @@ impl Widget for Md3Rating {
         self.sync_props();
         self.min_touch = ctx.ui_metrics.components().touch_target;
         self.rtl = ctx.is_rtl();
+        let state = self.interaction_state();
+        if self
+            .fade
+            .sync(StyleSlot::Rating, &self.style, ctx, || state)
+        {
+            self.retained.mark(Dirty::PAINT);
+        }
         let width = self.min_touch * self.max as f32;
         let mut style = FlexDivStyle::center()
             .with_width(CssValue::Dp(width))
@@ -469,6 +583,37 @@ impl Widget for Md3Rating {
         theme: &ThemeManager,
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
+        // The rating paints no background by itself: the instance style or a
+        // state style that sets a fill, a border or a state layer gets one
+        // around the stars, at rest too when the instance sets it at rest.
+        let mix = self.state_mix(theme, rect.height);
+        if !mix.is_empty() || !self.style.rest_is_empty() {
+            let look = OwnLook {
+                fill: Argb::TRANSPARENT,
+                border: None,
+                elevation: Elevation::Level0,
+                radii: theme.slot(StyleSlot::Rating, rect.height).radii.to_array(),
+                content: Argb::TRANSPARENT,
+            }
+            .styled(
+                theme,
+                StyleSlot::Rating,
+                &self.style,
+                VariantMode::of(self.disabled, false),
+                rect.height,
+                &mix,
+            );
+            let (border, width) = look.border.unwrap_or((Argb::TRANSPARENT, 0.0));
+            let layer = mix.layer_opacity(0.0);
+            if look.fill.a() > 0 || (border.a() > 0 && width > 0.0) || layer > 0.0 {
+                let mut surface = shape(rect, clip, look.radii, look.fill, border, width);
+                if look.elevation != Elevation::Level0 {
+                    surface = surface.with_elevation(look.elevation);
+                }
+                surface.state_color = state_layer(mix.layer_color(theme.scheme().primary), layer);
+                out.push(surface);
+            }
+        }
         // Every star is a glyph (or fallback path) drawn by `render_text`.
         // Focus ring only when focused; without focus nothing is emitted.
         // Focus-visible.
@@ -500,6 +645,9 @@ impl Widget for Md3Rating {
         out: &mut Vec<TextDrawCommand>,
     ) {
         let (filled, empty) = self.colors(theme.scheme(), &theme.state_layers());
+        // The content color of a state style is the filled stars'; the empty
+        // outline keeps its own color so the two still tell apart.
+        let filled = self.state_mix(theme, rect.height).content(filled);
         let use_symbol = self
             .symbol
             .filter(|_| md3_icons::MaterialSymbolStyle::Outlined.is_available());
@@ -545,48 +693,17 @@ impl Widget for Md3Rating {
     }
 
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
-        let inside = rect.contains_point(event.client_x, event.client_y);
-        if self.interactive() {
-            match event.kind {
-                DomEventKind::PointerDown { x, .. } if inside => {
-                    self.dragging = true;
-                    self.flags.pressed = true;
-                    let target = self.value_at(rect, x);
-                    return self.commit(target);
-                }
-                DomEventKind::PointerMove { x, .. } if self.dragging => {
-                    let target = self.value_at(rect, x);
-                    return self.commit(target);
-                }
-                DomEventKind::PointerUp { .. } if self.dragging => {
-                    self.dragging = false;
-                    self.flags.pressed = false;
-                    return EventResponse::Consumed;
-                }
-                DomEventKind::Click if inside => return EventResponse::Consumed,
-                DomEventKind::PointerCancel | DomEventKind::Blur => self.dragging = false,
-                _ => {}
-            }
+        if self.interaction.intercepts(event) {
+            return EventResponse::Consumed;
         }
-        if let Some(response) = self.flags.handle(event, rect, self.disabled) {
-            return response;
-        }
-        if !self.interactive() {
-            return EventResponse::Ignored;
-        }
-        if let DomEventKind::AccessibilitySetValue(text) = &event.kind {
-            return match text.trim().parse::<f32>() {
-                Ok(v) => self.commit(v),
-                Err(_) => EventResponse::Ignored,
-            };
-        }
-        let Some(key) = key_code(event) else {
-            return EventResponse::Ignored;
-        };
-        match self.key_target(key) {
-            Some(target) => self.commit(target),
-            None => EventResponse::Ignored,
-        }
+        let response = self.handle_event_inner(event, rect);
+        self.interaction.observe(
+            event,
+            self.flags.snapshot(),
+            self.disabled,
+            Some(self.retained.flags()),
+        );
+        response
     }
 
     fn active_capture_widget(&self) -> Option<WidgetId> {
@@ -612,21 +729,18 @@ impl Widget for Md3Rating {
         for spring in &mut self.springs {
             spring.set_reduced_motion(reduced);
         }
+        self.fade.set_reduced_motion(reduced);
     }
 
     fn tick(&mut self, dt: f32) -> bool {
-        let changed = self.sync_props();
-        let mut active = false;
-        for spring in &mut self.springs {
-            active |= spring.tick(dt);
-        }
-        if active || changed {
-            self.retained.mark(Dirty::PAINT);
-        }
-        changed || active
+        // The component's own tick applies a bound `disabled` first.
+        let active = self.tick_inner(dt);
+        let hold = self.interaction.tick(self.disabled);
+        active || hold.waiting
     }
 
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.interaction.set_wake(&wake);
         Bind::wake(self.value_bind.as_ref(), &wake);
         Bind::wake(self.disabled_bind.as_ref(), &wake);
         Bind::wake(self.readonly_bind.as_ref(), &wake);

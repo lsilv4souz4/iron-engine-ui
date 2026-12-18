@@ -59,6 +59,13 @@ pub struct Md3InternalWindow {
     pub(super) control_ids: [WidgetId; 3],
     pub(super) pressed_control: Option<WindowControl>,
     pub(super) hovered_control: Option<WindowControl>,
+    /// Per-instance changes over the theme's `Window` slot.
+    pub(super) style: iron_controls::widget_kit::style::StyleOverride,
+    /// Style of the frame's interaction state (dragged), and the change
+    /// between states.
+    pub(super) fade: iron_controls::widget_kit::state_fade::StateFade,
+    /// State style of the title bar buttons (the `ToolbarItem` slot).
+    pub(super) controls_fade: iron_controls::widget_kit::state_fade::ItemFade<WindowControl>,
     /// Retained layout and tick scheduling state.
     pub(super) retained: RetainedContainer,
 }

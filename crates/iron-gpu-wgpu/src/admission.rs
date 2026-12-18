@@ -22,17 +22,62 @@ impl Default for GpuFramePolicy {
     }
 }
 impl GpuFramePolicy {
-    /// Returns the policy unchanged if it is consistent, otherwise an error message.
-    pub fn validate(self) -> Result<Self, &'static str> {
-        if !(1..=64).contains(&self.max_frames_in_flight)
-            || self.memory_low_bytes == 0
-            || self.memory_low_bytes > self.memory_high_bytes
-        {
-            return Err("Expected 1..=64 frames and 0 < memory_low <= memory_high");
+    /// Returns the policy unchanged if it is consistent, otherwise the first
+    /// field out of range.
+    pub fn validate(self) -> Result<Self, GpuAdmissionError> {
+        if !(1..=64).contains(&self.max_frames_in_flight) {
+            return Err(GpuAdmissionError::FramesInFlight {
+                max_frames_in_flight: self.max_frames_in_flight,
+            });
+        }
+        if self.memory_low_bytes == 0 || self.memory_low_bytes > self.memory_high_bytes {
+            return Err(GpuAdmissionError::MemoryWatermarks {
+                memory_low_bytes: self.memory_low_bytes,
+                memory_high_bytes: self.memory_high_bytes,
+            });
         }
         Ok(self)
     }
 }
+
+/// A [`GpuFramePolicy`] field out of its range; returned by
+/// [`GpuFramePolicy::validate`] and the [`GpuFrameGovernor`] constructors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum GpuAdmissionError {
+    /// `max_frames_in_flight` is outside `1..=64`.
+    FramesInFlight {
+        /// The rejected value.
+        max_frames_in_flight: u32,
+    },
+    /// `memory_low_bytes` is zero or above `memory_high_bytes`.
+    MemoryWatermarks {
+        /// The rejected low watermark.
+        memory_low_bytes: u64,
+        /// The high watermark it was compared with.
+        memory_high_bytes: u64,
+    },
+}
+
+impl std::fmt::Display for GpuAdmissionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Expected 1..=64 frames and 0 < memory_low <= memory_high: ")?;
+        match self {
+            Self::FramesInFlight {
+                max_frames_in_flight,
+            } => write!(f, "max_frames_in_flight is {max_frames_in_flight}"),
+            Self::MemoryWatermarks {
+                memory_low_bytes,
+                memory_high_bytes,
+            } => write!(
+                f,
+                "memory_low_bytes is {memory_low_bytes}, memory_high_bytes is {memory_high_bytes}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for GpuAdmissionError {}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 /// Snapshot of admission counters for one governor.
@@ -93,14 +138,14 @@ impl std::fmt::Debug for GpuFrameGovernor {
 }
 impl GpuFrameGovernor {
     /// Creates a governor with the given policy and no wakeup notifier.
-    pub fn new(policy: GpuFramePolicy) -> Result<Self, &'static str> {
+    pub fn new(policy: GpuFramePolicy) -> Result<Self, GpuAdmissionError> {
         Self::with_wakeup(policy, || {})
     }
     /// The notifier must be nonblocking, e.g. an event-loop proxy.
     pub fn with_wakeup(
         policy: GpuFramePolicy,
         wake: impl Fn() + Send + Sync + 'static,
-    ) -> Result<Self, &'static str> {
+    ) -> Result<Self, GpuAdmissionError> {
         Ok(Self(Arc::new(Shared {
             policy: policy.validate()?,
             state: Mutex::new(State::default()),
@@ -124,7 +169,7 @@ impl GpuFrameGovernor {
     pub fn configure_os_memory_budget(
         &self,
         policy: Option<super::OsMemoryBudgetPolicy>,
-    ) -> Result<(), &'static str> {
+    ) -> Result<(), super::MemoryBudgetError> {
         self.0
             .state
             .lock()
@@ -294,7 +339,7 @@ impl Drop for GpuFramePermit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn governor(max: u32) -> Result<GpuFrameGovernor, &'static str> {
+    fn governor(max: u32) -> Result<GpuFrameGovernor, GpuAdmissionError> {
         GpuFrameGovernor::new(GpuFramePolicy {
             max_frames_in_flight: max,
             memory_high_bytes: 100,
@@ -302,7 +347,7 @@ mod tests {
         })
     }
     #[test]
-    fn shared_limit_fifo_and_cancellation() -> Result<(), &'static str> {
+    fn shared_limit_fifo_and_cancellation() -> Result<(), Box<dyn std::error::Error>> {
         let a = governor(2)?;
         let b = a.clone();
         let p = a.try_acquire(1, 0, 10).ok_or("missing permit")?;
@@ -322,7 +367,8 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn pressure_serializes_with_hysteresis_and_no_oversize_deadlock() -> Result<(), &'static str> {
+    fn pressure_serializes_with_hysteresis_and_no_oversize_deadlock(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let a = governor(2)?;
         let p = a.try_acquire(1, 50, 30).ok_or("missing permit")?;
         assert!(a.try_acquire(2, 60, 30).is_none());
@@ -337,7 +383,43 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn invalid_policy_and_saturating_projection() -> Result<(), &'static str> {
+    fn each_policy_field_out_of_range_has_its_own_variant_and_text() {
+        let err = GpuFrameGovernor::new(GpuFramePolicy {
+            max_frames_in_flight: 65,
+            ..Default::default()
+        })
+        .err();
+        assert_eq!(
+            err,
+            Some(GpuAdmissionError::FramesInFlight {
+                max_frames_in_flight: 65
+            })
+        );
+        assert_eq!(
+            err.map(|e| e.to_string()).as_deref(),
+            Some("Expected 1..=64 frames and 0 < memory_low <= memory_high: max_frames_in_flight is 65")
+        );
+        let err = GpuFramePolicy {
+            memory_low_bytes: 200,
+            memory_high_bytes: 100,
+            ..Default::default()
+        }
+        .validate()
+        .err();
+        assert_eq!(
+            err,
+            Some(GpuAdmissionError::MemoryWatermarks {
+                memory_low_bytes: 200,
+                memory_high_bytes: 100
+            })
+        );
+        assert_eq!(
+            err.map(|e| e.to_string()).as_deref(),
+            Some("Expected 1..=64 frames and 0 < memory_low <= memory_high: memory_low_bytes is 200, memory_high_bytes is 100")
+        );
+    }
+    #[test]
+    fn invalid_policy_and_saturating_projection() -> Result<(), Box<dyn std::error::Error>> {
         assert!(GpuFramePolicy {
             max_frames_in_flight: 0,
             ..Default::default()
@@ -360,7 +442,7 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn notifier_runs_outside_lock_and_only_for_waiters() -> Result<(), &'static str> {
+    fn notifier_runs_outside_lock_and_only_for_waiters() -> Result<(), Box<dyn std::error::Error>> {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let n = Arc::new(AtomicUsize::new(0));
         let count = n.clone();
@@ -383,7 +465,7 @@ mod tests {
     }
     #[test]
     #[cfg_attr(target_arch = "wasm32", ignore = "wasm32 has no threads")]
-    fn concurrent_clients_cannot_exceed_global_limit() -> Result<(), &'static str> {
+    fn concurrent_clients_cannot_exceed_global_limit() -> Result<(), Box<dyn std::error::Error>> {
         let a = governor(2)?;
         let barrier = Arc::new(std::sync::Barrier::new(9));
         let threads: Vec<_> = (0..8)

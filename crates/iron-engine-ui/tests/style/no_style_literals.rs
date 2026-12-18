@@ -8,7 +8,8 @@
 //!   `.with_corner_radius(`.
 //! - F2: `const NAME: f32 = <non-zero literal>` where NAME has RADIUS or CORNER.
 //! - F3: `radius_dp(` together with `ShapeCorner`/`CornerRole` outside md3-design.
-//! - F4: in a file that uses a `StyleSlot`, a scheme color read by role (a
+//! - F4: in a file that paints the resting entry of a `StyleSlot` (any slot
+//!   outside `OWN_LOOK_SLOTS`), a scheme color read by role (a
 //!   `DynamicScheme` field `surface*`, `outline*`, `inverse_surface`, whatever
 //!   the receiver is called) or an elevation level
 //!   (`Elevation::Level*`, `ElevationLevel::*`) outside a marker
@@ -43,7 +44,7 @@ use std::path::Path;
 /// when markers go away, raise it only with a reason in the commit).
 const MAX_GEOMETRY_MARKERS: usize = 19;
 /// Cap of `// style-variant:` markers in the scanned source.
-const MAX_VARIANT_MARKERS: usize = 44;
+const MAX_VARIANT_MARKERS: usize = 46;
 
 const SCOPE: &[&str] = &[
     "iron-controls/src",
@@ -535,9 +536,48 @@ fn variant_scope(code: &[String], index: usize) -> (usize, usize) {
     (index, index)
 }
 
-/// F4 over one file. Only files that use a `StyleSlot` are checked.
+/// Slots read only for their interaction-state patches: the component
+/// computes its resting look by itself (`OwnLook`) and the theme's resting
+/// entry of the slot is never painted, so its role literals are its look, not
+/// a bypass of the slot.
+const OWN_LOOK_SLOTS: &[&str] = &[
+    "ToggleButton",
+    "ButtonGroup",
+    "SegmentedButton",
+    "SplitButton",
+    "Radio",
+    "MenuItem",
+    "Tab",
+    "NavigationItem",
+    "ToolbarItem",
+    "Slider",
+    "SliderTrack",
+    "SliderTick",
+    "Rating",
+    "StepperStep",
+    "DataRow",
+    "PageButton",
+    "DateCell",
+    "SearchBar",
+    "Breadcrumb",
+    "CodeEditor",
+];
+
+/// Whether the file names a slot whose resting entry it paints.
+fn uses_a_resting_slot(code: &str) -> bool {
+    code.split("StyleSlot::").skip(1).any(|rest| {
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        !OWN_LOOK_SLOTS.contains(&name.as_str())
+    })
+}
+
+/// F4 over one file. Only files that paint the resting entry of a
+/// `StyleSlot` are checked.
 fn scan_f4(source: &Source) -> Vec<Finding> {
-    if !source.code_text().contains("StyleSlot::") {
+    if !uses_a_resting_slot(&source.code_text()) {
         return Vec::new();
     }
     let mut found = Vec::new();

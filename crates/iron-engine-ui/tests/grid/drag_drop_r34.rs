@@ -449,3 +449,92 @@ fn a_sorted_grid_does_not_drag_rows() {
     );
     assert_eq!(g.cell_text(1, 1), "Cliente 1");
 }
+
+/// A node dragged out of the tree lands on a drop target beside it: the
+/// target gets the node, the tree moves nothing and hears the end.
+#[test]
+fn a_tree_node_drops_on_a_target_outside_the_tree() {
+    use iron_engine_ui::core::coords::LogicalPoint;
+    use iron_engine_ui::core::drag_drop::{drag_active, drag_snapshot, DragEffect};
+    use iron_engine_ui::core::interaction::InteractionManager;
+    use iron_engine_ui::widgets::tree_view::TreeNodeDrag;
+
+    let moves: Rc<RefCell<Vec<TreeDrop>>> = Rc::default();
+    let taken: Rc<RefCell<Vec<(String, DragEffect)>>> = Rc::default();
+    let (seen, got) = (moves.clone(), taken.clone());
+    let tree_view = Md3TreeView::new(project())
+        .with_height(240.0)
+        .with_drag_drop(move |d| seen.borrow_mut().push(d));
+    let tree_id = tree_view.id();
+    let bin = Md3DropTarget::new(Md3Text::new("Bin"))
+        .with_layout_style(
+            FlexDivStyle::col()
+                .with_width(CssValue::Dp(240.0))
+                .with_height(CssValue::Dp(80.0)),
+        )
+        .with_on_drop(move |node: &TreeNodeDrag, info: DropInfo| {
+            assert_eq!(node.tree, tree_id);
+            assert_eq!(info.source, Some(tree_id));
+            got.borrow_mut().push((node.label.clone(), info.effect));
+        });
+    let bin_id = bin.id();
+    let mut root: Box<dyn Widget> =
+        Box::new(FlexContainer::col().with_child(tree_view).with_child(bin));
+    let frame = Frame::draw(&mut root, W, H);
+    let mut manager = InteractionManager::new();
+    let tree_box = frame.boxes[&tree_id];
+    let bin_box = frame.boxes[&bin_id];
+    let row = iron_engine_ui::core::widget::find_widget(root.as_ref(), tree_id)
+        .and_then(|w| w.as_any().downcast_ref::<Md3TreeView>())
+        .map(|t| t.row_rect(2))
+        .expect("the tree");
+    assert!(tree_box.contains_point(row.x + 60.0, row.y + 4.0));
+
+    let press = LogicalPoint::new(row.x + 60.0, row.y + row.height * 0.5);
+    manager.on_pointer_down(press, 0, &frame.hits, &mut root, &frame.boxes);
+    manager.on_cursor_moved(
+        LogicalPoint::new(press.x, press.y + 12.0),
+        &frame.hits,
+        &mut root,
+        &frame.boxes,
+    );
+    let drag = drag_snapshot().expect("the tree started the session");
+    assert_eq!(drag.source, Some(tree_id));
+    assert_eq!(drag.label, "Cargo.toml");
+
+    // Over a row of the tree the tree itself is the target.
+    let docs = LogicalPoint::new(press.x, row.y - row.height * 0.5);
+    manager.on_cursor_moved(docs, &frame.hits, &mut root, &frame.boxes);
+    assert_eq!(drag_snapshot().unwrap().target, Some(tree_id));
+
+    let over_bin = LogicalPoint::new(bin_box.x + 40.0, bin_box.y + 40.0);
+    manager.on_cursor_moved(over_bin, &frame.hits, &mut root, &frame.boxes);
+    assert_eq!(drag_snapshot().unwrap().target, Some(bin_id));
+    manager.on_pointer_up(over_bin, 0, &frame.hits, &mut root, &frame.boxes);
+
+    assert_eq!(
+        *taken.borrow(),
+        [("Cargo.toml".to_owned(), DragEffect::Move)]
+    );
+    assert!(moves.borrow().is_empty(), "the tree moved nothing");
+    assert!(!drag_active());
+    let t = iron_engine_ui::core::widget::find_widget(root.as_ref(), tree_id)
+        .and_then(|w| w.as_any().downcast_ref::<Md3TreeView>())
+        .unwrap();
+    assert_eq!(labels(t), ["src", "docs", "Cargo.toml"]);
+
+    // The same gesture ending on a row is still the tree's own move.
+    manager.on_pointer_down(press, 0, &frame.hits, &mut root, &frame.boxes);
+    manager.on_cursor_moved(
+        LogicalPoint::new(press.x, press.y + 12.0),
+        &frame.hits,
+        &mut root,
+        &frame.boxes,
+    );
+    manager.on_cursor_moved(docs, &frame.hits, &mut root, &frame.boxes);
+    manager.on_pointer_up(docs, 0, &frame.hits, &mut root, &frame.boxes);
+    assert_eq!(moves.borrow().len(), 1);
+    assert_eq!(moves.borrow()[0].position, DropPosition::Inside);
+    assert_eq!(taken.borrow().len(), 1);
+    assert!(!drag_active());
+}

@@ -56,6 +56,9 @@ use super::expressive_support::{
     is_activation_key, key_code, shape, state_layer, styled_text_width, with_opacity,
     ExpressiveSpring, InteractionFlags, KEY_ESCAPE,
 };
+use iron_controls::widget_kit::state_fade::{ItemFade, StateMix};
+use iron_controls::widget_kit::style::StyleOverride;
+use md3_design::app_style::{InteractionState, StyleSlot};
 
 type ResultCallback = Rc<dyn Fn(&SnackbarMessage, SnackbarResult)>;
 
@@ -381,6 +384,11 @@ pub struct Md3Snackbar {
     /// The message wrapped for a text width, with the generation it
     /// was wrapped for (`(width bits, generation, lines)`).
     lines_memo: std::cell::RefCell<Option<LinesMemo>>,
+    /// Per-instance changes over the theme's `Snackbar` slot.
+    style: StyleOverride,
+    /// State style of the action and of the close button (the
+    /// `ToolbarItem` slot).
+    parts_fade: ItemFade<Part>,
 }
 
 impl std::fmt::Debug for Md3Snackbar {
@@ -423,6 +431,73 @@ impl Md3Snackbar {
             overlay: false,
             _marks: marks,
             lines_memo: Default::default(),
+            style: StyleOverride::NONE,
+            parts_fade: ItemFade::default(),
+        }
+    }
+
+    /// Explicit changes over the theme's `Snackbar` slot for this component
+    /// (corner, fill, border, material, elevation).
+    pub fn style(&self) -> &iron_controls::widget_kit::style::StyleOverride {
+        &self.style
+    }
+    /// Per-instance style: what it sets replaces the theme's value for
+    /// this component only; the rest follows the theme. The surface has
+    /// no interaction state: the state patches in `style` go to the action
+    /// and to the close icon (`hovered`, `pressed`).
+    #[must_use]
+    pub fn with_style(mut self, style: iron_controls::widget_kit::style::StyleOverride) -> Self {
+        self.style = style;
+        self
+    }
+    /// Changes the per-instance style and repaints, only if it changed.
+    pub fn set_style(&mut self, style: iron_controls::widget_kit::style::StyleOverride) {
+        if self.style != style {
+            self.style = style;
+            self.retained.mark(
+                iron_engine_core::core::dirty::Dirty::LAYOUT
+                    | iron_engine_core::core::dirty::Dirty::PAINT,
+            );
+        }
+    }
+
+    /// The interaction state of the action or of the close button.
+    fn part_state(&self, part: Part) -> InteractionState {
+        InteractionState::REST
+            .hovered(self.hovered == Some(part))
+            .pressed(self.pressed == Some(part))
+    }
+
+    /// The part under the pointer or pressed, with its state.
+    fn hot_part(&self) -> Option<(Part, InteractionState)> {
+        let part = self.pressed.or(self.hovered)?;
+        Some((part, self.part_state(part)))
+    }
+
+    /// The state style of a part `height` dp tall.
+    fn part_mix(&self, theme: &ThemeManager, part: Part, height: f32) -> StateMix {
+        self.parts_fade.mix(
+            theme,
+            StyleSlot::ToolbarItem,
+            &self.style,
+            height,
+            part,
+            || self.part_state(part),
+        )
+    }
+
+    /// The color of the text or icon of a part: `base` (already faded by
+    /// the visibility), or the content color of its state style.
+    fn part_content(&self, theme: &ThemeManager, part: Part, height: f32, base: Argb) -> Argb {
+        let mix = self.part_mix(theme, part, height);
+        if mix.is_empty() {
+            return base;
+        }
+        let styled = mix.content(base.with_alpha(255));
+        if styled == base.with_alpha(255) {
+            base
+        } else {
+            with_opacity(styled, self.visibility())
         }
     }
 
@@ -608,7 +683,7 @@ impl Md3Snackbar {
         let look = iron_controls::widget_kit::style::resolve(
             theme,
             md3_design::app_style::StyleSlot::Snackbar,
-            &iron_controls::widget_kit::style::StyleOverride::NONE,
+            &self.style,
             c.height,
         );
         out.push(iron_controls::widget_kit::style::paint_surface(
@@ -629,7 +704,25 @@ impl Md3Snackbar {
                 focused: false,
             }
             .opacity_with(false, &theme.state_layers());
-            if opacity > 0.0 {
+            let mix = self.part_mix(theme, part, bounds.height);
+            if !mix.is_empty() {
+                let radii = theme
+                    .tokens()
+                    .shape
+                    .radii(
+                        md3_design::tokens::CornerRole::Full,
+                        md3_design::shape::CornerSides::All,
+                        bounds.height,
+                    )
+                    .to_array();
+                out.extend(mix.part(
+                    bounds,
+                    clip.intersect(c),
+                    radii,
+                    Some((color, opacity)),
+                    self.visibility(),
+                ));
+            } else if opacity > 0.0 {
                 let radii = theme
                     .tokens()
                     .shape
@@ -689,7 +782,8 @@ impl Md3Snackbar {
                 r.x + self.sizes().action_padding,
                 r.y + r.height * 0.5 + baseline_offset(action_style.size),
                 &action_style,
-                action.to_linear_f32_rgba(),
+                self.part_content(theme, Part::Action, r.height, action)
+                    .to_linear_f32_rgba(),
                 text_clip.to_array(),
             ));
         }
@@ -699,7 +793,8 @@ impl Md3Snackbar {
                 r.x + (r.width - CLOSE_ICON as f32) * 0.5,
                 r.y + (r.height - CLOSE_ICON as f32) * 0.5,
                 CLOSE_ICON,
-                content.to_linear_f32_rgba(),
+                self.part_content(theme, Part::Close, r.height, content)
+                    .to_linear_f32_rgba(),
                 text_clip.to_array(),
             ));
         }
@@ -710,7 +805,7 @@ impl Md3Snackbar {
         let look = iron_controls::widget_kit::style::resolve(
             theme,
             md3_design::app_style::StyleSlot::Snackbar,
-            &iron_controls::widget_kit::style::StyleOverride::NONE,
+            &self.style,
             0.0,
         );
         (
@@ -798,11 +893,19 @@ impl Widget for Md3Snackbar {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        self.visibility.set_motion(&ctx.motion);
         if self.metrics != ctx.ui_metrics {
             self.lines_memo.replace(None);
         }
         self.metrics = ctx.ui_metrics;
         self.strings = ctx.strings();
+        if self
+            .parts_fade
+            .sync(StyleSlot::ToolbarItem, &self.style, ctx)
+        {
+            self.retained.mark(Dirty::PAINT);
+        }
         // Only a change of the engine's policy is applied here.
         if let Some(reduced) = self.motion_seen.take_change(engine.reduced_motion) {
             self.set_reduced_motion(reduced);
@@ -1006,6 +1109,7 @@ impl Widget for Md3Snackbar {
 
     fn set_reduced_motion(&mut self, reduced: bool) {
         self.visibility.set_reduced_motion(reduced);
+        self.parts_fade.set_reduced_motion(reduced);
     }
 
     fn tick(&mut self, dt: f32) -> bool {
@@ -1040,7 +1144,16 @@ impl Widget for Md3Snackbar {
         // With a host the conductor timer owns the deadline and nothing is
         // ticked while the message rests on screen (zero frames).
         let polling = live && self.controller.poll_timeout();
-        changed || fading || polling
+        let hot = self
+            .parts_fade
+            .is_styled()
+            .then(|| self.hot_part())
+            .flatten();
+        let styling = self.parts_fade.tick(|| hot, dt);
+        if styling {
+            self.retained.mark(Dirty::PAINT);
+        }
+        changed || fading || polling || styling
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {

@@ -50,9 +50,10 @@ impl Md3TreeGrid {
         s.rows.get(s.focus).map(|r| r.id)
     }
 
-    /// Whether the node is expanded.
+    /// Whether the node is shown expanded: opened by the user or, under a
+    /// filter, an ancestor of a match (see [`set_filter`](Self::set_filter)).
     pub fn is_expanded(&self, node: NodeId) -> bool {
-        self.shared.borrow().expanded.contains(&node)
+        self.shared.borrow().is_open(node)
     }
 
     /// Whether the node is loading (children request pending).

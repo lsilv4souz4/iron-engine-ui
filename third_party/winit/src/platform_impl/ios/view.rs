@@ -4,12 +4,16 @@ use std::cell::{Cell, RefCell};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2::{declare_class, msg_send, msg_send_id, mutability, sel, ClassType, DeclaredClass};
-use objc2_foundation::{CGFloat, CGPoint, CGRect, MainThreadMarker, NSObject, NSSet, NSString};
+use objc2_foundation::{
+    CGFloat, CGPoint, CGRect, MainThreadMarker, NSCopying, NSObject, NSSet, NSString,
+};
 use objc2_ui_kit::{
     UICoordinateSpace, UIEvent, UIForceTouchCapability, UIGestureRecognizer,
-    UIGestureRecognizerDelegate, UIGestureRecognizerState, UIKeyInput, UIPanGestureRecognizer,
-    UIPinchGestureRecognizer, UIResponder, UIRotationGestureRecognizer, UITapGestureRecognizer,
-    UITextInputTraits, UITouch, UITouchPhase, UITouchType, UITraitEnvironment, UIView,
+    UIGestureRecognizerDelegate, UIGestureRecognizerState, UIKeyInput, UIKeyboardType,
+    UIPanGestureRecognizer, UIPinchGestureRecognizer, UIResponder, UIReturnKeyType,
+    UIRotationGestureRecognizer, UITapGestureRecognizer, UITextAutocapitalizationType,
+    UITextAutocorrectionType, UITextInputTraits, UITextSpellCheckingType, UITouch, UITouchPhase,
+    UITouchType, UITraitEnvironment, UIView,
 };
 
 use super::app_state::{self, EventWrapper};
@@ -31,6 +35,16 @@ pub struct WinitViewState {
     rotation_last_delta: Cell<CGFloat>,
     pinch_last_delta: Cell<CGFloat>,
     pan_last_delta: Cell<CGPoint>,
+
+    // `UITextInputTraits`, set by the app through the standard setters. The
+    // initial values are the ones UIKit uses for a view that declares none.
+    keyboard_type: Cell<UIKeyboardType>,
+    return_key_type: Cell<UIReturnKeyType>,
+    autocapitalization_type: Cell<UITextAutocapitalizationType>,
+    autocorrection_type: Cell<UITextAutocorrectionType>,
+    spell_checking_type: Cell<UITextSpellCheckingType>,
+    secure_text_entry: Cell<bool>,
+    text_content_type: RefCell<Option<Retained<NSString>>>,
 }
 
 declare_class!(
@@ -335,6 +349,81 @@ declare_class!(
     unsafe impl UITextInputTraits for WinitView {
     }
 
+    // The `UITextInputTraits` properties, stored so the app can say which
+    // keyboard the focused text field expects (UIKit reads the getters when
+    // the keyboard comes up and after `reloadInputViews`).
+    unsafe impl WinitView {
+        #[method(keyboardType)]
+        fn keyboard_type(&self) -> UIKeyboardType {
+            self.ivars().keyboard_type.get()
+        }
+
+        #[method(setKeyboardType:)]
+        fn set_keyboard_type(&self, value: UIKeyboardType) {
+            self.ivars().keyboard_type.set(value);
+        }
+
+        #[method(returnKeyType)]
+        fn return_key_type(&self) -> UIReturnKeyType {
+            self.ivars().return_key_type.get()
+        }
+
+        #[method(setReturnKeyType:)]
+        fn set_return_key_type(&self, value: UIReturnKeyType) {
+            self.ivars().return_key_type.set(value);
+        }
+
+        #[method(autocapitalizationType)]
+        fn autocapitalization_type(&self) -> UITextAutocapitalizationType {
+            self.ivars().autocapitalization_type.get()
+        }
+
+        #[method(setAutocapitalizationType:)]
+        fn set_autocapitalization_type(&self, value: UITextAutocapitalizationType) {
+            self.ivars().autocapitalization_type.set(value);
+        }
+
+        #[method(autocorrectionType)]
+        fn autocorrection_type(&self) -> UITextAutocorrectionType {
+            self.ivars().autocorrection_type.get()
+        }
+
+        #[method(setAutocorrectionType:)]
+        fn set_autocorrection_type(&self, value: UITextAutocorrectionType) {
+            self.ivars().autocorrection_type.set(value);
+        }
+
+        #[method(spellCheckingType)]
+        fn spell_checking_type(&self) -> UITextSpellCheckingType {
+            self.ivars().spell_checking_type.get()
+        }
+
+        #[method(setSpellCheckingType:)]
+        fn set_spell_checking_type(&self, value: UITextSpellCheckingType) {
+            self.ivars().spell_checking_type.set(value);
+        }
+
+        #[method(isSecureTextEntry)]
+        fn is_secure_text_entry(&self) -> bool {
+            self.ivars().secure_text_entry.get()
+        }
+
+        #[method(setSecureTextEntry:)]
+        fn set_secure_text_entry(&self, value: bool) {
+            self.ivars().secure_text_entry.set(value);
+        }
+
+        #[method_id(textContentType)]
+        fn text_content_type(&self) -> Option<Retained<NSString>> {
+            self.ivars().text_content_type.borrow().clone()
+        }
+
+        #[method(setTextContentType:)]
+        fn set_text_content_type(&self, value: Option<&NSString>) {
+            *self.ivars().text_content_type.borrow_mut() = value.map(|text| text.copy());
+        }
+    }
+
     unsafe impl UIKeyInput for WinitView {
         #[method(hasText)]
         fn has_text(&self) -> bool {
@@ -368,6 +457,14 @@ impl WinitView {
             rotation_last_delta: Cell::new(0.0),
             pinch_last_delta: Cell::new(0.0),
             pan_last_delta: Cell::new(CGPoint { x: 0.0, y: 0.0 }),
+
+            keyboard_type: Cell::new(UIKeyboardType::Default),
+            return_key_type: Cell::new(UIReturnKeyType::UIReturnKeyDefault),
+            autocapitalization_type: Cell::new(UITextAutocapitalizationType::Sentences),
+            autocorrection_type: Cell::new(UITextAutocorrectionType::Default),
+            spell_checking_type: Cell::new(UITextSpellCheckingType::Default),
+            secure_text_entry: Cell::new(false),
+            text_content_type: RefCell::new(None),
         });
         let this: Retained<Self> = unsafe { msg_send_id![super(this), initWithFrame: frame] };
 

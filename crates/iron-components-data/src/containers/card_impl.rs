@@ -85,6 +85,19 @@ impl Md3Card {
         self.is_hovered
     }
 
+    /// The interaction state the style follows: the card is a surface, so
+    /// only the pointer over it counts.
+    pub(super) fn interaction_state(&self) -> md3_design::app_style::InteractionState {
+        md3_design::app_style::InteractionState::REST.hovered(self.is_hovered)
+    }
+
+    /// Whether the card follows the pointer: for the hover lift, or for a
+    /// state style of the theme or of this instance. A static surface (no
+    /// hover lift) with no state style stays still.
+    pub(super) fn tracks_hover(&self) -> bool {
+        self.hover_lift || self.fade.is_styled() || !self.style.states.is_empty()
+    }
+
     /// Sets the hover state (the card also tracks the pointer itself).
     pub fn set_hovered(&mut self, hovered: bool) {
         if self.is_hovered != hovered {
@@ -145,9 +158,9 @@ impl Md3Card {
     }
 
     /// The slot of the variant resolved against `theme` for a card `height`
-    /// dp tall, with the style of the instance, the hover step and the
-    /// explicit container color (`with_bg_color`, then the color role)
-    /// applied.
+    /// dp tall, with the style of the instance, the hover step, the
+    /// explicit container color (`with_bg_color`, then the color role) and
+    /// the style of the interaction state applied.
     pub(crate) fn resolved(
         &self,
         theme: &ThemeManager,
@@ -167,7 +180,13 @@ impl Md3Card {
             let base = resolve(theme, self.style_slot(), &local, height).elevation;
             local.elevation = Some(base.raise(1));
         }
-        resolve(theme, self.style_slot(), &local, height)
+        let mut resolved = resolve(theme, self.style_slot(), &local, height);
+        self.fade
+            .mix(theme, self.style_slot(), &self.style, height, || {
+                self.interaction_state()
+            })
+            .apply(&mut resolved);
+        resolved
     }
 
     /// Container color the card paints with `theme`: the explicit color, the

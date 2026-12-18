@@ -5,6 +5,7 @@
 //! (32/40/56/96/136 dp), three widths and a minimum touch target of
 //! 48 dp. The accessible name is required in the constructor.
 
+use crate::widget_kit::interaction_events::InteractionEvents;
 use iron_engine_core::layout::NodeId;
 use md3_design::app_style::{ResolvedSlot, StyleSlot};
 use md3_design::color::{Argb, DynamicScheme};
@@ -14,6 +15,7 @@ use md3_design::tokens::{CornerRadius4, CornerRole};
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 use iron_engine_core::core::animation::InteractiveTransition;
 use iron_engine_core::core::dirty::{Dirty, Retained};
+use iron_engine_core::core::prop::{Bind, Prop};
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
 use iron_engine_core::css::flexbox::FlexDivStyle;
@@ -88,72 +90,44 @@ pub struct IconButtonMetrics {
 }
 
 impl IconButtonSize {
-    /// Returns the metrics for this size with the given width class.
+    /// Index of this size in the shared scale
+    /// ([`size_scale`](crate::widget_kit::size_scale)).
+    pub fn scale_index(self) -> usize {
+        match self {
+            Self::ExtraSmall => 0,
+            Self::Small => 1,
+            Self::Medium => 2,
+            Self::Large => 3,
+            Self::ExtraLarge => 4,
+        }
+    }
+
+    /// Returns the metrics for this size with the given width class. The
+    /// height, the square and pressed corners and the outline come from the
+    /// scale shared with the button
+    /// ([`size_scale`](crate::widget_kit::size_scale)); the icon and the
+    /// widths are the icon button's own.
     pub fn metrics(self, width: IconButtonWidth) -> IconButtonMetrics {
-        // (height, icon, narrow, default, wide, square role, pressed role, outline)
-        let (h, icon, narrow, default, wide, square, pressed, outline) = match self {
-            Self::ExtraSmall => (
-                32.0,
-                20,
-                28.0,
-                32.0,
-                40.0,
-                CornerRole::Medium,
-                CornerRole::Small,
-                1.0,
-            ),
-            Self::Small => (
-                40.0,
-                24,
-                32.0,
-                40.0,
-                52.0,
-                CornerRole::Medium,
-                CornerRole::Small,
-                1.0,
-            ),
-            Self::Medium => (
-                56.0,
-                24,
-                48.0,
-                56.0,
-                72.0,
-                CornerRole::Large,
-                CornerRole::Medium,
-                1.0,
-            ),
-            Self::Large => (
-                96.0,
-                32,
-                64.0,
-                96.0,
-                128.0,
-                CornerRole::ExtraLarge,
-                CornerRole::Large,
-                2.0,
-            ),
-            Self::ExtraLarge => (
-                136.0,
-                40,
-                104.0,
-                136.0,
-                184.0,
-                CornerRole::ExtraLarge,
-                CornerRole::Large,
-                3.0,
-            ),
+        // (icon, narrow, default, wide)
+        let (icon, narrow, default, wide) = match self {
+            Self::ExtraSmall => (20, 28.0, 32.0, 40.0),
+            Self::Small => (24, 32.0, 40.0, 52.0),
+            Self::Medium => (24, 48.0, 56.0, 72.0),
+            Self::Large => (32, 64.0, 96.0, 128.0),
+            Self::ExtraLarge => (40, 104.0, 136.0, 184.0),
         };
+        let step = crate::widget_kit::size_scale::step(self.scale_index());
         IconButtonMetrics {
-            container_height: h,
+            container_height: step.container_height,
             container_width: match width {
                 IconButtonWidth::Narrow => narrow,
                 IconButtonWidth::Default => default,
                 IconButtonWidth::Wide => wide,
             },
             icon_size: icon,
-            square_corner: square,
-            pressed_corner: pressed,
-            outline_width: outline,
+            square_corner: step.square_corner,
+            pressed_corner: step.pressed_corner,
+            outline_width: step.outline_width,
         }
     }
 }
@@ -171,7 +145,7 @@ pub fn morph_corners(round: f32, square: f32, pressed: f32, progress: f32) -> Co
 }
 
 /// Icon button. `on_click` fires once per activation (pointer or Enter/Space);
-/// toggleable buttons also report the new state through `on_toggle`.
+/// toggleable buttons also report the new state through `on_change`.
 #[derive(Clone)]
 pub struct Md3IconButton {
     /// Widget identifier.
@@ -198,18 +172,28 @@ pub struct Md3IconButton {
     pub width: IconButtonWidth,
     /// Whether the button can be toggled.
     pub toggleable: bool,
-    /// Selected state.
-    pub selected: bool,
+    /// Selected state ([`with_selected`](Self::with_selected)).
+    selected: bool,
+    /// The selection's source when it is a signal (two-way: a user toggle
+    /// writes back to a writable signal).
+    selected_bind: Option<Bind<bool>>,
     /// Whether the button is disabled.
     pub disabled: bool,
     /// Callback fired on click.
     pub on_click: Option<std::rc::Rc<dyn Fn()>>,
-    /// Callback fired on toggle, with the new state.
-    pub on_toggle: Option<std::rc::Rc<dyn Fn(bool)>>,
+    /// Callback fired after a user toggle, with the new state
+    /// ([`with_on_change`](Self::with_on_change)).
+    on_change: crate::widget_kit::callback::Callback<dyn Fn(bool)>,
+    /// The initial focus ([`with_autofocus`](Self::with_autofocus)).
+    autofocus: crate::widget_kit::autofocus::Autofocus,
     flags: InteractionFlags,
     state_motion: InteractiveTransition,
     /// Central state-layer opacities, cached from the theme in `layout`.
     state_layers: md3_design::tokens::StateLayerOpacity,
+    /// Animated change between the styles of two interaction states.
+    fade: crate::widget_kit::state_fade::StateFade,
+    /// MD3 press ripple.
+    ripple: crate::widget_kit::ripple::Ripple,
     shape_motion: ExpressiveSpring,
     /// Explicit changes over the theme's `IconButton` slot.
     style: StyleOverride,
@@ -223,6 +207,11 @@ pub struct Md3IconButton {
     /// Cursor over the widget while enabled and disabled
     /// ([`with_cursor`](Self::with_cursor)).
     pub cursor: iron_engine_core::core::cursor::WidgetCursor,
+    /// The interaction events reported to the app (hover, focus, press,
+    /// long press, double click) and the signals they are published to.
+    interaction: InteractionEvents,
+    /// The loading state: a spinner in the icon's place, no activation.
+    loading: crate::widget_kit::loading::Loading,
 }
 
 impl std::fmt::Debug for Md3IconButton {
@@ -258,12 +247,18 @@ impl Md3IconButton {
             width: IconButtonWidth::Default,
             toggleable: false,
             selected: false,
+            selected_bind: None,
             disabled: false,
             on_click: None,
-            on_toggle: None,
+            on_change: crate::widget_kit::callback::Callback::none(),
+            autofocus: crate::widget_kit::autofocus::Autofocus::NONE,
             flags: InteractionFlags::default(),
+            interaction: InteractionEvents::NONE,
+            loading: crate::widget_kit::loading::Loading::new(),
             state_motion: InteractiveTransition::default(),
             state_layers: md3_design::tokens::StateLayerOpacity::DEFAULT,
+            fade: Default::default(),
+            ripple: Default::default(),
             shape_motion: ExpressiveSpring::new(0.0, SpringPreset::FastSpatial, 0.001),
             style: StyleOverride::NONE,
             expressive_selection: false,
@@ -315,6 +310,7 @@ impl Md3IconButton {
     }
 
     with_id_builder!();
+    crate::autofocus!(builders field autofocus);
 
     /// Plain tooltip (the library's [`Md3Tooltip`](crate::menus::menu::Md3Tooltip))
     /// shown below the button while it is hovered or has keyboard focus.
@@ -363,13 +359,40 @@ impl Md3IconButton {
         self.symbol_style = style;
         self
     }
-    /// Makes the button a toggle; `selected_icon` replaces the icon while selected.
-    pub fn toggleable(mut self, selected_icon: Option<&'static str>, selected: bool) -> Self {
+    /// Makes the button a toggle; `selected_icon` replaces the icon while
+    /// selected. The state comes from [`with_selected`](Self::with_selected)
+    /// (not selected by default).
+    pub fn toggleable(mut self, selected_icon: Option<&'static str>) -> Self {
         self.toggleable = true;
         self.selected_icon = selected_icon;
-        self.selected = selected;
         self.shape_motion.snap_to(self.morph_target());
         self
+    }
+
+    /// Sets whether the button is selected, and makes it a toggle
+    /// (builder): a plain bool or a graph `Signal<bool>`/`Computed`. A
+    /// writable signal also receives the user's toggles (two-way, like
+    /// `Md3ToggleButton::with_selected` and `Md3Chip::with_selected`).
+    pub fn with_selected(mut self, selected: impl Into<Prop<bool>>) -> Self {
+        let (selected, bind) = selected.into().into_parts();
+        self.toggleable = true;
+        self.selected = selected;
+        self.selected_bind =
+            bind.map(|b| b.marking(self.retained.handle(), Dirty::PAINT | Dirty::TEXT));
+        self.shape_motion.snap_to(self.morph_target());
+        self
+    }
+
+    /// Applies a pending change of a bound selection.
+    fn sync_selected(&mut self) -> bool {
+        match self.selected_bind.as_ref().and_then(Bind::take) {
+            Some(selected) if selected != self.selected => {
+                self.selected = selected;
+                self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Turns on the expressive selection of official M3: on selection, the shape changes
@@ -394,21 +417,25 @@ impl Md3IconButton {
         self
     }
 
-    /// Sets the toggle callback.
-    pub fn with_on_toggle(mut self, callback: impl Fn(bool) + 'static) -> Self {
-        self.on_toggle = Some(std::rc::Rc::new(callback));
+    /// Toggleable button: called with the new state after the user
+    /// toggles it (a click, Enter or Space, the accessibility action). Not
+    /// called by [`set_selected`](Self::set_selected).
+    pub fn with_on_change(mut self, callback: impl Fn(bool) + 'static) -> Self {
+        self.on_change.set(std::rc::Rc::new(callback));
         self
     }
 
-    /// Alias of [`with_on_toggle`](Self::with_on_toggle) (naming convention).
-    pub fn with_on_change(self, callback: impl Fn(bool) + 'static) -> Self {
-        self.with_on_toggle(callback)
-    }
-
-    /// Programmatic change; does not invoke callbacks.
+    /// Programmatic change; does not invoke callbacks (a bound signal is
+    /// written).
     pub fn set_selected(&mut self, selected: bool) {
-        self.selected = selected && self.toggleable;
-        self.retained.mark(Dirty::PAINT);
+        let selected = selected && self.toggleable;
+        if self.selected != selected {
+            self.selected = selected;
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+        if let Some(bind) = &self.selected_bind {
+            bind.write(selected);
+        }
     }
 
     /// Whether the button is selected.
@@ -481,8 +508,13 @@ impl Md3IconButton {
 
     /// What the container paints, and the content color: the variant table
     /// while the slot keeps its built-in values; fill, border and elevation
-    /// that the theme or this button's style moved win over it.
-    fn painted(&self, theme: &ThemeManager) -> (ResolvedSlot, Argb) {
+    /// that the theme or this button's style moved win over it. What the
+    /// theme or the instance sets for the current interaction state goes on
+    /// top (the returned mix also carries the state-layer fields).
+    fn painted(
+        &self,
+        theme: &ThemeManager,
+    ) -> (ResolvedSlot, Argb, crate::widget_kit::state_fade::StateMix) {
         let m = self.metrics();
         let side = m.container_height.min(m.container_width);
         let slot = resolve(theme, StyleSlot::IconButton, &self.style, side);
@@ -498,7 +530,22 @@ impl Md3IconButton {
             None,
         );
         out.radii = self.corner_radii(theme);
-        (out, if shifted.fill { slot.on_fill } else { content })
+        let content = if shifted.fill { slot.on_fill } else { content };
+        let mix = self
+            .fade
+            .mix(theme, StyleSlot::IconButton, &self.style, side, || {
+                self.interaction_state()
+            });
+        mix.apply(&mut out);
+        (out, mix.content(content), mix)
+    }
+
+    /// The interaction state the style by state answers to.
+    fn interaction_state(&self) -> md3_design::app_style::InteractionState {
+        self.flags.interaction(
+            self.disabled,
+            md3_design::app_style::InteractionState::REST.selected(self.is_selected()),
+        )
     }
 
     /// (container, content, outline) colors from the theme roles.
@@ -565,12 +612,113 @@ impl Md3IconButton {
     fn activate(&mut self) {
         if self.toggleable {
             self.selected = !self.selected;
-            if let Some(cb) = &self.on_toggle {
-                cb(self.selected);
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+            if let Some(bind) = &self.selected_bind {
+                bind.write(self.selected);
             }
+            self.on_change.call(self.selected);
         }
         if let Some(cb) = &self.on_click {
             cb();
+        }
+    }
+}
+
+impl Md3IconButton {
+    crate::interaction_event_builders!(field interaction, repeat);
+    crate::loading_builders!(field loading, retained retained);
+
+    /// The box of the icon, centred in the container: the spinner of a
+    /// loading button is painted there.
+    fn icon_rect(&self, rect: LayoutRect) -> LayoutRect {
+        let size = self.metrics().icon_size as f32;
+        let container = self.container_rect(rect);
+        LayoutRect::new(
+            container.x + (container.width - size) * 0.5,
+            container.y + (container.height - size) * 0.5,
+            size,
+            size,
+        )
+    }
+
+    /// The component's own tick, besides the hold of the interaction events.
+    fn tick_inner(&mut self, dt: f32) -> bool {
+        let selected = self.sync_selected();
+        let loading = self.loading.sync() || selected;
+        // The spinner asks for frames only while the button loads.
+        let spinning = self.loading.tick(dt, self.reduced_motion);
+        if loading || spinning {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+        if self.tick_motion(dt) {
+            return true;
+        }
+        loading || spinning
+    }
+
+    fn tick_motion(&mut self, dt: f32) -> bool {
+        // PAINT only when the layer or the shape moved.
+        let before = (self.state_motion.value(), self.shape_motion.value());
+        self.state_motion
+            .set_target(self.flags.opacity_with(self.disabled, &self.state_layers));
+        self.shape_motion.set_target(self.morph_target());
+        let state = self.state_motion.tick(dt);
+        let shape = self.shape_motion.tick(dt);
+        let live = self.fade.is_styled().then(|| self.interaction_state());
+        let fading = self.fade.tick(|| live.unwrap_or_default(), dt);
+        let wave = self.ripple.tick(dt);
+        if state
+            || shape
+            || fading
+            || wave.repaint
+            || before != (self.state_motion.value(), self.shape_motion.value())
+        {
+            self.retained.mark(Dirty::PAINT);
+        }
+        state || shape || fading || wave.more
+    }
+
+    /// A click or a key press of the user: the feedback of the control it
+    /// is (a toggle or a push button), then the activation. The repeats of a
+    /// held press activate without it.
+    fn activate_by_user(&mut self) {
+        if self.toggleable {
+            crate::widget_kit::feedback::toggle();
+        } else {
+            crate::widget_kit::feedback::tap();
+        }
+        self.activate();
+    }
+
+    /// The component's own handling of an event, before the interaction
+    /// events are reported.
+    fn handle_event_inner(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
+        if self.ripple.track(event, rect, self.disabled) {
+            self.retained.mark(Dirty::PAINT);
+        }
+        if let Some(response) = self.flags.handle(event, rect, self.disabled) {
+            return response;
+        }
+        if self.disabled {
+            return EventResponse::Ignored;
+        }
+        let inside = rect.contains_point(event.client_x, event.client_y);
+        match event.kind {
+            DomEventKind::PointerUp { .. } if self.flags.pressed => {
+                self.flags.pressed = false;
+                EventResponse::Consumed
+            }
+            DomEventKind::Click if inside => {
+                self.activate_by_user();
+                EventResponse::Consumed
+            }
+            _ if is_activation_key(event) => {
+                self.activate_by_user();
+                EventResponse::Consumed
+            }
+            // A held Enter or Space activates once.
+            _ if is_activation_repeat(event) => EventResponse::Consumed,
+            _ => EventResponse::Ignored,
         }
     }
 }
@@ -584,7 +732,7 @@ impl Widget for Md3IconButton {
         let _ = (point, rect);
         self.cursor.resolve(self.disabled)
     }
-    iron_engine_core::retained_leaf!(retained);
+    crate::interactive_leaf!(retained, interaction);
     fn id(&self) -> WidgetId {
         self.id
     }
@@ -618,6 +766,17 @@ impl Widget for Md3IconButton {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.autofocus.on_layout(self.id, !self.disabled);
+        self.sync_selected();
+        self.loading.sync();
+        self.loading.set_strings(ctx.strings());
+        self.loading.set_motion(&ctx.motion);
+        // The motion and the ripple of the theme (and of a `ThemeScope`).
+        self.state_motion.set_motion(&ctx.motion);
+        self.shape_motion.set_motion(&ctx.motion);
+        if self.ripple.sync(ctx, &self.style) {
+            self.retained.mark(Dirty::PAINT);
+        }
         if let Some(tip) = &mut self.tooltip {
             tip.set_ui_metrics(ctx.ui_metrics);
         }
@@ -627,6 +786,13 @@ impl Widget for Md3IconButton {
             }
         }
         self.min_touch = ctx.ui_metrics.components().touch_target;
+        let state = self.interaction_state();
+        if self
+            .fade
+            .sync(StyleSlot::IconButton, &self.style, ctx, || state)
+        {
+            self.retained.mark(Dirty::PAINT);
+        }
         // The theme's central state-layer opacities.
         if self.state_layers != ctx.state_layers {
             self.state_layers = ctx.state_layers;
@@ -659,9 +825,14 @@ impl Widget for Md3IconButton {
         rect: LayoutRect,
         theme: &iron_engine_core::core::theme::ThemeManager,
     ) -> iron_engine_core::core::widget::FocusRing {
-        iron_engine_core::core::widget::FocusRing::Shape {
+        let ring = iron_engine_core::core::widget::FocusRing::Shape {
             rect: self.container_rect(rect),
             radii: self.corner_radii(theme).to_array(),
+        };
+        // A filled or tonal container is painted in the focus color: outside.
+        match self.variant {
+            IconButtonVariant::Filled | IconButtonVariant::Tonal => ring.outside(theme),
+            _ => ring,
         }
     }
 
@@ -672,10 +843,24 @@ impl Widget for Md3IconButton {
         theme: &ThemeManager,
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        let (slot, content) = self.painted(theme);
+        let (slot, content, mix) = self.painted(theme);
         let mut primitive = paint_surface(theme, &slot, self.container_rect(rect), clip, 1.0);
-        primitive.state_color = state_layer(content, self.state_motion.value());
+        primitive.state_color = state_layer(
+            mix.layer_color(content),
+            mix.layer_opacity(self.state_motion.value()),
+        );
+        let wave = self
+            .ripple
+            .paint(theme, &mut primitive, rect, mix.layer_color(content));
         instances.push(primitive);
+        instances.extend(wave);
+        // The spinner takes the icon's place, in the content color.
+        self.loading.paint(
+            self.icon_rect(rect),
+            content,
+            clip.intersect(rect),
+            instances,
+        );
     }
 
     fn render_text(
@@ -685,7 +870,10 @@ impl Widget for Md3IconButton {
         theme: &ThemeManager,
         out: &mut Vec<TextDrawCommand>,
     ) {
-        let (_, content) = self.painted(theme);
+        if self.loading.is_loading() {
+            return;
+        }
+        let (_, content, _) = self.painted(theme);
         let icon = if self.is_selected() {
             self.selected_icon.unwrap_or(self.icon)
         } else {
@@ -722,55 +910,47 @@ impl Widget for Md3IconButton {
     }
 
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
-        if let Some(response) = self.flags.handle(event, rect, self.disabled) {
-            return response;
+        if self.interaction.intercepts(event) {
+            return EventResponse::Consumed;
         }
-        if self.disabled {
-            return EventResponse::Ignored;
+        // A loading button takes the activation and does nothing with it.
+        if !self.disabled && self.loading.blocks(event) {
+            return EventResponse::Consumed;
         }
-        let inside = rect.contains_point(event.client_x, event.client_y);
-        match event.kind {
-            DomEventKind::PointerUp { .. } if self.flags.pressed => {
-                self.flags.pressed = false;
-                EventResponse::Consumed
-            }
-            DomEventKind::Click if inside => {
-                self.activate();
-                EventResponse::Consumed
-            }
-            _ if is_activation_key(event) => {
-                self.activate();
-                EventResponse::Consumed
-            }
-            // A held Enter or Space activates once.
-            _ if is_activation_repeat(event) => EventResponse::Consumed,
-            _ => EventResponse::Ignored,
+        let response = self.handle_event_inner(event, rect);
+        let again = self.interaction.observe(
+            event,
+            self.flags.snapshot(),
+            self.disabled,
+            Some(self.retained.flags()),
+        );
+        if again && !self.loading.is_loading() {
+            self.activate();
         }
+        response
     }
 
     fn is_focusable(&self) -> bool {
         !self.disabled
     }
 
+    crate::autofocus!(widget field autofocus);
+
     fn set_reduced_motion(&mut self, reduced: bool) {
         self.retained.mark(Dirty::PAINT);
         self.reduced_motion = reduced;
         self.state_motion.set_reduced_motion(reduced);
         self.shape_motion.set_reduced_motion(reduced);
+        self.fade.set_reduced_motion(reduced);
+        self.ripple.set_reduced_motion(reduced);
     }
 
     fn tick(&mut self, dt: f32) -> bool {
-        // PAINT only when the layer or the shape moved.
-        let before = (self.state_motion.value(), self.shape_motion.value());
-        self.state_motion
-            .set_target(self.flags.opacity_with(self.disabled, &self.state_layers));
-        self.shape_motion.set_target(self.morph_target());
-        let state = self.state_motion.tick(dt);
-        let shape = self.shape_motion.tick(dt);
-        if state || shape || before != (self.state_motion.value(), self.shape_motion.value()) {
-            self.retained.mark(Dirty::PAINT);
+        let hold = self.interaction.tick(self.disabled);
+        if hold.repeat && !self.loading.is_loading() {
+            self.activate();
         }
-        state || shape
+        self.tick_inner(dt) || hold.waiting
     }
 
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
@@ -790,7 +970,12 @@ impl Widget for Md3IconButton {
                 node = node.with_description(Some(tip.to_owned()));
             }
         }
-        Some(node)
+        Some(self.loading.annotate(node))
+    }
+    fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.interaction.set_wake(&wake);
+        self.loading.set_wake(&wake);
+        Bind::wake(self.selected_bind.as_ref(), &wake);
     }
 }
 

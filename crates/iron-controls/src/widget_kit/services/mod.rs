@@ -36,13 +36,15 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Debug)]
 /// Errors of the platform services.
+#[non_exhaustive]
 pub enum ServiceError {
-    /// Failure accessing the clipboard.
-    Clipboard(String),
-    /// Failure in the file dialog.
-    FileDialog(String),
-    /// Failure opening a URL.
-    OpenUrl(String),
+    /// Failure accessing the clipboard. The platform error is kept whole:
+    /// a named system error stays reachable through `source()`.
+    Clipboard(PlatformError),
+    /// Failure in the file dialog (the platform error, kept whole).
+    FileDialog(PlatformError),
+    /// Failure opening a URL (the platform error, kept whole).
+    OpenUrl(PlatformError),
     /// Operation not supported on the platform.
     Unsupported(String),
     /// Input/output error.
@@ -59,9 +61,9 @@ impl ServiceError {
     /// layout context (`UiStrings` of the context).
     pub fn message_with(&self, strings: &UiStrings) -> String {
         match self {
-            Self::Clipboard(msg) => fill(strings.service_clipboard_template, &[msg.as_str()]),
-            Self::FileDialog(msg) => fill(strings.service_file_dialog_template, &[msg.as_str()]),
-            Self::OpenUrl(msg) => fill(strings.service_open_url_template, &[msg.as_str()]),
+            Self::Clipboard(e) => fill(strings.service_clipboard_template, &[&detail(e)]),
+            Self::FileDialog(e) => fill(strings.service_file_dialog_template, &[&detail(e)]),
+            Self::OpenUrl(e) => fill(strings.service_open_url_template, &[&detail(e)]),
             Self::Unsupported(msg) => fill(strings.service_unsupported_template, &[msg.as_str()]),
             Self::Io(err) => fill(strings.service_io_template, &[err.to_string().as_str()]),
         }
@@ -78,7 +80,8 @@ impl std::error::Error for ServiceError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io(err) => Some(err),
-            _ => None,
+            Self::Clipboard(e) | Self::FileDialog(e) | Self::OpenUrl(e) => Some(e),
+            Self::Unsupported(_) => None,
         }
     }
 }
@@ -89,11 +92,25 @@ impl From<std::io::Error> for ServiceError {
     }
 }
 
-/// `Unsupported` keeps its category; every other error gets the service's category.
-fn service_error(error: PlatformError, category: fn(String) -> ServiceError) -> ServiceError {
+/// `Unsupported` keeps its category; every other error gets the service's
+/// category, with the platform error kept whole.
+fn service_error(
+    error: PlatformError,
+    category: fn(PlatformError) -> ServiceError,
+) -> ServiceError {
     match error {
         PlatformError::Unsupported { .. } => ServiceError::Unsupported(error.to_string()),
-        PlatformError::InvalidInput(why) | PlatformError::Failed(why) => category(why),
+        other => category(other),
+    }
+}
+
+/// The detail shown inside a service message: the platform's own text
+/// (without the category prefix `PlatformError`'s `Display` adds).
+fn detail(error: &PlatformError) -> String {
+    match error {
+        PlatformError::InvalidInput(why) | PlatformError::Failed(why) => why.clone(),
+        PlatformError::System(cause) => cause.to_string(),
+        _ => error.to_string(),
     }
 }
 
@@ -164,7 +181,7 @@ impl ClipboardService {
             ClipboardBackend::Memory(buffer) => buffer
                 .lock()
                 .map(|lock| lock.clone())
-                .map_err(|e| ServiceError::Clipboard(e.to_string())),
+                .map_err(|e| ServiceError::Clipboard(e.to_string().into())),
             ClipboardBackend::Platform(clipboard) => clipboard
                 .get_text()
                 .map_err(|e| service_error(e, ServiceError::Clipboard)),
@@ -234,7 +251,7 @@ impl ClipboardService {
             ClipboardBackend::Memory(buffer) => {
                 let mut lock = buffer
                     .lock()
-                    .map_err(|e| ServiceError::Clipboard(e.to_string()))?;
+                    .map_err(|e| ServiceError::Clipboard(e.to_string().into()))?;
                 *lock = text.to_string();
                 Ok(())
             }
@@ -498,7 +515,7 @@ impl FileDialogService {
         lock.as_ref().map(|mock| match mock {
             MockDialogResponse::Selected(p) => Ok(Some(p.clone())),
             MockDialogResponse::Canceled => Ok(None),
-            MockDialogResponse::Error(msg) => Err(ServiceError::FileDialog(msg.clone())),
+            MockDialogResponse::Error(msg) => Err(ServiceError::FileDialog(msg.as_str().into())),
         })
     }
 
@@ -800,13 +817,7 @@ impl FileDialogService {
     ) -> Result<(), ServiceError> {
         self.dialogs
             .download_bytes(file_name, mime, bytes)
-            .map_err(|e| {
-                if e.is_unsupported() {
-                    ServiceError::Unsupported(e.to_string())
-                } else {
-                    ServiceError::FileDialog(e.to_string())
-                }
-            })
+            .map_err(|e| service_error(e, ServiceError::FileDialog))
     }
 
     /// Delivers `contents` as a browser download, without a dialog.
@@ -819,13 +830,7 @@ impl FileDialogService {
     ) -> Result<(), ServiceError> {
         self.dialogs
             .download_text(file_name, mime, contents)
-            .map_err(|e| {
-                if e.is_unsupported() {
-                    ServiceError::Unsupported(e.to_string())
-                } else {
-                    ServiceError::FileDialog(e.to_string())
-                }
-            })
+            .map_err(|e| service_error(e, ServiceError::FileDialog))
     }
 
     fn spawn_dialog<F>(
@@ -972,7 +977,7 @@ impl OpenUrlService {
         if let Some(recorded) = &self.recorded {
             recorded
                 .lock()
-                .map_err(|e| ServiceError::OpenUrl(e.to_string()))?
+                .map_err(|e| ServiceError::OpenUrl(e.to_string().into()))?
                 .push(url.to_string());
             return Ok(());
         }
@@ -1058,6 +1063,40 @@ impl FileDialogService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A named system error that reaches a service stays whole: the
+    /// message is the same text as before, and `source()` leads to the
+    /// platform error, whose `downcast_ref` gives the named error back.
+    #[test]
+    fn a_named_system_error_survives_the_service() {
+        #[derive(Debug, PartialEq)]
+        struct Busy;
+        impl std::fmt::Display for Busy {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("the clipboard is busy")
+            }
+        }
+        impl std::error::Error for Busy {}
+
+        let error = service_error(PlatformError::system(Busy), ServiceError::Clipboard);
+        assert_eq!(
+            error.to_string(),
+            ServiceError::Clipboard("the clipboard is busy".into()).to_string(),
+            "the text does not change"
+        );
+        let platform = std::error::Error::source(&error)
+            .and_then(|s| s.downcast_ref::<PlatformError>())
+            .map(PlatformError::downcast_ref::<Busy>);
+        assert_eq!(platform, Some(Some(&Busy)));
+        let unsupported = service_error(
+            PlatformError::Unsupported {
+                feature: "clipboard",
+                platform: "test",
+            },
+            ServiceError::Clipboard,
+        );
+        assert!(matches!(unsupported, ServiceError::Unsupported(_)));
+    }
 
     #[test]
     fn test_isolated_clipboard_service() {

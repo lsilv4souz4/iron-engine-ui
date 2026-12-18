@@ -70,6 +70,9 @@ fn std_layout(w: &mut dyn Widget, width: f32) -> Result<LayoutRect, String> {
     layout_with(w, width, None)
 }
 
+/// Frames at 60 Hz that cover one ripple wave with the default theme.
+const WAVE_FRAMES: usize = 30;
+
 /// Ticks at 60 Hz until idle; returns the number of frames or None.
 fn settle(w: &mut dyn Widget) -> Option<usize> {
     (0..1200).find(|_| !w.tick(FRAME))
@@ -637,7 +640,7 @@ fn connected_button_group_selection_shapes_and_disabled() -> Result<(), String> 
     let mut g = Md3ButtonGroup::new("Period", group_items(), ButtonGroupVariant::Connected)
         .with_expressive_selection(true)
         .with_selection(ButtonGroupSelection::Single)
-        .with_selected(&[0])
+        .with_selected_indices(vec![0])
         .with_on_change(move |s| log.borrow_mut().push(s.to_vec()));
     let rect = std_layout(&mut g, 800.0)?;
     let rects = g.button_rects(rect);
@@ -665,7 +668,7 @@ fn connected_button_group_selection_shapes_and_disabled() -> Result<(), String> 
     g.handle_event(&key(LEFT), rect);
     g.handle_event(&key(SPACE), rect);
     assert_eq!(*changes.borrow(), vec![vec![2], vec![1]]);
-    g.set_selected_indices(&[0]);
+    assert_eq!(g.set_selected_indices(&[0]), Ok(()));
     assert_eq!(changes.borrow().len(), 2, "programmatic change is silent");
     let nodes = g.virtual_accessibility_nodes(rect);
     assert_eq!(
@@ -674,7 +677,18 @@ fn connected_button_group_selection_shapes_and_disabled() -> Result<(), String> 
     );
     assert_eq!(nodes[0].role, AccessibilityRole::RadioButton);
     assert_eq!(nodes[0].selected, Some(true));
-    assert!(!g.tick(FRAME), "connected groups do not widen");
+    let before = g.button_rects(rect);
+    // An activation leaves a ripple wave that grows and fades (about 375 ms
+    // with the theme's defaults); the control then rests by itself.
+    assert!(
+        settle(&mut g).is_some_and(|frames| frames <= WAVE_FRAMES),
+        "the group rests once the wave is gone"
+    );
+    assert_eq!(
+        g.button_rects(rect),
+        before,
+        "connected groups do not widen"
+    );
 
     let mut multi = Md3ButtonGroup::new(
         "Formatting",
@@ -776,7 +790,9 @@ fn split_button_parts_menu_state_and_keyboard() -> Result<(), String> {
         s.accessibility_node(rect).map(|n| n.role),
         Some(AccessibilityRole::Group)
     );
-    assert!(!s.tick(FRAME));
+    // An activation leaves a ripple wave that grows and fades (about 375 ms
+    // with the theme's defaults); the control then rests by itself.
+    assert!(settle(&mut s).is_some_and(|frames| frames <= WAVE_FRAMES));
     let mut off = Md3SplitButton::new("Save", "More").with_disabled(true);
     let rect = std_layout(&mut off, 800.0)?;
     assert_eq!(off.handle_event(&key(ENTER), rect), EventResponse::Ignored);
@@ -839,7 +855,7 @@ fn list_item_heights_selection_and_keyboard() -> Result<(), String> {
     assert_eq!(list.focus_index(), 3);
     assert_eq!(*changes.borrow(), vec![vec![1], vec![3]]);
     assert_eq!(clicks.get(), 2);
-    list.set_selected_indices(&[0]);
+    assert_eq!(list.set_selected_indices(&[0]), Ok(()));
     assert_eq!(changes.borrow().len(), 2);
     let (prims, text) = paint(&list, rect);
     assert!(!prims.is_empty());
@@ -852,7 +868,9 @@ fn list_item_heights_selection_and_keyboard() -> Result<(), String> {
     assert_eq!(items[0].selected, Some(true));
     assert!(items[2].is_disabled);
     assert_eq!(items[1].description.as_deref(), Some("Online"));
-    assert!(!list.tick(FRAME));
+    // An activation leaves a ripple wave that grows and fades (about 375 ms
+    // with the theme's defaults); the control then rests by itself.
+    assert!(settle(&mut list).is_some_and(|frames| frames <= WAVE_FRAMES));
 
     let mut plain = Md3List::new("Folders", vec![ListItem::new("Documents")]);
     let rect = std_layout(&mut plain, 400.0)?;

@@ -913,3 +913,42 @@ mod widgets {
         Ok(())
     }
 }
+
+/// The focus ring of a filled shape in the focus color sits outside it, as
+/// `FocusRing::outside` draws it: 2 dp gap, then a 2 dp stroke inside a rect
+/// 4 dp larger, corners 4 dp. The stroke is visible on the background; the
+/// gap is background; the shape keeps its fill. A ring drawn inside the shape
+/// (the old placement) would be the fill's own color and show nothing.
+#[test]
+fn a_focus_ring_outside_a_filled_shape_shows_on_the_background() -> Result<()> {
+    let _lock = gpu_lock();
+    let gpu = gpu()?;
+    let fill = rect(30.0, 30.0, 40.0, 20.0, BLUE);
+    let ring = GpuPrimitiveInstance {
+        bounds: [26.0, 26.0, 48.0, 28.0],
+        clip_bounds: [-1e4, -1e4, 2e4, 2e4],
+        corner_radii: [4.0; 4],
+        border_color: BLUE.to_linear_f32_rgba(),
+        notch_data: [0.0, 0.0, 2.0, 0.0],
+        ..Default::default()
+    };
+    let px = flat(&gpu, [100, 100], WHITE_CLEAR, &[fill, ring])?;
+    let expect = |x: u32, y: u32, want: [u8; 4], what: &str| {
+        let got = pixel(&px, 100, x, y);
+        assert!(
+            (0..3).all(|c| near(got[c], want[c], 2)),
+            "{what} at ({x},{y}): {got:?}, expected {want:?}"
+        );
+    };
+    // Stroke: columns 26 and 27 (left), rows 26 and 27 (top).
+    expect(26, 40, [0, 0, 255, 255], "left stroke");
+    expect(27, 40, [0, 0, 255, 255], "left stroke");
+    expect(40, 26, [0, 0, 255, 255], "top stroke");
+    // Gap of 2 dp between the stroke and the shape: background.
+    expect(28, 40, [255, 255, 255, 255], "left gap");
+    expect(40, 28, [255, 255, 255, 255], "top gap");
+    // Outside the ring: background. The shape keeps its fill.
+    expect(25, 40, [255, 255, 255, 255], "outside the ring");
+    expect(30, 40, [0, 0, 255, 255], "shape fill");
+    Ok(())
+}

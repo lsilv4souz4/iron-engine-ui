@@ -31,6 +31,7 @@ pub struct TextureHandle(u64);
 
 /// Why a texture call failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TextureError {
     /// Zero or over [`MAX_TEXTURE_DIMENSION`].
     InvalidSize {

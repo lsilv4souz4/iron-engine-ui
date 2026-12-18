@@ -1,6 +1,7 @@
 //! # Advanced MD3 Pickers: Color, Date and Time Pickers
 //!
-//! Md3ColorPicker (HCT / Tone swatches), Md3DatePicker (42-cell Gregorian grid),
+//! Md3ColorPicker (HCT / Tone swatches), Md3DatePicker (42-cell grid in any
+//! calendar system),
 //! and Md3TimePicker (polar trigonometric 12h/24h clock).
 //! All implement the `Widget` trait for direct integration into layout trees.
 

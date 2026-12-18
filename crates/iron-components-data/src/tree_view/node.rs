@@ -171,6 +171,22 @@ impl TreeProvider for VecTreeProvider {
             .map(|(_, v)| v.clone())
             .unwrap_or_default()
     }
+    /// Replaces (or adds) the node's value of `column`.
+    fn set_cell(&mut self, node: NodeId, column: &str, value: CellValue) -> Result<(), String> {
+        let cells = self.cells.get_mut(node as usize).ok_or_else(|| {
+            UiStrings::of(Locale::default())
+                .grid_row_missing
+                .to_string()
+        })?;
+        match cells.iter_mut().find(|(id, _)| id == column) {
+            Some((_, slot)) => *slot = value,
+            None => cells.push((column.to_owned(), value)),
+        }
+        Ok(())
+    }
+    fn is_editable(&self) -> bool {
+        true
+    }
     /// Re-parents in the arena; refused onto itself or a descendant.
     fn move_node(&mut self, node: NodeId, target: NodeId, position: DropPosition) -> bool {
         let n = node as usize;

@@ -116,7 +116,32 @@ pub fn build_badges_tooltips_demo() -> Box<dyn Widget> {
             tr("Marked files stay available offline after the first sync."),
         ),
     ));
-    col.add_child(section(tr("Plain and rich tooltips"), "", tips));
+    // A rich tooltip with actions stays open while the pointer moves onto
+    // its buttons; the persistent one stays until Escape or a click outside.
+    let learn = status.signal();
+    let enable = status.signal();
+    tips.add_child(
+        Md3TooltipBox::new(
+            Md3IconButton::new(Md3IconPaths::SETTINGS, tr("Backup"))
+                .with_variant(IconButtonVariant::Tonal),
+            TooltipContent::rich(
+                Some(tr("Automatic backup").into()),
+                tr("Copies new photos to the cloud while the device charges."),
+            )
+            .with_action(tr("Learn more"), move || {
+                learn.set(tr("Tooltip action: Learn more").into())
+            })
+            .with_action(tr("Turn on"), move || {
+                enable.set(tr("Tooltip action: Turn on").into())
+            }),
+        )
+        .with_persistent(true),
+    );
+    col.add_child(section(
+        tr("Plain and rich tooltips"),
+        tr("The last one has two actions and stays open until Escape, a click outside or an action."),
+        tips,
+    ));
     col.add_child(status);
     Box::new(col)
 }

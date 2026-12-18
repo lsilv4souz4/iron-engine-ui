@@ -54,6 +54,28 @@ impl Md3BottomSheet {
         self.core.max_width_limit().get()
     }
 
+    /// Explicit changes over the theme's slot of the panel (fill, and the
+    /// styles of its interaction states).
+    pub fn style(&self) -> &iron_controls::widget_kit::style::StyleOverride {
+        self.core.style()
+    }
+
+    /// Per-instance style: what it sets replaces the theme's value for
+    /// this sheet only; the rest follows the theme. At rest it sets the
+    /// panel's fill, border, elevation and corners. Its state patches go
+    /// to the panel (`dragged`) and to the drag handle and the close button
+    /// (`hovered`, `pressed`, `focused`).
+    #[must_use]
+    pub fn with_style(mut self, style: iron_controls::widget_kit::style::StyleOverride) -> Self {
+        self.core.set_style(style);
+        self
+    }
+
+    /// Changes the per-instance style and repaints, only if it changed.
+    pub fn set_style(&mut self, style: iron_controls::widget_kit::style::StyleOverride) {
+        self.core.set_style(style);
+    }
+
     /// Accessible name of the panel.
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.core.title = Some(title.into());

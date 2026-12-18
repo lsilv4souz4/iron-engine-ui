@@ -37,6 +37,7 @@ impl Widget for SheetCore {
             && self.base.tick_idle()
             && (!self.controller.is_open()
                 || (self.content.dirty_flags().is_some() && self.content.tick_idle()))
+            && self.surface_fade.is_idle(|| self.surface_state())
     }
     fn requires_ordered_paint(&self) -> bool {
         self.visible() || self.base.requires_ordered_paint()
@@ -101,6 +102,8 @@ impl Widget for SheetCore {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        self.progress.set_motion(&ctx.motion);
         // Read before the environment below, so a change of it (a
         // keyboard, a system bar) does not recall this layout.
         let start = engine.slot_cursor();
@@ -115,6 +118,16 @@ impl Widget for SheetCore {
         // taller than the panel scrolls instead of being cut.
         self.layout.set_fill(true);
         self.glass = ctx.is_glass(md3_design::StyleSlot::Sheet);
+        let state = self.surface_state();
+        let surface = self
+            .surface_fade
+            .sync(self.surface_slot(), &self.style, ctx, || state);
+        let parts = self
+            .parts_fade
+            .sync(StyleSlot::ToolbarItem, &self.style, ctx);
+        if surface || parts {
+            self.retained.mark(Dirty::PAINT);
+        }
         if let Some(reduced) = engine.reduced_motion {
             if self.reduced != Some(reduced) {
                 self.set_reduced_motion(reduced);
@@ -419,22 +432,34 @@ impl Widget for SheetCore {
         match self.kind {
             Kind::Bottom => {
                 let r = sizes.bottom_corner_radius;
-                out.push(shape(
-                    g.panel,
-                    clip,
-                    [r, r, 0.0, 0.0],
-                    theme.slot(md3_design::StyleSlot::Sheet, 0.0).fill,
-                    none,
-                    0.0,
-                ));
+                out.push(
+                    self.panel_shape(
+                        theme,
+                        g.panel,
+                        clip,
+                        [r, r, 0.0, 0.0],
+                        theme
+                            .slot_with(md3_design::StyleSlot::Sheet, 0.0, &self.style)
+                            .fill,
+                    ),
+                );
                 let inner = clip.intersect(g.panel);
                 let flags = InteractionFlags {
                     focused: self.focused,
                     ..self.handle
                 };
                 let opacity = flags.opacity_with(false, &theme.state_layers());
-                if opacity > 0.0 {
-                    let target = self.handle_target(g.header);
+                let target = self.handle_target(g.header);
+                let mix = self.part_mix(theme, SheetPart::Handle, target.height);
+                if !mix.is_empty() {
+                    out.extend(mix.part(
+                        target,
+                        inner,
+                        [target.height * 0.5; 4],
+                        Some((s.on_surface_variant, opacity)),
+                        1.0,
+                    ));
+                } else if opacity > 0.0 {
                     let mut p = shape(target, inner, [target.height * 0.5; 4], none, none, 0.0);
                     p.state_color = state_layer(s.on_surface_variant, opacity);
                     out.push(p);
@@ -444,12 +469,23 @@ impl Widget for SheetCore {
                     h,
                     inner,
                     [h.height * 0.5; 4],
-                    with_opacity(s.on_surface_variant, sizes.drag_handle_opacity),
+                    with_opacity(mix.content(s.on_surface_variant), sizes.drag_handle_opacity),
                     none,
                     0.0,
                 ));
                 let opacity = self.close_flags.opacity_with(false, &theme.state_layers());
-                if opacity > 0.0 && self.shows_close() {
+                let mix = self.part_mix(theme, SheetPart::Close, g.close.height);
+                if !mix.is_empty() {
+                    if self.shows_close() {
+                        out.extend(mix.part(
+                            g.close,
+                            inner,
+                            [g.close.height * 0.5; 4],
+                            Some((s.on_surface_variant, opacity)),
+                            1.0,
+                        ));
+                    }
+                } else if opacity > 0.0 && self.shows_close() {
                     let mut p = shape(g.close, inner, [g.close.height * 0.5; 4], none, none, 0.0);
                     p.state_color = state_layer(s.on_surface_variant, opacity);
                     out.push(p);
@@ -457,11 +493,7 @@ impl Widget for SheetCore {
             }
             Kind::Side => {
                 let r = sizes.side_corner_radius;
-                let panel = if self.modal {
-                    theme.slot(md3_design::StyleSlot::Sheet, 0.0)
-                } else {
-                    theme.slot(md3_design::StyleSlot::SheetDocked, 0.0)
-                };
+                let panel = theme.slot_with(self.surface_slot(), 0.0, &self.style);
                 let fill = panel.fill;
                 // The rounded corners and the divider face the content
                 // (on the panel's left in LTR, its right in RTL).
@@ -470,7 +502,7 @@ impl Widget for SheetCore {
                 } else {
                     [0.0; 4]
                 };
-                out.push(shape(g.panel, clip, radii, fill, none, 0.0));
+                out.push(self.panel_shape(theme, g.panel, clip, radii, fill));
                 if !self.modal {
                     let edge = crate::widgets::rtl_support::mirror_rect(
                         LayoutRect::new(g.panel.x, g.panel.y, 1.0, g.panel.height),
@@ -485,7 +517,18 @@ impl Widget for SheetCore {
                     ..self.close_flags
                 };
                 let opacity = flags.opacity_with(false, &theme.state_layers());
-                if opacity > 0.0 && self.shows_close() {
+                let mix = self.part_mix(theme, SheetPart::Close, g.close.height);
+                if !mix.is_empty() {
+                    if self.shows_close() {
+                        out.extend(mix.part(
+                            g.close,
+                            clip.intersect(g.panel),
+                            [g.close.height * 0.5; 4],
+                            Some((s.on_surface_variant, opacity)),
+                            1.0,
+                        ));
+                    }
+                } else if opacity > 0.0 && self.shows_close() {
                     let mut p = shape(
                         g.close,
                         clip.intersect(g.panel),
@@ -530,7 +573,9 @@ impl Widget for SheetCore {
                 icon.x,
                 icon.y,
                 24,
-                s.on_surface_variant.to_linear_f32_rgba(),
+                self.part_mix(theme, SheetPart::Close, g.close.height)
+                    .content(s.on_surface_variant)
+                    .to_linear_f32_rgba(),
                 inner.to_array(),
             ));
         }
@@ -573,7 +618,9 @@ impl Widget for SheetCore {
                     icon.x,
                     icon.y,
                     24,
-                    s.on_surface_variant.to_linear_f32_rgba(),
+                    self.part_mix(theme, SheetPart::Close, g.close.height)
+                        .content(s.on_surface_variant)
+                        .to_linear_f32_rgba(),
                     inner.to_array(),
                 ));
             }
@@ -716,6 +763,8 @@ impl Widget for SheetCore {
         self.reduced = Some(reduced);
         self.retained.mark(Dirty::PAINT);
         self.progress.set_reduced_motion(reduced);
+        self.surface_fade.set_reduced_motion(reduced);
+        self.parts_fade.set_reduced_motion(reduced);
         self.progress.set_target(self.target_progress());
         self.layout.set_reduced_motion(reduced);
         self.base.set_reduced_motion(reduced);
@@ -756,7 +805,24 @@ impl Widget for SheetCore {
         // rest); a moving drag and a scroll drag do.
         let dragging = self.drag.is_some_and(|d| d.moved);
         let _ = self.follow.take();
-        tick_child(self.base.as_mut(), dt) | content | moving | dragging | self.wheel_drag.is_some()
+        // States are read only when a state style could show them.
+        let state = self.surface_fade.is_styled().then(|| self.surface_state());
+        let surface = self.surface_fade.tick(|| state.unwrap_or_default(), dt);
+        let hot = self
+            .parts_fade
+            .is_styled()
+            .then(|| self.hot_part())
+            .flatten();
+        let styling = surface | self.parts_fade.tick(|| hot, dt);
+        if styling {
+            self.retained.mark(Dirty::PAINT);
+        }
+        tick_child(self.base.as_mut(), dt)
+            | content
+            | moving
+            | dragging
+            | self.wheel_drag.is_some()
+            | styling
     }
 
     fn collect_layout_diagnostics(

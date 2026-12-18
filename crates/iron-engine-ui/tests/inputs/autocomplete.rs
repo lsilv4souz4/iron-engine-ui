@@ -166,14 +166,16 @@ fn stale_answer_after_newest_is_ignored_and_loading_paints_indicator() -> Result
     let r = std_layout(&mut a, 320.0)?;
     focus(&mut a, r);
     KeyDsl::send(&mut a, r, &KeyDsl::type_text("ch"));
-    let (_, text) = {
+    let spinner = {
         let theme = ThemeManager::default();
-        let (mut p, mut t) = (Vec::new(), Vec::new());
+        let mut p = Vec::new();
         a.render_overlay(r, r, &theme, &mut p);
-        a.render_overlay_text(r, r, &theme, &mut t);
-        (p, t)
+        p
     };
-    assert_eq!(text.len(), 1, "loading indicator in the trailing area");
+    assert!(
+        spinner.iter().any(|p| p.bounds[0] > r.x + r.width * 0.5),
+        "loading spinner in the trailing area"
+    );
     let mut all: Vec<SuggestionResponder> = responders.borrow_mut().drain(..).collect();
     let newest = all.pop().ok_or("no newest")?;
     newest.respond(vec![Suggestion::new("Chile")]);

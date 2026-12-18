@@ -34,7 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     });
     let mut field = Md3TextField::new("Email address").with_value("name@domain.com");
-    field.set_error_text(Some(
+    field.set_error(Some(
         "Validation message: text, geometry and cursor follow the global policy.".into(),
     ));
     let mut column = FlexContainer::col()

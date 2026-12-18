@@ -16,7 +16,9 @@ pub mod typography;
 pub use elevation::{Elevation, ElevationConfig, ElevationLevel};
 pub use layout::{Breakpoint, HeightSizeClass, WindowSizeClass, MIN_TOUCH_TARGET_DP};
 pub use shape::{CornerRadius4, CornerRole, ShapeCorner};
-pub use state::StateLayerOpacity;
+pub use state::{
+    InteractionEffects, PressEffect, PressEffectId, RipplePatch, RippleStyle, StateLayerOpacity,
+};
 pub use typography::{TextStyle, TypographyScale};
 
 /// `v` when it is finite and not negative, else `fallback`: the one rule for a

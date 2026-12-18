@@ -92,6 +92,7 @@ impl<'a> Nv12<'a> {
 
 /// Why a frame was not converted.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum VideoError {
     /// The device was not opened by [`request_device`], is not Vulkan or
     /// has no YCbCr sampler (or no buffer import): use `iron_gpu_wgpu::video_yuv`.

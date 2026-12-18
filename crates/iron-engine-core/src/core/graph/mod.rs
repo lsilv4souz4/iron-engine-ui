@@ -367,6 +367,16 @@ impl<F: FnMut()> Drop for Restore<F> {
     }
 }
 
+/// Whether the graph of this thread can be used right now: `false` while
+/// the thread's storage is being torn down and while the runtime is in the
+/// middle of an operation. A destructor asks before it writes to a signal,
+/// since it may run at either moment.
+pub fn is_reachable() -> bool {
+    RUNTIME
+        .try_with(|rt| rt.try_borrow_mut().is_ok())
+        .unwrap_or(false)
+}
+
 /// True while a computed or effect is evaluating, i.e. reads would be tracked.
 pub fn is_tracking() -> bool {
     RUNTIME
@@ -1507,6 +1517,7 @@ impl<T: PartialEq + 'static> Signal<T> {
 /// Why a checked access ([`Signal::read`], [`Signal::write`],
 /// [`Computed::read`]) did not happen. None of them panics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SignalError {
     /// The node was disposed (its owner was dropped).
     Disposed,
@@ -1798,6 +1809,10 @@ impl<T: PartialEq + 'static> Computed<T> {
 }
 
 impl<T: 'static> Computed<T> {
+    /// Whether the computed is still alive in its graph.
+    pub fn is_alive(&self) -> bool {
+        with_rt(|rt| rt.node(self.key).is_some())
+    }
     /// Like [`new`](Self::new), with `same(old, new)` deciding when a
     /// recomputed value counts as unchanged (dependents are not notified).
     /// For `NaN`, or for comparing only part of the value; `T` needs no

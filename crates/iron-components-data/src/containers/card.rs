@@ -29,6 +29,8 @@ pub struct Md3Card {
     /// Per-instance changes over the slot of the variant (corner, fill,
     /// border, material, elevation).
     pub(super) style: iron_controls::widget_kit::style::StyleOverride,
+    /// Style of the current interaction state, and the change between states.
+    pub(super) fade: iron_controls::widget_kit::state_fade::StateFade,
     /// Children of the card.
     pub(super) children: Vec<Box<dyn Widget>>,
     pub(super) child_node_ids: Vec<NodeId>,
@@ -66,6 +68,7 @@ impl Clone for Md3Card {
             variant: self.variant,
             is_hovered: self.is_hovered,
             style: self.style,
+            fade: Default::default(),
             children: Vec::new(),
             child_node_ids: Vec::new(),
             retained: RetainedContainer::new(),
@@ -85,6 +88,7 @@ impl Default for Md3Card {
             variant: CardVariant::Elevated,
             is_hovered: false,
             style: Default::default(),
+            fade: Default::default(),
             children: Vec::new(),
             child_node_ids: Vec::new(),
             retained: RetainedContainer::new(),

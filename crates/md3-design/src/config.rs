@@ -5,12 +5,16 @@
 //! reported by [`DesignConfig::validate`].
 
 use crate::color::{Argb, ContrastLevel, Variant};
-use crate::motion::{MotionScheme, ReducedMotion};
-use crate::tokens::{StateLayerOpacity, TypographyScale};
+use crate::motion::{
+    CubicBezier, DurationToken, EasingToken, MotionScheme, MotionSpec, ReducedMotion, SpringPreset,
+};
+use crate::tokens::{InteractionEffects, StateLayerOpacity, TypographyScale};
 
 use crate::app_style::{
     GroupedSurfacePatch, SlotPatch, StyleSheet, StyleSlot, SurfaceGroup, SurfacePatch,
 };
+use crate::app_tokens::{AppTokens, TokenValue};
+use crate::color_role::{ColorOverrides, ColorRole};
 use crate::components::ComponentMetrics;
 use crate::fonts::{FontFamily, FontSettings, OpticalSizing};
 use crate::metrics::UiDensity;
@@ -63,6 +67,12 @@ pub struct DesignConfig {
     pub contrast: ContrastLevel,
     /// Dark scheme.
     pub dark: bool,
+    /// Colors pinned to single roles, over the scheme generated from the
+    /// seed. Ignored under high contrast and forced colors.
+    pub colors: ColorOverrides,
+    /// Tokens the application registers under its own names (colors and
+    /// numbers), read back through the theme.
+    pub tokens: AppTokens,
     /// Row and padding density.
     pub density: UiDensity,
     /// Text zoom, finite within `0.5..=3.0`.
@@ -80,6 +90,9 @@ pub struct DesignConfig {
     pub typography: TypographyScale,
     /// Motion scheme: Standard or Expressive springs.
     pub motion: MotionScheme,
+    /// Duration and easing tokens, the factor over every duration, and the
+    /// springs tuned per preset over the ones of the scheme.
+    pub motion_spec: MotionSpec,
     /// Application request to reduce motion (the system can also ask, under
     /// [`MotionPolicy::FollowSystem`]).
     pub reduced_motion: bool,
@@ -101,6 +114,9 @@ pub struct DesignConfig {
     /// disabled). Every widget reads them from the theme unless it declares a
     /// local override, like a CSS custom property set on `:root`.
     pub state_layers: StateLayerOpacity,
+    /// The state layer switch and the press ripple (on or off, color,
+    /// opacity, durations) of every pressable component.
+    pub interaction: InteractionEffects,
     /// Adjustments of the glass presets, one per variant. Every glass
     /// surface of the variant follows them; a surface can still tune itself.
     pub glass: crate::glass::GlassTunings,
@@ -113,6 +129,8 @@ impl Default for DesignConfig {
             variant: Variant::TonalSpot,
             contrast: ContrastLevel::Standard,
             dark: false,
+            colors: ColorOverrides::NONE,
+            tokens: AppTokens::NONE,
             density: UiDensity::Standard,
             text_scale: 1.0,
             shape_family: CornerGeometry::Circular,
@@ -121,6 +139,7 @@ impl Default for DesignConfig {
             style: StyleSheet::material3(),
             typography: TypographyScale::default(),
             motion: MotionScheme::Standard,
+            motion_spec: MotionSpec::MATERIAL3,
             reduced_motion: false,
             motion_policy: MotionPolicy::FollowSystem,
             reduced_motion_policy: ReducedMotion::ShortFade,
@@ -128,6 +147,7 @@ impl Default for DesignConfig {
             components: ComponentMetrics::MATERIAL3,
             font: FontSettings::default(),
             state_layers: StateLayerOpacity::default(),
+            interaction: InteractionEffects::DEFAULT,
             glass: crate::glass::GlassTunings::default(),
         }
     }
@@ -138,8 +158,23 @@ impl DesignConfig {
     pub fn material3() -> Self {
         Self::default()
     }
+    /// This configuration with every value in its range, as the `with_*`
+    /// builders store them: opacities, ripple, elevation and font settings
+    /// sanitized (a value that is not finite takes its baseline), the motion
+    /// spec normalized, the corner family never `Inherit`. A theme stores
+    /// this form, so a configuration always compares equal to itself.
+    #[must_use]
+    pub fn sanitized(mut self) -> Self {
+        self.state_layers = self.state_layers.sanitized();
+        self.interaction = self.interaction.sanitized();
+        self.elevation = self.elevation.sanitized();
+        self.font = self.font.sanitized();
+        self.motion_spec = self.motion_spec.normalized();
+        let family = self.shape_family;
+        self.with_shape_family(family)
+    }
     /// Text scale must be finite and within `0.5..=3.0`.
-    pub fn validate(&self) -> Result<(), &'static str> {
+    pub fn validate(&self) -> Result<(), crate::metrics::UiMetricsError> {
         crate::metrics::UiMetrics::new(self.text_scale, self.density).map(|_| ())
     }
     /// Sets the seed color of the generated scheme.
@@ -160,6 +195,32 @@ impl DesignConfig {
     /// Selects the dark (true) or light (false) scheme.
     pub fn with_dark(mut self, dark: bool) -> Self {
         self.dark = dark;
+        self
+    }
+    /// Pins `role` to an exact color, whatever the seed, the variant and the
+    /// scheme (light or dark). The content role of a pinned fill
+    /// (`OnPrimary` for `Primary`) stays readable unless it is pinned too;
+    /// see [`ColorOverrides`]. Ignored under high contrast and forced colors.
+    pub fn with_color(mut self, role: ColorRole, color: Argb) -> Self {
+        self.colors.set(role, Some(color));
+        self
+    }
+    /// Replaces every pinned color at once.
+    pub fn with_colors(mut self, colors: ColorOverrides) -> Self {
+        self.colors = colors;
+        self
+    }
+    /// Registers an application token: an [`Argb`], a [`ColorRole`] (the
+    /// color then follows the theme) or an `f32`. Read it back with
+    /// [`ThemeManager::token_color`](crate::ThemeManager::token_color) and
+    /// [`ThemeManager::token_number`](crate::ThemeManager::token_number).
+    pub fn with_token(mut self, name: &'static str, value: impl Into<TokenValue>) -> Self {
+        self.tokens.set(name, Some(value.into()));
+        self
+    }
+    /// Replaces every application token at once.
+    pub fn with_tokens(mut self, tokens: AppTokens) -> Self {
+        self.tokens = tokens;
         self
     }
     /// Sets the UI density.
@@ -206,6 +267,26 @@ impl DesignConfig {
         self.style = self.style.with_slot(slot, patch);
         self
     }
+    /// What the slots of `group` change in the state `kind`.
+    pub fn with_group_state(
+        mut self,
+        group: SurfaceGroup,
+        kind: crate::app_style::StateKind,
+        patch: crate::app_style::StatePatch,
+    ) -> Self {
+        self.style = self.style.with_group_state(group, kind, patch);
+        self
+    }
+    /// What `slot` changes in the state `kind`.
+    pub fn with_slot_state(
+        mut self,
+        slot: StyleSlot,
+        kind: crate::app_style::StateKind,
+        patch: crate::app_style::StatePatch,
+    ) -> Self {
+        self.style = self.style.with_slot_state(slot, kind, patch);
+        self
+    }
     /// Applies a patch aimed at a group, or at every group.
     pub fn with_grouped_surface(mut self, grouped: GroupedSurfacePatch) -> Self {
         self.style = self.style.with_grouped(grouped);
@@ -219,6 +300,41 @@ impl DesignConfig {
     /// Sets the spring scheme (standard or expressive).
     pub fn with_motion(mut self, motion: MotionScheme) -> Self {
         self.motion = motion;
+        self
+    }
+    /// Replaces the duration and easing tokens, the duration scale and the
+    /// tuned springs at once.
+    pub fn with_motion_spec(mut self, spec: MotionSpec) -> Self {
+        self.motion_spec = spec;
+        self
+    }
+    /// Seconds the duration `token` lasts (before the duration scale).
+    pub fn with_duration(mut self, token: DurationToken, seconds: f32) -> Self {
+        self.motion_spec = self.motion_spec.with_duration(token, seconds);
+        self
+    }
+    /// The curve of the easing `token`.
+    pub fn with_easing(mut self, token: EasingToken, curve: CubicBezier) -> Self {
+        self.motion_spec = self.motion_spec.with_easing(token, curve);
+        self
+    }
+    /// Stiffness and damping ratio of the spring of `preset`, over the ones
+    /// of the motion scheme.
+    pub fn with_spring(mut self, preset: SpringPreset, stiffness: f32, damping_ratio: f32) -> Self {
+        self.motion_spec = self
+            .motion_spec
+            .with_spring(preset, stiffness, damping_ratio);
+        self
+    }
+    /// Factor over every token duration (`0.5` runs twice as fast).
+    pub fn with_duration_scale(mut self, scale: f32) -> Self {
+        self.motion_spec = self.motion_spec.with_duration_scale(scale);
+        self
+    }
+    /// Seconds the short fade of reduced motion lasts, limited to `0..=60`
+    /// (`0` lands at once).
+    pub fn with_reduced_fade(mut self, seconds: f32) -> Self {
+        self.motion_spec = self.motion_spec.with_reduced_fade(seconds);
         self
     }
     /// Requests reduced motion (under [`MotionPolicy::FollowSystem`]; the
@@ -278,6 +394,24 @@ impl DesignConfig {
     /// that does not override them locally.
     pub fn with_state_layers(mut self, state_layers: StateLayerOpacity) -> Self {
         self.state_layers = state_layers.sanitized();
+        self
+    }
+    /// Sets the state layer switch and the press ripple of every pressable
+    /// component. With the state layer off, hover, focus, press and drag
+    /// tint nothing; disabled controls keep their look.
+    pub fn with_interaction_effects(mut self, effects: InteractionEffects) -> Self {
+        self.interaction = effects.sanitized();
+        self
+    }
+    /// Sets the press ripple (on or off, color, opacity, durations).
+    pub fn with_ripple(mut self, ripple: crate::tokens::RippleStyle) -> Self {
+        self.interaction = self.interaction.with_ripple(ripple);
+        self
+    }
+    /// Turns the state layer (the hover, focus, press and drag tint) on or
+    /// off.
+    pub fn with_state_layer(mut self, state_layer: bool) -> Self {
+        self.interaction.state_layer = state_layer;
         self
     }
     /// Adjusts the glass preset of `variant` for the whole app (values are

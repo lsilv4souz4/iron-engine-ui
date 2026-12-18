@@ -370,7 +370,7 @@ impl WinitApp {
     pub fn with_gpu_frame_policy(
         mut self,
         policy: iron_gpu_wgpu::GpuFramePolicy,
-    ) -> Result<Self, &'static str> {
+    ) -> Result<Self, iron_gpu_wgpu::GpuAdmissionError> {
         self.gpu_governor = iron_gpu_wgpu::GpuFrameGovernor::new(policy)?;
         self.gpu_frame_policy_explicit = true;
         Ok(self)
@@ -404,7 +404,7 @@ impl WinitApp {
     pub fn with_os_memory_policy(
         mut self,
         policy: Option<iron_gpu_wgpu::OsMemoryBudgetPolicy>,
-    ) -> Result<Self, &'static str> {
+    ) -> Result<Self, iron_gpu_wgpu::MemoryBudgetError> {
         self.os_memory_policy = policy
             .map(iron_gpu_wgpu::OsMemoryBudgetPolicy::validate)
             .transpose()?;
@@ -488,7 +488,7 @@ impl WinitApp {
     pub fn with_gpu_recovery_policy(
         mut self,
         policy: crate::GpuRecoveryPolicy,
-    ) -> Result<Self, &'static str> {
+    ) -> Result<Self, crate::GpuRecoveryPolicyError> {
         self.gpu_recovery = crate::GpuRecovery::new(policy)?;
         Ok(self)
     }

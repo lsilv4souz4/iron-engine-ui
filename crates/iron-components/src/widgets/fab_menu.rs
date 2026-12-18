@@ -21,12 +21,14 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
-use md3_design::app_style::StyleSlot;
+use md3_design::app_style::{InteractionState, StyleOverride, StyleSlot};
 use md3_design::color::Argb;
 use md3_icons::Md3IconPaths;
 
 use crate::prelude::*;
-use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::accessibility::{
+    AccessibilityRole, AccessibleHasPopup, AccessibleNode,
+};
 use iron_engine_core::core::dirty::{Dirty, Retained};
 use iron_engine_core::core::interaction::{KeyboardFocusScope, WidgetHitBox};
 use iron_engine_core::core::metrics::TypeRole;
@@ -43,6 +45,8 @@ use super::expressive_support::{
     KEY_ESCAPE, KEY_HOME, KEY_UP,
 };
 use super::rtl_support::mirror_rect;
+use iron_controls::widget_kit::state_fade::{ItemFade, StateFade, StateMix};
+use iron_controls::widget_kit::style::{OwnLook, VariantMode};
 
 /// FAB menu item.
 #[derive(Debug, Clone, PartialEq)]
@@ -112,6 +116,8 @@ pub struct Md3FabMenu {
     symbol_style: md3_icons::MaterialSymbolStyle,
     items: Vec<FabMenuItem>,
     item_ids: Vec<WidgetId>,
+    /// Virtual id of the open `Menu` the items nest in.
+    menu_id: WidgetId,
     expanded: bool,
     disabled: bool,
     focus_item: Option<usize>,
@@ -131,6 +137,16 @@ pub struct Md3FabMenu {
     layout: FabMenuLayout,
     /// The FAB becomes a circle when opened (M3 Expressive); off by default.
     expressive_selection: bool,
+    /// Per-instance changes over the theme's `Fab` slot for the FAB.
+    style: StyleOverride,
+    /// Per-instance changes over the theme's `ToolbarItem` slot for the
+    /// menu items.
+    item_style: StyleOverride,
+    /// Style of the interaction state of each menu item; the fade follows
+    /// the item under the pointer or the keyboard.
+    fade: ItemFade<usize>,
+    /// Style of the interaction state of the FAB (the theme's `Fab` slot).
+    fab_fade: StateFade,
     /// Retained layout (a single node; the menu is the overlay).
     retained: Retained,
     /// The last `tick` reported the reveal moving or the expansion changing.
@@ -174,6 +190,7 @@ impl Md3FabMenu {
             symbol: None,
             symbol_style: md3_icons::MaterialSymbolStyle::Outlined,
             item_ids: items.iter().map(|_| WidgetId::next()).collect(),
+            menu_id: WidgetId::next(),
             items,
             expanded: false,
             disabled: false,
@@ -192,9 +209,125 @@ impl Md3FabMenu {
             on_expanded_change: None,
             layout: FabMenuLayout::List,
             expressive_selection: false,
+            style: StyleOverride::NONE,
+            item_style: StyleOverride::NONE,
+            fade: ItemFade::default(),
+            fab_fade: StateFade::default(),
             retained: Retained::new(),
             animating: false,
         }
+    }
+
+    iron_controls::style_override_builders!();
+    /// Per-instance style of the menu items.
+    pub fn item_style(&self) -> &StyleOverride {
+        &self.item_style
+    }
+    /// Per-instance style of the menu items: what it sets at rest replaces what
+    /// each one paints by itself, and its state patches (hovered, pressed,
+    /// focused, selected, disabled) go over the theme's `ToolbarItem` slot,
+    /// for this component only.
+    #[must_use]
+    pub fn with_item_style(mut self, style: StyleOverride) -> Self {
+        self.item_style = style;
+        self
+    }
+    /// Changes the per-instance style of the menu items and repaints, only if it
+    /// changed.
+    pub fn set_item_style(&mut self, style: StyleOverride) {
+        if self.item_style != style {
+            self.item_style = style;
+            self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+        }
+    }
+
+    /// Pointer and keyboard flags of the FAB (`None`) or of a menu item.
+    fn part_flags(&self, part: Option<usize>) -> InteractionFlags {
+        InteractionFlags {
+            hovered: self.hovered == Some(part),
+            pressed: self.pressed == Some(part),
+            focused: self.focused && self.focus_item == part,
+        }
+    }
+
+    /// The interaction state of the FAB; it is selected while the menu is
+    /// open.
+    fn fab_state(&self) -> InteractionState {
+        self.part_flags(None).interaction(
+            self.disabled,
+            InteractionState::REST.selected(self.expanded),
+        )
+    }
+
+    /// The interaction state of menu item `i`.
+    fn item_state(&self, i: usize) -> InteractionState {
+        let disabled = self.items.get(i).is_some_and(|item| item.disabled);
+        self.part_flags(Some(i))
+            .interaction(disabled, InteractionState::REST)
+    }
+
+    /// The menu item the pointer or the keyboard is on, with its state.
+    fn hot_item(&self) -> Option<(usize, InteractionState)> {
+        let focus = (self.focused && iron_engine_core::core::interaction::focus_visible())
+            .then_some(self.focus_item);
+        let i = self.pressed.or(self.hovered).or(focus)??;
+        let enabled = self.items.get(i).is_some_and(|item| !item.disabled);
+        enabled.then(|| (i, self.item_state(i)))
+    }
+
+    /// The state style of the FAB for a box `height` dp tall.
+    fn fab_mix(&self, theme: &ThemeManager, height: f32) -> StateMix {
+        self.fab_fade
+            .mix(theme, StyleSlot::Fab, &self.style, height, || {
+                self.fab_state()
+            })
+    }
+
+    /// What the FAB paints in a box `height` dp tall: its own `fill`,
+    /// `corner` and `content`, with the instance style and the style of its
+    /// interaction state on top. While the menu is open the fill carries
+    /// that state, so a resting instance fill does not replace it.
+    fn fab_look(
+        &self,
+        theme: &ThemeManager,
+        height: f32,
+        fill: Argb,
+        corner: f32,
+        content: Argb,
+    ) -> (OwnLook, StateMix) {
+        let mix = self.fab_mix(theme, height);
+        let own = OwnLook::flat(fill, [corner; 4], content);
+        let mode = VariantMode::of(self.disabled, self.expanded);
+        (
+            own.styled(theme, StyleSlot::Fab, &self.style, mode, height, &mix),
+            mix,
+        )
+    }
+
+    /// What menu item `i` paints in a box `height` dp tall: its own `fill`
+    /// and `content`, with the theme's `ToolbarItem` slot, the instance style
+    /// and the style of its interaction state on top.
+    fn item_look(
+        &self,
+        theme: &ThemeManager,
+        i: usize,
+        height: f32,
+        fill: Argb,
+        content: Argb,
+    ) -> (OwnLook, StateMix) {
+        let slot = StyleSlot::ToolbarItem;
+        let mix = self.fade.mix(theme, slot, &self.item_style, height, i, || {
+            self.item_state(i)
+        });
+        let own = OwnLook::flat(fill, [height * 0.5; 4], content);
+        let disabled = self.items.get(i).is_some_and(|item| item.disabled);
+        // The pill has a fill of its own, which a theme that restyles the
+        // slot at rest does not replace.
+        let mode = VariantMode::of(disabled, true);
+        (
+            own.styled(theme, slot, &self.item_style, mode, height, &mix),
+            mix,
+        )
     }
 
     /// Turns on the expressive shape of official M3: the FAB becomes a circle when
@@ -700,6 +833,7 @@ impl Widget for Md3FabMenu {
                 0.0
             },
         )
+        .outside(theme)
     }
 
     fn id(&self) -> WidgetId {
@@ -711,9 +845,21 @@ impl Widget for Md3FabMenu {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        self.reveal.set_motion(&ctx.motion);
         self.metrics = ctx.ui_metrics;
         if self.rtl != ctx.is_rtl() {
             self.rtl = ctx.is_rtl();
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+        let fab_state = self.fab_state();
+        if self
+            .fade
+            .sync(StyleSlot::ToolbarItem, &self.item_style, ctx)
+            | self
+                .fab_fade
+                .sync(StyleSlot::Fab, &self.style, ctx, || fab_state)
+        {
             self.retained.mark(Dirty::PAINT | Dirty::TEXT);
         }
         // Only a change of the engine's policy is applied here.
@@ -756,30 +902,23 @@ impl Widget for Md3FabMenu {
         let (container, content) = self.colors(s, &theme.state_layers());
         // Closed: rounded square of the FAB; open: circle.
         let corner = self.corner_radius(rect.height, theme);
-        out.push(shape(
-            rect,
-            clip,
-            [corner; 4],
-            container,
-            Argb::TRANSPARENT,
-            0.0,
-        ));
-        let opacity = InteractionFlags {
-            hovered: self.hovered == Some(None),
-            pressed: self.pressed == Some(None),
-            focused: self.focused && self.focus_item.is_none(),
+        // The FAB keeps its own fill and corner and paints flat; the instance
+        // style and the state style of the `Fab` slot go on top.
+        let (look, mix) = self.fab_look(theme, rect.height, container, corner, content);
+        let radii = look.radii;
+        let (border, border_width) = look.border.unwrap_or((Argb::TRANSPARENT, 0.0));
+        let mut container = shape(rect, clip, radii, look.fill, border, border_width);
+        if look.is_raised() {
+            container = container.with_elevation(look.elevation);
         }
-        .opacity_with(self.disabled, &theme.state_layers());
+        out.push(container);
+        let opacity = mix.layer_opacity(
+            self.part_flags(None)
+                .opacity_with(self.disabled, &theme.state_layers()),
+        );
         if opacity > 0.0 {
-            let mut p = shape(
-                rect,
-                clip,
-                [corner; 4],
-                Argb::TRANSPARENT,
-                Argb::TRANSPARENT,
-                0.0,
-            );
-            p.state_color = state_layer(content, opacity);
+            let mut p = shape(rect, clip, radii, Argb::TRANSPARENT, Argb::TRANSPARENT, 0.0);
+            p.state_color = state_layer(mix.layer_color(look.content), opacity);
             out.push(p);
         }
     }
@@ -791,7 +930,12 @@ impl Widget for Md3FabMenu {
         theme: &ThemeManager,
         out: &mut Vec<TextDrawCommand>,
     ) {
-        let (_, content) = self.colors(theme.scheme(), &theme.state_layers());
+        let (container, content) = self.colors(theme.scheme(), &theme.state_layers());
+        let corner = self.corner_radius(rect.height, theme);
+        let content = self
+            .fab_look(theme, rect.height, container, corner, content)
+            .0
+            .content;
         let (path, size) = if self.reveal.value() > 0.5 {
             (Md3IconPaths::CLOSE, self.sizes().close_icon_size)
         } else {
@@ -854,16 +998,20 @@ impl Widget for Md3FabMenu {
             } else {
                 s.primary_container
             };
-            out.push(shape(r, clip, [r.height * 0.5; 4], fill, none, 0.0));
-            let opacity = InteractionFlags {
-                hovered: self.hovered == Some(Some(i)),
-                pressed: self.pressed == Some(Some(i)),
-                focused: self.focused && self.focus_item == Some(i),
+            let (look, mix) = self.item_look(theme, i, r.height, fill, s.on_primary_container);
+            let (border, border_width) = look.border.unwrap_or((none, 0.0));
+            let mut pill = shape(r, clip, look.radii, look.fill, border, border_width);
+            if look.is_raised() {
+                pill = pill.with_elevation(look.elevation);
             }
-            .opacity_with(item.disabled, &theme.state_layers());
+            out.push(pill);
+            let opacity = mix.layer_opacity(
+                self.part_flags(Some(i))
+                    .opacity_with(item.disabled, &theme.state_layers()),
+            );
             if opacity > 0.0 {
-                let mut p = shape(r, clip, [r.height * 0.5; 4], none, none, 0.0);
-                p.state_color = state_layer(s.on_primary_container, opacity);
+                let mut p = shape(r, clip, look.radii, none, none, 0.0);
+                p.state_color = state_layer(mix.layer_color(look.content), opacity);
                 out.push(p);
             }
             // Focus-visible.
@@ -906,6 +1054,10 @@ impl Widget for Md3FabMenu {
             } else {
                 s.on_primary_container
             };
+            let color = self
+                .item_look(theme, i, r.height, Argb::TRANSPARENT, color)
+                .0
+                .content;
             let inset = if self.layout == FabMenuLayout::Radial {
                 (r.width - sz.icon_size) * 0.5
             } else {
@@ -1050,6 +1202,8 @@ impl Widget for Md3FabMenu {
 
     fn set_reduced_motion(&mut self, reduced: bool) {
         self.retained.mark(Dirty::PAINT);
+        self.fade.set_reduced_motion(reduced);
+        self.fab_fade.set_reduced_motion(reduced);
         self.reveal.set_reduced_motion(reduced);
         self.reveal
             .set_target(if self.expanded { 1.0 } else { 0.0 });
@@ -1065,7 +1219,18 @@ impl Widget for Md3FabMenu {
         let moving = self.reveal.tick(dt);
         let changed = self.expanded != self.was_expanded;
         self.was_expanded = self.expanded;
-        self.animating = moving | changed;
+        let hot = if self.fade.is_styled() && self.visible() {
+            self.hot_item()
+        } else {
+            None
+        };
+        let fab = self.fab_fade.is_styled().then(|| self.fab_state());
+        let fading =
+            self.fade.tick(|| hot, dt) | self.fab_fade.tick(|| fab.unwrap_or_default(), dt);
+        if fading {
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+        self.animating = moving | changed | fading;
         self.animating
     }
 
@@ -1074,9 +1239,14 @@ impl Widget for Md3FabMenu {
             AccessibleNode::new(self.id, AccessibilityRole::Button, self.anchor_for(rect))
                 .with_label(self.name.clone())
                 .with_expanded(self.expanded)
+                .with_has_popup(AccessibleHasPopup::Menu)
                 .with_focusable(!self.disabled)
                 .with_focused(self.focused && !self.disabled)
                 .with_disabled(self.disabled);
+        if self.expanded && !self.items.is_empty() {
+            // The button controls its open menu (`aria-controls`).
+            node.controls = vec![self.menu_id];
+        }
         node.active_descendant = self
             .expanded
             .then_some(self.focus_item)
@@ -1090,22 +1260,44 @@ impl Widget for Md3FabMenu {
             return Vec::new();
         }
         let anchor = self.anchor_for(rect);
-        self.item_rects(anchor, self.viewport.get())
-            .into_iter()
-            .enumerate()
-            .filter_map(|(i, r)| {
-                let (Some(id), Some(item)) = (self.item_ids.get(i), self.items.get(i)) else {
-                    return None;
-                };
-                Some(
-                    AccessibleNode::new(*id, AccessibilityRole::MenuItem, r)
-                        .with_label(item.label.clone())
-                        .with_position(i + 1, self.items.len())
-                        .with_focusable(!item.disabled)
-                        .with_disabled(item.disabled),
-                )
-            })
-            .collect()
+        let rects = self.item_rects(anchor, self.viewport.get());
+        if rects.is_empty() {
+            return Vec::new();
+        }
+        // The APG menu button: a `Menu` covering the items, with the items
+        // nested inside it.
+        let mut area: Option<LayoutRect> = None;
+        for r in &rects {
+            area = Some(match area {
+                None => *r,
+                Some(a) => {
+                    let (left, top) = (a.x.min(r.x), a.y.min(r.y));
+                    let right = (a.x + a.width).max(r.x + r.width);
+                    let bottom = (a.y + a.height).max(r.y + r.height);
+                    LayoutRect::new(left, top, right - left, bottom - top)
+                }
+            });
+        }
+        let mut nodes = vec![AccessibleNode::new(
+            self.menu_id,
+            AccessibilityRole::Menu,
+            area.unwrap_or(anchor),
+        )
+        .with_label(self.name.clone())];
+        nodes.extend(rects.into_iter().enumerate().filter_map(|(i, r)| {
+            let (Some(id), Some(item)) = (self.item_ids.get(i), self.items.get(i)) else {
+                return None;
+            };
+            Some(
+                AccessibleNode::new(*id, AccessibilityRole::MenuItem, r)
+                    .with_label(item.label.clone())
+                    .with_position(i + 1, self.items.len())
+                    .with_focusable(!item.disabled)
+                    .with_disabled(item.disabled)
+                    .with_virtual_parent(self.menu_id),
+            )
+        }));
+        nodes
     }
 }
 

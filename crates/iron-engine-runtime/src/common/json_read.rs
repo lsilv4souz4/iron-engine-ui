@@ -10,7 +10,7 @@
 //!   ([eE] [+-]? [0-9]+)?`, `\u` takes exactly four hexadecimal digits and
 //!   surrogates must pair;
 //! - the input size and the nesting depth are limited ([`ParseOptions`]);
-//! - every error carries a 1-based line and column ([`ParseError`]);
+//! - every error carries a 1-based line and column ([`JsonParseError`]);
 //! - a repeated key is an error unless the caller asks for
 //!   [`DuplicateKeys::LastWins`] (the RFC only says names SHOULD be unique,
 //!   and `JSON.parse` keeps the last);
@@ -27,7 +27,7 @@ use std::fmt;
 /// What to do with a repeated key in one object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DuplicateKeys {
-    /// Fail with a [`ParseError`] at the second key (default: the RFC says
+    /// Fail with a [`JsonParseError`] at the second key (default: the RFC says
     /// receivers disagree on what a repeated name means, so the safe reading
     /// is to refuse it).
     #[default]
@@ -97,7 +97,7 @@ impl Default for ParseOptions {
 
 /// Why a text is not valid JSON, and where.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ParseError {
+pub struct JsonParseError {
     /// 1-based line of the error.
     pub line: usize,
     /// 1-based column (in characters) of the error.
@@ -108,7 +108,7 @@ pub struct ParseError {
     pub message: &'static str,
 }
 
-impl fmt::Display for ParseError {
+impl fmt::Display for JsonParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
@@ -118,7 +118,7 @@ impl fmt::Display for ParseError {
     }
 }
 
-impl std::error::Error for ParseError {}
+impl std::error::Error for JsonParseError {}
 
 /// The members of a JSON object, in document order.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -240,13 +240,13 @@ impl JsonValue {
 }
 
 /// Parses `text` with the default [`ParseOptions`].
-pub fn parse(text: &str) -> Result<JsonValue, ParseError> {
+pub fn parse(text: &str) -> Result<JsonValue, JsonParseError> {
     parse_with(text, &ParseOptions::new())
 }
 
 /// Parses `text` (the whole input: anything after the value but white space
 /// is an error) with `options`.
-pub fn parse_with(text: &str, options: &ParseOptions) -> Result<JsonValue, ParseError> {
+pub fn parse_with(text: &str, options: &ParseOptions) -> Result<JsonValue, JsonParseError> {
     parse_into(text, options, &mut ValueBuilder)
 }
 
@@ -294,7 +294,7 @@ pub fn parse_into<B: JsonBuilder>(
     text: &str,
     options: &ParseOptions,
     builder: &mut B,
-) -> Result<B::Value, ParseError> {
+) -> Result<B::Value, JsonParseError> {
     if text.len() > options.max_input {
         return Err(locate(text, 0, "input larger than the limit"));
     }
@@ -421,7 +421,7 @@ impl JsonBuilder for ValueBuilder {
 
 /// Turns a byte offset into a 1-based line and column (counted in
 /// characters). Only runs on the error path.
-fn locate(text: &str, offset: usize, message: &'static str) -> ParseError {
+fn locate(text: &str, offset: usize, message: &'static str) -> JsonParseError {
     let bytes = text.as_bytes();
     let offset = offset.min(bytes.len());
     let before = bytes.get(..offset).unwrap_or_default();
@@ -437,7 +437,7 @@ fn locate(text: &str, offset: usize, message: &'static str) -> ParseError {
         .iter()
         .filter(|b| (**b & 0xC0) != 0x80)
         .count();
-    ParseError {
+    JsonParseError {
         line,
         column,
         offset,
@@ -776,7 +776,7 @@ impl<B: JsonBuilder> Reader<'_, B> {
 mod tests {
     use super::*;
 
-    fn err(text: &str) -> ParseError {
+    fn err(text: &str) -> JsonParseError {
         match parse(text) {
             Ok(v) => panic!("{text:?} parsed as {v:?}"),
             Err(e) => e,

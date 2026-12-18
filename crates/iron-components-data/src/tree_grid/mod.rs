@@ -26,6 +26,16 @@
 //!   a `Row` with level, expanded, set position and selection; `GridCell`
 //!   cells and `ColumnHeader` headers with `aria-sort`; the active descendant
 //!   is the cell (cell mode) or the row (row mode);
+//! - **filters** ([`Md3TreeGrid::set_filter`]): the data grid's
+//!   [`ColumnFilter`](crate::data_grid_model::ColumnFilter) per column; a
+//!   matching node is listed with its ancestors, shown open, over the user's
+//!   own expansion (clearing the filters brings it back);
+//! - **cell editing** ([`Md3TreeGrid::with_on_cell_edit`]): the data grid's
+//!   editor ([`Column::with_editor`]) and keys — Enter or F2 opens it, Enter
+//!   commits, Escape cancels, Tab and Shift+Tab move to the next editable
+//!   cell — written through [`TreeProvider::set_cell`];
+//! - **export** ([`Md3TreeGrid::export_csv`], [`Md3TreeGrid::export_xlsx`]):
+//!   the rows as displayed, depth first, the tree column indented by level;
 //! - **rest**: with no spring, no reply arriving and no animated load
 //!   indicator, `tick` returns `false`.
 //!
@@ -93,15 +103,24 @@ mod builder;
 mod cols;
 mod commands;
 mod drag;
+mod edit;
+mod export;
+mod filter;
 mod hscroll;
 mod input;
 mod layout;
 mod paging;
 mod provider;
 mod queries;
+#[cfg(test)]
+mod tests;
 mod widget;
 
+pub use crate::grid_common::{GridExportError, GridExportFormat};
 use cols::*;
+pub use edit::TreeCellEdit;
+use edit::*;
+pub use export::EXPORT_INDENT;
 use hscroll::*;
 use provider::*;
 pub use widget::*;

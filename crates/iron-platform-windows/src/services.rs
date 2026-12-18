@@ -11,12 +11,12 @@ use crate::{
     WindowsPreferencesListener,
 };
 use iron_platform::{
-    storage::DataDirStorage, Clipboard, ColorScheme, FileDialogRequest, GpuAdapterId,
-    GpuMemoryMonitor, MessageButtons, MessageLevel, MessageRequest, MessageResponse, NativeDialogs,
-    NativeWindowHandle, NativeWindowQueries, OsFamily, OsMemoryBudget, OsVideoMemorySample,
-    PickRequest, PickTarget, PlatformError, PlatformResult, PlatformServices, PointerMetrics,
-    PreferencesSubscription, ProcessMetrics, SystemPreferences, SystemPreferencesProvider,
-    UrlOpener, WakeFn, WindowCapabilities,
+    storage::DataDirStorage, Clipboard, ColorScheme, Feedback, FeedbackKind, FileDialogRequest,
+    GpuAdapterId, GpuMemoryMonitor, MessageButtons, MessageLevel, MessageRequest, MessageResponse,
+    NativeDialogs, NativeWindowHandle, NativeWindowQueries, OsFamily, OsMemoryBudget,
+    OsVideoMemorySample, PickRequest, PickTarget, PlatformError, PlatformResult, PlatformServices,
+    PointerMetrics, PreferencesSubscription, ProcessMetrics, SystemPreferences,
+    SystemPreferencesProvider, UrlOpener, WakeFn, WindowCapabilities,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -38,10 +38,11 @@ pub fn services() -> PlatformServices {
         url: platform.clone(),
         storage: Arc::new(DataDirStorage::new(OsFamily::Windows)),
         window: platform.clone(),
-        process: platform,
+        process: platform.clone(),
         menu: Arc::new(iron_platform::stubs::UnsupportedPlatform::new(
             OsFamily::Windows.name(),
         )),
+        feedback: platform,
     }
 }
 
@@ -92,7 +93,7 @@ impl GpuMemoryMonitor for VideoMemoryMonitor {
                 non_local_usage: sample.non_local_usage,
                 non_local_budget: sample.non_local_budget,
             })
-            .map_err(PlatformError::Failed)
+            .map_err(PlatformError::system)
     }
 }
 
@@ -104,19 +105,18 @@ impl OsMemoryBudget for WindowsPlatform {
     fn open_gpu_monitor(&self, adapter: GpuAdapterId) -> PlatformResult<Box<dyn GpuMemoryMonitor>> {
         VideoMemoryMonitor::new(adapter.vendor, adapter.device)
             .map(|monitor| Box::new(monitor) as Box<dyn GpuMemoryMonitor>)
-            .map_err(PlatformError::Failed)
+            .map_err(PlatformError::system)
     }
 }
 
-/// The platform error a clipboard failure becomes for the host. `PlatformError`
-/// has no "busy" kind, so a busy clipboard is a `Failed` whose text says to try
-/// again, and bad text is `InvalidInput`.
+/// The platform error a clipboard failure becomes for the host: bad text is
+/// `InvalidInput`; a busy clipboard and an OS failure keep the named
+/// [`ClipboardError`] (`PlatformError::System`), so the app can tell
+/// `ClipboardError::Busy` (try again later) from `ClipboardError::Os`.
 fn clipboard_failure(error: ClipboardError) -> PlatformError {
-    let text = error.to_string();
     match error {
-        ClipboardError::TextHasNul => PlatformError::InvalidInput(text),
-        ClipboardError::Busy => PlatformError::Failed(format!("{text}; try again later")),
-        ClipboardError::Os(..) => PlatformError::Failed(text),
+        ClipboardError::TextHasNul => PlatformError::InvalidInput(error.to_string()),
+        ClipboardError::Busy | ClipboardError::Os(..) => PlatformError::system(error),
     }
 }
 
@@ -175,12 +175,12 @@ impl NativeDialogs for WindowsPlatform {
 
     fn open_file(&self, request: &FileDialogRequest) -> PlatformResult<Option<PathBuf>> {
         show_file_dialog(FileDialogKind::Open, &native_request(request))
-            .map_err(PlatformError::Failed)
+            .map_err(PlatformError::system)
     }
 
     fn save_file(&self, request: &FileDialogRequest) -> PlatformResult<Option<PathBuf>> {
         show_file_dialog(FileDialogKind::Save, &native_request(request))
-            .map_err(PlatformError::Failed)
+            .map_err(PlatformError::system)
     }
 
     fn message(&self, request: &MessageRequest) -> PlatformResult<MessageResponse> {
@@ -193,14 +193,58 @@ impl NativeDialogs for WindowsPlatform {
             request.target == PickTarget::Folders,
             request.multiple,
         )
-        .map_err(PlatformError::Failed)
+        .map_err(PlatformError::system)
     }
 
     fn reveal_in_file_manager(&self, path: &std::path::Path) -> PlatformResult<()> {
         if path.as_os_str().is_empty() {
             return Err(PlatformError::InvalidInput("empty path".into()));
         }
-        reveal_in_explorer(path).map_err(PlatformError::Failed)
+        reveal_in_explorer(path).map_err(PlatformError::system)
+    }
+}
+
+/// The system sound of `kind` (`MB_ICON*` of `MessageBeep`): only a warning
+/// and an error have one. A click sound for every tap is not a Windows
+/// convention.
+pub(crate) fn system_sound(kind: FeedbackKind) -> Option<u32> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_ICONWARNING};
+    match kind {
+        FeedbackKind::Warning => Some(MB_ICONWARNING),
+        FeedbackKind::Error => Some(MB_ICONERROR),
+        _ => None,
+    }
+}
+
+/// Interface sounds through the user's sound scheme (`MessageBeep`, which
+/// queues the sound and returns). Haptics stay `Unsupported`: a PC has no
+/// general actuator.
+impl Feedback for WindowsPlatform {
+    fn feedback_platform(&self) -> &'static str {
+        OsFamily::Windows.name()
+    }
+
+    fn supports_sounds(&self) -> bool {
+        true
+    }
+
+    fn sound(&self, kind: FeedbackKind) -> PlatformResult<()> {
+        let sound = system_sound(kind).ok_or_else(|| {
+            PlatformError::unsupported("interface sound for this kind", OsFamily::Windows.name())
+        })?;
+        play_system_sound(sound)
+    }
+}
+
+#[allow(unsafe_code)]
+fn play_system_sound(sound: u32) -> PlatformResult<()> {
+    use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
+    // SAFETY: `MessageBeep` takes a plain flag, keeps no pointer and returns
+    // after queuing the sound.
+    if unsafe { MessageBeep(sound) } != 0 {
+        Ok(())
+    } else {
+        Err(PlatformError::Failed("MessageBeep failed".into()))
     }
 }
 
@@ -286,7 +330,7 @@ impl NativeWindowQueries for WindowsPlatform {
     }
 
     fn capture_window(&self, window: NativeWindowHandle) -> PlatformResult<(u32, u32, Vec<u8>)> {
-        crate::capture_window_rgba(window).map_err(iron_platform::PlatformError::Failed)
+        crate::capture_window_rgba(window).map_err(iron_platform::PlatformError::system)
     }
 
     fn present_pixels(
@@ -297,11 +341,11 @@ impl NativeWindowQueries for WindowsPlatform {
         rgba: &[u8],
     ) -> PlatformResult<()> {
         crate::present_window_rgba(window, width, height, rgba)
-            .map_err(iron_platform::PlatformError::Failed)
+            .map_err(iron_platform::PlatformError::system)
     }
 
     fn end_present_pixels(&self, window: NativeWindowHandle) -> PlatformResult<()> {
-        crate::end_present_window(window).map_err(iron_platform::PlatformError::Failed)
+        crate::end_present_window(window).map_err(iron_platform::PlatformError::system)
     }
 
     fn request_attention(&self, window: NativeWindowHandle) -> PlatformResult<()> {
@@ -373,13 +417,47 @@ mod tests {
         ));
     }
 
-    /// A busy clipboard tells the host to try again.
+    /// A busy clipboard reaches the host as the named `ClipboardError::Busy`
+    /// (try again later), not as a text.
     #[test]
-    fn a_busy_clipboard_asks_the_host_to_try_again() {
+    fn a_busy_clipboard_keeps_its_named_error() {
         let error = clipboard_failure(ClipboardError::Busy);
+        assert_eq!(error.code(), "system");
+        assert_eq!(
+            error.downcast_ref::<ClipboardError>(),
+            Some(&ClipboardError::Busy)
+        );
+    }
+
+    /// The named Windows errors cross the service boundary whole: the app
+    /// matches `WindowPresentError` through `PlatformError::downcast_ref` and
+    /// the `source()` chain, not by comparing text (R84 audit 2, finding 4).
+    #[test]
+    fn a_named_windows_error_survives_the_service_boundary() {
+        use crate::{WindowCaptureError, WindowPresentError};
+        use std::error::Error as _;
+        let window = services().window;
+        let error = window.present_pixels(0, 1, 1, &[0; 4]).err();
+        assert_eq!(
+            error
+                .as_ref()
+                .and_then(PlatformError::downcast_ref::<WindowPresentError>),
+            Some(&WindowPresentError::NullWindow)
+        );
+        let source = error
+            .as_ref()
+            .and_then(|e| e.source())
+            .and_then(|s| s.downcast_ref::<WindowPresentError>());
+        assert_eq!(source, Some(&WindowPresentError::NullWindow));
+        let capture = window.capture_window(0).err();
         assert!(
-            matches!(&error, PlatformError::Failed(text) if text.contains("try again")),
-            "{error:?}"
+            matches!(
+                capture
+                    .as_ref()
+                    .and_then(PlatformError::downcast_ref::<WindowCaptureError>),
+                Some(WindowCaptureError::NullWindow)
+            ),
+            "{capture:?}"
         );
     }
 

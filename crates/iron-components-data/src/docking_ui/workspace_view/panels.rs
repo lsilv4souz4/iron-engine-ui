@@ -216,13 +216,11 @@ impl DockWorkspaceView {
                     }
                 }
                 crate::docking_ui::tab_group::TabAction::StartDrag { panel, origin } => {
-                    let title = panel.as_str().to_string();
                     let pos = LogicalPoint::new(origin.0 as f32, origin.1 as f32);
-                    let mut session = DockDragSession::new(panel.clone(), title, pos);
-                    if let Some(group) = self.model.find_panel_group(&panel) {
-                        session = session.with_origin(group.id, group.tabs.len());
-                    }
-                    self.drag_session = Some(session);
+                    self.start_panel_drag(&panel, pos);
+                }
+                crate::docking_ui::tab_group::TabAction::MoveWithKeyboard(panel) => {
+                    self.start_keyboard_move(&panel);
                 }
             }
         }
@@ -263,22 +261,6 @@ impl DockWorkspaceView {
             return;
         }
         deliver_close_at(self, holder, &notice);
-    }
-
-    /// Tells the screen reader that `panel` was docked into a group,
-    /// with its title. Queued through the announcer like every other notice.
-    pub(super) fn announce_panel_docked(&self, panel: &iron_engine_core::docking::PanelId) {
-        let title = self
-            .registry
-            .get_meta(panel)
-            .map_or_else(|| panel.as_str().to_string(), |meta| meta.title.clone());
-        let text = iron_engine_core::locale::UiStrings::of(self.locale.get())
-            .panel_docked_template
-            .replace("{0}", &title);
-        iron_engine_core::core::accessibility::announce(
-            text,
-            iron_engine_core::core::accessibility::AccessibleLive::Polite,
-        );
     }
 
     /// The tab group holding `panel` and, when it is mounted, the panel's own

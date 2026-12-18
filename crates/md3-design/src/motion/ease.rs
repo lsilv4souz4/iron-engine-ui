@@ -91,6 +91,7 @@ pub enum WiggleShape {
 
 /// Why a path could not become a curve.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum EasePathError {
     /// The path has no points.
     Empty,
@@ -398,7 +399,19 @@ impl Ease {
     /// The motion of a Material 3 spring going from 0 to 1, stretched over the
     /// duration of the tween.
     pub fn spring(preset: SpringPreset) -> Self {
-        Self(Repr::Table(Arc::new(Table::spring(preset))))
+        let (stiffness, damping_ratio) = preset.params();
+        Self::spring_with(stiffness, damping_ratio)
+    }
+
+    /// The motion of a spring with an explicit stiffness and damping ratio
+    /// going from 0 to 1, stretched over the duration of the tween. For the
+    /// spring a theme resolves for a preset, see
+    /// [`MotionTokens::spring_ease`](crate::MotionTokens::spring_ease).
+    pub fn spring_with(stiffness: f32, damping_ratio: f32) -> Self {
+        Self(Repr::Table(Arc::new(Table::spring(
+            stiffness,
+            damping_ratio,
+        ))))
     }
 
     /// Wraps any [`EaseCurve`], such as a closure.
@@ -702,10 +715,10 @@ impl Table {
         Self(points)
     }
 
-    fn spring(preset: SpringPreset) -> Self {
+    fn spring(stiffness: f32, damping_ratio: f32) -> Self {
         const DT: f32 = 1.0 / 240.0;
         const MAX_STEPS: u32 = 240 * 20;
-        let mut solver = SpringSolver::new(0.0, preset);
+        let mut solver = SpringSolver::with_params(0.0, stiffness, damping_ratio);
         solver.set_target(1.0);
         let mut samples = vec![0.0f32];
         for _ in 0..MAX_STEPS {

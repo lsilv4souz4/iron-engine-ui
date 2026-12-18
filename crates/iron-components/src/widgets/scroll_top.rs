@@ -159,6 +159,12 @@ impl Widget for Md3ScrollToTop {
         engine: &mut LayoutEngine,
         ctx: &CssContext,
     ) -> iron_engine_core::layout::NodeId {
+        // The springs of the theme (and of a `ThemeScope`).
+        iron_controls::widget_kit::expressive_support::sync_spring(
+            &mut self.spring,
+            SpringPreset::DefaultSpatial,
+            &ctx.motion,
+        );
         // The FAB label follows the locale; the child is rewritten only when the text changes.
         let strings = ctx.strings();
         if self.strings.back_to_top != strings.back_to_top {

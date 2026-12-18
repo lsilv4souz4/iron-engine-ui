@@ -7,8 +7,28 @@
 //! first; the `with_row_drag` callback runs after every move. Rows can be
 //! dragged only in the provider's order: with a sort, a filter, groups or
 //! cards the press selects as before.
+//!
+//! A row drag is a session of
+//! [`drag_drop`](iron_engine_core::core::drag_drop) whose payload is a
+//! [`GridRowDrag`], so a row can also be dropped on any target outside the
+//! grid that takes that type. A drop between the rows of the grid itself
+//! stays the grid's own move.
 
 use super::*;
+use iron_engine_core::core::coords::LogicalPoint;
+use iron_engine_core::core::drag_drop::{
+    accept_drag, drag_source, start_drag, DragData, DragEffect, DragPreview, DragStart,
+};
+
+/// The payload of a row dragged out of a data grid: what a drop target
+/// outside the grid receives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GridRowDrag {
+    /// The grid the row comes from.
+    pub grid: WidgetId,
+    /// The provider index of the dragged row.
+    pub row: usize,
+}
 
 impl Md3DataGrid {
     /// Lets the user drag rows to reorder them (and move the focused
@@ -17,6 +37,55 @@ impl Md3DataGrid {
     pub fn with_row_drag(mut self, callback: impl Fn(usize, usize) + 'static) -> Self {
         self.row_drag = Some(Rc::new(callback));
         self
+    }
+
+    /// The press on page view row `view` became a row drag at (`x`, `y`):
+    /// the session starts. The grid paints the landing line itself.
+    pub(super) fn start_row_session(&self, view: usize, x: f32, y: f32) {
+        let data = DragData::new(GridRowDrag {
+            grid: self.id,
+            row: self.page_range().start + view,
+        });
+        start_drag(
+            self.id,
+            LogicalPoint::new(x, y),
+            DragStart::new(data)
+                .with_effects(DragEffect::Move)
+                .with_preview(DragPreview::SourcePainted),
+        );
+    }
+
+    /// The session's events while a row of this grid is dragged: the grid
+    /// takes its own row over its rows, and forgets the drag when the
+    /// session ends elsewhere. `None` when the event is not one of them.
+    pub(super) fn row_session_event(&mut self, event: &DomEvent) -> Option<EventResponse> {
+        if !matches!(self.drag, Some(HeaderDrag::RowMove { .. })) {
+            return None;
+        }
+        match event.kind {
+            DomEventKind::DragOver => {
+                let over = drag_source() == Some(self.id)
+                    && self.body().is_some_and(|list| {
+                        list.viewport()
+                            .contains_point(event.client_x, event.client_y)
+                    });
+                if over {
+                    accept_drag(self.id, DragEffect::Move);
+                    Some(EventResponse::Handled)
+                } else {
+                    Some(EventResponse::Ignored)
+                }
+            }
+            // The move itself happens at the release, which follows.
+            DomEventKind::DragEnter | DomEventKind::DragLeave | DomEventKind::Drop => {
+                Some(EventResponse::Handled)
+            }
+            DomEventKind::DragEnd { .. } => {
+                self.drag = None;
+                Some(EventResponse::Handled)
+            }
+            _ => None,
+        }
     }
 
     /// Rows show in the provider's order: no sort, filter, groups or cards.

@@ -1,0 +1,32 @@
+{
+  "name": "Dates: limits, unavailable weekends and a rejected typed date",
+  "page": "date_limits",
+  "steps": [
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "assert", "arguments": { "label": "October 10, 2026", "label_exact": true, "state": "disabled", "count": 2 } },
+    { "tool": "assert", "arguments": { "label": "October 4, 2026", "label_exact": true, "state": "disabled", "count": 2 } },
+    { "tool": "assert", "arguments": { "label": "October 12, 2026", "label_exact": true, "state": "enabled", "count": 2 } },
+    { "tool": "assert", "arguments": { "label": "October 2, 2026", "label_exact": true, "state": "disabled", "count": 2 } },
+    { "tool": "assert", "arguments": { "label": "October 5, 2026", "label_exact": true, "state": "enabled", "count": 2 } },
+    { "tool": "focus", "arguments": { "role": "textfield", "label": "Appointment", "label_exact": true } },
+    { "tool": "type_keys", "arguments": { "text": "10/10/2026" }, "expect_effect": true },
+    { "tool": "press_keys", "arguments": { "keys": "Tab" } },
+    { "tool": "assert", "arguments": { "role": "textfield", "label": "Appointment", "label_exact": true, "state": "invalid" } },
+    { "tool": "focus", "arguments": { "role": "textfield", "label": "Appointment", "label_exact": true } },
+    { "tool": "press_keys", "arguments": { "keys": "Ctrl+A" } },
+    { "tool": "type_keys", "arguments": { "text": "10/02/2026" }, "expect_effect": true },
+    { "tool": "press_keys", "arguments": { "keys": "Tab" } },
+    { "tool": "assert", "arguments": { "role": "textfield", "label": "Appointment", "label_exact": true, "state": "invalid" } },
+    { "tool": "focus", "arguments": { "role": "textfield", "label": "Appointment", "label_exact": true } },
+    { "tool": "press_keys", "arguments": { "keys": "Ctrl+A" } },
+    { "tool": "type_keys", "arguments": { "text": "11/23/2026" }, "expect_effect": true },
+    { "tool": "press_keys", "arguments": { "keys": "Tab" } },
+    { "tool": "assert", "arguments": { "role": "textfield", "label": "Appointment", "label_exact": true, "state": "invalid" } },
+    { "tool": "focus", "arguments": { "role": "textfield", "label": "Appointment", "label_exact": true } },
+    { "tool": "press_keys", "arguments": { "keys": "Ctrl+A" } },
+    { "tool": "type_keys", "arguments": { "text": "10/12/2026" }, "expect_effect": true },
+    { "tool": "press_keys", "arguments": { "keys": "Tab" } },
+    { "tool": "assert", "arguments": { "role": "textfield", "label": "Appointment", "label_exact": true, "state": "valid" } },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

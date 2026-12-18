@@ -184,4 +184,10 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Bars", "Barras"),
     ("Legend", "Legenda"),
     ("Series", "Séries"),
+    ("Filter, edit and export: type to filter (matches keep their ancestors), Enter or F2 edits an owner, the button exports the rows shown", "Filtrar, editar e exportar: digite para filtrar (os resultados mantêm os ancestrais), Enter ou F2 edita um responsável, o botão exporta as linhas mostradas"),
+    ("Edit an owner or export the rows.", "Edite um responsável ou exporte as linhas."),
+    ("Filter items", "Filtrar itens"),
+    ("Export CSV", "Exportar CSV"),
+    ("Budget with filter", "Orçamento com filtro"),
+    ("CSV rows exported", "Linhas exportadas em CSV"),
 ];

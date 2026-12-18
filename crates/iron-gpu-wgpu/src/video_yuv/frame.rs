@@ -50,6 +50,7 @@ pub struct PlaneFrame<'a> {
 
 /// A frame that cannot be uploaded.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum YuvError {
     /// Visible width or height is zero.
     Empty,

@@ -104,8 +104,8 @@ fn icon_button_space_toggles_selected_state() -> Result<(), String> {
     let toggles = Rc::new(Cell::new(0_u32));
     let t = toggles.clone();
     let mut ib = Md3IconButton::new("", "Favorite")
-        .toggleable(Some("star"), false)
-        .with_on_toggle(move |_| t.set(t.get() + 1));
+        .toggleable(Some("star"))
+        .with_on_change(move |_| t.set(t.get() + 1));
     let r = std_layout(&mut ib, W)?;
     assert!(!ib.is_selected());
     focus(&mut ib);

@@ -11,6 +11,7 @@ use crate::docking::model::{
 
 /// Errors from invariant violations or command execution.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum InvariantError {
     /// Panel does not exist in the workspace.
     PanelNotFound(PanelId),
