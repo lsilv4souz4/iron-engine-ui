@@ -13,7 +13,7 @@
 edition = "2021"
 rust-version = "1.70.0"
 name = "iron-engine-winit"
-version = "0.30.13"
+version = "0.30.14"
 authors = [
     "The winit contributors",
     "Pierre Krieger <pierre.krieger1708@gmail.com>",

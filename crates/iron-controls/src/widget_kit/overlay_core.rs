@@ -121,7 +121,7 @@ pub(crate) fn route_below_modal(
 /// own open order is `own_stamp` ([`Widget::modal_stamp`]). When the page
 /// holds a modal opened later (it is on top, whatever its place in the
 /// tree), the event goes down to it untouched: its buttons, scrim and close
-/// button must work. Otherwise [`route_below_modal`] applies.
+/// button must work. Otherwise `route_below_modal` applies.
 pub fn route_under_modal(
     base: &mut dyn Widget,
     own_stamp: u64,

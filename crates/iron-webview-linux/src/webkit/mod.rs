@@ -84,7 +84,7 @@ impl Outbox {
     }
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// UI thread: the sink and receiver of every live view.
     static INBOX: RefCell<HashMap<u64, (Sink, Receiver<WebViewEvent>)>> =
         RefCell::new(HashMap::new());

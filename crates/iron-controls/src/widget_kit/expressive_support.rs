@@ -387,7 +387,7 @@ pub fn styled_label_command(
     label_command(text, x, rect, style.size, color, clip).with_weight(style.weight)
 }
 
-/// [`text_width`] in a resolved type style.
+/// Width of `text` in a resolved type style.
 pub fn styled_text_width(text: &str, style: &iron_engine_core::core::metrics::TypeStyle) -> f32 {
     iron_engine_core::text::layout::TextLayout::shape_styled(text, style)
         .width

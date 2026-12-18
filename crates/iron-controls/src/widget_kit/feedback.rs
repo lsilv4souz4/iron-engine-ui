@@ -4,7 +4,7 @@
 //! the platform renders it (see
 //! [`iron_engine_core::core::feedback`]). This module is the one table of
 //! which interface event is which
-//! [`FeedbackKind`](iron_engine_core::core::feedback::FeedbackKind), so every
+//! [`FeedbackKind`], so every
 //! component of a family answers the same way:
 //!
 //! | What the user did | Helper | Kind |

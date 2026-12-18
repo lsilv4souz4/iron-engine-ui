@@ -1,6 +1,6 @@
 # iron-semantics
 
-**Depends on:** `md3-design` (interpolation of rectangles and transforms).
+**Depends on:** `iron-thread-store` (per-thread values), `md3-design` (interpolation of rectangles and transforms).
 
 Semantic and scene types shared by `iron-engine-core` and the platform crates: widget identity (`WidgetId`, `keyed`), `LayoutRect`, `Affine2` with its polygon clipping, `CaretAffinity`, the accessibility tree (`AccessibilityTree`, `AccessibleNode`, roles, actions, announcements) and the host text rasterizer contract (`ClusterRasterizer`).
 

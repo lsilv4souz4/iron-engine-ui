@@ -20,7 +20,7 @@ pub struct WidgetId(pub u64);
 
 static NEXT_WIDGET_ID: AtomicU64 = AtomicU64::new(WidgetId::FIRST_COUNTED);
 
-thread_local! {
+iron_thread_store::thread_store! {
     static LOCAL_ALLOCATED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
@@ -28,7 +28,7 @@ thread_local! {
 /// reaches it, so keyed and counted ids never collide.
 const KEYED_BIT: u64 = 1 << 63;
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Open [`keyed`] scopes, innermost last: (path hash, ids handed out).
     static KEY_SCOPES: std::cell::RefCell<Vec<(u64, u64)>> = const { std::cell::RefCell::new(Vec::new()) };
 }

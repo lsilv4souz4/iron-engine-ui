@@ -18,7 +18,7 @@ impl From<HostWindowId> for u64 {
     }
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static NATIVE_WINDOWS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 

@@ -237,7 +237,7 @@ impl PieceCache {
     }
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     // No raster storage beyond a byte; the font database itself is process-wide.
     static SERVICE: RefCell<LayoutService> = RefCell::new(LayoutService {
         stats: TextCacheStats {

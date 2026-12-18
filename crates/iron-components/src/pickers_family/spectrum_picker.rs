@@ -93,7 +93,7 @@ struct Carry {
     typed: Option<String>,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static CARRY: RefCell<Option<Carry>> = const { RefCell::new(None) };
 }
 

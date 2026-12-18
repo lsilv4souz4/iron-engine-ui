@@ -83,7 +83,7 @@ struct Sources {
     sweep_at: usize,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static SOURCES: RefCell<Sources> = RefCell::default();
     static NEXT_ID: Cell<u64> = const { Cell::new(1) };
     static SPEED_BEFORE_PAUSE: Cell<Option<f32>> = const { Cell::new(None) };

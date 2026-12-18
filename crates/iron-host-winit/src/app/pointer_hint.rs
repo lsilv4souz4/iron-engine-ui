@@ -12,7 +12,7 @@
 use iron_engine_core::core::coords::LogicalPoint;
 use std::cell::Cell;
 
-thread_local! {
+iron_thread_store::thread_store! {
     static HINT: Cell<Option<LogicalPoint>> = const { Cell::new(None) };
 }
 

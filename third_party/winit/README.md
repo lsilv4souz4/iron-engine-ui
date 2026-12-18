@@ -15,15 +15,25 @@ Use the official crate unless you need these changes:
 - **Popups:** `WindowAttributes::with_os_popup`: a window with no
   decorations and, on Windows, no taskbar button.
 - **Web:** modifier changes are delivered before the key event.
+- **File drag position:** `WindowEvent::HoveredFileMoved(PhysicalPosition)`
+  reports where files dragged from the system are while they hover the
+  window (Windows `DragOver`, X11 `XdndPosition`, macOS
+  `draggingUpdated`), and a hover ends exactly once.
+- **iOS keyboard:** the view stores the `UITextInputTraits` (keyboard type,
+  return key, capitalization, correction, spell checking, secure entry,
+  content type), so the app can say which keyboard a field expects.
 
-Every changed place is marked "Iron Engine" in the source: `src/window.rs`,
+The changes are in `src/window.rs`,
 `src/platform/android.rs`, `src/platform_impl/android/mod.rs`,
-`src/platform_impl/web/event_loop/window_target.rs` and
-`src/platform_impl/windows/{event_loop,window,window_state}.rs`.
+`src/platform_impl/web/event_loop/window_target.rs`,
+`src/event.rs`, `src/platform_impl/ios/view.rs`,
+`src/platform_impl/linux/x11/{dnd,event_processor}.rs`,
+`src/platform_impl/macos/window_delegate.rs` and
+`src/platform_impl/windows/{drop_handler,event_loop,window,window_state}.rs`.
 
 ```toml
 [dependencies]
-winit = { package = "iron-engine-winit", version = "0.30.13" }
+winit = { package = "iron-engine-winit", version = "0.30.14" }
 ```
 
 The rest of this file is the README of winit 0.30.13.

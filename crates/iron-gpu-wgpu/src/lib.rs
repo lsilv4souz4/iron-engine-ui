@@ -1,6 +1,6 @@
 //! # iron-gpu-wgpu
 //!
-//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-core` (scene and text input), `iron-platform` (GPU memory budget contracts),
+//! **Depends on:** `iron-thread-store` (per-thread values), `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-core` (scene and text input), `iron-platform` (GPU memory budget contracts),
 //! `iron-platform-detect` (current platform services), `md3-icons` (symbol font
 //! styles).
 //!

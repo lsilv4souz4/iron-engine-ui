@@ -616,7 +616,7 @@ fn job_done() {
     });
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static TIMEOUT: RefCell<Option<Closure<dyn FnMut()>>> = const { RefCell::new(None) };
     static BRIDGE: RefCell<Option<TextBridge>> = const { RefCell::new(None) };
 }

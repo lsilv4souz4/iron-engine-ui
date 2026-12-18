@@ -1,6 +1,6 @@
 //! # IronCore
 //!
-//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers)
+//! **Depends on:** `iron-thread-store` (per-thread values), `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers)
 //! (color math and schemes)
 //! (springs and easing curves), `md3-icons` (Material Symbols catalog),
 //! `md3-fonts` (embedded text fonts), `iron-layout` (flexbox and grid layout),

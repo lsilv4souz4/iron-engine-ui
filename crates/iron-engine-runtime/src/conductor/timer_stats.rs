@@ -75,7 +75,7 @@ impl TimerFire {
 /// Called once per timer fire, after its job, on the thread that ran it.
 pub type TimerObserver = Arc<dyn Fn(&TimerFire) + Send + Sync>;
 
-thread_local! {
+iron_thread_store::thread_store! {
     static CURRENT_FIRE: Cell<Option<TimerFire>> = const { Cell::new(None) };
 }
 

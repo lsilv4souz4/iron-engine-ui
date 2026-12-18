@@ -25,7 +25,7 @@
 
 use std::cell::{Cell, RefCell};
 
-thread_local! {
+iron_thread_store::thread_store! {
     static SKIPS: Cell<u64> = const { Cell::new(0) };
     static LAST_SITE: Cell<Option<&'static str>> = const { Cell::new(None) };
 }

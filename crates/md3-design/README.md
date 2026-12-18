@@ -1,6 +1,6 @@
 # md3-design
 
-**Depends on:** `md3-icons` (icon symbol styles).
+**Depends on:** `iron-thread-store` (per-thread values), `md3-icons` (icon symbol styles).
 
 A single crate with the color science (`color`), the tokens (`tokens`), the motion engines (`motion`) and the design configuration.
 

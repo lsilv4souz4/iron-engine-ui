@@ -262,7 +262,7 @@ impl ClipboardService {
     }
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static WIDGET_CLIPBOARD: RefCell<Option<ClipboardService>> = const { RefCell::new(None) };
     static THREAD_FALLBACK_CLIPBOARD: ClipboardService = ClipboardService::new_isolated();
 }

@@ -2,7 +2,7 @@
 
 Typed navigation for Iron Engine UI. The app declares its routes as an enum and the URL is derived from the route. The router is the place for route knowledge: URL patterns and matching, navigation state per tab, guards and navigation diffs. The core has no UI and no platform code.
 
-**Depends on:** `iron-platform` (RFC 3986 URLs, percent-encoding and form-encoded queries from `iron_platform::uri`); with the `ui` feature, `iron-engine-ui` (widgets, graph signals, telemetry, saved state; `mcp` adds its MCP hooks).
+**Depends on:** `iron-platform` (RFC 3986 URLs, percent-encoding and form-encoded queries from `iron_platform::uri`); with the `ui` feature, `iron-thread-store` (per-thread values) and `iron-engine-ui` (widgets, graph signals, telemetry, saved state; `mcp` adds its MCP hooks).
 
 No third-party crate is used. `#![forbid(unsafe_code)]`.
 

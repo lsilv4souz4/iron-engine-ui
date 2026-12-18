@@ -208,7 +208,7 @@ mod tests {
 
     // The sink is `Send + Sync`, so the meter it stops is reached through the
     // thread (wasm32 has one thread).
-    thread_local! {
+    iron_thread_store::thread_store! {
         static METER: RefCell<Option<WebMeter>> = const { RefCell::new(None) };
     }
 

@@ -55,7 +55,7 @@ struct Queue {
     run: u64,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static QUEUE: RefCell<Queue> = RefCell::new(Queue::default());
     /// Where the job running now was written (its closure's type name), so
     /// a `web-long-job` fault names the code to split.
@@ -205,7 +205,7 @@ mod tests {
     // The tests share the process-wide scheduler slot: the fake one parks
     // callbacks here and the test runs them by hand.
     static LOCK: Mutex<()> = Mutex::new(());
-    thread_local! {
+    iron_thread_store::thread_store! {
         static PENDING: RefCell<Vec<Job>> = const { RefCell::new(Vec::new()) };
     }
 

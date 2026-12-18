@@ -1,6 +1,6 @@
 //! # iron-host-winit
 //!
-//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (widget tree, scene, events), `iron-components`
+//! **Depends on:** `iron-thread-store` (per-thread values), `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (widget tree, scene, events), `iron-components`
 //! (component library), `iron-gpu-wgpu` (GPU renderer), `iron-gpu-cache`
 //! (pipeline cache on disk), `iron-video` (zero-copy video frames), `iron-docking`
 //! (multi-window docking model), `iron-platform` (platform contracts),

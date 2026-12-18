@@ -1,6 +1,6 @@
 //! # iron-semantics
 //!
-//! **Depends on:** `md3-design` (interpolation of rectangles and transforms).
+//! **Depends on:** `iron-thread-store` (per-thread values), `md3-design` (interpolation of rectangles and transforms).
 //!
 //! The semantic and scene types that the core produces and the platforms
 //! consume: widget identity ([`id`]), the layout rectangle and the 2D affine

@@ -22,7 +22,7 @@ use crate::page::Page;
 use crate::template::{column, section, GAP_SECTION};
 
 pub fn build_docking_demo() -> Box<dyn Widget> {
-    // Desktop: user-data directory; web: `localStorage` (see `crate::platform`).
+    // The platform's key-value storage on every target (see `crate::platform`).
     match crate::platform::dock_persistence("IronGallery", "workspace.json") {
         Ok(persistence) => build_docking_demo_with_persistence(persistence),
         Err(error) => Box::new(Label::new(error)),
@@ -281,7 +281,7 @@ fn reason_text_en(reason: &LayoutChangeReason) -> String {
     }
 }
 
-pub const PAGE: Page = Page::new("docking", build_docking_demo, GallerySection::Components,"Containment","Docking","Draggable, resizable tabs and panels, with the workspace saved to a file.","let persistence = DockPersistenceController::new(\n    FileWorkspaceStorage::for_app(\"MyApp\", \"workspace.json\")?\n);\nlet mut workspace = DockWorkspaceView::new(model, registry);\nworkspace.attach_persistence(persistence.clone())?;");
+pub const PAGE: Page = Page::new("docking", build_docking_demo, GallerySection::Components,"Containment","Docking","Draggable, resizable tabs and panels, with the workspace saved on every platform.","let persistence = DockPersistenceController::new(\n    KeyValueWorkspaceStorage::for_app(platform::shared(), \"MyApp\", \"workspace.json\")?\n);\nlet mut workspace = DockWorkspaceView::new(model, registry);\nworkspace.attach_persistence(persistence.clone())?;");
 
 #[cfg(test)]
 mod tests {

@@ -1,6 +1,6 @@
 # iron-engine-runtime
 
-**Depends on:** no other workspace crate.
+**Depends on:** `iron-thread-store` (per-thread values).
 
 Everything an Iron Engine UI program needs before (or without) a window, in one crate: orchestrated concurrency (`conductor`), debug observer and telemetry (`observe`), cleanup guardian (`guardian`) and small helpers (`common`). No third-party dependencies; it compiles for `wasm32-unknown-unknown`. These were previously the crates `iron-conductor`, `iron-observe`, `iron-guardian` and `iron-common`.
 

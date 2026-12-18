@@ -3,7 +3,7 @@
 use super::*;
 
 #[cfg(test)]
-thread_local! {
+iron_thread_store::thread_store! {
     /// Paragraphs searched by the find bar (test counter: work done, not time).
     static SEARCHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

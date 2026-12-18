@@ -186,7 +186,7 @@ struct DevSlot {
     apply: Box<ApplyFn>,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static SLOTS: RefCell<BTreeMap<String, Rc<DevSlot>>> = const { RefCell::new(BTreeMap::new()) };
     static PENDING_SLOTS: RefCell<BTreeMap<String, String>> = const { RefCell::new(BTreeMap::new()) };
 }

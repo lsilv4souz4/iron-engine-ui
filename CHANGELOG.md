@@ -7,6 +7,29 @@ public API).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-17
+
+### Fixed
+
+- Android: the app no longer aborts with "out of TLS keys". Each
+  `thread_local!` static held its own `pthread` key, and bionic allows 128 per
+  process, shared with the system and every library; the library had about
+  180. The new crate `iron-thread-store` keeps every per-thread value of the
+  library behind one key (`thread_store!`, same input as `thread_local!`), and
+  `tests/thread_store_only.rs` fails on a new `thread_local!` in a library
+  crate.
+- `iron-engine-winit` 0.30.14 is published: the 0.3.0 crates use
+  `WindowEvent::HoveredFileMoved`, which 0.30.13 lacks, so `iron-host-winit`
+  0.3.0 did not build from crates.io. A new resolve picks 0.30.14; a project
+  whose lockfile holds 0.30.13 runs `cargo update -p iron-engine-winit`. A
+  release guard now fails when the winit copy changes without a new version.
+- Docs: `FileWorkspaceStorage::for_app` says it needs a data directory in the
+  environment (desktop and iOS); `KeyValueWorkspaceStorage::for_app` works on
+  every platform, Android and the web included. The gallery and its docking
+  sample use it.
+- Docs: 12 broken intra-doc links fixed; `cargo doc --workspace` builds
+  without warnings.
+
 ## [0.3.0] - 2026-12-17
 
 This release breaks the public API in several places (see **Changed** and

@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use wasm_bindgen::JsValue;
 
-thread_local! {
+iron_thread_store::thread_store! {
     static WAITING: RefCell<(u64, HashMap<u64, Function>)> = RefCell::new((0, HashMap::new()));
 }
 

@@ -130,7 +130,7 @@ pub fn init() {
     });
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static PROBE: RefCell<Option<UiDiagnostics>> = const { RefCell::new(None) };
     /// Set by the first start: a page runs one app, for its whole life.
     static STARTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -265,7 +265,7 @@ pub fn iron_probe_json() -> String {
 
 type ErrorListener = Closure<dyn FnMut(web_sys::Event)>;
 
-thread_local! {
+iron_thread_store::thread_store! {
     static ERROR_LISTENERS: RefCell<Vec<ErrorListener>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -347,7 +347,7 @@ fn install_saved_state_listeners() {
     }
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static SAVED_STATE_LISTENERS: RefCell<Vec<ErrorListener>> = const { RefCell::new(Vec::new()) };
 }
 

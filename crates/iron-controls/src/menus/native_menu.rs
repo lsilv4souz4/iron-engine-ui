@@ -31,7 +31,7 @@ struct Published {
     owner: Option<DirtyFlags>,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static SUPPORTED: Cell<bool> = const { Cell::new(false) };
     static PUBLISHED: RefCell<Published> = RefCell::new(Published::default());
     static PENDING: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };

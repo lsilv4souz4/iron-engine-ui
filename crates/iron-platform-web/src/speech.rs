@@ -408,7 +408,7 @@ mod tests {
 
     // The sink is `Send + Sync`, so the recognizer it cancels is reached
     // through the thread (wasm32 has one thread).
-    thread_local! {
+    iron_thread_store::thread_store! {
         static RECOGNIZER: RefCell<Option<Rc<RefCell<BrowserSpeechRecognizer>>>> =
             const { RefCell::new(None) };
     }

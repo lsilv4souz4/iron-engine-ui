@@ -329,7 +329,7 @@ fn effective_weight(base: u16, span: u16) -> u16 {
 }
 
 #[cfg(test)]
-thread_local! {
+iron_thread_store::thread_store! {
     /// Tests: blocks wrapped and measured on this thread.
     pub(crate) static BLOCKS_LAID_OUT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Tests: runs shaped by the rich-text layout on this thread.

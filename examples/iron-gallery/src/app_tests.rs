@@ -1711,7 +1711,7 @@ fn the_browser_address_is_the_router_s_and_breadcrumb_links_open_new_tabs() -> R
     let history = MemoryBrowserHistory::new("/?page=inputs&mcp=1");
     let app = GalleryApp::new().with_browser_history(
         std::rc::Rc::new(history.clone()),
-        routes::browser_routing(&history.location()),
+        routes::browser_routing(&history.location(), None),
     );
     let nav = app.nav;
     let mut root: Box<dyn Widget> = Box::new(app);

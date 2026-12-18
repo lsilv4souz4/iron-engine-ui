@@ -75,7 +75,7 @@ pub fn parse_hex_color(text: &str) -> Option<Argb> {
     }
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Text the user is typing in a color field with a fixed id, for
     /// the instance a rebuild puts in its place ("#336" already reads as a
     /// color: the app rebuilds, and the field must not become "#333366").

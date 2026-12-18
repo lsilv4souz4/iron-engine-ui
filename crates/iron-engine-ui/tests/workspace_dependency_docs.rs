@@ -339,6 +339,7 @@ fn every_crate_documents_its_workspace_dependencies() -> TestResult {
 const LAYERS: &[(&str, u8)] = &[
     // 0 Foundation
     ("iron-engine-runtime", 0),
+    ("iron-thread-store", 0),
     ("iron-semantics", 0),
     ("md3-design", 0),
     ("md3-icons", 0),

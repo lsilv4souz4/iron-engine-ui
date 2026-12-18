@@ -6,8 +6,11 @@
 [![docs.rs](https://img.shields.io/docsrs/iron-engine-ui)](https://docs.rs/iron-engine-ui)
 [![Rust 1.90+](https://img.shields.io/badge/rust-1.90%2B-blue.svg)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+[![Live gallery](https://img.shields.io/badge/live%20gallery-WebGPU-7c4dff.svg)](https://lsilv4souz4.github.io/iron-engine-ui/)
 
-![The Iron Gallery home page: navigation rail, search, and cards that open live component examples](.github/images/gallery-home.png)
+**[Try the live gallery in your browser](https://lsilv4souz4.github.io/iron-engine-ui/)**: every component running from WebAssembly (needs WebGPU: a recent Chrome or Edge).
+
+[![The Iron Gallery home page: navigation rail, search, and cards that open live component examples](.github/images/gallery-home.png)](https://lsilv4souz4.github.io/iron-engine-ui/)
 
 > **Version 0.3, pre-1.0:** the API still changes between minor versions (see [CHANGELOG.md](CHANGELOG.md)). **Windows** and **Android** are the tested platforms; the browser build (wasm32 + WebGPU) runs in Chrome and Edge. Linux, macOS and iOS have platform code that compiles but has not been run yet.
 
@@ -64,7 +67,7 @@ cargo run --release -p iron-engine-ui --example readme_quickstart
 cargo run --release -p iron-gallery
 ```
 
-The gallery shows every component live, with a command palette (Ctrl+K) and settings for text size, density, contrast, font and motion. See [examples/iron-gallery/README.md](examples/iron-gallery/README.md), also for the web version.
+The gallery shows every component live, with a command palette (Ctrl+K) and settings for text size, density, contrast, font and motion. See [examples/iron-gallery/README.md](examples/iron-gallery/README.md), also for the web version, or open the [live gallery](https://lsilv4souz4.github.io/iron-engine-ui/) in the browser.
 
 **Features of `iron-engine-ui`:** the default turns on the native host, `native-accessibility`, `font-geist`, `font-roboto`, `image-png`, docking and the data and media components. `charts` and `symbols-outlined` / `symbols-rounded` / `symbols-sharp` (Material Symbols fonts) are optional. `--no-default-features` gives the minimal build. Full API guide, contracts and limits: [crates/iron-engine-ui/README.md](crates/iron-engine-ui/README.md) and [docs.rs](https://docs.rs/iron-engine-ui).
 

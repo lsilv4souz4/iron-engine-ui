@@ -37,7 +37,7 @@ type ErrorCell = Rc<RefCell<Option<String>>>;
 type ReportCell = Rc<RefCell<Option<ReloadReport>>>;
 type Watched = RefCell<BTreeMap<u64, (Session, ErrorCell, ReportCell, Target)>>;
 
-thread_local! {
+iron_thread_store::thread_store! {
     static WATCHED: Watched =
         const { RefCell::new(BTreeMap::new()) };
 }

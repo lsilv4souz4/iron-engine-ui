@@ -94,7 +94,7 @@ struct Transition {
 
 const TRANSITION_SLOTS: usize = 16;
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// The transitions used last, by a hash of their parameters. The springs
     /// of one frame share a handful of presets and one frame length, so the
     /// exponential and the sine are computed once per preset and frame

@@ -19,6 +19,8 @@ node tools/serve-web.mjs
 
 Then open `http://localhost:8080/`. A link can go straight to a page: `?page=<id>` on the web and `--page=<id>` on the desktop. The ids are in [`src/registry.rs`](src/registry.rs).
 
+The published copy runs at <https://lsilv4souz4.github.io/iron-engine-ui/>. `sh tools/build-pages.sh` assembles it in `target/pages` after `tools/build-web.sh`: the page declares its subfolder in `<meta name="iron-router-base">` (as `?router-base=` does), and `404.html` repeats the page so a direct link to a route opens the gallery. To check it locally: `node tools/serve-web.mjs 8773 target/pages --base=/iron-engine-ui`.
+
 Two Desktop shortcuts (**Iron Gallery - Tests** and **Iron Gallery Web**) are created by `setup_shortcut.ps1`, in the root, after building with `cargo build --release -p iron-gallery` and `sh tools/build-web.sh`. Close the open window before rebuilding: Windows locks the executable while it is in use.
 
 ## Navigating

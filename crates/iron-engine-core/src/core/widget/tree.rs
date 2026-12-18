@@ -616,7 +616,7 @@ pub fn layout_widget_tree(
     layout_widget_tree_in(root, engine, ctx, screen_width, screen_height, false)
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static LAYOUT_RUN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
@@ -630,7 +630,7 @@ pub fn layout_run() -> u64 {
     LAYOUT_RUN.with(std::cell::Cell::get)
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// The root whose layout runs now on this thread (the outermost one: an
     /// MDI subtree laid out inside keeps its window's root).
     static LAYOUT_ROOT: std::cell::Cell<Option<WidgetId>> = const { std::cell::Cell::new(None) };
@@ -819,7 +819,7 @@ fn collect_layout_geometry(
     }
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static PAINT_CULLING: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
 
@@ -1457,7 +1457,7 @@ pub fn dispatch_event_to_tree(
     }
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static FLOATING_OVERLAY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Overlay output of the open modals painted in the current walk.
     static MODAL_OVERLAYS: std::cell::RefCell<Vec<ModalSpan>> =

@@ -1,8 +1,8 @@
 # iron-engine-ui
 
-**Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (widget tree, layout, scene), `iron-components` (component library), `iron-host-winit` (native window host), `iron-gpu-wgpu` (GPU renderer), `iron-platform` (platform contracts), `iron-platform-detect` (current platform services), `iron-video` (Android video frames), `md3-icons` (Material Symbols), `md3-charts` (charts, optional: feature `charts`), `iron-scene3d` (3D scenes, optional: feature `scene3d`), `iron-webview` (web views, optional: feature `webview`), `iron-mcp` (MCP server, optional: feature `mcp`).
+**Depends on:** `iron-thread-store` (per-thread values), `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (widget tree, layout, scene), `iron-components` (component library), `iron-host-winit` (native window host), `iron-gpu-wgpu` (GPU renderer), `iron-platform` (platform contracts), `iron-platform-detect` (current platform services), `iron-video` (Android video frames), `md3-icons` (Material Symbols), `md3-charts` (charts, optional: feature `charts`), `iron-scene3d` (3D scenes, optional: feature `scene3d`), `iron-webview` (web views, optional: feature `webview`), `iron-mcp` (MCP server, optional: feature `mcp`).
 
-Rust library for native interfaces with Flex/Grid layout, Material Design 3 components, motion and docking. The gallery is a consumer; it is not a dependency of the library.
+Rust library for native interfaces with Flex/Grid layout, Material Design 3 components, motion and docking. The gallery is a consumer; it is not a dependency of the library. See it running in the browser: [live gallery](https://lsilv4souz4.github.io/iron-engine-ui/) (needs WebGPU: a recent Chrome or Edge).
 
 ```rust,no_run
 use iron_engine_ui::prelude::*;

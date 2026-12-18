@@ -165,7 +165,7 @@ pub fn parallelism() -> usize {
         .get_or_init(|| std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get))
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Most participants of scopes started on this thread (`usize::MAX`: no limit).
     static THREAD_LIMIT: Cell<usize> = const { Cell::new(usize::MAX) };
     /// Depth of main-conductor drains running on this thread.

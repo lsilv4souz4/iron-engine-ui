@@ -28,7 +28,7 @@ pub struct FocusedEdit {
     pub preedit: Option<String>,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static FOCUSED_CARET: std::cell::RefCell<Option<(WidgetId, FocusedEdit)>> =
         const { std::cell::RefCell::new(None) };
 }

@@ -37,7 +37,7 @@ impl XorShift {
 
 static SEEDS: AtomicU64 = AtomicU64::new(1);
 
-thread_local! {
+iron_thread_store::thread_store! {
     static RNG: Cell<Option<XorShift>> = const { Cell::new(None) };
 }
 

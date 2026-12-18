@@ -28,7 +28,7 @@ pub struct MotionSample {
     pub settled: bool,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static ENABLED: Cell<bool> = const { Cell::new(false) };
     static SAMPLES: RefCell<Vec<MotionSample>> = const { RefCell::new(Vec::new()) };
 }

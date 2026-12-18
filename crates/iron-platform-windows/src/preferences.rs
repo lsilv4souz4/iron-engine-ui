@@ -312,7 +312,7 @@ mod tests {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             CreateWindowExW, DestroyWindow, SendMessageW, HWND_MESSAGE, WM_SETTINGCHANGE,
         };
-        thread_local! {static OWNED:std::cell::RefCell<Option<WindowsPreferencesListener>>=const{std::cell::RefCell::new(None)};}
+        iron_thread_store::thread_store! {static OWNED:std::cell::RefCell<Option<WindowsPreferencesListener>>=const{std::cell::RefCell::new(None)};}
         const CLASS: [u16; 7] = [83, 84, 65, 84, 73, 67, 0];
         // SAFETY: private predefined message-only window; only same-thread messages.
         let hwnd = unsafe {

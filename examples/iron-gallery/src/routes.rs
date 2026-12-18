@@ -268,8 +268,11 @@ pub const PAGE_PARAMETERS: &[&str] = &[
 /// both are only for trying those formats, an app sets them in code. The
 /// old `?page=<id>` opens its page when the address names no route of its
 /// own, and the router then rewrites the address in its format.
-pub fn browser_routing(location: &str) -> iron_router::web::BrowserRouting<GalleryRoute> {
-    let (urls, page) = web_address(location);
+pub fn browser_routing(
+    location: &str,
+    page_base: Option<&str>,
+) -> iron_router::web::BrowserRouting<GalleryRoute> {
+    let (urls, page) = web_address(location, page_base);
     let routing = iron_router::web::BrowserRouting::new(urls).with_title(page_title);
     match page {
         Some(url) => routing.with_initial_url(url),
@@ -280,8 +283,8 @@ pub fn browser_routing(location: &str) -> iron_router::web::BrowserRouting<Galle
 /// Whether the address `location` names a place of its own (a
 /// route other than Home, even one that does not exist, or an old
 /// `?page=`): then it wins over the navigation saved by the last visit.
-pub fn address_names_a_place(location: &str) -> bool {
-    let (urls, page) = web_address(location);
+pub fn address_names_a_place(location: &str, page_base: Option<&str>) -> bool {
+    let (urls, page) = web_address(location, page_base);
     page.is_some()
         || urls
             .route_url(location)
@@ -289,7 +292,12 @@ pub fn address_names_a_place(location: &str) -> bool {
 }
 
 /// The address format of `location` and the route of an old `?page=`.
-fn web_address(location: &str) -> (iron_router::web::WebUrls, Option<String>) {
+/// `page_base` is the base path the page declares (a copy published under a
+/// subfolder); `?router-base=` in the address wins over it.
+fn web_address(
+    location: &str,
+    page_base: Option<&str>,
+) -> (iron_router::web::WebUrls, Option<String>) {
     use iron_router::web::WebUrls;
     let query = location
         .split('#')
@@ -308,7 +316,7 @@ fn web_address(location: &str) -> (iron_router::web::WebUrls, Option<String>) {
     } else {
         WebUrls::path()
     };
-    let urls = match get("router-base") {
+    let urls = match get("router-base").or(page_base) {
         Some(base) => urls.with_base(base),
         None => urls,
     }
@@ -385,17 +393,24 @@ mod tests {
     /// What the gallery reads from a browser address.
     #[test]
     fn the_browser_address_says_where_to_open() {
-        assert!(!address_names_a_place("/?mcp=1"));
-        assert!(!address_names_a_place("/?router=hash#/"));
-        assert!(address_names_a_place("/inputs?mcp=1"));
+        assert!(!address_names_a_place("/?mcp=1", None));
+        assert!(!address_names_a_place("/?router=hash#/", None));
+        assert!(address_names_a_place("/inputs?mcp=1", None));
         assert!(
-            address_names_a_place("/does-not-exist"),
+            address_names_a_place("/does-not-exist", None),
             "the user's own address"
         );
-        assert!(address_names_a_place("/?page=menus&mcp=1"));
-        assert!(address_names_a_place("/?router=hash#/menus"));
-        assert!(address_names_a_place("/sub/menus?router-base=/sub"));
-        assert!(!address_names_a_place("/sub/?router-base=/sub"));
+        assert!(address_names_a_place("/?page=menus&mcp=1", None));
+        assert!(address_names_a_place("/?router=hash#/menus", None));
+        assert!(address_names_a_place("/sub/menus?router-base=/sub", None));
+        assert!(!address_names_a_place("/sub/?router-base=/sub", None));
+        // The base the page declares works like `?router-base=`.
+        assert!(address_names_a_place("/sub/menus", Some("/sub")));
+        assert!(!address_names_a_place("/sub/", Some("/sub")));
+        assert!(address_names_a_place(
+            "/sub/menus?router-base=/sub",
+            Some("/other")
+        ));
     }
 
     /// The help is a web page route, over the WebView page; it

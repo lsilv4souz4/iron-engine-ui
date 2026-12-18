@@ -3,7 +3,7 @@
 use super::focus_request::{FOCUS_CLEAR, FOCUS_HINT, FOCUS_NOW, FOCUS_PATH_REQUEST};
 use super::*;
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// What [`focus_visible`] reports: the last manager's decision.
     static FOCUS_VISIBLE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }

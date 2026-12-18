@@ -1,0 +1,17 @@
+[package]
+name = "iron-thread-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Per-thread values of Iron Engine UI kept behind one operating system key, so Android's 128-key limit is never reached"
+readme = "README.md"
+
+[lints]
+workspace = true
+
+# No dependencies: every crate of the library that keeps per-thread state
+# depends on this one.
+[dependencies]

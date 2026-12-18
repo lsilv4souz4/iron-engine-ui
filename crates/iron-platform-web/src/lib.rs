@@ -1,6 +1,6 @@
 //! # iron-platform-web
 //!
-//! **Depends on:** `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-platform` (the contracts it implements), `iron-semantics`
+//! **Depends on:** `iron-thread-store` (per-thread values), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-platform` (the contracts it implements), `iron-semantics`
 //! (accessibility tree, text rasterizer).
 //!
 //! Platform services for the browser. On `wasm32` the

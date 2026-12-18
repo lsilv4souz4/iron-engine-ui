@@ -290,7 +290,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Containment", "Contenção"),
     ("Cards and table", "Cards e tabela"),
     ("Three card variants and a table with local data.", "Três variantes de card e uma tabela com dados locais."),
-    ("Draggable, resizable tabs and panels, with the workspace saved to a file.", "Abas e painéis arrastáveis e redimensionáveis, com workspace persistido em arquivo."),
+    ("Draggable, resizable tabs and panels, with the workspace saved on every platform.", "Abas e painéis arrastáveis e redimensionáveis, com o workspace salvo em todas as plataformas."),
     ("Flexible layout", "Layout flexível"),
     ("Flexbox fields of the in-house engine: align-self, aspect-ratio, flex-basis and display: none.", "Campos de flexbox do motor próprio, como align-self, aspect-ratio, flex-basis e display: none."),
     ("Boxes and positioning", "Boxes e posicionamento"),

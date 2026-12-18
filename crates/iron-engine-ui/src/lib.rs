@@ -1,7 +1,7 @@
 //! Native Rust UI components, adaptive layout, motion and docking.
 //! HTML/CSS-inspired modules provide models and validation, not a browser or JS interpreter.
 //!
-//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (widget tree, layout, scene)
+//! **Depends on:** `iron-thread-store` (per-thread values), `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (widget tree, layout, scene)
 //! (theme and tokens), `iron-components` (component library), `iron-host-winit`
 //! (native window host), `iron-gpu-wgpu` (GPU renderer), `iron-platform`
 //! (platform contracts), `iron-platform-detect` (current platform services),

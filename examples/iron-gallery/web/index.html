@@ -43,9 +43,10 @@
 
     // Run telemetry (iron-telemetry/1). The listeners are installed once;
     // nothing runs per frame. When the page is hidden or left, the document
-    // goes to POST /__telemetry (tools/serve-web.mjs) and stays in
-    // localStorage as the last run.
+    // goes to POST /__telemetry (tools/serve-web.mjs, local hosts only) and
+    // stays in localStorage as the last run.
     const TELEMETRY_KEY = 'iron:telemetry:last';
+    const LOCAL_HOST = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
     let telemetryReady = false;
     function telemetryJson() {
       if (telemetryReady) return wasm.iron_telemetry_json();
@@ -59,6 +60,9 @@
       let compact = null;
       const small = () => (compact ??= wasm.iron_telemetry_json_compact(100));
       try { localStorage.setItem(TELEMETRY_KEY, json); } catch { try { localStorage.setItem(TELEMETRY_KEY, small()); } catch { /* no space left */ } }
+      // Only the local test server (tools/serve-web.mjs) receives the run; a
+      // published copy keeps it in this browser alone (Download telemetry).
+      if (!LOCAL_HOST) return;
       // text/plain: a simple type, accepted by sendBeacon in every browser.
       const beacon = (body) => { try { return navigator.sendBeacon('/__telemetry', new Blob([body], { type: 'text/plain;charset=UTF-8' })); } catch { return false; } };
       // sendBeacon refuses large sends (~64 KiB): fall back to the compact

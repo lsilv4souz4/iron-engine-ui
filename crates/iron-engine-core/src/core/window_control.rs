@@ -58,7 +58,7 @@ pub enum WindowRequest {
 /// Requests kept between two frames; the oldest are dropped.
 pub const WINDOW_REQUEST_CAPACITY: usize = 8;
 
-thread_local! {
+iron_thread_store::thread_store! {
     static REQUESTS: RefCell<VecDeque<WindowRequest>> = const { RefCell::new(VecDeque::new()) };
     static CHROME: Cell<Option<WindowChrome>> = const { Cell::new(None) };
     static MAXIMIZE_BUTTON: Cell<MaximizeButton> = const {

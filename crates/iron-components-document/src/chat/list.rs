@@ -267,7 +267,7 @@ struct Carried {
     unseen: usize,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     // The rebuild is told by layout runs, as `OpenCarry`.
     static CARRIED: RefCell<RebuildSlots<Carried>> = const { RefCell::new(RebuildSlots::new()) };
 }

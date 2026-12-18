@@ -554,7 +554,7 @@ pub mod chain {
         Stretch,
     }
 
-    thread_local! {
+    iron_thread_store::thread_store! {
         static CHAIN: Cell<(u32, Pass)> = const { Cell::new((0, Pass::Direct)) };
         static SEQUENCE: Cell<u64> = const { Cell::new(0) };
     }
@@ -603,7 +603,7 @@ pub mod chain {
 
 pub use chain::chain_wheel;
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Inside [`WheelClaim::offer_children`] of the hit-test target.
     static BELOW_TARGET: Cell<bool> = const { Cell::new(false) };
 }

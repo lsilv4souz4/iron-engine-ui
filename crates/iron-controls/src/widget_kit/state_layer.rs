@@ -59,7 +59,7 @@ pub fn activated_opacity(levels: &StateLayerOpacity) -> f32 {
 
 /// State layer of the classic MD3 widgets (switch, checkbox, chip, FAB).
 ///
-/// Not to be confused with [`expressive_support::state_layer`](iron_controls::widget_kit::expressive_support::state_layer),
+/// Not to be confused with [`expressive_support::state_layer`](crate::widget_kit::expressive_support::state_layer),
 /// which only multiplies the opacity into the linear color. This struct tracks
 /// hover/focus/pressed and animates the opacity with [`InteractiveTransition`]
 /// (the fast-effects spring of the theme, taken in [`Self::sync_styles`];

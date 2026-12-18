@@ -61,7 +61,7 @@ impl std::error::Error for RestoreLayoutError {
 
 /// Why a panel could not move to another workspace
 /// ([`DockWorkspaceView::transfer_panel_to`],
-/// [`apply_dock_move`](crate::docking_ui::apply_dock_move)). Both models are
+/// [`apply_dock_move`](crate::docking_ui::host::apply_dock_move)). Both models are
 /// validated before anything moves: on any of these, nothing moved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]

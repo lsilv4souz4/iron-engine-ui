@@ -26,7 +26,7 @@ pub const CAPACITY: usize = 400_000;
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static STATE: Mutex<MotionTrace> = Mutex::new(MotionTrace::new());
 
-thread_local! {
+iron_thread_store::thread_store! {
     static OWNER: Cell<&'static str> = const { Cell::new("") };
 }
 

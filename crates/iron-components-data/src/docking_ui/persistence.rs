@@ -171,6 +171,10 @@ impl FileWorkspaceStorage {
         &self.path
     }
     /// Resolve an application-specific user-data path; no directory is created here.
+    ///
+    /// Desktop and iOS only: Android and the web have no data directory in
+    /// the environment and return [`DockPersistenceError::DataDirUnavailable`].
+    /// [`KeyValueWorkspaceStorage::for_app`] works on every platform.
     pub fn for_app(application: &str, filename: &str) -> Result<Self, DockPersistenceError> {
         // Portable-component rules and the per-system data root (LOCALAPPDATA,
         // Application Support, XDG) live behind `iron-platform`; the

@@ -16,7 +16,7 @@
 //! paginator, the tree view, the treegrid and the virtual list/grid; the
 //! containers and the keyed list are always built.
 //!
-//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-controls` (buttons, inputs, number field,
+//! **Depends on:** `iron-thread-store` (per-thread values), `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-controls` (buttons, inputs, number field,
 //! menus, popover, checkboxes, lists, virtual list, text, skeleton, empty
 //! state), `iron-engine-core` (widget trait, layout, scene, events, locale) and `md3-icons` (colors, springs and symbols), `iron-platform`
 //! (storage contracts of the docking UI, optional: feature `docking-ui`) and

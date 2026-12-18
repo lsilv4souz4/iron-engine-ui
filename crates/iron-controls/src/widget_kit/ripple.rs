@@ -440,7 +440,7 @@ impl std::fmt::Debug for PressEffectFrame<'_> {
 /// primitive.
 pub type PressEffectPainter = Rc<dyn Fn(&PressEffectFrame<'_>, &mut Vec<GpuPrimitiveInstance>)>;
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// The painters registered on this thread (the UI thread), by id.
     static PAINTERS: RefCell<Vec<(PressEffectId, PressEffectPainter)>> =
         const { RefCell::new(Vec::new()) };

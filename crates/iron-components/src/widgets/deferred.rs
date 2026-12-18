@@ -83,7 +83,7 @@ enum Source {
     Background(Poll),
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// The layout run of the last staggered mount on this thread.
     static LAST_STAGGERED: Cell<Option<u64>> = const { Cell::new(None) };
 }

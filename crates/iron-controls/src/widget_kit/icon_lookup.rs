@@ -14,7 +14,7 @@
 use std::cell::RefCell;
 use std::collections::HashSet;
 
-thread_local! {
+iron_thread_store::thread_store! {
     static WARNED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
 }
 

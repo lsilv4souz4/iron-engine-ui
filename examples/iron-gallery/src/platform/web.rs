@@ -40,6 +40,17 @@ fn query_param(name: &str) -> Option<String> {
         .map(|(_, value)| value)
 }
 
+/// Base path the page declares in `<meta name="iron-router-base">`, for a
+/// copy published under a subfolder (GitHub Pages: `/iron-engine-ui`).
+fn page_router_base() -> Option<String> {
+    web_sys::window()?
+        .document()?
+        .query_selector("meta[name='iron-router-base']")
+        .ok()??
+        .get_attribute("content")
+        .filter(|base| !base.is_empty())
+}
+
 fn launch() -> Result<(), Box<dyn std::error::Error>> {
     // The page clocks must exist before the session starts.
     iron_host_web::init();
@@ -64,14 +75,15 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
     // (or an old `?page=`) opens first.
     let history = iron_engine_ui::platform::platform_browser_history();
     let location = history.location();
-    let routing = crate::routes::browser_routing(&location);
+    let page_base = page_router_base();
+    let routing = crate::routes::browser_routing(&location, page_base.as_deref());
     let root = root.with_browser_history(history.clone(), routing);
     // winit writes the window title to `document.title` when it creates the
     // window: it starts with the route's.
     app.set_title(&history.title());
     // The navigation of the last visit (`localStorage`), unless the
     // address names a page, which wins.
-    let explicit = crate::routes::address_names_a_place(&location);
+    let explicit = crate::routes::address_names_a_place(&location, page_base.as_deref());
     let root = root.with_saved_navigation(explicit);
     let app = app.with_saved_state("iron-gallery");
     let (mut app, root) = crate::launch::with_telemetry(app, root, &telemetry);

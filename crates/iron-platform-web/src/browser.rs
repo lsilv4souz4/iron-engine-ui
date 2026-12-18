@@ -251,7 +251,7 @@ fn now_ms() -> f64 {
 
 type PasteListener = Closure<dyn FnMut(web_sys::ClipboardEvent)>;
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// One closure for every refused `writeText`, created on first use.
     static WRITE_REFUSED: Closure<dyn FnMut(JsValue)> = Closure::new(|_: JsValue| {});
     static PASTE_LISTENER: RefCell<Option<PasteListener>> =
@@ -481,7 +481,7 @@ fn deliver_pick(slot: &PickSlot, result: PlatformResult<Vec<PathBuf>>) {
 
 // Listener closures still alive, counted in test builds only.
 #[cfg(test)]
-thread_local! {
+iron_thread_store::thread_store! {
     static LIVE_LISTENERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 

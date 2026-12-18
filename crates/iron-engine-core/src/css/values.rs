@@ -189,7 +189,7 @@ impl CssEnv {
     }
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static FRAME_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
     /// Environment reads on this thread (monotonic), for the
     /// retained layouts' dependency check.

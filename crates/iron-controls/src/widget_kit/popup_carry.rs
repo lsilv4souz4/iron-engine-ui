@@ -23,7 +23,7 @@ use iron_engine_core::core::widget::{layout_run, WidgetId};
 /// a rebuilt widget (a questionnaire's step, a diff's mode, a chat's scroll)
 /// keeps its slots here, so none decides "rebuild" on its own clock: the
 /// diff view and the chat list measured a 500 ms window, the kind of
-/// timing check removed from the popups. A slot lives while [`is_rebuild_of`] holds.
+/// timing check removed from the popups. A slot lives while `is_rebuild_of` holds.
 #[derive(Debug)]
 pub struct RebuildSlots<T> {
     slots: Vec<(WidgetId, T, u64)>,
@@ -77,7 +77,7 @@ struct DroppedOpen {
     point: Option<[f32; 2]>,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static DROPPED_OPEN: RefCell<Option<DroppedOpen>> = const { RefCell::new(None) };
 }
 

@@ -18,7 +18,7 @@
 //! this crate's model; `iron_components::widgets::rich_text` keeps the old
 //! path to that module.
 //!
-//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), and `iron-engine-core`
+//! **Depends on:** `iron-thread-store` (per-thread values), `md3-design` (color science, tokens, motion and the design configuration), and `iron-engine-core`
 //! (localized alert titles).
 
 // Wasm tests (tools/test-wasm.sh): on wasm32 every `#[test]` of the crate

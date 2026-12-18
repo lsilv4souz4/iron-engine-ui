@@ -141,7 +141,7 @@ type Watcher = (
 type Watchers = BTreeMap<u64, Vec<Watcher>>;
 static WATCHERS: Mutex<Watchers> = Mutex::new(BTreeMap::new());
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Writes to textures watched from this thread (advances
     /// `dirty::marks` here). Shared with the store, which bumps it from the
     /// writing thread.

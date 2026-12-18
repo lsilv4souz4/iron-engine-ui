@@ -12,7 +12,7 @@ use super::*;
 /// drag, scroll): only then is it worth taking the image ahead of time.
 const CONTINUOUS: std::time::Duration = std::time::Duration::from_millis(50);
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Last presentation of the main window.
     static LAST_PRESENT: std::cell::Cell<Option<crate::HostInstant>> =
         const { std::cell::Cell::new(None) };

@@ -388,7 +388,7 @@ pub fn is_tracking() -> bool {
         .unwrap_or(false)
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static RUNTIME: RefCell<Runtime> = RefCell::new(Runtime::default());
     static DISPOSE_FAILURES: Cell<u64> = const { Cell::new(0) };
     static DEAD_ACCESSES: Cell<u64> = const { Cell::new(0) };

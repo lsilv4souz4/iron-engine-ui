@@ -50,7 +50,7 @@ struct PaletteMemo {
     colors: Vec<Option<Argb>>,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static PALETTE_MEMO: RefCell<PaletteMemo> = RefCell::new(PaletteMemo {
         key: None,
         base: Hct::from_argb(Argb(0xFF6750A4)),
@@ -117,7 +117,7 @@ struct SequentialMemo {
     colors: Vec<Option<(Argb, Argb)>>,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static SEQUENTIAL_MEMO: RefCell<SequentialMemo> = RefCell::new(SequentialMemo {
         key: None,
         base: Hct::from_argb(Argb(0xFF6750A4)),

@@ -269,7 +269,7 @@ impl WrapCache {
 // Test: bytes whose graphemes were counted to place visual rows (proves
 // the count per line is linear in its length).
 #[cfg(test)]
-thread_local! {
+iron_thread_store::thread_store! {
     pub(crate) static ROW_COL_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 

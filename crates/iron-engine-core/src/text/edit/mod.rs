@@ -334,7 +334,7 @@ pub struct TextEditState {
     top_group: Option<u64>,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Undo group of the input being delivered now
     /// ([`set_input_undo_group`]).
     static INPUT_GROUP: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
@@ -876,7 +876,7 @@ impl TextEditState {
 mod tests {
     use super::*;
 
-    thread_local! {
+    iron_thread_store::thread_store! {
         /// How many times the whole text was assembled (`text()`).
         pub(super) static TEXT_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }

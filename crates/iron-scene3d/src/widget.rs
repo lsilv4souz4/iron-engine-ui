@@ -194,7 +194,7 @@ impl Drop for Views {
     }
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static VIEWS: RefCell<Views> = RefCell::new(Views::default());
 }
 

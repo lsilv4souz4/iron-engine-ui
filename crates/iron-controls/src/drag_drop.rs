@@ -27,7 +27,7 @@
 //!
 //! Files dragged in from the operating system reach the same target through
 //! the same session (one with no source widget): a target that takes
-//! [`FileDropBatch`](iron_engine_core::core::file_drop::FileDropBatch)
+//! [`FileDropBatch`]
 //! is asked while they hover and receives the files of one gesture in its
 //! `with_on_drop`.
 //!

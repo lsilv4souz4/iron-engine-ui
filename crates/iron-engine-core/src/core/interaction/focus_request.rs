@@ -23,7 +23,7 @@ struct Pending {
     owner: Option<WidgetId>,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// The only pending focus request of this thread.
     static FOCUS_REQUEST: std::cell::Cell<Option<Pending>> =
         const { std::cell::Cell::new(None) };
@@ -100,7 +100,7 @@ const DEFERRED_LAYOUTS: u16 = 60;
 /// mounted much later (the sheet opened again) does not take the focus.
 const DEFERRED_ABSENT_LAYOUTS: u16 = 3;
 
-thread_local! {
+iron_thread_store::thread_store! {
     static DEFERRED_LAYOUTS_LEFT: std::cell::Cell<u16> = const { std::cell::Cell::new(0) };
     static DEFERRED_ABSENT_LEFT: std::cell::Cell<u16> = const { std::cell::Cell::new(0) };
 }
@@ -194,7 +194,7 @@ pub fn take_focus_request() -> Option<WidgetId> {
     take_request(FocusTiming::AfterEvent)
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Widget that had focus when the keyboard event being handled began.
     /// Request to leave focus on no widget.
     pub(super) static FOCUS_CLEAR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -208,7 +208,7 @@ pub fn key_event_focus() -> Option<WidgetId> {
     KEY_EVENT_FOCUS.with(|f| f.get())
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Hot reload: focus to restore by position in the focus order.
     pub(super) static FOCUS_PATH_REQUEST: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
     /// Focused widget at the last [`InteractionManager::reconcile_keyboard_focus`].
@@ -222,7 +222,7 @@ pub fn request_focus_path(index: usize) {
     FOCUS_PATH_REQUEST.with(|r| r.set(Some(index)));
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// The focused widget now: updated at the moment focus moves, not at the
     /// next layout like [`FOCUS_HINT`].
     pub(super) static FOCUS_NOW: std::cell::Cell<Option<WidgetId>> = const { std::cell::Cell::new(None) };
@@ -248,7 +248,7 @@ pub fn pending_focus_request() -> Option<(WidgetId, FocusTiming)> {
     FOCUS_REQUEST.with(|r| r.get().map(|p| (p.target, p.timing)))
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Why containers rebuilt their children since the last layout.
     pub(super) static REBUILD_CAUSES: std::cell::RefCell<Vec<(WidgetId, String)>> =
         const { std::cell::RefCell::new(Vec::new()) };
@@ -262,7 +262,7 @@ pub fn note_rebuild_cause(container: WidgetId, cause: String) {
     REBUILD_CAUSES.with(|c| c.borrow_mut().push((container, cause)));
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// A widget created by a rebuild took the focus back since the last
     /// layout reconcile (moved widgets keep theirs and do not note it).
     pub(super) static FOCUS_ADOPTED: std::cell::Cell<Option<WidgetId>> = const { std::cell::Cell::new(None) };
@@ -287,7 +287,7 @@ pub(super) struct TextCommit {
     pub(super) group: Option<u64>,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static TEXT_COMMIT: std::cell::RefCell<Option<TextCommit>> =
         const { std::cell::RefCell::new(None) };
 }

@@ -339,7 +339,7 @@ impl ImageSet {
     }
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Candidate choices computed on this thread (diagnostics/tests).
     static PICKS: Cell<usize> = const { Cell::new(0) };
 }
@@ -458,7 +458,7 @@ pub fn fit_rect_aligned(
 
 // ------------------------------------------------------------ shared textures
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Content hash → (texture, users). One texture per content.
     static SHARED: RefCell<HashMap<u64, (TextureHandle, usize)>> = RefCell::new(HashMap::new());
 }
@@ -517,7 +517,7 @@ struct DecodeSlot {
 
 type SharedSlot = Arc<Mutex<DecodeSlot>>;
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Content hash → in-flight decode (weak: dropped widgets cancel it).
     static INFLIGHT: RefCell<HashMap<u64, Weak<Mutex<DecodeSlot>>>> = RefCell::new(HashMap::new());
 }

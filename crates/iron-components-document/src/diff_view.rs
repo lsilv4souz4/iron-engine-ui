@@ -200,7 +200,7 @@ mod carry {
 
     // The rebuild is told by layout runs (the drop's run or the next),
     // as `OpenCarry` decides, not by a 500 ms wall-clock window.
-    thread_local! {
+    iron_thread_store::thread_store! {
         static DROPPED: RefCell<RebuildSlots<Carry>> = const { RefCell::new(RebuildSlots::new()) };
     }
 

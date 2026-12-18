@@ -1,6 +1,6 @@
 # iron-engine-core
 
-**Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `md3-icons` (Material Symbols catalog), `md3-fonts` (embedded text fonts), `iron-layout` (flexbox and grid layout), `iron-semantics` (widget identity, geometry and the accessibility tree, re-exported).
+**Depends on:** `iron-thread-store` (per-thread values), `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `md3-icons` (Material Symbols catalog), `md3-fonts` (embedded text fonts), `iron-layout` (flexbox and grid layout), `iron-semantics` (widget identity, geometry and the accessibility tree, re-exported).
 
 Common base of Iron Engine UI that **needs no GPU, window or native
 accessibility adapter**. It compiles for `wasm32-unknown-unknown`.

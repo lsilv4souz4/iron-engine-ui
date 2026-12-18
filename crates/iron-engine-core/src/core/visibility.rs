@@ -30,7 +30,7 @@
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// (engine, pass) of the paint in progress, if any.
     static CURRENT: Cell<Option<(u64, u64)>> = const { Cell::new(None) };
     /// Last pass of each engine (few engines: one per window).

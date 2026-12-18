@@ -1,6 +1,6 @@
 //! IronDesign: theme, tokens and the "central CSS" of Iron Engine UI.
 //!
-//! **Depends on:** `md3-icons` (icon symbol styles).
+//! **Depends on:** `iron-thread-store` (per-thread values), `md3-icons` (icon symbol styles).
 //!
 //! One crate holding the color science ([`color`]), the raw tokens
 //! ([`tokens`]), the motion engines ([`motion`]) and the design configuration.

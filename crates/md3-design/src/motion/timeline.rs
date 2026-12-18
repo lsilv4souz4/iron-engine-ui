@@ -10,7 +10,7 @@ use super::tween::Tween;
 use std::cell::Cell;
 use std::fmt;
 
-thread_local! {
+iron_thread_store::thread_store! {
     static GLOBAL_TIME_SCALE: Cell<f64> = const { Cell::new(1.0) };
 }
 

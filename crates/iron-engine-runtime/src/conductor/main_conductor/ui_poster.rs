@@ -33,7 +33,7 @@ impl<C: ?Sized + 'static> MainHandle<C> {
     }
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static CURRENT: RefCell<Option<UiPoster>> = const { RefCell::new(None) };
 }
 

@@ -105,7 +105,7 @@ struct State {
     next_observer: u64,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static STATE: RefCell<State> = RefCell::new(State::default());
 }
 

@@ -56,7 +56,7 @@ impl Notice {
 
 type Handler = Rc<dyn Fn(&Notice)>;
 
-thread_local! {
+iron_thread_store::thread_store! {
     static HANDLER: RefCell<Option<Handler>> = const { RefCell::new(None) };
     static SHOWN: Cell<Option<NoticeKind>> = const { Cell::new(None) };
 }

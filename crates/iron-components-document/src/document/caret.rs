@@ -3,7 +3,7 @@
 use super::*;
 
 #[cfg(test)]
-thread_local! {
+iron_thread_store::thread_store! {
     /// Bytes of paragraph text built by the caret code (test counter).
     static BLOCK_TEXT_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

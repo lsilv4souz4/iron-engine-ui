@@ -57,7 +57,7 @@ struct Installed {
     window: Option<Retained<NSMenuItem>>,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static INSTALLED: RefCell<Installed> = RefCell::default();
 }
 

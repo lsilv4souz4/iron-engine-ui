@@ -51,7 +51,7 @@ fn flagged_thread_waker() -> Arc<ThreadWaker> {
     })
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Sleeps registered by futures polled inside [`block_on`] on this
     /// thread (system clock): `block_on` parks until the earliest one.
     static LOCAL_SLEEPERS: RefCell<DeadlineQueue<Waker>> = RefCell::new(DeadlineQueue::default());

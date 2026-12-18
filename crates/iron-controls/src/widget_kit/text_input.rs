@@ -1,7 +1,7 @@
 //! # Text input traits shared by every text widget
 //!
 //! A text widget derives its
-//! [`TextInputTraits`](iron_engine_core::core::text_input::TextInputTraits)
+//! [`TextInputTraits`]
 //! from what it already knows (a password is secret, an e-mail field wants
 //! the e-mail keyboard, a text area takes prose), so an app gets the right
 //! on-screen keyboard without asking. What the app does ask for is kept in a

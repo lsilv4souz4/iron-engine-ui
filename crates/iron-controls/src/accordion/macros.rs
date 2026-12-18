@@ -1,7 +1,7 @@
 //! Macros that delegate the widget of the single sections (disclosure).
 
-/// Implements [`Widget`] for a public wrapper whose `section` field is an
-/// [`ExpansionSection`], delegating everything (same id, same children).
+/// Implements [`Widget`](iron_engine_core::core::widget::Widget) for a public wrapper whose `section` field is an
+/// [`ExpansionSection`](crate::accordion::ExpansionSection), delegating everything (same id, same children).
 #[macro_export]
 macro_rules! delegate_section {
     ($ty:ty) => {

@@ -317,7 +317,7 @@ pub(crate) fn timer_handle<C: ?Sized + 'static>(
 /// Schedules a waker on the UI thread's `MainConductor`.
 pub(crate) type MainSleepDriver = Rc<dyn Fn(Duration, Arc<Mutex<Waker>>) -> Option<TaskHandle>>;
 
-thread_local! {
+iron_thread_store::thread_store! {
     static MAIN_DRIVER: RefCell<Option<(usize, MainSleepDriver)>> = const { RefCell::new(None) };
 }
 

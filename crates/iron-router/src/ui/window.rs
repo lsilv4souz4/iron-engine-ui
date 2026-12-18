@@ -204,7 +204,7 @@ impl<R: fmt::Debug> fmt::Display for WindowError<R> {
 
 impl<R: fmt::Debug> std::error::Error for WindowError<R> {}
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Requests waiting for the host's turn, by number: the job posted to
     /// the host is `Send` and carries only the number; the request (a
     /// widget tree) stays on this thread, the UI thread that runs the job.

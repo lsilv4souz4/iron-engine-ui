@@ -313,7 +313,7 @@ impl DomEvent {
     }
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static HELD_CONTROL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static HELD: std::cell::Cell<EventModifiers> = const { std::cell::Cell::new(EventModifiers { ctrl: false, shift: false, alt: false }) };
 }
@@ -343,7 +343,7 @@ pub fn set_held_modifiers(modifiers: EventModifiers) {
     HELD.with(|held| held.set(modifiers));
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static POINTER_TOUCH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -361,7 +361,7 @@ pub fn set_pointer_is_touch(touch: bool) {
     POINTER_TOUCH.with(|t| t.set(touch));
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static KEY_REPEAT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -380,7 +380,7 @@ pub fn set_key_repeat(repeat: bool) {
     KEY_REPEAT.with(|r| r.set(repeat));
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static SCROLL_GESTURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 

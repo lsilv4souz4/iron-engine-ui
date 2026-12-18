@@ -12,7 +12,7 @@ use std::cell::RefCell;
 /// Tags kept at most (the oldest go first).
 pub const MAX_TAGS: usize = 4096;
 
-thread_local! {
+iron_thread_store::thread_store! {
     static TAGS: RefCell<Vec<(WidgetId, String)>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -77,7 +77,10 @@ mod tests {
             vec![WidgetId(9_000_002), WidgetId(9_000_001)]
         );
         set_test_tag(WidgetId(9_000_001), "tag-test-cancel");
-        assert_eq!(test_tag(WidgetId(9_000_001)).as_deref(), Some("tag-test-cancel"));
+        assert_eq!(
+            test_tag(WidgetId(9_000_001)).as_deref(),
+            Some("tag-test-cancel")
+        );
         assert_eq!(widgets_tagged("tag-test-save"), vec![WidgetId(9_000_002)]);
         for i in 0..MAX_TAGS as u64 + 10 {
             set_test_tag(WidgetId(10_000_000 + i), "tag-test-many");

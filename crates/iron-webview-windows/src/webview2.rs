@@ -88,7 +88,7 @@ struct HostEntry {
     top_level: bool,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static HOSTS: RefCell<HashMap<isize, HostEntry>> = RefCell::new(HashMap::new());
     static CLASS_READY: Cell<bool> = const { Cell::new(false) };
 }

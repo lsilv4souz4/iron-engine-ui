@@ -1,6 +1,6 @@
 # md3-charts
 
-**Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-core` (canvas, scene, theme, locale).
+**Depends on:** `iron-thread-store` (per-thread values), `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-core` (canvas, scene, theme, locale).
 
 Material Design 3 charts for Iron Engine UI.
 

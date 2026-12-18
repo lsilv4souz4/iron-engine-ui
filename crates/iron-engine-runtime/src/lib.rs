@@ -1,6 +1,6 @@
 //! # iron-engine-runtime
 //!
-//! **Depends on:** no other workspace crate.
+//! **Depends on:** `iron-thread-store` (per-thread values).
 //!
 //! Everything an Iron Engine UI program needs before (or without) a window,
 //! in one crate: the common helpers, the observer, the guardian

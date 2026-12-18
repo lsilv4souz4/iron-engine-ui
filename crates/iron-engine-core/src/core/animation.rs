@@ -142,7 +142,7 @@ impl SpringTrack {
     }
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static REDUCED_MOTION_POLICY: std::cell::Cell<ReducedMotion> =
         const { std::cell::Cell::new(ReducedMotion::ShortFade) };
 }

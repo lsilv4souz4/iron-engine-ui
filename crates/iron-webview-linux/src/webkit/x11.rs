@@ -14,7 +14,7 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::rust_connection::RustConnection;
 
-thread_local! {
+iron_thread_store::thread_store! {
     static CONNECTION: RefCell<Option<Rc<RustConnection>>> = const { RefCell::new(None) };
 }
 

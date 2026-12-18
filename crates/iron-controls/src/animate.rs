@@ -13,9 +13,9 @@ use iron_engine_core::scene::transform::Affine2;
 use iron_engine_core::scene::{BoxFilter, BoxMask, GroupEffects, MotionPath, MotionPathPose};
 use iron_engine_core::time::Instant;
 use md3_design::motion::{
-    AnimationCommand, AnimationInfo, AnimationSource, AnimationState, Ease, Follower, Interpolate,
-    Playable, REDUCED_MOTION_FADE, ReducedMotion, Tween, global_time_scale, next_animation_id,
-    register_animation_source,
+    global_time_scale, next_animation_id, register_animation_source, AnimationCommand,
+    AnimationInfo, AnimationSource, AnimationState, Ease, Follower, Interpolate, Playable,
+    ReducedMotion, Tween, REDUCED_MOTION_FADE,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -741,7 +741,7 @@ pub struct Md3Animated {
 }
 
 fn next_instance() -> u64 {
-    thread_local!(static NEXT: Cell<u64> = const { Cell::new(0) });
+    iron_thread_store::thread_store! { static NEXT: Cell<u64> = const { Cell::new(0) } }
     NEXT.with(|next| {
         next.set(next.get() + 1);
         next.get()

@@ -22,6 +22,7 @@
 //!
 //! **Depends on:** `iron-platform` (RFC 3986 URLs, percent-encoding and
 //! form-encoded queries from `iron_platform::uri`); with the `ui` feature,
+//! `iron-thread-store` (per-thread values) and
 //! `iron-engine-ui` (widgets, graph signals, telemetry, saved state; the
 //! `mcp` feature adds its MCP server hooks).
 //!

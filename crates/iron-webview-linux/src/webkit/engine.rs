@@ -51,7 +51,7 @@ struct View {
     download: Option<(NetworkSession, glib::SignalHandlerId)>,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static VIEWS: RefCell<HashMap<u64, View>> = RefCell::new(HashMap::new());
     /// Persistent network sessions per storage profile.
     static SESSIONS: RefCell<HashMap<String, NetworkSession>> = RefCell::new(HashMap::new());

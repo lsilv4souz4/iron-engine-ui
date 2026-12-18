@@ -1,6 +1,6 @@
 # iron-platform-macos
 
-**Depends on:** `iron-platform` (the contracts it implements) and `iron-platform-unix` (process CPU time, on macOS).
+**Depends on:** `iron-thread-store` (per-thread values), `iron-platform` (the contracts it implements) and `iron-platform-unix` (process CPU time, on macOS).
 
 macOS implementation of the [`iron-platform`](../iron-platform/README.md) contracts.
 AppKit and Foundation through `objc2` (the same crates used by

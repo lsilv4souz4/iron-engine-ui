@@ -1446,7 +1446,7 @@ pub const ANNOUNCE_CAPACITY: usize = 8;
 /// Fixed id of the hidden `Status` node that hosts insert in order to announce.
 pub const ANNOUNCER_NODE_ID: WidgetId = WidgetId(u64::MAX - 0xA11);
 
-thread_local! {
+iron_thread_store::thread_store! {
     static ANNOUNCEMENTS: std::cell::RefCell<std::collections::VecDeque<Announcement>> =
         const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
 }

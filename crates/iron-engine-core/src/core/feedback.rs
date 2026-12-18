@@ -89,7 +89,7 @@ impl FeedbackKind {
 /// Requests kept between two frames; the oldest are dropped.
 pub const FEEDBACK_CAPACITY: usize = 8;
 
-thread_local! {
+iron_thread_store::thread_store! {
     static REQUESTS: RefCell<VecDeque<FeedbackKind>> = const { RefCell::new(VecDeque::new()) };
     static SETTINGS: Cell<FeedbackSettings> = const { Cell::new(FeedbackSettings::new()) };
 }

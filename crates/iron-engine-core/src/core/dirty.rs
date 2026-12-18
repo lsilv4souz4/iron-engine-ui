@@ -74,7 +74,7 @@ impl std::ops::BitOrAssign for Dirty {
     }
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static MARKS: Cell<u64> = const { Cell::new(0) };
     static TICK_EPOCH: Cell<u64> = const { Cell::new(1) };
     static TICK_RUNS: Cell<u64> = const { Cell::new(0) };
@@ -133,7 +133,7 @@ pub(crate) fn note_tick(skipped: bool) {
     cell.with(|c| c.set(c.get().wrapping_add(1)));
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static OWNER_TRACKING: Cell<bool> = const { Cell::new(false) };
     static OWNER_NOTES: Cell<u64> = const { Cell::new(0) };
     static OWNERS: std::cell::RefCell<Vec<&'static str>> =
@@ -175,7 +175,7 @@ pub(crate) fn note_tick_owner(owner: &'static str) {
     });
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Labels made by [`site_label`], kept for the process life.
     static SITE_LABELS: RefCell<Vec<(&'static str, &'static str, u32, &'static str)>> =
         const { RefCell::new(Vec::new()) };

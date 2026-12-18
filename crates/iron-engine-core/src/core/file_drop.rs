@@ -235,7 +235,7 @@ impl FileDropBatcher {
     }
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static WEB_FILES: RefCell<HashMap<String, Arc<[u8]>>> = RefCell::new(HashMap::new());
 }
 

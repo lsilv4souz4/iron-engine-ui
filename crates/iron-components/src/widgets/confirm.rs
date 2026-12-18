@@ -664,7 +664,7 @@ struct HostSlot {
     flags: iron_engine_core::core::dirty::DirtyFlags,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static HOSTS: RefCell<HashMap<u64, HostSlot>> = RefCell::new(HashMap::new());
 }
 static NEXT_SERVICE: AtomicU64 = AtomicU64::new(1);

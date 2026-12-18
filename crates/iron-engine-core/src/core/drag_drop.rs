@@ -487,7 +487,7 @@ struct Session {
     pointer_root: Option<WidgetId>,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
     static SESSION: RefCell<Option<Session>> = const { RefCell::new(None) };
     static SIGNALS: Cell<Option<DragSignals>> = const { Cell::new(None) };

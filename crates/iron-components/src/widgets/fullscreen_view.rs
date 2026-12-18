@@ -113,7 +113,7 @@ pub struct FullscreenView {
 
 impl FullscreenView {
     /// Wraps `child`; the inline box fills its parent (override with
-    /// [`FullscreenView::with_style`]).
+    /// [`FullscreenView::with_layout_style`]).
     pub fn new(child: impl Widget + 'static, controller: FullscreenController) -> Self {
         Self::from_box(Box::new(child), controller)
     }

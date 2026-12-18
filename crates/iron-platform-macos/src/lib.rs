@@ -1,6 +1,6 @@
 //! macOS implementation of the `iron-platform` contracts.
 //!
-//! **Depends on:** `iron-platform` (the contracts it implements) and `iron-platform-unix` (process CPU time, on macOS).
+//! **Depends on:** `iron-thread-store` (per-thread values), `iron-platform` (the contracts it implements) and `iron-platform-unix` (process CPU time, on macOS).
 //!
 //! * Preferences: reading through `NSUserDefaults`, `NSColor` and `NSWorkspace`,
 //!   and change notification through system notifications (theme, accent color,

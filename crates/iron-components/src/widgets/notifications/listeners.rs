@@ -7,7 +7,7 @@ use super::*;
 /// facade, whose callbacks are not `Send`.
 pub(crate) type LocalListener = Rc<dyn Fn(Option<(&ActiveNotification, NotificationResult)>)>;
 
-thread_local! {
+iron_thread_store::thread_store! {
     pub(super) static LOCAL: RefCell<HashMap<u64, Vec<(u64, LocalListener)>>> = RefCell::new(HashMap::new());
 }
 

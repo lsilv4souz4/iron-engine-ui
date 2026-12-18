@@ -96,7 +96,7 @@ impl PopupWindowRequest {
     }
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static AVAILABLE: Cell<bool> = const { Cell::new(false) };
     static NEXT: Cell<u64> = const { Cell::new(1) };
     static REQUESTS: RefCell<Vec<PopupWindowRequest>> = const { RefCell::new(Vec::new()) };

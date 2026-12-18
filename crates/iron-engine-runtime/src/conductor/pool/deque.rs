@@ -13,7 +13,7 @@ pub fn set_work_stealing(enabled: bool) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-thread_local! {
+iron_thread_store::thread_store! {
     /// The pool (by address) and deque slot of the worker running on this thread.
     pub(super) static WORKER: std::cell::Cell<Option<(usize, usize)>> = const { std::cell::Cell::new(None) };
     /// True while this worker runs a job that came from a deque (its own

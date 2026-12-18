@@ -31,7 +31,7 @@ pub type ClockFn = Arc<dyn Fn() -> Duration + Send + Sync>;
 
 static CLOCK: OnceLock<ClockFn> = OnceLock::new();
 
-thread_local! {
+iron_thread_store::thread_store! {
     static CURRENT: RefCell<Option<VirtualClock>> = const { RefCell::new(None) };
 }
 

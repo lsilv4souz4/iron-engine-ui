@@ -230,7 +230,7 @@ type SchemeKey = (Argb, Variant, bool, ContrastLevel);
 /// themes (the window's and the ones `ThemeScope` derives).
 const SCHEME_MEMO: usize = 8;
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// How many colour schemes this thread solved (see [`color_scheme_solves`]).
     static SCHEME_SOLVES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// The last schemes solved on this thread, most recent first.

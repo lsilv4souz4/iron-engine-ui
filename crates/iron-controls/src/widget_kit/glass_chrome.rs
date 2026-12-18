@@ -1,7 +1,7 @@
 //! Glass on the navigation layer.
 //!
-//! With [`ThemeManager::glass_chrome`] on, bars, sheets, menus and floating
-//! buttons swap their opaque container for the regular glass material. The
+//! When the app style gives a component's slot the glass material, bars,
+//! sheets, menus and floating buttons swap their opaque container for the regular glass material. The
 //! component paints as usual; its ordered paint calls [`paint_glass_chrome`]
 //! with the indices of its container primitives. Off (the default), nothing
 //! changes: the component keeps the default ordered paint.

@@ -13,7 +13,7 @@ use iron_engine_core::core::host_bridge::SemanticsSwitch;
 use std::cell::RefCell;
 use std::sync::Arc;
 
-thread_local! {
+iron_thread_store::thread_store! {
     static RUNTIME: RefCell<Option<Runtime>> = const { RefCell::new(None) };
 }
 
@@ -47,7 +47,7 @@ pub(crate) fn stash_file(name: &str, bytes: Vec<u8>) -> Result<String, String> {
 
 // The web paths stashed by `drop_files` that nobody has let go of.
 #[cfg(target_arch = "wasm32")]
-thread_local! {
+iron_thread_store::thread_store! {
     static STASHED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -66,7 +66,7 @@ pub(crate) fn process_drops_dir() -> std::path::PathBuf {
 pub(crate) fn drops_dir() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    thread_local! {
+    iron_thread_store::thread_store! {
         static THREAD: u64 = NEXT.fetch_add(1, Ordering::Relaxed);
     }
     process_drops_dir().join(THREAD.with(|t| t.to_string()))

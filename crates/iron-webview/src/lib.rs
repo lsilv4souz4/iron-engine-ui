@@ -1,6 +1,6 @@
 //! # iron-webview
 //!
-//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-webview-core` (shared web view contracts), `iron-security` (the policy of a
+//! **Depends on:** `iron-thread-store` (per-thread values), `md3-design` (color science, tokens, motion and the design configuration), `iron-webview-core` (shared web view contracts), `iron-security` (the policy of a
 //! security profile, optional: feature `security`), `iron-engine-core`
 //! (widget tree and layout), `iron-components` (fallback text widget), `iron-webview-windows` (WebView2 backend, on
 //! Windows), `iron-webview-web` (iframe backend, on wasm32),
@@ -124,7 +124,7 @@ impl Default for WebView {
     }
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static REGISTRY: RefCell<Vec<Weak<Shared>>> = const { RefCell::new(Vec::new()) };
     static PUMP_POSTED: Cell<bool> = const { Cell::new(false) };
 }

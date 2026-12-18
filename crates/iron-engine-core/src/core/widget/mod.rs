@@ -39,7 +39,7 @@ pub(crate) use tree::{layout_root, render_widget_recursive, transform_geometry, 
 
 pub use iron_semantics::id::{keyed, WidgetId};
 
-thread_local! {
+iron_thread_store::thread_store! {
     static OBSCURED_FROM: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
 }
 

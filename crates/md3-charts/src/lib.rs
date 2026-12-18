@@ -1,6 +1,6 @@
 //! # md3-charts
 //!
-//! **Depends on:** `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-core` (canvas, scene, theme, locale)
+//! **Depends on:** `iron-thread-store` (per-thread values), `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-core` (canvas, scene, theme, locale)
 //! (chart color roles).
 //!
 //! Material 3 charts on the 2D canvas (`iron_engine_core::scene::Canvas2D`):

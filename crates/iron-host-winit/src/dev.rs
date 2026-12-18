@@ -32,7 +32,7 @@ mod imp {
     use std::io::{BufRead, Write};
     use std::path::{Path, PathBuf};
 
-    thread_local! {
+    iron_thread_store::thread_store! {
         static READY_PENDING: Cell<bool> = const { Cell::new(false) };
     }
 

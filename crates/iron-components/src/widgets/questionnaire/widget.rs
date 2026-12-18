@@ -221,7 +221,7 @@ mod carry {
     // (the same run, or the next), as `OpenCarry` decides, not by a
     // 500 ms wall-clock window: a slow rebuild came back at the first step,
     // and another page shown soon after with the same id took the old step.
-    thread_local! {
+    iron_thread_store::thread_store! {
         static DROPPED: RefCell<RebuildSlots<QuestionnaireStep>> =
             const { RefCell::new(RebuildSlots::new()) };
     }

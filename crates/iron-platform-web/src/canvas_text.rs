@@ -60,7 +60,7 @@ mod browser {
     #[derive(Debug, Clone, Copy, Default)]
     pub struct CanvasClusterRasterizer;
 
-    thread_local! {
+    iron_thread_store::thread_store! {
         /// The scratch canvas, created on first use (`None` inside: no 2D
         /// context available, then nothing is drawn).
         static CANVAS: RefCell<Option<Option<(HtmlCanvasElement, CanvasRenderingContext2d)>>> =

@@ -698,7 +698,7 @@ impl Md3DocumentEditor {
 
 type DocumentCaret = Option<(WidgetId, RichPos, RichPos, Option<String>)>;
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Caret, anchor and IME composition of the focused document editor, for
     /// its rebuilt instance.
     static DOCUMENT_CARET: std::cell::RefCell<DocumentCaret> = const { std::cell::RefCell::new(None) };

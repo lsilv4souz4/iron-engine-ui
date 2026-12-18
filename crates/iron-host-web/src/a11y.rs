@@ -28,7 +28,7 @@ use web_sys::{Element, Event, HtmlElement, KeyboardEvent};
 
 type Listener = Closure<dyn FnMut(Event)>;
 
-thread_local! {
+iron_thread_store::thread_store! {
     static STATE: RefCell<Option<Rc<Shared>>> = const { RefCell::new(None) };
 }
 

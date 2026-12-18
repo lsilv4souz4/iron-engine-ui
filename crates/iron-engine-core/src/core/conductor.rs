@@ -353,7 +353,7 @@ pub type MainJob = Box<dyn FnOnce(&mut (dyn MainContext + 'static)) + Send>;
 /// Jobs the UI mailbox holds before `post` answers [`MailboxError::Full`].
 pub const MAIN_MAILBOX_CAPACITY: usize = 4096;
 
-thread_local! {
+iron_thread_store::thread_store! {
     static CURRENT: RefCell<Option<MainHandle>> = const { RefCell::new(None) };
 }
 

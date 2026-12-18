@@ -54,7 +54,7 @@ pub(super) fn request_redraw_if(named: bool, window: &Window, diagnostics: &Opti
     window.request_redraw();
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Windows with a redraw the host itself asked for and not yet served.
     static HOST_REDRAWS: std::cell::RefCell<Vec<WindowId>> =
         const { std::cell::RefCell::new(Vec::new()) };

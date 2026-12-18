@@ -169,7 +169,7 @@ pub struct PendingDockMove {
     pub landing: DockLanding,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// A workspace of this thread holds a [`PendingDockMove`].
     static DOCK_MOVE_NOTICE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }

@@ -121,7 +121,7 @@ enum ThemeEdit {
 /// The winit event loop can be created once per process.
 static RAN: AtomicBool = AtomicBool::new(false);
 
-thread_local! {
+iron_thread_store::thread_store! {
     static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
     static LAST_STATUS: Cell<IronStatus> = const { Cell::new(IRON_OK) };
 }

@@ -57,7 +57,7 @@ pub(crate) struct AppTexture {
     pub(crate) size: [u32; 2],
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static APP_TEXTURES: RefCell<HashMap<TextureHandle, AppTexture>> =
         RefCell::new(HashMap::new());
 }

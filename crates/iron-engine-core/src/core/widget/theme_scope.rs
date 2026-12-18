@@ -36,7 +36,7 @@ use crate::core::dirty::RetainedContainer;
 use crate::core::prop::{Bind, HostWake, Prop};
 use crate::core::theme::ThemeOverride;
 
-thread_local! {
+iron_thread_store::thread_store! {
     /// Theme in force for the layout walk at this point: the window theme
     /// (set by `render_widget_tree`), replaced by each scope for its child.
     static LAYOUT_THEME: RefCell<Option<Rc<ThemeManager>>> = const { RefCell::new(None) };

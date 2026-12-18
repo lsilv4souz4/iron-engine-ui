@@ -338,7 +338,7 @@ pub enum KeyPlatform {
     Other,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static PLATFORM: std::cell::Cell<KeyPlatform> = const { std::cell::Cell::new(KeyPlatform::Other) };
 }
 
@@ -1024,7 +1024,7 @@ fn unknown_focus_parts_with(
 }
 
 #[cfg(debug_assertions)]
-thread_local! {
+iron_thread_store::thread_store! {
     /// Ids (and declared focus parts) of the widgets an embedded layout
     /// ([`crate::core::subtree`]) walked for hit boxes while an overlay
     /// collect is checked: the content a widget lays out on its own (a

@@ -230,7 +230,7 @@ enum Job {
     Clear,
 }
 
-thread_local! {
+iron_thread_store::thread_store! {
     static REGISTRY: RefCell<Registry> = RefCell::new(Registry::default());
 }
 
