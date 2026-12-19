@@ -4,7 +4,6 @@
 //! Samples the R8Unorm texture of the GlyphAtlas (Swash) and renders glyph quads with alpha blending.
 
 use super::{memory::TrackedBuffer, GpuMemoryTracker};
-use bytemuck::{Pod, Zeroable};
 use std::borrow::Cow;
 
 use crate::pipeline::PrimitiveUniforms;
@@ -112,74 +111,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 }
 "#;
 
-/// Offset added to `u` of color glyph instances: `u >= 1.5` samples the RGBA page.
-pub const COLOR_GLYPH_U_OFFSET: f32 = 2.0;
+pub use iron_engine_core::text::quads::{GlyphRuns, GpuGlyphInstance, COLOR_GLYPH_U_OFFSET};
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Pod, Zeroable)]
-/// One glyph quad: destination, atlas coordinates, color and clip rectangle.
-pub struct GpuGlyphInstance {
-    /// Destination rectangle (x, y, width, height).
-    pub bounds: [f32; 4],
-    /// Glyph rectangle in atlas UV space.
-    pub uv_bounds: [f32; 4],
-    /// Glyph tint color (RGBA).
-    pub color: [f32; 4],
-    /// Clip rectangle the glyph is restricted to.
-    pub clip_bounds: [f32; 4],
-}
-
-/// Upper bound of cached runs; past it the cache restarts at the next scene.
-const RUN_CACHE_MAX_RUNS: usize = 8192;
-
-/// One shaped glyph of a cached run and its atlas lookup (`None` = no bitmap).
-#[derive(Clone, Copy)]
-struct RunGlyph {
-    x_offset: f32,
-    y_offset: f32,
-    advance: f32,
-    glyph: Option<iron_engine_core::text::CachedGlyph>,
-}
-
-/// Places a run's glyphs at the pen position, snapped to the physical pixel grid.
-fn emit_run(
-    out: &mut Vec<GpuGlyphInstance>,
-    run: &[RunGlyph],
-    start_x: f32,
-    baseline_y: f32,
-    scale: f32,
-    color: [f32; 4],
-    clip_bounds: [f32; 4],
-) {
-    let snap = |v: f32| (v * scale).round() / scale;
-    let mut pen_x = start_x;
-    for g in run {
-        if let Some(glyph) = g.glyph {
-            if glyph.width > 0.0 && glyph.height > 0.0 {
-                let gx = snap(pen_x + g.x_offset) + glyph.left / scale;
-                let gy = snap(baseline_y - g.y_offset) - glyph.top / scale;
-                let mut uv_bounds = glyph.uv_bounds;
-                if glyph.color {
-                    uv_bounds[0] += COLOR_GLYPH_U_OFFSET;
-                    uv_bounds[2] += COLOR_GLYPH_U_OFFSET;
-                }
-                out.push(GpuGlyphInstance {
-                    bounds: [gx, gy, glyph.width / scale, glyph.height / scale],
-                    uv_bounds,
-                    color,
-                    clip_bounds,
-                });
-            }
-        }
-        pen_x += g.advance;
-    }
-}
-
-/// Cached runs: (size, weight, raster px bits) -> text -> glyphs.
-type RunCache = std::collections::HashMap<
-    (u32, u16, u32),
-    std::collections::HashMap<Box<str>, Box<[RunGlyph]>>,
->;
+/// Glyphs each text buffer starts with room for.
+const INITIAL_GLYPHS: usize = 1024;
 
 /// Renderer for glyph text, backed by a glyph atlas.
 pub struct TextRenderer {
@@ -188,17 +123,8 @@ pub struct TextRenderer {
     damage_scissors: Vec<[u32; 4]>,
     scene_matrix: super::Affine2,
     scene_clips: Vec<super::TransformClip>,
-    raster_scale: f32,
-    reset_this_scene: bool,
-    /// Atlas lookups of already shaped runs, by (size, weight, raster px bits)
-    /// and text. Valid only for `run_cache_epoch` and `run_cache_revision`.
-    run_cache: RunCache,
-    run_cache_len: usize,
-    run_cache_epoch: u64,
-    run_cache_revision: u64,
-    /// Runs with effects (italic, word spacing, decoration, shadows), same
-    /// validity as `run_cache`.
-    styled_cache: super::text_effects::StyledCache,
+    /// Text commands to glyph quads (shaping, run cache, raster scale).
+    runs: GlyphRuns,
     pipeline: wgpu::RenderPipeline,
     uniform_buffer: TrackedBuffer,
     uniform_uploads: Vec<(PrimitiveUniforms, TrackedBuffer)>,
@@ -215,6 +141,8 @@ pub struct TextRenderer {
     base_instance_capacity: usize,
     overlay_instance_buffer: TrackedBuffer,
     overlay_instance_capacity: usize,
+    /// Glyphs the last base and overlay passes drew.
+    drawn: [usize; 2],
     /// Glyph atlas used to rasterize and cache glyphs.
     pub atlas: GlyphAtlas,
     /// Glyph instances queued for the current frame.
@@ -239,6 +167,49 @@ impl TextRenderer {
     pub(crate) fn set_damage_scissors(&mut self, scissors: &[[u32; 4]]) {
         self.damage_scissors.clear();
         self.damage_scissors.extend_from_slice(scissors);
+    }
+    /// Gives back the room a past peak left in the glyph buffers: one at
+    /// least four times larger than its last pass needed shrinks to fit that
+    /// pass. For when the app is at rest. Returns the bytes given back.
+    pub fn release_idle_capacity(&mut self, device: &wgpu::Device) -> u64 {
+        let size = std::mem::size_of::<GpuGlyphInstance>();
+        let mut released = 0;
+        for index in 0..2 {
+            let (buffer, capacity, label) = if index == 0 {
+                (
+                    &mut self.base_instance_buffer,
+                    &mut self.base_instance_capacity,
+                    "Base Text Glyph Instance Buffer",
+                )
+            } else {
+                (
+                    &mut self.overlay_instance_buffer,
+                    &mut self.overlay_instance_capacity,
+                    "Overlay Text Glyph Instance Buffer",
+                )
+            };
+            let Some(target) =
+                super::pipeline::idle_capacity(*capacity, self.drawn[index], INITIAL_GLYPHS)
+            else {
+                continue;
+            };
+            released += ((*capacity - target) * size) as u64;
+            *capacity = target;
+            *buffer = self.memory.create_buffer(
+                device,
+                &wgpu::BufferDescriptor {
+                    label: Some(label),
+                    size: (target * size) as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                },
+            );
+            // The new buffer holds nothing yet.
+            if let Some(shadow) = self.uploaded.as_mut().and_then(|u| u.get_mut(index)) {
+                shadow.clear();
+            }
+        }
+        released
     }
     /// Remembers the uploaded glyphs and sends only the range that
     /// differs from them; off drops the copies.
@@ -465,7 +436,7 @@ impl TextRenderer {
             pipeline_ms: super::pipeline::elapsed_ms(pipeline_started),
         };
 
-        let initial_capacity = 1024;
+        let initial_capacity = INITIAL_GLYPHS;
         let base_instance_buffer = memory.create_buffer(
             device,
             &wgpu::BufferDescriptor {
@@ -510,16 +481,11 @@ impl TextRenderer {
             base_instance_capacity: initial_capacity,
             overlay_instance_buffer,
             overlay_instance_capacity: initial_capacity,
+            drawn: [0; 2],
             atlas,
             glyph_instances: Vec::with_capacity(512),
             uploaded: None,
-            raster_scale: 1.0,
-            reset_this_scene: false,
-            run_cache: std::collections::HashMap::new(),
-            run_cache_len: 0,
-            run_cache_epoch: 0,
-            run_cache_revision: 0,
-            styled_cache: std::collections::HashMap::new(),
+            runs: GlyphRuns::new(),
             timing,
         }
     }
@@ -536,18 +502,7 @@ impl TextRenderer {
     /// Rasterize at physical resolution while all queued geometry stays logical.
     /// The selected scale is preserved across the overlay pass (begin_frame).
     pub fn begin_scene_at_scale(&mut self, scale: f32) {
-        self.raster_scale = if scale.is_finite() && scale > 0.0 {
-            scale
-        } else {
-            1.0
-        };
-        self.atlas.prepare_scene();
-        let revision = iron_engine_core::text::layout::TextLayout::synced_font_revision();
-        if revision != self.run_cache_revision || self.run_cache_len > RUN_CACHE_MAX_RUNS {
-            self.clear_run_cache();
-            self.run_cache_revision = revision;
-        }
-        self.reset_this_scene = false;
+        self.runs.begin_scene(&mut self.atlas, scale);
         self.begin_frame();
     }
 
@@ -556,11 +511,7 @@ impl TextRenderer {
         self.glyph_instances.clear();
     }
     pub(crate) fn set_transform_raster_scale(&mut self, scale: f32) {
-        self.raster_scale = if scale.is_finite() {
-            scale.clamp(0.125, 16.0)
-        } else {
-            1.0
-        };
+        self.runs.set_transform_raster_scale(scale);
     }
 
     /// Queues formatted text to be drawn on screen with clipping,
@@ -593,65 +544,17 @@ impl TextRenderer {
         color: [f32; 4],
         clip_bounds: [f32; 4],
     ) {
-        if text.is_empty() || clip_bounds[2] <= 0.0 || clip_bounds[3] <= 0.0 {
-            return;
-        }
-        let scale = self.raster_scale;
-        let px = size_pt as f32 * scale;
-        let epoch = self.atlas.cache_epoch();
-        if epoch != self.run_cache_epoch {
-            self.clear_run_cache();
-            self.run_cache_epoch = epoch;
-        }
-        let key = (size_pt, weight, px.to_bits());
-        if let Some(run) = self.run_cache.get(&key).and_then(|runs| runs.get(text)) {
-            emit_run(
-                &mut self.glyph_instances,
-                run,
-                start_x,
-                baseline_y,
-                scale,
-                color,
-                clip_bounds,
-            );
-            return;
-        }
-        let layout =
-            iron_engine_core::text::layout::TextLayout::shape_weighted(text, size_pt, weight);
-        let overflows = self.atlas.stats().overflow_events;
-        let run: Box<[RunGlyph]> = layout
-            .glyphs
-            .iter()
-            .map(|g| RunGlyph {
-                x_offset: g.x_offset,
-                y_offset: g.y_offset,
-                advance: g.advance,
-                glyph: self.atlas.get_or_rasterize_shaped_px(g, px),
-            })
-            .collect();
-        emit_run(
+        self.runs.queue_text_weighted(
+            &mut self.atlas,
             &mut self.glyph_instances,
-            &run,
+            text,
             start_x,
             baseline_y,
-            scale,
+            size_pt,
+            weight,
             color,
             clip_bounds,
         );
-        // A run that hit a full atlas is retried next time instead of keeping
-        // its dropped glyphs; the atlas epoch covers resets.
-        if self.atlas.stats().overflow_events == overflows && self.atlas.cache_epoch() == epoch {
-            self.run_cache
-                .entry(key)
-                .or_default()
-                .insert(Box::from(text), run);
-            self.run_cache_len += 1;
-        }
-    }
-    fn clear_run_cache(&mut self) {
-        self.run_cache.clear();
-        self.styled_cache.clear();
-        self.run_cache_len = 0;
     }
 
     /// Queues widget text commands (text, Material Symbols and vector icons).
@@ -665,74 +568,15 @@ impl TextRenderer {
     /// makes room. Glyphs that still do not fit are counted in
     /// `atlas.stats().dropped_glyphs`.
     pub fn queue_commands(&mut self, commands: &[iron_engine_core::core::widget::TextDrawCommand]) {
-        let fresh_frame = self.glyph_instances.is_empty();
-        let before = self.atlas.stats().overflow_events;
-        let epoch = self.atlas.cache_epoch();
-        self.atlas.set_moves_allowed(fresh_frame);
-        self.queue_commands_once(commands);
-        self.atlas.set_moves_allowed(true);
-        if !fresh_frame {
-            return;
-        }
-        if self.atlas.cache_epoch() != epoch && self.atlas.stats().overflow_events == before {
-            // Rasters moved (grow or repack) but all fit: queue with new UVs.
-            self.glyph_instances.clear();
-            self.queue_commands_once(commands);
-        } else if !self.reset_this_scene && self.atlas.stats().overflow_events != before {
-            self.atlas.reset();
-            self.reset_this_scene = true;
-            self.glyph_instances.clear();
-            self.queue_commands_once(commands);
-        }
+        self.runs
+            .queue_commands(&mut self.atlas, &mut self.glyph_instances, commands);
     }
     pub(crate) fn queue_commands_once(
         &mut self,
         commands: &[iron_engine_core::core::widget::TextDrawCommand],
     ) {
-        for cmd in commands {
-            if let Some(symbol) = cmd.material_symbol {
-                self.queue_symbol(
-                    symbol,
-                    cmd.x,
-                    cmd.baseline_y,
-                    cmd.size_pt,
-                    cmd.color,
-                    cmd.clip_bounds,
-                );
-            } else if let Some(path) = cmd.vector_data() {
-                self.queue_icon(
-                    path,
-                    cmd.x,
-                    cmd.baseline_y,
-                    cmd.size_pt,
-                    cmd.color,
-                    cmd.clip_bounds,
-                );
-            } else if !cmd.effects.is_none() {
-                let epoch = self.atlas.cache_epoch();
-                if epoch != self.run_cache_epoch {
-                    self.clear_run_cache();
-                    self.run_cache_epoch = epoch;
-                }
-                super::text_effects::queue_styled(
-                    &mut self.atlas,
-                    &mut self.styled_cache,
-                    &mut self.glyph_instances,
-                    cmd,
-                    self.raster_scale,
-                );
-            } else {
-                self.queue_text_weighted(
-                    &cmd.text,
-                    cmd.x,
-                    cmd.baseline_y,
-                    cmd.size_pt,
-                    cmd.weight,
-                    cmd.color,
-                    cmd.clip_bounds,
-                );
-            }
-        }
+        self.runs
+            .queue_commands_once(&mut self.atlas, &mut self.glyph_instances, commands);
     }
 
     /// Queues an SVG vector icon to be drawn on screen with clipping.
@@ -745,27 +589,16 @@ impl TextRenderer {
         color: [f32; 4],
         clip_bounds: [f32; 4],
     ) {
-        let (codepoint, style) = symbol;
-        if clip_bounds[2] <= 0.0 || clip_bounds[3] <= 0.0 {
-            return;
-        }
-        let scale = self.raster_scale;
-        if let Some(glyph) =
-            self.atlas
-                .get_or_rasterize_symbol_px(codepoint, style, size as f32 * scale)
-        {
-            self.glyph_instances.push(GpuGlyphInstance {
-                bounds: [
-                    x + (size as f32 - glyph.width / scale) * 0.5,
-                    y + (size as f32 - glyph.height / scale) * 0.5,
-                    glyph.width / scale,
-                    glyph.height / scale,
-                ],
-                uv_bounds: glyph.uv_bounds,
-                color,
-                clip_bounds,
-            });
-        }
+        self.runs.queue_symbol(
+            &mut self.atlas,
+            &mut self.glyph_instances,
+            symbol,
+            x,
+            y,
+            size,
+            color,
+            clip_bounds,
+        );
     }
     /// Queues an icon rasterized from `path_data` at `size_dp` scaled to pixels; skipped when the clip is empty.
     pub fn queue_icon(
@@ -777,21 +610,16 @@ impl TextRenderer {
         color: [f32; 4],
         clip_bounds: [f32; 4],
     ) {
-        if clip_bounds[2] <= 0.0 || clip_bounds[3] <= 0.0 {
-            return;
-        }
-        let scale = self.raster_scale;
-        if let Some(glyph) = self
-            .atlas
-            .get_or_rasterize_icon_px(path_data, size_dp as f32 * scale)
-        {
-            self.glyph_instances.push(GpuGlyphInstance {
-                bounds: [x, y, glyph.width / scale, glyph.height / scale],
-                uv_bounds: glyph.uv_bounds,
-                color,
-                clip_bounds,
-            });
-        }
+        self.runs.queue_icon(
+            &mut self.atlas,
+            &mut self.glyph_instances,
+            path_data,
+            x,
+            y,
+            size_dp,
+            color,
+            clip_bounds,
+        );
     }
 }
 
@@ -1064,14 +892,52 @@ impl TextRenderer {
     }
     pub(crate) fn render_prepared(
         &mut self,
-        params: RenderTextParams<'_>,
+        mut params: RenderTextParams<'_>,
         vertices: Option<wgpu::BufferSlice<'_>>,
+    ) -> super::pipeline::PassWork {
+        if self.glyph_instances.is_empty() {
+            return super::pipeline::PassWork::default();
+        }
+        let mut work = self.prepare(&mut params, vertices.is_some());
+        work.render_passes = 1;
+        // LoadOp::Load keeps the surfaces under the text.
+        let mut rpass = params
+            .encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: if params.is_overlay {
+                    Some("Overlay Text Render Pass")
+                } else {
+                    Some("Base Text Render Pass")
+                },
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: params.view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+        self.draw(&mut rpass, params.is_overlay, vertices, &mut work);
+        work
+    }
+
+    /// Uploads what [`draw`](Self::draw) needs, before the pass opens.
+    /// `staged`: the glyphs already are in a buffer of the caller.
+    pub(crate) fn prepare(
+        &mut self,
+        params: &mut RenderTextParams<'_>,
+        staged: bool,
     ) -> super::pipeline::PassWork {
         let mut work = super::pipeline::PassWork::default();
         if self.glyph_instances.is_empty() {
             return work;
         }
-        work.render_passes = 1;
 
         (work.atlas_uploads, work.atlas_upload_bytes) =
             self.upload_atlas(params.device, params.encoder);
@@ -1159,11 +1025,14 @@ impl TextRenderer {
             )
         };
 
+        if !staged {
+            self.drawn[usize::from(is_overlay)] = self.glyph_instances.len();
+        }
         let mut shadow = self
             .uploaded
             .as_mut()
             .and_then(|u| u.get_mut(usize::from(is_overlay)));
-        if vertices.is_none() && self.glyph_instances.len() > *cap {
+        if !staged && self.glyph_instances.len() > *cap {
             *cap = self.glyph_instances.len().next_power_of_two();
             *buf = self.memory.create_buffer(
                 params.device,
@@ -1185,7 +1054,7 @@ impl TextRenderer {
         }
 
         // 5. Write glyph instances into the selected buffer
-        if vertices.is_none() {
+        if !staged {
             // Straight into the persistent buffer, no per-frame upload buffer.
             let glyphs = self.glyph_instances.as_slice();
             let range = match shadow {
@@ -1208,50 +1077,46 @@ impl TextRenderer {
                 work.instance_upload_bytes = std::mem::size_of_val(changed) as u64;
             }
         }
-        if vertices.is_none() {
+        if !staged {
             buf.track(params.encoder);
         }
         self.atlas_allocation.track(params.encoder);
         self.color_allocation.track(params.encoder);
-        // 6. Submit the render pass with LoadOp::Load to preserve background surfaces
-        let mut rpass = params
-            .encoder
-            .begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: if is_overlay {
-                    Some("Overlay Text Render Pass")
-                } else {
-                    Some("Base Text Render Pass")
-                },
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: params.view,
-                    resolve_target: None,
-                    depth_slice: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-
-        if let Some(bg) = &self.bind_group {
-            rpass.set_pipeline(&self.pipeline);
-            rpass.set_bind_group(0, bg, &[0]);
-            rpass.set_vertex_buffer(0, vertices.unwrap_or_else(|| buf.slice(..)));
-            let count = self.glyph_instances.len() as u32;
-            if self.damage_scissors.is_empty() {
-                rpass.draw(0..6, 0..count);
-            }
-            for &[x, y, w, h] in &self.damage_scissors {
-                rpass.set_scissor_rect(x, y, w, h);
-                rpass.draw(0..6, 0..count);
-            }
-            work.batches = self.damage_scissors.len().max(1);
-            work.instances = self.glyph_instances.len() * work.batches;
-        }
         work
+    }
+
+    /// Records the draws of the glyphs [`prepare`](Self::prepare) uploaded.
+    pub(crate) fn draw(
+        &self,
+        rpass: &mut wgpu::RenderPass<'_>,
+        is_overlay: bool,
+        vertices: Option<wgpu::BufferSlice<'_>>,
+        work: &mut super::pipeline::PassWork,
+    ) {
+        let Some(bind_group) = self
+            .bind_group
+            .as_ref()
+            .filter(|_| !self.glyph_instances.is_empty())
+        else {
+            return;
+        };
+        let buffer = if is_overlay {
+            &self.overlay_instance_buffer
+        } else {
+            &self.base_instance_buffer
+        };
+        rpass.set_pipeline(&self.pipeline);
+        rpass.set_bind_group(0, bind_group, &[0]);
+        rpass.set_vertex_buffer(0, vertices.unwrap_or_else(|| buffer.slice(..)));
+        let count = self.glyph_instances.len() as u32;
+        if self.damage_scissors.is_empty() {
+            rpass.draw(0..6, 0..count);
+        }
+        for &[x, y, w, h] in &self.damage_scissors {
+            rpass.set_scissor_rect(x, y, w, h);
+            rpass.draw(0..6, 0..count);
+        }
+        work.batches = self.damage_scissors.len().max(1);
+        work.instances = self.glyph_instances.len() * work.batches;
     }
 }

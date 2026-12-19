@@ -1286,6 +1286,23 @@ pub mod sdf {
     /// "Far" (no coverage).
     pub const FAR: f32 = 1.0e9;
 
+    /// How far past the cut between two segments (pixels) the stroke still
+    /// counts as inside, so rounding leaves no gap between them.
+    const CUT_SLACK: f32 = 0.01;
+
+    /// Distance `e` past the cut where a segment meets the next one, or its
+    /// join. The cut is not an edge of the stroke, so being before it says
+    /// nothing about the distance to the outline: smoothing it would leave a
+    /// lighter dot at every vertex.
+    #[inline]
+    pub(crate) fn past_cut(e: f32) -> f32 {
+        if e > CUT_SLACK {
+            e
+        } else {
+            -FAR
+        }
+    }
+
     /// Anti-aliasing coverage of a distance in pixels.
     #[inline]
     pub fn coverage(d: f32) -> f32 {
@@ -1415,11 +1432,13 @@ pub mod sdf {
             let t = apx * ux + apy * uy;
             let n = (ux * apy - uy * apx).abs();
             // Signed distances along (negative inside).
-            let e_end = (-t).max(t - len);
-            let capped_end = if t < len * 0.5 {
-                self.start_cap
+            let edge = |e: f32, cap: bool| if cap { e } else { past_cut(e) };
+            let e_start = edge(-t, self.start_cap);
+            let e_stop = edge(t - len, self.end_cap);
+            let (e_end, capped_end) = if e_start > e_stop {
+                (e_start, self.start_cap)
             } else {
-                self.end_cap
+                (e_stop, self.end_cap)
             };
             let e_dash = match self.dash {
                 Some((d, k)) => {
@@ -1481,7 +1500,8 @@ pub mod sdf {
         Round { a: [f32; 2], hw: f32 },
         /// A convex polygon of `n` edges: the start of each and its outward
         /// normal; `a` is the vertex of the join and `radius` the distance
-        /// from it to the farthest corner of the polygon.
+        /// from it to the farthest corner of the polygon. The first and the
+        /// last edge touch `a`: they are the cuts with the two segments.
         Polygon {
             edges: [[f32; 4]; 4],
             n: usize,
@@ -1602,8 +1622,9 @@ pub mod sdf {
                     radius,
                 } => {
                     let mut d = -FAR;
-                    for e in &edges[..n] {
-                        d = d.max((p[0] - e[0]) * e[2] + (p[1] - e[1]) * e[3]);
+                    for (i, e) in edges[..n].iter().enumerate() {
+                        let v = (p[0] - e[0]) * e[2] + (p[1] - e[1]) * e[3];
+                        d = d.max(if i == 0 || i + 1 == n { past_cut(v) } else { v });
                     }
                     // The largest half-plane distance is exact inside the
                     // polygon and next to an edge, but behind a flat polygon

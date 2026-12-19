@@ -356,6 +356,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        target_arch = "wasm32",
+        ignore = "needs threads; wasm32 tests have none"
+    )]
     fn nothing_is_allocated_until_the_first_request() {
         // A fresh thread: its queue was never touched.
         let capacity = std::thread::spawn(|| {
@@ -368,6 +372,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        target_arch = "wasm32",
+        ignore = "needs threads; wasm32 tests have none"
+    )]
     fn each_thread_has_its_own_queue_and_settings() {
         let _ = take_feedback_requests();
         request_feedback(FeedbackKind::Toggle);

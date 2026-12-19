@@ -1074,7 +1074,8 @@ fn add_row(acc: &mut [f32], r: &EdgeRow, at: impl Fn(i32) -> usize) {
 
 /// The stroke rasterizer computes what is constant per segment once
 /// and visits a tighter box around each segment. These tests keep the
-/// previous implementation (its loop and its distance functions, verbatim)
+/// previous implementation (its loop and its distance functions, with the same
+/// rule for the cuts between segments)
 /// as the reference and compare the pixels, exactly.
 #[cfg(test)]
 mod stroke_equivalence {
@@ -1116,8 +1117,12 @@ mod stroke_equivalence {
         let t = apx * ux + apy * uy;
         let n = (ux * apy - uy * apx).abs();
         // Signed distances along (negative inside).
-        let e_end = (-t).max(t - len);
-        let capped_end = if t < len * 0.5 { start_cap } else { end_cap };
+        let (mut e_end, mut capped_end) = (-sdf::FAR, false);
+        for (e, cap) in [(t - len, end_cap), (-t, start_cap)] {
+            if (cap || e > 0.01) && e > e_end {
+                (e_end, capped_end) = (e, cap);
+            }
+        }
         let e_dash = match dash {
             Some(d) if (sb - sa).abs() > 1e-9 => {
                 let k = (sb - sa) / len;
@@ -1153,11 +1158,50 @@ mod stroke_equivalence {
     /// `JoinShape`.
     fn ref_clip(d: f32, p: [f32; 2], pts: &[[f32; 2]]) -> f32 {
         let a = pts[0];
+        // Inside both cuts (the edges that touch `a`): only the others count.
+        let d = if d < sdf::FAR {
+            JoinEdges::of(pts).distance(p)
+        } else {
+            d
+        };
         let radius = pts
             .iter()
             .map(|q| ((q[0] - a[0]).powi(2) + (q[1] - a[1]).powi(2)).sqrt())
             .fold(0.0f32, f32::max);
         d.max(((p[0] - a[0]).powi(2) + (p[1] - a[1]).powi(2)).sqrt() - radius)
+    }
+
+    /// The edges of a join polygon, each as a point and its outward normal.
+    struct JoinEdges(Vec<([f32; 2], [f32; 2])>);
+
+    impl JoinEdges {
+        fn of(pts: &[[f32; 2]]) -> Self {
+            let n = pts.len();
+            let next = |i: usize| pts[(i + 1) % n];
+            let area: f32 = (0..n)
+                .map(|i| pts[i][0] * next(i)[1] - next(i)[0] * pts[i][1])
+                .sum();
+            let sign = if area > 0.0 { 1.0 } else { -1.0 };
+            Self(
+                (0..n)
+                    .filter_map(|i| {
+                        let (ex, ey) = (next(i)[0] - pts[i][0], next(i)[1] - pts[i][1]);
+                        let l = (ex * ex + ey * ey).sqrt();
+                        (l >= 1e-9).then(|| (pts[i], [sign * ey / l, -sign * ex / l]))
+                    })
+                    .collect(),
+            )
+        }
+
+        fn distance(&self, p: [f32; 2]) -> f32 {
+            let last = self.0.len().saturating_sub(1);
+            self.0
+                .iter()
+                .enumerate()
+                .map(|(i, (q, m))| (i, (p[0] - q[0]) * m[0] + (p[1] - q[1]) * m[1]))
+                .filter(|(i, v)| (*i != 0 && *i != last) || *v > 0.01)
+                .fold(-sdf::FAR, |d, (_, v)| d.max(v))
+        }
     }
 
     /// Distance to the join at vertex `a` between `z → a` and `a → b`.
@@ -1538,6 +1582,46 @@ mod stroke_equivalence {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    /// The cut between two segments is not an edge of the stroke: smoothing it
+    /// left a lighter dot at every vertex of a sampled curve.
+    #[test]
+    fn a_sampled_curve_has_no_dots_at_its_vertices() {
+        for join in [LineJoin::Miter, LineJoin::Round, LineJoin::Bevel] {
+            for (n, width) in [(24usize, 3.0f32), (90, 3.0), (300, 4.0), (2000, 14.0)] {
+                let mut cv = Canvas2D::new(120.0, 120.0, 1.0);
+                let mut p = Path2D::new();
+                p.move_to(105.0, 60.0);
+                for i in 1..n {
+                    let a = i as f32 / n as f32 * std::f32::consts::TAU;
+                    p.line_to(60.0 + 45.0 * a.cos(), 60.0 + 45.0 * a.sin());
+                }
+                p.close();
+                // The chords run this far inside the circle.
+                let sagitta = 45.0 * (1.0 - (std::f32::consts::PI / n as f32).cos());
+                cv.stroke_path(
+                    &p,
+                    &StrokeStyle::new(width).with_join(join),
+                    &VectorPaint::Solid(CanvasColor::rgba(255, 255, 255, 128)),
+                );
+                let mut inside = 0;
+                for y in 0..120u32 {
+                    for x in 0..120u32 {
+                        let r = (x as f32 + 0.5 - 60.0).hypot(y as f32 + 0.5 - 60.0);
+                        if (r - 45.0).abs() < width * 0.5 - 0.75 - sagitta {
+                            inside += 1;
+                            let alpha = cv.pixel(x, y).unwrap_or([0; 4])[3];
+                            assert!(
+                                alpha.abs_diff(128) <= 1,
+                                "alpha {alpha} at ({x}, {y}): {join:?}, {n} vertices, width {width}"
+                            );
+                        }
+                    }
+                }
+                assert!(inside > 150, "{inside}");
             }
         }
     }

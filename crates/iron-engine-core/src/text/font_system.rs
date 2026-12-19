@@ -4,7 +4,8 @@
 //! plus the fonts shared by the process:
 //!
 //! - the system font database is loaded **once per process**
-//!   ([`system_database`]), no longer per `GlyphAtlas`/thread/renderer;
+//!   ([`system_database`]), when some text needs a font the embedded ones
+//!   do not have;
 //! - the bytes of each system font file are read once and shared
 //!   through `Arc` between atlases and threads;
 //! - the system fallback choice is memoized per grapheme cluster (positive
@@ -48,17 +49,73 @@ impl Default for FontSourceConfig {
     }
 }
 
-/// Bytes of an embedded family, shared by every atlas of the process
-/// (copied once from the binary into an `Arc`).
-pub(crate) fn builtin_font_data(family: md3_fonts::EmbeddedFamily) -> Option<Arc<[u8]>> {
-    static GEIST: OnceLock<Option<Arc<[u8]>>> = OnceLock::new();
-    static ROBOTO: OnceLock<Option<Arc<[u8]>>> = OnceLock::new();
-    let slot = match family {
-        md3_fonts::EmbeddedFamily::Geist => &GEIST,
-        md3_fonts::EmbeddedFamily::Roboto => &ROBOTO,
-    };
-    slot.get_or_init(|| family.bytes().map(Arc::<[u8]>::from))
-        .clone()
+/// Contents of a font file. A clone shares the bytes: those of a font compiled
+/// into the program are read from the program itself, never copied.
+#[derive(Clone)]
+pub struct FontBytes(Contents);
+
+#[derive(Clone)]
+enum Contents {
+    Program(&'static [u8]),
+    Shared(Arc<[u8]>),
+    Mapped(Arc<dyn AsRef<[u8]> + Send + Sync>),
+}
+
+impl FontBytes {
+    /// Bytes `owner` keeps for as long as it lives, such as a mapped file. It
+    /// must return the same slice every time.
+    pub fn mapped(owner: Arc<dyn AsRef<[u8]> + Send + Sync>) -> Self {
+        Self(Contents::Mapped(owner))
+    }
+    /// Bytes of private memory they take.
+    fn copied(&self) -> usize {
+        match &self.0 {
+            Contents::Shared(bytes) => bytes.len(),
+            Contents::Program(_) | Contents::Mapped(_) => 0,
+        }
+    }
+    /// Both are the same bytes in memory, not only equal ones.
+    pub fn same(&self, other: &Self) -> bool {
+        std::ptr::eq::<[u8]>(&**self, &**other)
+    }
+    /// The bytes as an `Arc`: a copy when they are part of the program or of a
+    /// mapped file.
+    pub fn to_arc(&self) -> Arc<[u8]> {
+        match &self.0 {
+            Contents::Program(bytes) => Arc::from(*bytes),
+            Contents::Shared(bytes) => bytes.clone(),
+            Contents::Mapped(owner) => Arc::from((**owner).as_ref()),
+        }
+    }
+}
+
+impl std::ops::Deref for FontBytes {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match &self.0 {
+            Contents::Program(bytes) => bytes,
+            Contents::Shared(bytes) => bytes,
+            Contents::Mapped(owner) => (**owner).as_ref(),
+        }
+    }
+}
+
+impl std::fmt::Debug for FontBytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "FontBytes({} bytes)", self.len())
+    }
+}
+
+impl From<&'static [u8]> for FontBytes {
+    fn from(bytes: &'static [u8]) -> Self {
+        Self(Contents::Program(bytes))
+    }
+}
+
+impl From<Arc<[u8]>> for FontBytes {
+    fn from(bytes: Arc<[u8]>) -> Self {
+        Self(Contents::Shared(bytes))
+    }
 }
 
 /// Embedded families compiled into this binary, in default fallback order.
@@ -183,14 +240,35 @@ fn drop_apple_proprietary_faces(db: &mut Database) {
 /// Process-wide system font database, loaded on first use through the active
 /// [`FontDiscovery`].
 pub fn system_database() -> Arc<Database> {
-    static DB: OnceLock<Arc<Database>> = OnceLock::new();
-    DB.get_or_init(|| {
+    shared_system_database().clone()
+}
+
+static SYSTEM_DATABASE: OnceLock<Arc<Database>> = OnceLock::new();
+
+fn shared_system_database() -> &'static Arc<Database> {
+    SYSTEM_DATABASE.get_or_init(|| {
         let mut db = Database::new();
         discovery().load_system_fonts(&mut db);
         drop_apple_proprietary_faces(&mut db);
         Arc::new(db)
     })
-    .clone()
+}
+
+/// Where an atlas looks fonts up by name.
+pub(crate) enum FontDatabase {
+    /// The process-wide [`system_database`], read when first asked for: an app
+    /// whose embedded font covers its text never reads the system's fonts.
+    System,
+    Own(Arc<Database>),
+}
+
+impl FontDatabase {
+    pub(crate) fn get(&self) -> &Database {
+        match self {
+            Self::System => shared_system_database(),
+            Self::Own(db) => db,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -200,9 +278,31 @@ enum FileKey {
     Face(usize, ID),
 }
 
-/// Bytes of the file holding face `id`, read once per process and shared.
-pub(crate) fn shared_face_data(db: &Database, id: ID) -> Option<(Arc<[u8]>, u32)> {
-    static FILES: OnceLock<Mutex<HashMap<FileKey, Arc<[u8]>>>> = OnceLock::new();
+/// Reads a system font file without copying it, or declines with `None`.
+pub type FontFileReader = fn(&std::path::Path) -> Option<FontBytes>;
+
+static FILE_READER: OnceLock<FontFileReader> = OnceLock::new();
+
+/// Installs how the host reads the files of the system's fonts; a file it
+/// declines is copied to memory. Only the first call of the process counts,
+/// and it returns `true`.
+pub fn install_font_file_reader(reader: FontFileReader) -> bool {
+    FILE_READER.set(reader).is_ok()
+}
+
+static FILES: OnceLock<Mutex<HashMap<FileKey, FontBytes>>> = OnceLock::new();
+
+/// System font files open in the process and the private memory their copies
+/// take (diagnostics/tests). A file the host maps takes none.
+pub fn open_system_fonts() -> (usize, usize) {
+    FILES.get().map_or((0, 0), |files| {
+        let files = files.lock().unwrap_or_else(|e| e.into_inner());
+        (files.len(), files.values().map(FontBytes::copied).sum())
+    })
+}
+
+/// Bytes of the file holding face `id`, opened once per process and shared.
+pub(crate) fn shared_face_data(db: &Database, id: ID) -> Option<(FontBytes, u32)> {
     let face = db.face(id)?;
     let key = match &face.source {
         #[cfg(feature = "system-fonts")]
@@ -220,7 +320,14 @@ pub(crate) fn shared_face_data(db: &Database, id: ID) -> Option<(Arc<[u8]>, u32)
     {
         return Some((data, face.index));
     }
-    let (data, index) = db.with_face_data(id, |data, index| (Arc::<[u8]>::from(data), index))?;
+    let mapped = match &key {
+        FileKey::Path(path) => FILE_READER.get().and_then(|read| read(path)),
+        FileKey::Face(..) => None,
+    };
+    let (data, index) = match mapped {
+        Some(data) => (data, face.index),
+        None => db.with_face_data(id, |data, index| (Arc::<[u8]>::from(data).into(), index))?,
+    };
     files
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -420,7 +527,6 @@ pub(crate) fn embedded_generation() -> u64 {
 
 /// Font system with a glyph database and a text shaper.
 pub struct FontSystem {
-    db: Arc<Database>,
     shape_context: ShapeContext,
     scale_context: ScaleContext,
 }
@@ -441,7 +547,6 @@ impl FontSystem {
     /// Shares the process-wide system database (no extra load).
     pub fn new() -> Self {
         Self {
-            db: system_database(),
             shape_context: ShapeContext::new(),
             scale_context: ScaleContext::new(),
         }
@@ -487,7 +592,7 @@ impl FontSystem {
 
     /// Returns the database of loaded fonts.
     pub fn font_database(&self) -> &Database {
-        &self.db
+        shared_system_database()
     }
 }
 

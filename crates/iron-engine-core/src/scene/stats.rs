@@ -290,6 +290,9 @@ pub enum FlatWholeReason {
     /// The previous frame went straight to the window, so the
     /// persistent frame is drawn whole again.
     AfterDirect,
+    /// Drawing everything straight into the window costs less than the changed
+    /// region and the copy of the window (`FlatDamage::with_light_frames_direct`).
+    Light,
 }
 
 impl FlatDamageState {

@@ -1,0 +1,35 @@
+[package]
+name = "iron-gpu-d3d11"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Direct3D 11 renderer of Iron Engine UI for Windows: draws the paint commands of iron-engine-core with less memory than the wgpu one"
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+iron-engine-core = { version = "0.4.0", path = "../iron-engine-core", features = ["gpu-pod"] }
+wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"], optional = true }
+
+[features]
+# `wgpu_frame_signal`: the frame signal of a wgpu surface on Direct3D 12.
+wgpu = ["dep:wgpu"]
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_LibraryLoader", "Win32_System_Threading"] }
+
+# Tests compare the pixels with the wgpu renderer; `examples/build_shaders.rs`
+# makes the bytecode in `shaders/` from its WGSL.
+[target.'cfg(target_os = "windows")'.dev-dependencies]
+naga = { version = "30.0.1", features = ["wgsl-in", "hlsl-out"] }
+windows = { version = "0.62.2", features = ["Win32_Graphics_Direct3D_Fxc"] }
+wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"] }
+iron-gpu-wgpu = { path = "../iron-gpu-wgpu" }
+iron-host-winit = { path = "../iron-host-winit" }
+iron-gallery = { path = "../../examples/iron-gallery" }
+md3-design = { path = "../md3-design" }

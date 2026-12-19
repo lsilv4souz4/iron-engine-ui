@@ -11,6 +11,7 @@ members = [
     "crates/iron-components-data",
     "crates/iron-components-document",
     "crates/iron-gpu-cache",
+    "crates/iron-gpu-d3d11",
     "crates/iron-video",
     "crates/iron-layout",
     "crates/md3-charts",
@@ -56,7 +57,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.1"
+version = "0.4.0"
 edition = "2021"
 rust-version = "1.90"
 license = "MIT OR Apache-2.0"

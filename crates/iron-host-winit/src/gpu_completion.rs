@@ -28,6 +28,8 @@ struct Poller {
     budget: Option<BudgetSource>,
     sampler: Option<BudgetSampler>,
     wake: Box<dyn Fn() + Send>,
+    /// A completion wakes the host: something waits for its results.
+    announce: Arc<AtomicBool>,
     refresh: Arc<AtomicBool>,
     /// Set before every notification. A notification dropped because one is
     /// already queued is served by the queued one.
@@ -61,7 +63,12 @@ impl Poller {
     }
     /// Waits, in bounded slices, until the latest submission completes.
     fn poll(&mut self) {
+        let mut announce = false;
         while !self.token.is_cancelled() {
+            // Taken before the wait, which covers every frame submitted until
+            // now. Taken after it, the request of a frame submitted meanwhile
+            // would be spent on this wake, and that frame would end unnoticed.
+            announce |= self.announce.swap(false, Ordering::AcqRel);
             if let Some(sampler) = &mut self.sampler {
                 sampler.sample(self.refresh.swap(false, Ordering::AcqRel));
             }
@@ -73,7 +80,9 @@ impl Poller {
                     if let Some(sampler) = &mut self.sampler {
                         sampler.sample(false);
                     }
-                    (self.wake)();
+                    if announce {
+                        (self.wake)();
+                    }
                     return;
                 }
                 Err(wgpu::PollError::Timeout) => continue,
@@ -93,6 +102,7 @@ struct Worker {
     handle: ConductorHandle<Poller>,
     guard: Option<ConductorGuard>,
     requested: Arc<AtomicBool>,
+    announce: Arc<AtomicBool>,
     failed: Arc<AtomicBool>,
     refresh_budget: Arc<AtomicBool>,
     budget_enabled: bool,
@@ -149,6 +159,7 @@ impl GpuCompletionService {
         let budget_error = Arc::new(Mutex::new(None));
         let refresh_budget = Arc::new(AtomicBool::new(false));
         let requested = Arc::new(AtomicBool::new(false));
+        let announce = Arc::new(AtomicBool::new(false));
         let failed = Arc::new(AtomicBool::new(false));
         let error = budget_error.clone();
         let poller = Poller {
@@ -156,6 +167,7 @@ impl GpuCompletionService {
             budget: budget.map(|(adapter, governor, policy)| (adapter, governor, policy, error)),
             sampler: None,
             wake: Box::new(wake),
+            announce: announce.clone(),
             refresh: refresh_budget.clone(),
             requested: requested.clone(),
             failed: failed.clone(),
@@ -171,6 +183,7 @@ impl GpuCompletionService {
             handle,
             guard: Some(guard),
             requested,
+            announce,
             failed,
             refresh_budget,
             budget_enabled,
@@ -198,6 +211,8 @@ impl GpuCompletionService {
             return false;
         }
         self.0.refresh_budget.store(true, Ordering::Release);
+        // No frame follows this: the wake is what brings the new budget in.
+        self.0.announce.store(true, Ordering::Release);
         self.notify()
     }
     /// True after a fatal device poll error. Timeouts preserve reservations and
@@ -212,18 +227,38 @@ impl GpuCompletionService {
         &self,
         permit: iron_gpu_wgpu::GpuFramePermit,
         queue: &wgpu::Queue,
-        mut encoder: wgpu::CommandEncoder,
+        encoder: wgpu::CommandEncoder,
     ) -> Result<wgpu::SubmissionIndex, crate::GpuCompletionError> {
+        let index = Self::submit_unfollowed(permit, queue, encoder);
+        self.follow(true)?;
+        Ok(index)
+    }
+    /// [`submit`](Self::submit) for a frame about to be presented: nothing
+    /// looks at its completion until [`follow`](Self::follow).
+    pub(crate) fn submit_unfollowed(
+        permit: iron_gpu_wgpu::GpuFramePermit,
+        queue: &wgpu::Queue,
+        mut encoder: wgpu::CommandEncoder,
+    ) -> wgpu::SubmissionIndex {
         permit.attach(&mut encoder);
-        let index = queue.submit([encoder.finish()]);
+        queue.submit([encoder.finish()])
+    }
+    /// The worker waits for the submissions made so far. Call it after the
+    /// frame was presented: while the worker waits, wgpu holds a lock that
+    /// `present` needs, and the window's thread would wait for the GPU too.
+    /// `announce` wakes the host when they complete; the governor wakes it by
+    /// itself for a frame that waits for a permit.
+    pub(crate) fn follow(&self, announce: bool) -> Result<(), crate::GpuCompletionError> {
+        self.0.announce.fetch_or(announce, Ordering::AcqRel);
         // A closed mailbox means the device failed. Do not fabricate completion
         // or release an in-flight reservation before the backend releases it.
         // A queued notification polls the latest submission when it runs,
         // including this one.
-        if !self.notify() {
-            return Err(crate::GpuCompletionError::WorkerUnavailable);
+        if self.notify() {
+            Ok(())
+        } else {
+            Err(crate::GpuCompletionError::WorkerUnavailable)
         }
-        Ok(index)
     }
 }
 

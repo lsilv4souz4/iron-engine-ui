@@ -15,7 +15,8 @@
 //!
 //! Where the device lacks the sampler or the import (not Vulkan, an old
 //! driver), [`VideoFrames::new`] answers [`VideoError::Unsupported`] and the
-//! app keeps the `iron_gpu_wgpu::video_yuv` path.
+//! app keeps the `iron_gpu_wgpu::video_yuv` path. On Windows the Vulkan path is
+//! built with the feature `vulkan` (off by default).
 //!
 //! ```no_run
 //! # fn frame(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<(), iron_video::VideoError> {
@@ -29,9 +30,17 @@
 //! # let _ = texture; Ok(()) }
 //! ```
 
-#[cfg(any(windows, target_os = "linux", target_os = "android"))]
+#[cfg(any(
+    all(windows, feature = "vulkan"),
+    target_os = "linux",
+    target_os = "android"
+))]
 mod spirv;
-#[cfg(any(windows, target_os = "linux", target_os = "android"))]
+#[cfg(any(
+    all(windows, feature = "vulkan"),
+    target_os = "linux",
+    target_os = "android"
+))]
 #[allow(unsafe_code)]
 mod vulkan;
 
@@ -135,7 +144,11 @@ pub async fn request_device(
     adapter: &wgpu::Adapter,
     desc: &wgpu::DeviceDescriptor<'_>,
 ) -> Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError> {
-    #[cfg(any(windows, target_os = "linux", target_os = "android"))]
+    #[cfg(any(
+        all(windows, feature = "vulkan"),
+        target_os = "linux",
+        target_os = "android"
+    ))]
     {
         // Forget the last reason first: a failed open below keeps the new one.
         vulkan::forget_refusal();
@@ -150,19 +163,32 @@ pub async fn request_device(
         vulkan::forget_capability(&pair.0);
         Ok(pair)
     }
-    #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
+    #[cfg(not(any(
+        all(windows, feature = "vulkan"),
+        target_os = "linux",
+        target_os = "android"
+    )))]
     adapter.request_device(desc).await
 }
 
 /// Why the device last opened by [`request_device`] lacks the YCbCr path
 /// (or, on Android, the hardware buffer import): the reason is kept, not
-/// dropped. `None` when `VideoFrames` has what it needs, or off Vulkan targets.
+/// dropped. `None` when `VideoFrames` has what it needs, or where the Vulkan
+/// path is not built (Apple, the web, Windows without the feature `vulkan`).
 pub fn device_refusal() -> Option<String> {
-    #[cfg(any(windows, target_os = "linux", target_os = "android"))]
+    #[cfg(any(
+        all(windows, feature = "vulkan"),
+        target_os = "linux",
+        target_os = "android"
+    ))]
     {
         vulkan::refusal()
     }
-    #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
+    #[cfg(not(any(
+        all(windows, feature = "vulkan"),
+        target_os = "linux",
+        target_os = "android"
+    )))]
     {
         None
     }
@@ -172,11 +198,19 @@ pub fn device_refusal() -> Option<String> {
 /// (`VideoFrames::import`). The answer belongs to that device: it is `false`
 /// for a device not opened by [`request_device`] with the sampler path.
 pub fn zero_copy_available(device: &wgpu::Device) -> bool {
-    #[cfg(any(windows, target_os = "linux", target_os = "android"))]
+    #[cfg(any(
+        all(windows, feature = "vulkan"),
+        target_os = "linux",
+        target_os = "android"
+    ))]
     {
         vulkan::hardware_buffer_enabled(device)
     }
-    #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
+    #[cfg(not(any(
+        all(windows, feature = "vulkan"),
+        target_os = "linux",
+        target_os = "android"
+    )))]
     {
         let _ = device;
         false
@@ -190,7 +224,11 @@ pub fn zero_copy_available(device: &wgpu::Device) -> bool {
 /// the next call. The texture may only be sampled (an `ExternalTexture`),
 /// never copied or drawn into.
 pub struct VideoFrames {
-    #[cfg(any(windows, target_os = "linux", target_os = "android"))]
+    #[cfg(any(
+        all(windows, feature = "vulkan"),
+        target_os = "linux",
+        target_os = "android"
+    ))]
     engine: vulkan::Engine,
 }
 
@@ -205,13 +243,21 @@ impl std::fmt::Debug for VideoFrames {
 impl VideoFrames {
     /// Frames for `device` (opened by [`request_device`]).
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<Self, VideoError> {
-        #[cfg(any(windows, target_os = "linux", target_os = "android"))]
+        #[cfg(any(
+            all(windows, feature = "vulkan"),
+            target_os = "linux",
+            target_os = "android"
+        ))]
         {
             Ok(Self {
                 engine: vulkan::Engine::new(device, queue)?,
             })
         }
-        #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
+        #[cfg(not(any(
+            all(windows, feature = "vulkan"),
+            target_os = "linux",
+            target_os = "android"
+        )))]
         {
             let _ = (device, queue);
             Err(VideoError::Unsupported)
@@ -220,11 +266,19 @@ impl VideoFrames {
 
     /// The RGBA texture of the last converted frame.
     pub fn texture(&self) -> Option<&wgpu::Texture> {
-        #[cfg(any(windows, target_os = "linux", target_os = "android"))]
+        #[cfg(any(
+            all(windows, feature = "vulkan"),
+            target_os = "linux",
+            target_os = "android"
+        ))]
         {
             self.engine.texture()
         }
-        #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
+        #[cfg(not(any(
+            all(windows, feature = "vulkan"),
+            target_os = "linux",
+            target_os = "android"
+        )))]
         {
             None
         }
@@ -237,11 +291,19 @@ impl VideoFrames {
         encoder: &mut wgpu::CommandEncoder,
         frame: &Nv12<'_>,
     ) -> Result<&wgpu::Texture, VideoError> {
-        #[cfg(any(windows, target_os = "linux", target_os = "android"))]
+        #[cfg(any(
+            all(windows, feature = "vulkan"),
+            target_os = "linux",
+            target_os = "android"
+        ))]
         {
             self.engine.convert_nv12(encoder, frame)
         }
-        #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
+        #[cfg(not(any(
+            all(windows, feature = "vulkan"),
+            target_os = "linux",
+            target_os = "android"
+        )))]
         {
             let _ = (encoder, frame);
             Err(VideoError::Unsupported)

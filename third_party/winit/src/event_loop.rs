@@ -366,6 +366,41 @@ impl<T> AsRawFd for EventLoop<T> {
 }
 
 impl ActiveEventLoop {
+    /// Ends the next wait of the loop when one of these kernel handles is
+    /// signaled, besides messages and the control flow. For that wait only:
+    /// call it in every `about_to_wait` that needs it. Up to 62 handles.
+    ///
+    /// Waiting takes the signal of an auto-reset event or a semaphore;
+    /// [`take_signaled_handle`](Self::take_signaled_handle) says of which.
+    ///
+    /// ## Platform-specific
+    ///
+    /// Only Windows; it does nothing elsewhere.
+    #[cfg_attr(not(windows_platform), allow(unused_variables))]
+    pub fn set_wake_handles(&self, handles: &[isize]) {
+        #[cfg(windows_platform)]
+        self.p.set_wake_handles(handles);
+    }
+
+    /// The handle of [`set_wake_handles`](Self::set_wake_handles) that ended
+    /// the last wait, once. Read it in `new_events`.
+    pub fn take_signaled_handle(&self) -> Option<isize> {
+        #[cfg(windows_platform)]
+        return self.p.take_signaled_handle();
+        #[cfg(not(windows_platform))]
+        None
+    }
+
+    /// The system runs a loop of its own (moving or resizing a window, an
+    /// open menu): `about_to_wait` is not called until it ends. Always `false`
+    /// outside Windows.
+    pub fn in_modal_loop(&self) -> bool {
+        #[cfg(windows_platform)]
+        return self.p.in_modal_loop();
+        #[cfg(not(windows_platform))]
+        false
+    }
+
     /// Create the window.
     ///
     /// Possible causes of error include denied permission, incompatible system, and lack of memory.

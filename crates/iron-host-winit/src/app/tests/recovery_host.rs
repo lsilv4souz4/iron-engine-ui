@@ -22,6 +22,7 @@ fn discard_preserves_widget_identity_and_isolates_inflight_generations() -> Resu
     Ok(())
 }
 
+#[cfg(feature = "wgpu")]
 /// A discarded GPU generation leaves nothing of the old device
 /// behind. The persistent frame of partial repaint (on by default on
 /// Windows) is a texture of the old device; it was kept, and rebuilt only
@@ -95,12 +96,11 @@ fn a_discarded_generation_drops_the_persistent_frame() -> Result<(), String> {
     }
     assert!(damage.retained_bytes() > 0, "the persistent frame exists");
     let mut app = WinitApp::new("Recovery", 800, 600).with_root(FlexContainer::col());
-    app.flat_damage = Some(damage);
+    app.surface = WindowSurface::with_kept_frame(damage);
+    assert!(app.surface.kept_frame_bytes() > 0);
     app.discard_gpu_generation();
     assert_eq!(
-        app.flat_damage
-            .as_ref()
-            .map_or(0, iron_gpu_wgpu::FlatDamage::retained_bytes),
+        app.surface.kept_frame_bytes(),
         0,
         "the old device's texture is not kept"
     );

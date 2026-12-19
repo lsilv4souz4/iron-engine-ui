@@ -90,9 +90,9 @@ pub mod gpu {
         press_effect_painter, register_press_effect, PressEffectFrame, PressEffectPainter,
         PressPaint,
     };
-    #[cfg(feature = "native-host")]
+    #[cfg(feature = "window-host")]
     pub use crate::window::recovery::GpuRecoveryPolicyError;
-    #[cfg(feature = "native-host")]
+    #[cfg(feature = "window-host")]
     pub use crate::window::{GpuFault, GpuRecoveryPolicy, GpuRecoverySnapshot, GpuRecoveryStatus};
     pub use iron_engine_core::scene::GpuPrimitiveInstance;
     pub use md3_design::tokens::{PressEffect, PressEffectId};
@@ -106,11 +106,11 @@ pub use crate::design::{
     ComponentMetrics, DesignConfig, DesignTokens, FontFamily, FontSettings, OpticalSizing,
 };
 pub use crate::text::layout::{CaretAffinity, TextCacheStats, TextCaret};
-#[cfg(feature = "native-host")]
+#[cfg(feature = "window-host")]
 pub use crate::window::app::{App, NativeWindowRecovery, WinitApp};
-#[cfg(feature = "native-host")]
+#[cfg(feature = "window-host")]
 pub use crate::window::lifecycle::NativeWindowLifecycle;
-#[cfg(feature = "native-host")]
+#[cfg(feature = "window-host")]
 pub use crate::window::TouchGestureRouter;
 pub use md3_design::color::DynamicScheme;
 
@@ -203,8 +203,10 @@ pub use crate::css::{
     flexbox::{FlexDivStyle, LayoutPosition},
     values::{CssContext, CssValue},
 };
-#[cfg(feature = "native-host")]
-pub use crate::render::{CornerGeometry, MaterialComposer};
+#[cfg(feature = "window-host")]
+pub use crate::render::CornerGeometry;
+#[cfg(feature = "wgpu")]
+pub use crate::render::MaterialComposer;
 pub use crate::widgets::Md3Material;
 pub use crate::widgets::Pagination;
 pub use crate::widgets::StateObserver;

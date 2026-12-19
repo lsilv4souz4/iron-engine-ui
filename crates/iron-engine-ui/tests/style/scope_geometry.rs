@@ -8,7 +8,7 @@ use iron_engine_ui::design::ThemeManager;
 use iron_engine_ui::layout::LayoutEngine;
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::prelude::*;
-use iron_engine_ui::render::CornerGeometry;
+use md3_design::shape::CornerGeometry;
 
 #[derive(Debug)]
 struct Probe(WidgetId);

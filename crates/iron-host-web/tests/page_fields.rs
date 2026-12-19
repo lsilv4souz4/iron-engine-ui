@@ -149,7 +149,9 @@ async fn a_composition_left_behind_does_not_land_in_the_next_field() {
     fire(&input, &composition("compositionend", "é"));
     assert!(
         until(|| second.borrow().as_str() == "é").await,
-        "second holds {:?}",
-        second.borrow()
+        "second holds {:?}, first {:?}, {}",
+        second.borrow(),
+        first.borrow(),
+        iron_host_web::iron_probe_json()
     );
 }

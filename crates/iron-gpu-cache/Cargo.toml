@@ -13,7 +13,7 @@ readme = "README.md"
 workspace = true
 
 [dependencies]
-wgpu = "30.0.1"
+wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"] }
 
 # Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
 # wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.

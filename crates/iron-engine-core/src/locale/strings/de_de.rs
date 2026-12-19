@@ -2,7 +2,7 @@
 
 use super::UiStrings;
 
-pub(super) const DE_DE: UiStrings = UiStrings {
+pub(super) static DE_DE: UiStrings = UiStrings {
     dialog: "Dialog",
     fullscreen_view: "Vollbild",
     file_drop_here: "Dateien hier ablegen",

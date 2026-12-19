@@ -457,26 +457,30 @@ impl Md3List {
     /// [`ListDividers::Inset`] the gap sits on the leading side (left in
     /// LTR, right in RTL).
     pub fn divider_rects(&self, rect: LayoutRect) -> Vec<LayoutRect> {
-        if self.dividers == ListDividers::None {
-            return Vec::new();
-        }
-        let rects = self.item_rects(rect);
-        let last = rects.len().saturating_sub(1);
-        rects
-            .into_iter()
-            .enumerate()
-            .take(last)
-            .filter_map(|(i, r)| {
-                let item = self.items.get(i)?;
+        let all = LayoutRect::new(rect.x, f32::MIN * 0.5, rect.width, f32::MAX);
+        self.dividers_of(self.rows_in(rect, all)).collect()
+    }
+
+    /// The divider under each of `rows` that has one: all but the last of the
+    /// list.
+    fn dividers_of<'a>(
+        &'a self,
+        rows: impl Iterator<Item = (usize, &'a ListItem, LayoutRect)> + 'a,
+    ) -> impl Iterator<Item = LayoutRect> + 'a {
+        let last = match self.dividers {
+            ListDividers::None => 0,
+            _ => self.items.len().saturating_sub(1),
+        };
+        rows.take_while(move |(i, ..)| *i < last)
+            .map(|(_, item, r)| {
                 let inset = match self.dividers {
                     ListDividers::Inset => self.text_start(item, r) - r.x,
                     _ => 0.0,
                 };
                 let x = if self.rtl { r.x } else { r.x + inset };
                 let width = (r.width - inset).max(0.0);
-                Some(LayoutRect::new(x, r.y + r.height - 1.0, width, 1.0))
+                LayoutRect::new(x, r.y + r.height - 1.0, width, 1.0)
             })
-            .collect()
     }
 
     /// The selected indices: fixed indices or a signal the list follows
@@ -614,6 +618,29 @@ impl Md3List {
                 r
             })
             .collect()
+    }
+
+    /// The rows with some part in the height of `clip`, with their index and
+    /// rectangle: the only ones a frame draws. The retained paint is made again
+    /// when the clip changes, so scrolling brings the others. Every row with
+    /// `set_paint_culling(false)`.
+    fn rows_in(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+    ) -> impl Iterator<Item = (usize, &ListItem, LayoutRect)> {
+        let every = !iron_engine_core::core::widget::paint_culling();
+        let mut y = rect.y;
+        self.items
+            .iter()
+            .enumerate()
+            .map(move |(i, item)| {
+                let row = LayoutRect::new(rect.x, y, rect.width, self.item_height(item));
+                y += row.height;
+                (i, item, row)
+            })
+            .skip_while(move |(_, _, row)| !every && row.y + row.height <= clip.y)
+            .take_while(move |(_, _, row)| every || row.y < clip.y + clip.height)
     }
 
     fn index_at(&self, rect: LayoutRect, x: f32, y: f32) -> Option<usize> {
@@ -805,10 +832,7 @@ impl Widget for Md3List {
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         let s = theme.scheme();
-        for (i, r) in self.item_rects(rect).into_iter().enumerate() {
-            let Some(item) = self.items.get(i) else {
-                continue;
-            };
+        for (i, item, r) in self.rows_in(rect, clip) {
             let (container, content, _) = self.colors(s, &theme.state_layers(), i);
             let opacity = InteractionFlags {
                 hovered: self.hovered == Some(i),
@@ -884,10 +908,7 @@ impl Widget for Md3List {
         // Boxes behind the search matches.
         if self.search.is_some() {
             let (background, _) = search_highlight::mark_colors(theme);
-            for (i, r) in self.item_rects(rect).into_iter().enumerate() {
-                let Some(item) = self.items.get(i) else {
-                    continue;
-                };
+            for (i, item, r) in self.rows_in(rect, clip) {
                 let (_, headline_color, support_color) = self.colors(s, &theme.state_layers(), i);
                 let mix = self.row_mix(theme, i, r.height);
                 let (headline_color, support_color) =
@@ -897,7 +918,7 @@ impl Widget for Md3List {
                 }
             }
         }
-        for d in self.divider_rects(rect) {
+        for d in self.dividers_of(self.rows_in(rect, clip)) {
             // style-variant: a list divider is a hairline in the outline-variant role
             out.push(shape(
                 d,
@@ -924,10 +945,7 @@ impl Widget for Md3List {
         // letter title-medium.
         let small = m.type_style(TypeRole::LabelSmall);
         let avatar = m.type_style(TypeRole::TitleMedium);
-        for (i, r) in self.item_rects(rect).into_iter().enumerate() {
-            let Some(item) = self.items.get(i) else {
-                continue;
-            };
+        for (i, item, r) in self.rows_in(rect, clip) {
             let (_, headline_color, support_color) = self.colors(s, &theme.state_layers(), i);
             let mix = self.row_mix(theme, i, r.height);
             let (headline_color, support_color) =
@@ -1290,6 +1308,40 @@ mod tests {
         // A programmatic change does not write the signal.
         assert_eq!(l.set_selected_indices(&[2]), Ok(()));
         assert_eq!(chosen.get(), vec![0, 1, 2]);
+    }
+
+    /// Each step of a scroll draws the rows in the view and no other, and the
+    /// screen reader still finds all of them.
+    #[test]
+    fn a_long_list_draws_only_the_rows_in_the_view() {
+        let rows = (0..200).map(|i| ListItem::new(format!("Row {i}")));
+        let list = Md3List::new("L", rows.collect()).with_dividers(ListDividers::Full);
+        let theme = ThemeManager::default();
+        let height = 200.0 * LIST_ONE_LINE_DP;
+        let view = LayoutRect::new(0.0, 0.0, 300.0, 560.0);
+        let mut seen = std::collections::BTreeSet::new();
+        let mut scroll = 0.0;
+        while scroll <= height - view.height {
+            let rect = LayoutRect::new(0.0, -scroll, 300.0, height);
+            let (mut text, mut shapes) = (Vec::new(), Vec::new());
+            list.render_text(rect, view, &theme, &mut text);
+            list.render(rect, view, &theme, &mut shapes);
+            assert!(text.len() <= 11 && shapes.len() <= 11, "{}", text.len());
+            assert!(text.iter().all(|t| t.clip_bounds[3] > 0.0));
+            seen.extend(text.iter().map(|t| t.text.to_string()));
+            scroll += 100.0;
+        }
+        assert_eq!(seen.len(), 200);
+        let whole = LayoutRect::new(0.0, 0.0, 300.0, height);
+        assert_eq!(list.virtual_accessibility_nodes(whole).len(), 200);
+        let dividers = list.divider_rects(LayoutRect::new(0.0, 0.0, 300.0, 100.0));
+        assert_eq!(dividers.len(), 199, "asked for, they are all there");
+        // Asked for what it builds, not what shows, the list draws every row.
+        iron_engine_core::core::widget::set_paint_culling(false);
+        let mut text = Vec::new();
+        list.render_text(whole, view, &theme, &mut text);
+        iron_engine_core::core::widget::set_paint_culling(true);
+        assert_eq!(text.len(), 200);
     }
 
     #[test]

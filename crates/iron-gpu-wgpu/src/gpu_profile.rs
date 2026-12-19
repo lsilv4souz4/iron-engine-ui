@@ -4,8 +4,11 @@
 //! the plain descriptor and the budgets into engine policies. Classification
 //! uses device type and PCI vendor id, never a machine or model name.
 use super::GpuFramePolicy;
-use iron_platform::{GpuAdapterDescriptor, GpuBackendKind, GpuBudget, GpuDeviceType, GpuProfile};
+use iron_platform::GpuBudget;
+#[cfg(feature = "wgpu")]
+use iron_platform::{GpuAdapterDescriptor, GpuBackendKind, GpuDeviceType, GpuProfile};
 
+#[cfg(feature = "wgpu")]
 /// Plain-data view of an adapter, testable without a GPU.
 pub fn adapter_descriptor(
     info: &wgpu::AdapterInfo,
@@ -36,6 +39,7 @@ pub fn adapter_descriptor(
     }
 }
 
+#[cfg(feature = "wgpu")]
 /// Profile of a live adapter: `get_info()`, `limits()` and downlevel capabilities.
 pub fn profile_for_adapter(adapter: &wgpu::Adapter) -> GpuProfile {
     GpuProfile::classify(&adapter_descriptor(
@@ -54,7 +58,7 @@ pub fn frame_policy_for(budget: &GpuBudget) -> GpuFramePolicy {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "wgpu"))]
 mod tests {
     use super::*;
     use iron_platform::GpuClass;

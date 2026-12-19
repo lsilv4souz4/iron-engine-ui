@@ -874,21 +874,28 @@ pub fn run(args: &[String]) -> Result<usize, String> {
         let token = token.ok_or("--url needs --token")?;
         (Link::Http { url, token }, None)
     };
-    link.request(&json!({
-        "jsonrpc": "2.0", "id": 0, "method": "initialize",
-        "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "iron test", "version": env!("CARGO_PKG_VERSION") } }
-    }))?;
-    // A failure here is not fatal: each script reports it again.
-    if let Err(why) =
-        wait_until_drawing(Duration::from_secs(20), Duration::from_millis(250), || {
-            link.tool("inspect_tree", &json!({ "format": "json" }))
-                .map(|(result, _)| result)
-        })
-    {
-        println!("warning: {why}");
-    }
-    let mut outcomes = Vec::new();
+    greet(&mut link)?;
+    let mut outcomes: Vec<Outcome> = Vec::new();
     for script in &scripts {
+        // A script that stopped halfway leaves its menus and dialogs open, and
+        // the next ones would fail for that alone: they get a new app.
+        if let (Some(exe), true) = (
+            &launch,
+            outcomes.last().is_some_and(|o| o.failure.is_some()),
+        ) {
+            if let Some(old) = &mut child {
+                let _ = old.kill();
+                let _ = old.wait();
+            }
+            if !user_data {
+                let _ = std::fs::remove_dir_all(&*data_folder);
+            }
+            let (new_link, new_child) =
+                launch_desktop(exe, &extra, (!user_data).then_some(&*data_folder))?;
+            link = new_link;
+            child = Some(new_child);
+            greet(&mut link)?;
+        }
         let outcome = run_script(&mut link, script, &report);
         println!(
             "{} {} ({:.1} s){}",
@@ -928,8 +935,24 @@ pub fn run(args: &[String]) -> Result<usize, String> {
     Ok(failed)
 }
 
-/// The tree without positions: a step that only moves things (an animation
-/// settling) has no effect by this measure.
+/// Opens the MCP session and waits for the app's first frame.
+fn greet(link: &mut Link) -> Result<(), String> {
+    link.request(&json!({
+        "jsonrpc": "2.0", "id": 0, "method": "initialize",
+        "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "iron test", "version": env!("CARGO_PKG_VERSION") } }
+    }))?;
+    // A failure here is not fatal: each script reports it again.
+    if let Err(why) =
+        wait_until_drawing(Duration::from_secs(20), Duration::from_millis(250), || {
+            link.tool("inspect_tree", &json!({ "format": "json" }))
+                .map(|(result, _)| result)
+        })
+    {
+        println!("warning: {why}");
+    }
+    Ok(())
+}
+
 /// Waits until the app draws a frame before the first script. A browser
 /// just opened (or a window still appearing) reports "draws no frames" for a
 /// moment, and the first scripts failed for that alone. `probe` asks for one
@@ -953,6 +976,8 @@ fn wait_until_drawing(
     }
 }
 
+/// The tree without positions: a step that only moves things (an animation
+/// settling) has no effect by this measure.
 fn tree_digest(link: &mut Link) -> Result<String, String> {
     let (result, _) = link.tool("inspect_tree", &json!({ "format": "json" }))?;
     let text = result?;

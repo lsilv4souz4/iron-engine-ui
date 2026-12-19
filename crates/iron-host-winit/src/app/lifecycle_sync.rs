@@ -39,7 +39,7 @@ impl super::WinitApp {
         crate::log::log_info!(
             "[iron-engine-ui] lifecycle: {what} (app {application}, scene {scene}; host suspended={}, surface={}, phase={:?})",
             self.lifecycle.is_suspended(),
-            self.surface.is_some(),
+            self.surface.is_open(),
             self.lifecycle_phase,
         );
     }

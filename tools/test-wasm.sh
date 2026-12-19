@@ -27,6 +27,10 @@ case "$(wasm-bindgen-test-runner --version 2>/dev/null || true)" in
   *) echo "wasm-bindgen-cli $PINNED is required: cargo install wasm-bindgen-cli --version =$PINNED --locked" >&2; exit 1 ;;
 esac
 export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner
+# The linker gives wasm32 a 1 MB stack. Tests that build every component in one
+# function need more in a debug module, and fail with "memory access out of
+# bounds". 2 MB is what Rust gives the thread of a native test.
+export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="${CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:-} -Clink-arg=-zstack-size=2097152"
 BROWSER=""
 if [ "${1:-}" = --browser ]; then
   shift

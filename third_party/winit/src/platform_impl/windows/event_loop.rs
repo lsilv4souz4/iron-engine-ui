@@ -2,7 +2,7 @@
 
 mod runner;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::marker::PhantomData;
@@ -18,10 +18,11 @@ use crate::utils::Lazy;
 
 use windows_sys::Win32::Devices::HumanInterfaceDevice::MOUSE_MOVE_RELATIVE;
 use windows_sys::Win32::Foundation::{
-    GetLastError, FALSE, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WAIT_FAILED, WPARAM,
+    GetLastError, FALSE, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WAIT_FAILED, WAIT_OBJECT_0,
+    WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MonitorFromRect, MonitorFromWindow, RedrawWindow, ScreenToClient,
+    GetMonitorInfoW, GetUpdateRect, MonitorFromRect, MonitorFromWindow, RedrawWindow, ScreenToClient,
     ValidateRect, MONITORINFO, MONITOR_DEFAULTTONULL, RDW_INTERNALPAINT, SC_SCREENSAVE,
 };
 use windows_sys::Win32::System::Ole::RevokeDragDrop;
@@ -44,9 +45,9 @@ use windows_sys::Win32::UI::Input::Touch::{
 use windows_sys::Win32::UI::Input::{RAWINPUT, RIM_TYPEKEYBOARD, RIM_TYPEMOUSE};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos,
-    GetMenu, LoadCursorW, MsgWaitForMultipleObjectsEx, PeekMessageW, PostMessageW,
+    GetGUIThreadInfo, GetMenu, LoadCursorW, MsgWaitForMultipleObjectsEx, PeekMessageW, PostMessageW,
     RegisterClassExW, RegisterWindowMessageA, SetCursor, SetWindowPos, TranslateMessage,
-    CREATESTRUCTW, GIDC_ARRIVAL, GIDC_REMOVAL, GWL_STYLE, GWL_USERDATA, HTCAPTION, HTCLIENT,
+    CREATESTRUCTW, GIDC_ARRIVAL, GIDC_REMOVAL, GWL_STYLE, GUITHREADINFO, GUI_INMENUMODE, GUI_INMOVESIZE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE, GWL_USERDATA, HTCAPTION, HTCLIENT,
     MINMAXINFO, MNC_CLOSE, MSG, MWMO_INPUTAVAILABLE, NCCALCSIZE_PARAMS, PM_REMOVE, PT_PEN,
     PT_TOUCH, QS_ALLINPUT, RI_MOUSE_HWHEEL, RI_MOUSE_WHEEL, SC_MINIMIZE, SC_RESTORE,
     SIZE_MAXIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WHEEL_DELTA, WINDOWPOS,
@@ -178,6 +179,9 @@ pub struct ActiveEventLoop {
     thread_id: u32,
     thread_msg_target: HWND,
     pub(crate) runner_shared: EventLoopRunnerShared<UserEventPlaceholder>,
+    /// Handles of the app that end the next wait, and the one that ended it.
+    wake_handles: RefCell<Vec<RawHandle>>,
+    signaled_handle: Cell<Option<RawHandle>>,
 }
 
 impl<T: 'static> EventLoop<T> {
@@ -214,7 +218,13 @@ impl<T: 'static> EventLoop<T> {
             user_event_sender,
             user_event_receiver,
             window_target: RootAEL {
-                p: ActiveEventLoop { thread_id, thread_msg_target, runner_shared },
+                p: ActiveEventLoop {
+                    thread_id,
+                    thread_msg_target,
+                    runner_shared,
+                    wake_handles: RefCell::default(),
+                    signaled_handle: Cell::default(),
+                },
                 _marker: PhantomData,
             },
             msg_hook: attributes.msg_hook.take(),
@@ -380,7 +390,18 @@ impl<T: 'static> EventLoop<T> {
         // `MsgWaitForMultipleObjectsEx`.
         //
         runner.prepare_wait();
-        wait_for_messages_impl(&mut self.high_resolution_timer, runner.control_flow(), timeout);
+        // For this wait only: the app names the handles again in the next
+        // `AboutToWait`, so one it closed meanwhile is never waited on.
+        let mut handles = self.window_target.p.wake_handles.borrow_mut();
+        let signaled = wait_for_messages_impl(
+            &mut self.high_resolution_timer,
+            runner.control_flow(),
+            timeout,
+            &handles,
+        );
+        handles.clear();
+        drop(handles);
+        self.window_target.p.signaled_handle.set(signaled);
         // Before we potentially exit, make sure to consistently emit an event for the wake up
         runner.wakeup();
     }
@@ -493,6 +514,23 @@ impl ActiveEventLoop {
 
     pub fn system_theme(&self) -> Option<Theme> {
         Some(if super::dark_mode::should_use_dark_mode() { Theme::Dark } else { Theme::Light })
+    }
+
+    pub(crate) fn set_wake_handles(&self, handles: &[isize]) {
+        let mut wake = self.wake_handles.borrow_mut();
+        wake.clear();
+        wake.extend(handles.iter().map(|&handle| handle as RawHandle));
+    }
+
+    pub(crate) fn take_signaled_handle(&self) -> Option<isize> {
+        self.signaled_handle.take().map(|handle| handle as isize)
+    }
+
+    pub(crate) fn in_modal_loop(&self) -> bool {
+        let mut info: GUITHREADINFO = unsafe { mem::zeroed() };
+        info.cbSize = mem::size_of::<GUITHREADINFO>() as u32;
+        let modal = GUI_INMOVESIZE | GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE;
+        unsafe { GetGUIThreadInfo(self.thread_id, &mut info) != 0 && info.flags & modal != 0 }
     }
 
     pub(crate) fn set_control_flow(&self, control_flow: ControlFlow) {
@@ -687,7 +725,8 @@ fn wait_for_messages_impl(
     high_resolution_timer: &mut Option<OwnedHandle>,
     control_flow: ControlFlow,
     timeout: Option<Duration>,
-) {
+    wake_handles: &[RawHandle],
+) -> Option<RawHandle> {
     let timeout = {
         let control_flow_timeout = match control_flow {
             ControlFlow::Wait => None,
@@ -700,7 +739,7 @@ fn wait_for_messages_impl(
         let timeout = min_timeout(timeout, control_flow_timeout);
         if timeout == Some(Duration::ZERO) {
             // Do not wait if we don't have time.
-            return;
+            return None;
         }
         // Now we decided to wait so need to do some clamping
         // to avoid problems with overflow and calling WinAPI with invalid parameters.
@@ -744,12 +783,20 @@ fn wait_for_messages_impl(
         //  2. We failed to get and set high resolution timer and we need something instead of it.
         let wait_duration_ms = timeout.map(dur2timeout).unwrap_or(INFINITE);
 
-        let (num_handles, raw_handles) =
-            if use_timer { (1, [high_resolution_timer.unwrap()]) } else { (0, [ptr::null_mut()]) };
+        // The app's handles first, then the timer. The system takes at most
+        // `MAXIMUM_WAIT_OBJECTS - 1` (63) handles.
+        let mut raw_handles: [RawHandle; 63] = [ptr::null_mut(); 63];
+        let app_handles = wake_handles.len().min(raw_handles.len() - 1);
+        raw_handles[..app_handles].copy_from_slice(&wake_handles[..app_handles]);
+        let mut num_handles = app_handles;
+        if use_timer {
+            raw_handles[num_handles] = high_resolution_timer.unwrap();
+            num_handles += 1;
+        }
 
         // We must use `QS_ALLINPUT` to wake on accessibility messages.
         let result = MsgWaitForMultipleObjectsEx(
-            num_handles,
+            num_handles as u32,
             raw_handles.as_ptr() as *const _,
             wait_duration_ms,
             QS_ALLINPUT,
@@ -760,6 +807,8 @@ fn wait_for_messages_impl(
             // Treat it as spurious wake up.
             tracing::warn!("Failed to MsgWaitForMultipleObjectsEx: error code {}", GetLastError(),);
         }
+        let index = result.wrapping_sub(WAIT_OBJECT_0) as usize;
+        wake_handles[..app_handles].get(index).copied()
     }
 }
 
@@ -1283,7 +1332,16 @@ unsafe fn public_window_callback_inner(
             // `WM_PAINT` as handled we should call the `DefWindowProcW`. Call it and check whether
             // user asked for redraw during `RedrawRequested` event handling and request it again
             // after marking `WM_PAINT` as handled.
-            result = ProcResult::Value(unsafe { DefWindowProcW(window, msg, wparam, lparam) });
+            //
+            // An internal paint (`RDW_INTERNALPAINT`, every redraw the app asks for) is already
+            // handled once it leaves the queue. Without a region to validate, the default
+            // procedure would only begin and end a paint of nothing, on every frame.
+            let update = unsafe { GetUpdateRect(window, ptr::null_mut(), 0) };
+            result = ProcResult::Value(if update == 0 {
+                0
+            } else {
+                unsafe { DefWindowProcW(window, msg, wparam, lparam) }
+            });
             if std::mem::take(&mut userdata.window_state_lock().redraw_requested) {
                 unsafe { RedrawWindow(window, ptr::null(), 0, RDW_INTERNALPAINT) };
             }

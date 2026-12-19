@@ -4,7 +4,7 @@
 
 Compiled render pipelines kept between runs, so the first frame
 does not compile them again. Vulkan only (Android, Linux, Windows with the
-Vulkan backend): DX12 and Metal keep their own cache in the driver.
+`vulkan` feature): DX12 and Metal keep their own cache in the driver.
 
 The bytes go to disk through the platform storage of the host; this crate
 only wraps them in a header (format version, wgpu version, adapter key,

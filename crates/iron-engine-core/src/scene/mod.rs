@@ -6,6 +6,8 @@ pub mod bitmap;
 pub mod blend;
 pub mod box_style;
 pub mod canvas;
+#[cfg(feature = "gpu-pod")]
+pub mod digest;
 pub mod filter;
 pub mod instance;
 pub mod material;

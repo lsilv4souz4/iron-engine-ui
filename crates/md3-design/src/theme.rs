@@ -169,6 +169,7 @@ impl ThemeManager {
                 &config,
                 UiMetrics::default(),
                 color_scheme(&config),
+                None,
             ),
             resolved: config.clone(),
             config,
@@ -927,7 +928,10 @@ impl ThemeManager {
         } else {
             color_scheme(&effective)
         };
-        self.tokens = DesignTokens::resolve_valid(&effective, metrics, color);
+        // The style tables hold every slot under every filter: shared, not
+        // merged again, while the sheet they came from is the same.
+        let style = (effective.style == self.resolved.style).then(|| self.tokens.style.clone());
+        self.tokens = DesignTokens::resolve_valid(&effective, metrics, color, style);
         self.resolved = effective;
         self.revision = Revision::fresh();
     }
@@ -936,6 +940,14 @@ impl ThemeManager {
 #[cfg(test)]
 mod compare_tests {
     use super::*;
+
+    #[test]
+    fn a_change_that_is_not_of_style_keeps_the_style_tables() {
+        let mut theme = ThemeManager::default();
+        let tables = theme.tokens.style.tables.clone();
+        theme.toggle_dark_mode();
+        assert!(std::sync::Arc::ptr_eq(&tables, &theme.tokens.style.tables));
+    }
 
     #[test]
     fn comparing_themes_does_not_walk_the_slot_table() {

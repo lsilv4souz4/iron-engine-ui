@@ -2,53 +2,81 @@
 //! zero copies (`iron_gpu_wgpu::WgpuTextureExt::from_wgpu`).
 
 use super::*;
+#[cfg(feature = "wgpu")]
 use iron_gpu_wgpu::GpuContext;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// `wgpu::Instance`s this host created in the process.
 static HOST_INSTANCES: AtomicUsize = AtomicUsize::new(0);
 
+#[cfg(feature = "wgpu")]
 /// Counts one host-created `wgpu::Instance` (diagnostics).
 pub(super) fn note_host_instance() {
     HOST_INSTANCES.fetch_add(1, Ordering::Relaxed);
 }
 
 impl WinitApp {
+    #[cfg(feature = "wgpu")]
     /// The UI's device, queue and adapter, once the GPU is up (`None`
     /// before the first frame and while recovering from a GPU loss).
-    /// Same wgpu version as the host (wgpu 30).
+    /// Same wgpu version as the host (wgpu 30). Always `None` with
+    /// [`GraphicsApi::Direct3d11`], which has no wgpu device to share: an app
+    /// that needs it asks for [`GraphicsApi::Wgpu`] with
+    /// [`with_graphics_api`](Self::with_graphics_api), and one that did not is
+    /// warned in the log the first time.
     pub fn gpu_context(&self) -> Option<GpuContext> {
-        let (Some(device), Some(queue), Some(adapter), Some(config)) =
-            (&self.device, &self.queue, &self.adapter, &self.config)
-        else {
-            return None;
-        };
-        Some(GpuContext {
-            device: device.clone(),
-            queue: queue.clone(),
-            adapter_info: adapter.get_info(),
-            surface_format: config.format,
-        })
+        let context = self.gpu.as_ref()?.context();
+        if context.is_none() && !self.warned_no_wgpu.replace(true) {
+            let message = "this content needs wgpu (3D, textures of the app's own GPU code), but \
+                           the windows are drawn with Direct3D 11: add \
+                           .with_graphics_api(GraphicsApi::Wgpu) to the WinitApp";
+            log_warn!("[iron-engine-ui] {message}");
+            self.telemetry_issue(
+                iron_engine_core::core::telemetry::Severity::Warn,
+                "wgpu_content_without_wgpu",
+                message,
+            );
+        }
+        context
     }
 
+    #[cfg(feature = "wgpu")]
     /// Called once the GPU is ready, and again with a new context after the
     /// host recreated the device (GPU loss): create pipelines and textures
     /// here and register them with `TextureHandle::from_wgpu` (or
-    /// `replace_wgpu` after a recovery).
+    /// `replace_wgpu` after a recovery). Makes the host open wgpu, unless the
+    /// app fixed [`GraphicsApi::Direct3d11`], with which it is never called.
+    /// To only know that the window draws, use
+    /// [`with_on_renderer_ready`](Self::with_on_renderer_ready).
     pub fn with_on_gpu_ready(
         mut self,
         handler: impl FnMut(&mut WinitApp, &GpuContext) + 'static,
     ) -> Self {
         self.gpu_ready_handler = Some(Box::new(handler));
+        self.needs_wgpu = true;
         self
     }
 
+    /// Called once the windows can draw, with the graphics API in use, and
+    /// again after the host opened another device (GPU loss, or a resident app
+    /// shown again). Runs before [`with_on_gpu_ready`](Self::with_on_gpu_ready).
+    pub fn with_on_renderer_ready(
+        mut self,
+        handler: impl FnMut(&mut WinitApp, GraphicsApi) + 'static,
+    ) -> Self {
+        self.renderer_ready_handler = Some(Box::new(handler));
+        self
+    }
+
+    #[cfg(feature = "wgpu")]
     /// Called on every frame the main window renders, right before the UI
     /// records its own commands: submit the app's render here (on the shared
     /// queue), so the UI frame samples finished content. Runs only when a
-    /// frame renders; to get one, `touch` the texture handle.
+    /// frame renders; to get one, `touch` the texture handle. Makes the host
+    /// open wgpu, as [`with_on_gpu_ready`](Self::with_on_gpu_ready) does.
     pub fn with_on_gpu_frame(mut self, handler: impl FnMut(&GpuContext) + 'static) -> Self {
         self.gpu_frame_handler = Some(Box::new(handler));
+        self.needs_wgpu = true;
         self
     }
 
@@ -80,15 +108,10 @@ impl WinitApp {
         // surface format's bytes per pixel (4, or 8 with EDR; an estimate:
         // the driver owns them).
         let images = u64::from(self.gpu_governor.policy().max_frames_in_flight.min(2)) + 1;
-        let swapchain = if self.surface.is_some() {
+        let swapchain = if self.surface.is_open() {
             u64::from(self.width)
                 * u64::from(self.height)
-                * u64::from(
-                    self.config
-                        .as_ref()
-                        .and_then(|c| c.format.block_copy_size(None))
-                        .unwrap_or(4),
-                )
+                * u64::from(self.surface.bytes_per_pixel())
                 * images
         } else {
             0
@@ -110,14 +133,8 @@ impl WinitApp {
             uniform_buffers: by(K::UniformBuffer),
             upload_buffers: by(K::UploadBuffer),
             profiling_buffers: by(K::ProfilingBuffer),
-            effect_scratch: self
-                .ordered_renderer
-                .as_ref()
-                .map_or(0, iron_gpu_wgpu::OrderedRenderer::allocated_material_bytes),
-            flat_damage_frame: self
-                .flat_damage
-                .as_ref()
-                .map_or(0, iron_gpu_wgpu::FlatDamage::retained_bytes),
+            effect_scratch: self.surface.effect_bytes(),
+            flat_damage_frame: self.surface.kept_frame_bytes(),
             swapchain_estimate: swapchain,
             msaa_depth: 0,
             process_gpu,
@@ -125,10 +142,23 @@ impl WinitApp {
     }
 
     pub(super) fn notify_gpu_ready(&mut self) {
-        let Some(context) = self.gpu_context() else {
+        if let (Some(api), Some(mut handler)) =
+            (self.graphics_api(), self.renderer_ready_handler.take())
+        {
+            handler(self, api);
+            self.renderer_ready_handler.get_or_insert(handler);
+        }
+        #[cfg(feature = "wgpu")]
+        self.notify_gpu_context();
+    }
+
+    #[cfg(feature = "wgpu")]
+    fn notify_gpu_context(&mut self) {
+        let Some(mut handler) = self.gpu_ready_handler.take() else {
             return;
         };
-        let Some(mut handler) = self.gpu_ready_handler.take() else {
+        let Some(context) = self.gpu_context() else {
+            self.gpu_ready_handler = Some(handler);
             return;
         };
         handler(self, &context);
@@ -137,6 +167,7 @@ impl WinitApp {
         }
     }
 
+    #[cfg(feature = "wgpu")]
     pub(super) fn run_gpu_frame_hook(&mut self) {
         if self.gpu_frame_handler.is_none() {
             return;

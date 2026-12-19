@@ -79,6 +79,8 @@ fn the_default_settings_play_haptics_and_no_sounds() {
     let (services, mock) = MockPlatform::services();
     mock.set_feedback_supported(true, true);
     let mut app = app();
+    // The settings belong to the thread, which wasm32 shares between tests.
+    app.set_feedback_settings(FeedbackSettings::new());
     assert_eq!(app.feedback_settings(), FeedbackSettings::new());
     request_feedback(FeedbackKind::Error);
     app.drain_feedback_with(services.feedback.as_ref());

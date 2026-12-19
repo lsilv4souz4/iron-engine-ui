@@ -391,10 +391,8 @@ impl WinitApp {
     /// Ends the event loop at the next idle point, as closing the main window
     /// would. Safe to call from a job posted through `main_handle`.
     pub fn request_exit(&mut self) {
+        // `about_to_wait` follows every event and reads this at its end.
         self.exit_requested = true;
-        if let Some(window) = &self.window {
-            window.request_redraw();
-        }
     }
 
     /// Whether an exit has been requested.
@@ -521,10 +519,22 @@ impl WinitApp {
             #[cfg(test)]
             self.redraw_log.push((true, None));
             if let Some(win) = &self.window {
-                request_redraw_if(!instrumentation_only, win.as_ref(), &self.diagnostics);
+                request_frame(
+                    !instrumentation_only,
+                    win,
+                    &mut self.surface,
+                    self.modal_loop,
+                    &self.diagnostics,
+                );
             }
-            for sec in self.secondary_windows.values() {
-                request_redraw_if(!instrumentation_only, &sec.window, &self.diagnostics);
+            for sec in self.secondary_windows.values_mut() {
+                request_frame(
+                    !instrumentation_only,
+                    &sec.window,
+                    &mut sec.surface,
+                    self.modal_loop,
+                    &self.diagnostics,
+                );
             }
         } else {
             // Widget wakes redraw only their own window.
@@ -533,19 +543,23 @@ impl WinitApp {
                 self.redraw_log.push((false, target));
                 match target {
                     Some(id) => {
-                        if let Some(sec) = self.secondary_windows.get(&id) {
-                            request_redraw_if(
+                        if let Some(sec) = self.secondary_windows.get_mut(&id) {
+                            request_frame(
                                 !instrumentation_only,
                                 &sec.window,
+                                &mut sec.surface,
+                                self.modal_loop,
                                 &self.diagnostics,
                             );
                         }
                     }
                     None => {
                         if let Some(win) = &self.window {
-                            request_redraw_if(
+                            request_frame(
                                 !instrumentation_only,
-                                win.as_ref(),
+                                win,
+                                &mut self.surface,
+                                self.modal_loop,
                                 &self.diagnostics,
                             );
                         }

@@ -42,7 +42,9 @@ fn changed_fields(a: &NodeView, b: &NodeView) -> Vec<&'static str> {
         (a.focused != b.focused, "focused"),
         (a.disabled != b.disabled, "disabled"),
         (a.hidden != b.hidden, "hidden"),
+        (a.offscreen != b.offscreen, "offscreen"),
         (a.range != b.range, "range"),
+        (a.states != b.states, "states"),
     ];
     checks
         .into_iter()

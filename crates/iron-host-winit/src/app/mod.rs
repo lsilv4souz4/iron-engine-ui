@@ -28,8 +28,6 @@ use iron_engine_core::js::events::{DomEvent, DomEventKind};
 use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::layout::NodeId;
 use iron_gpu_wgpu::instance::GpuPrimitiveInstance;
-use iron_gpu_wgpu::pipeline::PrimitiveRenderer;
-use iron_gpu_wgpu::text_pipeline::TextRenderer;
 
 mod acquire_gate;
 mod automation;
@@ -61,6 +59,7 @@ mod popup_windows;
 pub use inspector::{InspectorOverlay, InspectorPanel};
 pub use pointer_hint::set_pointer_hint;
 pub use scene::FlatDamageTally;
+mod frame_turns;
 #[cfg(not(target_arch = "wasm32"))]
 mod motion_csv;
 mod native_drag;
@@ -68,13 +67,15 @@ mod native_menu;
 mod observe;
 mod page_host;
 mod pre_acquire;
+// Without wgpu its side of the dispatch stays, over types with no value.
+#[cfg_attr(not(feature = "wgpu"), allow(dead_code))]
+mod renderer;
 mod scene;
 mod secondary;
 mod semantics_reuse;
 mod settle_check;
 mod shared_drag;
 mod shared_gpu;
-mod surface_config;
 mod system_preferences;
 mod telemetry;
 mod touch_pan;
@@ -84,8 +85,13 @@ mod window_chrome;
 mod window_frame;
 mod window_input;
 
+pub use gpu::GraphicsApi;
 use gpu::*;
 use input::*;
+use renderer::{
+    DeviceOptions, DeviceRequest, DeviceSeed, FrameScene, OpenedDevice, Readback, RenderDevice,
+    SurfaceRequest, WindowFrame, WindowSurface,
+};
 use scene::*;
 
 pub use automation::{InputRecorder, UserInput, UserTouch};
@@ -209,14 +215,6 @@ fn system_interaction_manager() -> InteractionManager {
     manager.with_spatial_navigation(television)
 }
 
-#[derive(Debug)]
-struct NativeGpuBackend {
-    instance: wgpu::Instance,
-    adapter: wgpu::Adapter,
-    surface: wgpu::Surface<'static>,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-}
 /// GPU initialization in flight on an `iron_engine_runtime::conductor::spawn_blocking`
 /// worker. The answer arrives through `reply`; the worker wakes the host's
 /// `MainHandle` when it is ready. Dropping this cancels the scope, so a
@@ -224,7 +222,7 @@ struct NativeGpuBackend {
 #[derive(Debug)]
 struct GpuInitialization {
     generation: u64,
-    reply: Reply<Result<NativeGpuBackend, String>>,
+    reply: Reply<Result<OpenedDevice, String>>,
     _scope: TaskScope,
 }
 
@@ -256,10 +254,8 @@ pub struct SecondaryNativeWindow {
     pub id: WindowId,
     /// Native window handle.
     pub window: Arc<Window>,
-    /// wgpu surface, if one has been created.
-    pub surface: Option<wgpu::Surface<'static>>,
-    /// Surface configuration.
-    pub config: wgpu::SurfaceConfiguration,
+    /// What the window keeps at the GPU.
+    surface: WindowSurface,
     /// Width in physical pixels.
     pub width: u32,
     /// Height in physical pixels.
@@ -290,10 +286,8 @@ pub struct SecondaryNativeWindow {
     pub overlay_instances_buf: Vec<GpuPrimitiveInstance>,
     /// Reusable buffer of overlay text draw commands.
     pub overlay_text_buf: Vec<iron_engine_core::core::widget::TextDrawCommand>,
-    ordered_renderer: Option<iron_gpu_wgpu::OrderedRenderer>,
     gpu_memory: iron_gpu_wgpu::GpuMemoryTracker,
     gpu_governor: iron_gpu_wgpu::GpuFrameGovernor,
-    gpu_completion: Option<super::gpu_completion::GpuCompletionService>,
     touch_router: super::TouchGestureRouter,
     scene_commands: Vec<iron_gpu_wgpu::PaintCommand>,
     scene_overlays: Vec<iron_gpu_wgpu::PaintCommand>,
@@ -322,11 +316,13 @@ pub struct SecondaryNativeWindow {
     ordered_all_scenes: bool,
     /// Precision of the ordered executor's intermediates.
     intermediate_precision: iron_gpu_wgpu::IntermediatePrecision,
-    /// Partial repaint of this window (its own persistent frame).
-    flat_damage: Option<iron_gpu_wgpu::FlatDamage>,
+    /// When the window was first seen hidden with its swapchain still held.
+    hidden_since: Option<crate::HostInstant>,
     /// Something may have started an animation in this tree; the next
     /// host step ticks it. Cleared when `tick` reports no animation left.
     tick_pending: bool,
+    /// Active ticks in a row of this tree (see `WinitApp::main_streak`).
+    active_streak: u32,
     /// Retained paint of this window and the stats already reported.
     paint_cache: iron_engine_core::core::paint_cache::PaintCache,
     paint_reported: iron_engine_core::core::paint_cache::PaintStats,
@@ -408,7 +404,22 @@ pub struct WinitApp {
     os_memory_policy_explicit: bool,
     gpu_frame_policy_explicit: bool,
     /// `with_gpu_memory_hints`; `MemoryUsage` by default.
+    #[cfg(feature = "wgpu")]
     gpu_memory_hints: wgpu::MemoryHints,
+    /// `with_gpu_binding_limit`.
+    gpu_binding_limit: u32,
+    /// `with_graphics_api`; `None` lets the host choose.
+    graphics_api: Option<GraphicsApi>,
+    /// The app declared something only wgpu does.
+    needs_wgpu: bool,
+    /// The warning about a missing wgpu device was given.
+    #[cfg(feature = "wgpu")]
+    warned_no_wgpu: std::cell::Cell<bool>,
+    /// `with_gpu_released_when_hidden`.
+    release_hidden_gpu: bool,
+    /// The GPU was given back with every window hidden; cleared when the
+    /// next device is ready.
+    gpu_resting: bool,
     gpu_profile: Option<iron_platform::GpuProfile>,
     follow_system_accessibility: bool,
     follow_system_color_scheme: bool,
@@ -417,8 +428,6 @@ pub struct WinitApp {
     idle_hook: idle::IdleHook,
     /// PCI ids of the adapter in use, for `memory_report`.
     gpu_adapter: Option<crate::platform::GpuAdapterId>,
-    /// Adapter of the device, to key the pipeline cache on disk.
-    gpu_adapter_info: Option<wgpu::AdapterInfo>,
     /// The cache was saved after the first frame of this device.
     pipeline_cache_saved: bool,
     /// Where the app's saved state is kept.
@@ -477,8 +486,11 @@ pub struct WinitApp {
     /// Called with key presses the tree let through.
     unhandled_key_handler: Option<UnhandledKeyHandler>,
     /// Called when the GPU is (re)created.
+    #[cfg(feature = "wgpu")]
     gpu_ready_handler: Option<GpuReadyHandler>,
+    renderer_ready_handler: Option<RendererReadyHandler>,
     /// Called before the UI encodes each main-window frame.
+    #[cfg(feature = "wgpu")]
     gpu_frame_handler: Option<GpuFrameHandler>,
     /// Files of the drop gesture in progress (any window).
     file_drop_batcher: iron_engine_core::core::file_drop::FileDropBatcher,
@@ -489,24 +501,12 @@ pub struct WinitApp {
     width: u32,
     height: u32,
     scale_factor: f32,
-    instance: Option<wgpu::Instance>,
-    adapter: Option<wgpu::Adapter>,
-    /// The main window's next swapchain image, taken right after a
-    /// present while frames keep coming, so the wait for a free image
-    /// happens before the next input is read instead of after. Declared
-    /// before `surface`: fields drop in order, and the image must go first.
-    pre_acquired: Option<wgpu::SurfaceTexture>,
+    /// What the main window keeps at the GPU.
+    surface: WindowSurface,
     /// Backoff of the main window's image acquisition.
     acquire_gate: acquire_gate::AcquireGate,
-    surface: Option<wgpu::Surface<'static>>,
-    device: Option<wgpu::Device>,
-    queue: Option<wgpu::Queue>,
-    config: Option<wgpu::SurfaceConfiguration>,
-    renderer: Option<PrimitiveRenderer>,
-    text_renderer: Option<TextRenderer>,
-    /// Timestamp scopes around the flat path's passes (etapa 13): present
-    /// with telemetry or diagnostics; inactive without `TIMESTAMP_QUERY`.
-    flat_profiler: Option<iron_gpu_wgpu::GpuProfiler>,
+    /// The device every window draws with, once it is open.
+    gpu: Option<RenderDevice>,
     /// Secondary native windows, by window id.
     pub secondary_windows: HashMap<WindowId, SecondaryNativeWindow>,
     /// Popup windows by their core id (each is also a secondary window).
@@ -530,10 +530,8 @@ pub struct WinitApp {
     text_commands: Vec<TextDrawCommand>,
     overlay_instances: Vec<GpuPrimitiveInstance>,
     overlay_text: Vec<TextDrawCommand>,
-    ordered_renderer: Option<iron_gpu_wgpu::OrderedRenderer>,
     gpu_memory: iron_gpu_wgpu::GpuMemoryTracker,
     gpu_governor: iron_gpu_wgpu::GpuFrameGovernor,
-    gpu_completion: Option<super::gpu_completion::GpuCompletionService>,
     touch_router: super::TouchGestureRouter,
     /// The contact that may turn into a scroll pan (main window only).
     touch_pan: Option<touch_pan::TouchPan>,
@@ -634,6 +632,14 @@ pub struct WinitApp {
     pub redraw_invalidated: bool,
     /// The last host step asked for the settle frame of an ended animation.
     settle_requested: bool,
+    /// Active ticks in a row of the main tree: two or more are an animation.
+    main_streak: u32,
+    /// The window whose frame is being built: what a tick changes in it shows
+    /// in that frame, so it is not asked for another.
+    painting: Option<WindowId>,
+    /// A loop of the system runs (a window being moved, an open menu), as of
+    /// the last turn of the event loop.
+    modal_loop: bool,
     /// Consecutive host steps in which something animated.
     active_streak: u32,
     /// Size, scale and theme of the main window's last presented frame; a
@@ -661,8 +667,8 @@ pub struct WinitApp {
     ordered_all_scenes: bool,
     /// Precision of the ordered executor's intermediates.
     intermediate_precision: iron_gpu_wgpu::IntermediatePrecision,
-    /// Partial repaint of flat frames of the main window, when on.
-    flat_damage: Option<iron_gpu_wgpu::FlatDamage>,
+    /// When the window was first seen hidden with its swapchain still held.
+    hidden_since: Option<crate::HostInstant>,
     /// How the main window's frames were drawn, counted.
     flat_damage_tally: scene::FlatDamageTally,
     /// Reactive tiled-damage switch and frame counters.
@@ -713,6 +719,10 @@ impl WinitApp {
     /// Creates an app with the given window title and size.
     pub fn new(title: &'static str, width: u32, height: u32) -> Self {
         let _ = iron_engine_runtime::observe::set_clock(observe::clock_ms);
+        iron_engine_core::text::install_font_file_reader(|path| {
+            iron_platform_detect::map_system_font(path)
+                .map(iron_engine_core::text::FontBytes::mapped)
+        });
         let conductor = std::rc::Rc::new(MainConductor::new(
             iron_engine_core::core::conductor::MAIN_MAILBOX_CAPACITY,
         ));
@@ -761,22 +771,18 @@ impl WinitApp {
             close_handler: None,
             file_drop_handler: None,
             unhandled_key_handler: None,
+            #[cfg(feature = "wgpu")]
             gpu_ready_handler: None,
+            renderer_ready_handler: None,
+            #[cfg(feature = "wgpu")]
             gpu_frame_handler: None,
             file_drop_batcher: Default::default(),
             file_drop_filter: iron_engine_core::core::file_drop::ExtensionFilter::any(),
             width,
             height,
             scale_factor: 1.0,
-            instance: None,
-            adapter: None,
-            surface: None,
-            device: None,
-            queue: None,
-            config: None,
-            renderer: None,
-            text_renderer: None,
-            flat_profiler: None,
+            surface: WindowSurface::new(flat_damage_from_env()),
+            gpu: None,
             secondary_windows: HashMap::new(),
             popup_windows: HashMap::new(),
             window_open_requests: Vec::new(),
@@ -797,10 +803,8 @@ impl WinitApp {
             text_commands: Vec::with_capacity(256),
             overlay_instances: Vec::with_capacity(128),
             overlay_text: Vec::with_capacity(128),
-            ordered_renderer: None,
             gpu_memory: iron_gpu_wgpu::GpuMemoryTracker::new(),
             gpu_governor: iron_gpu_wgpu::GpuFrameGovernor::default(),
-            gpu_completion: None,
             touch_router: Default::default(),
             touch_pan: None,
             input_recorder: None,
@@ -830,7 +834,6 @@ impl WinitApp {
             keyboard_ime_open: false,
             idle_hook: Default::default(),
             gpu_adapter: None,
-            gpu_adapter_info: None,
             pipeline_cache_saved: false,
             saved_state: Default::default(),
             url_intake: Default::default(),
@@ -844,7 +847,15 @@ impl WinitApp {
                 .then(iron_gpu_wgpu::OsMemoryBudgetPolicy::default),
             os_memory_policy_explicit: false,
             gpu_frame_policy_explicit: false,
+            #[cfg(feature = "wgpu")]
             gpu_memory_hints: wgpu::MemoryHints::MemoryUsage,
+            gpu_binding_limit: renderer::DEFAULT_BINDING_LIMIT,
+            graphics_api: None,
+            needs_wgpu: false,
+            #[cfg(feature = "wgpu")]
+            warned_no_wgpu: std::cell::Cell::new(false),
+            release_hidden_gpu: false,
+            gpu_resting: false,
             gpu_profile: None,
             scene_commands: Vec::new(),
             scene_overlays: Vec::new(),
@@ -879,10 +890,12 @@ impl WinitApp {
             inert_jobs: 0,
             redraw_invalidated: false,
             settle_requested: false,
+            main_streak: 0,
+            painting: None,
+            modal_loop: false,
             active_streak: 0,
             main_presented: None,
             failure_screen: Default::default(),
-            pre_acquired: None,
             acquire_gate: Default::default(),
             exit_requested: false,
             ime_area: None,
@@ -895,7 +908,7 @@ impl WinitApp {
             animation_deferred: false,
             ordered_all_scenes: false,
             intermediate_precision: Default::default(),
-            flat_damage: flat_damage_from_env(),
+            hidden_since: None,
             flat_damage_tally: scene::FlatDamageTally::default(),
             render_diagnostics: None,
             motion_applied: None,
@@ -1057,6 +1070,7 @@ impl WinitApp {
     /// Off by default; `gpu_context().surface_format` tells what applied.
     pub fn with_extended_dynamic_range(mut self, enabled: bool) -> Self {
         self.extended_dynamic_range = enabled;
+        self.needs_wgpu |= enabled;
         self
     }
 
@@ -1149,6 +1163,7 @@ impl WinitApp {
             let _ = proxy.send_event(());
         }));
         event_loop.set_control_flow(ControlFlow::Wait);
+        self.start_gpu_initialization();
         // The browser owns the event loop: `run_app` would unwind with an
         // exception to escape it, so the app is handed over to `spawn_app`
         // and this call returns at once.
@@ -1226,8 +1241,12 @@ mod modifiers_host_tests;
 type UnhandledKeyHandler =
     Box<dyn FnMut(&mut WinitApp, iron_engine_core::core::interaction::UnhandledKey) -> bool>;
 
+/// Handler of [`WinitApp::with_on_renderer_ready`].
+type RendererReadyHandler = Box<dyn FnMut(&mut WinitApp, GraphicsApi)>;
+#[cfg(feature = "wgpu")]
 /// Handler of [`WinitApp::with_on_gpu_ready`].
 type GpuReadyHandler = Box<dyn FnMut(&mut WinitApp, &iron_gpu_wgpu::GpuContext)>;
+#[cfg(feature = "wgpu")]
 /// Handler of [`WinitApp::with_on_gpu_frame`].
 type GpuFrameHandler = Box<dyn FnMut(&iron_gpu_wgpu::GpuContext)>;
 

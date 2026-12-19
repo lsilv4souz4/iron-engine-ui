@@ -124,7 +124,7 @@ fn weight_axis_changes_advances_and_outlines_without_synthetic_bold() -> Result<
     );
     let (ga, gb) = (a.first().ok_or("glyph")?, b.first().ok_or("glyph")?);
     // Same file bytes (shared process-wide), different variable instance.
-    assert!(std::sync::Arc::ptr_eq(ga.font.data(), gb.font.data()));
+    assert!(ga.font.data().same(gb.font.data()));
     assert_ne!(ga.font.coords(), gb.font.coords());
     let wa = ga.font.axis_value(b"wght").ok_or("wght")?;
     let wb = gb.font.axis_value(b"wght").ok_or("wght")?;

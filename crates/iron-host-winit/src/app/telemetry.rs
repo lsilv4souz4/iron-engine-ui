@@ -6,8 +6,8 @@
 use super::*;
 use iron_engine_core::core::diagnostics::FrameCounters;
 use iron_engine_core::core::telemetry::{
-    Area, FrameCause, FrameWait, Milestone, Severity, TelemetryGpu, TelemetryHit,
-    TelemetryRecorder, TelemetryTarget,
+    Area, FrameCause, FrameWait, Milestone, Severity, TelemetryHit, TelemetryRecorder,
+    TelemetryTarget,
 };
 
 /// Time spent blocked in the swapchain by one presented frame. Measured
@@ -18,22 +18,6 @@ pub(crate) struct FrameWaits {
     pub(crate) acquire: std::time::Duration,
     pub(crate) present: std::time::Duration,
 }
-
-/// The short list of features `session.gpu` reports (etapa 13).
-const INTERESTING_FEATURES: [(wgpu::Features, &str); 6] = [
-    (wgpu::Features::TIMESTAMP_QUERY, "TIMESTAMP_QUERY"),
-    (
-        wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS,
-        "TIMESTAMP_QUERY_INSIDE_ENCODERS",
-    ),
-    (
-        wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES,
-        "TIMESTAMP_QUERY_INSIDE_PASSES",
-    ),
-    (wgpu::Features::SHADER_F16, "SHADER_F16"),
-    (wgpu::Features::FLOAT32_FILTERABLE, "FLOAT32_FILTERABLE"),
-    (wgpu::Features::PIPELINE_CACHE, "PIPELINE_CACHE"),
-];
 
 /// GPU memory as one frame sees it: the logical tracker and the OS budget
 /// the completion worker last sampled (no query here).
@@ -338,113 +322,35 @@ impl WinitApp {
         }
     }
 
-    /// Adapter description for the session, once the backend is installed.
-    pub(super) fn telemetry_gpu(&self, adapter: &wgpu::Adapter, device: &wgpu::Device) {
-        let Some(t) = &self.telemetry else {
-            return;
-        };
-        let info = adapter.get_info();
-        let limits = device.limits();
-        let features = |set: wgpu::Features| {
-            INTERESTING_FEATURES
-                .iter()
-                .filter(|(feature, _)| set.contains(*feature))
-                .map(|(_, name)| (*name).to_owned())
-                .collect::<Vec<_>>()
-        };
-        t.set_gpu(TelemetryGpu {
-            limits: vec![
-                (
-                    "max_texture_dimension_2d".into(),
-                    u64::from(limits.max_texture_dimension_2d),
-                ),
-                ("max_buffer_size".into(), limits.max_buffer_size),
-                (
-                    "max_uniform_buffer_binding_size".into(),
-                    limits.max_uniform_buffer_binding_size,
-                ),
-                (
-                    "min_uniform_buffer_offset_alignment".into(),
-                    u64::from(limits.min_uniform_buffer_offset_alignment),
-                ),
-                ("max_bind_groups".into(), u64::from(limits.max_bind_groups)),
-                (
-                    "max_color_attachments".into(),
-                    u64::from(limits.max_color_attachments),
-                ),
-            ],
-            adapter_features: features(adapter.features()),
-            features: features(device.features()),
-            adapter: info.name,
-            vendor_id: info.vendor,
-            device_id: info.device,
-            backend: format!("{:?}", info.backend),
-            device_type: format!("{:?}", info.device_type),
-            driver: [info.driver, info.driver_info]
-                .into_iter()
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join(" "),
-            class: self
-                .gpu_profile
-                .map(|p| format!("{:?}", p.class))
-                .unwrap_or_default(),
-        });
+    /// Adapter description for the session, once the device is open.
+    pub(super) fn telemetry_gpu(&self, opened: &OpenedDevice) {
+        if let Some(t) = &self.telemetry {
+            let class = self.gpu_profile.map(|p| format!("{:?}", p.class));
+            t.set_gpu(opened.describe(class.unwrap_or_default()));
+        }
     }
 
     /// What the GPU backend installation tells the telemetry:
     /// whether GPU time can be measured, the surface configuration, the
     /// creation time of the flat pipelines and, without OS numbers, why.
-    pub(super) fn telemetry_gpu_install(
-        &self,
-        adapter: &wgpu::Adapter,
-        device: &wgpu::Device,
-        config: &wgpu::SurfaceConfiguration,
-        capabilities: &wgpu::SurfaceCapabilities,
-        pipelines: [iron_gpu_wgpu::PipelineTiming; 2],
-    ) {
+    pub(super) fn telemetry_gpu_install(&self, gpu: &RenderDevice) {
         let Some(t) = &self.telemetry else {
             return;
         };
         let web = cfg!(target_arch = "wasm32");
-        let supported = self
-            .flat_profiler
-            .as_ref()
-            .is_some_and(iron_gpu_wgpu::GpuProfiler::is_supported);
-        let backend = adapter.get_info().backend;
-        let reason = if supported {
-            None
-        } else if !adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
-            Some(if web {
-                format!("the browser does not offer timestamp-query (backend {backend:?})")
-            } else {
-                format!("the adapter does not offer TIMESTAMP_QUERY (backend {backend:?})")
-            })
-        } else if !device.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
-            Some("the device was created without TIMESTAMP_QUERY (request refused)".to_owned())
-        } else {
-            Some("invalid timestamp period in the queue".to_owned())
-        };
+        let timing = gpu.timing_support();
         let source = if web {
             "webgpu_timestamp_query"
         } else {
             "timestamp_query"
         };
-        t.set_gpu_timing(supported, source, reason.as_deref());
-        t.set_surface(iron_engine_core::core::telemetry::TelemetrySurface {
-            format: format!("{:?}", config.format),
-            present_mode: format!("{:?}", config.present_mode),
-            alpha_mode: format!("{:?}", config.alpha_mode),
-            desired_maximum_frame_latency: config.desired_maximum_frame_latency,
-            max_frames_in_flight: self.gpu_governor.policy().max_frames_in_flight,
-            present_modes_available: capabilities
-                .present_modes
-                .iter()
-                .map(|mode| format!("{mode:?}"))
-                .collect(),
-        });
+        t.set_gpu_timing(timing.supported, source, timing.reason.as_deref());
+        let max_frames = self.gpu_governor.policy().max_frames_in_flight;
+        if let Some(surface) = self.surface.describe(gpu, max_frames) {
+            t.set_surface(surface);
+        }
         let context = self.pipeline_context();
-        for timing in pipelines {
+        for timing in gpu.creation_timings() {
             t.pipeline_created(timing.name, context, timing.shader_ms, timing.pipeline_ms);
         }
         let note = if web {
@@ -462,36 +368,24 @@ impl WinitApp {
     /// to the diagnostics. Runs in `about_to_wait`, which only happens when
     /// an event (often the completion worker's wake) arrived: nothing at rest.
     pub(super) fn drain_gpu_timings(&self) {
-        if self.device.is_none()
-            || (self.telemetry.is_none()
-                && self.diagnostics.is_none()
-                && !iron_engine_runtime::observe::global().is_enabled())
-        {
+        let Some(gpu) = self.gpu.as_ref().filter(|_| {
+            self.telemetry.is_some()
+                || self.diagnostics.is_some()
+                || iron_engine_runtime::observe::global().is_enabled()
+        }) else {
             return;
-        }
-        let mut samples = self
-            .ordered_renderer
-            .as_ref()
-            .map(iron_gpu_wgpu::OrderedRenderer::drain_gpu_samples)
-            .unwrap_or_default();
-        if let Some(profiler) = &self.flat_profiler {
-            samples.extend(profiler.drain_samples());
-        }
+        };
+        let mut samples = self.surface.drain_gpu_samples();
+        samples.extend(gpu.drain_gpu_samples());
         self.observe_gpu(&samples);
         if let Some(t) = &self.telemetry {
             if !samples.is_empty() {
                 t.gpu_timings(samples.iter().map(|s| (s.tag, s.elapsed_ns / 1.0e6)));
                 let mut total = iron_engine_core::core::telemetry::TelemetryGpuProfiler::default();
-                let counters = self
-                    .flat_profiler
-                    .as_ref()
-                    .map(iron_gpu_wgpu::GpuProfiler::counters)
+                let counters = gpu
+                    .gpu_profile_counters()
                     .into_iter()
-                    .chain(
-                        self.ordered_renderer
-                            .as_ref()
-                            .and_then(iron_gpu_wgpu::OrderedRenderer::gpu_profile_counters),
-                    );
+                    .chain(self.surface.gpu_profile_counters());
                 for c in counters {
                     total.encoded += c.encoded;
                     total.capacity_dropped += c.capacity_dropped;
@@ -507,9 +401,7 @@ impl WinitApp {
         }
         if let Some(d) = &self.diagnostics {
             for window in self.secondary_windows.values() {
-                if let Some(renderer) = &window.ordered_renderer {
-                    d.record_gpu(host_id(window.id), renderer.drain_gpu_samples());
-                }
+                d.record_gpu(host_id(window.id), window.surface.drain_gpu_samples());
             }
         }
     }

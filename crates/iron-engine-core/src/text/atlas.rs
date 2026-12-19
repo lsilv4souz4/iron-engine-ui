@@ -18,7 +18,7 @@
 #![allow(clippy::indexing_slicing)]
 
 use super::cluster_raster::{self, ClusterRasterizer};
-use super::font_system::{self, FontPlatform, FontSourceConfig};
+use super::font_system::{self, FontBytes, FontPlatform, FontSourceConfig};
 use fontdb::{Database, Family, Query, ID};
 use std::collections::HashMap;
 use std::sync::{
@@ -135,10 +135,10 @@ impl Slot {
 
 /// Glyph cache and texture atlas used to rasterize text, symbols and icons.
 pub struct GlyphAtlas {
-    db: Arc<Database>,
+    db: font_system::FontDatabase,
     scale_context: ScaleContext,
     shape_context: ShapeContext,
-    font_data: Arc<[u8]>,
+    font_data: FontBytes,
     primary_font: Option<Arc<ShapedFont>>,
     fallback_fonts: Vec<Arc<ShapedFont>>,
     fallback_choices: HashMap<String, Arc<ShapedFont>>,
@@ -161,7 +161,7 @@ pub struct GlyphAtlas {
     font_settings: md3_design::FontSettings,
     /// Embedded families (Geist, Roboto) available to this atlas.
     builtin_faces: Vec<(md3_fonts::EmbeddedFamily, Arc<ShapedFont>)>,
-    /// Primary face chosen without a family preference (system/registered).
+    /// Primary face when no family is embedded (system/registered).
     default_primary: Option<Arc<ShapedFont>>,
     /// `set_primary_font` was called: the family setting no longer applies.
     primary_override: bool,
@@ -233,18 +233,21 @@ impl GlyphAtlas {
     pub fn with_font_config(size: u32, config: FontSourceConfig) -> Self {
         let (db, fallback_memo) = if config.system_fonts {
             (
-                font_system::system_database(),
+                font_system::FontDatabase::System,
                 font_system::system_fallback_memo(),
             )
         } else {
-            (Arc::new(Database::new()), Default::default())
+            (
+                font_system::FontDatabase::Own(Default::default()),
+                Default::default(),
+            )
         };
         let size = size.max(1);
         let mut atlas = Self {
             db,
             scale_context: ScaleContext::new(),
             shape_context: ShapeContext::new(),
-            font_data: Arc::from(Vec::new()),
+            font_data: FontBytes::from(&[][..]),
             primary_font: None,
             fallback_fonts: Vec::new(),
             fallback_choices: HashMap::new(),
@@ -289,24 +292,30 @@ impl GlyphAtlas {
             is_dirty: false,
             dirty_rows: None,
         };
-        atlas.primary_font = atlas.resolve_system_primary(false);
-        for (data, index) in config.embedded {
-            atlas.install_embedded(data, index);
-        }
-        atlas.sync_embedded_fonts();
-        if atlas.primary_font.is_none() {
-            atlas.primary_font = atlas.resolve_system_primary(true);
-        }
-        atlas.default_primary = atlas.primary_font.clone();
         if config.builtin_fonts {
             for family in font_system::builtin_families() {
-                if let Some(face) =
-                    font_system::builtin_font_data(family).and_then(|data| ShapedFont::new(data, 0))
+                if let Some(face) = family
+                    .bytes()
+                    .and_then(|data| ShapedFont::new(data.into(), 0))
                 {
                     atlas.builtin_faces.push((family, face));
                 }
             }
         }
+        // An embedded family is always the primary face, so the system's fonts
+        // are only read once some text needs one of them.
+        let embedded = !atlas.builtin_faces.is_empty();
+        if !embedded {
+            atlas.primary_font = atlas.resolve_system_primary(false);
+        }
+        for (data, index) in config.embedded {
+            atlas.install_embedded(data, index);
+        }
+        atlas.sync_embedded_fonts();
+        if atlas.primary_font.is_none() && !embedded {
+            atlas.primary_font = atlas.resolve_system_primary(true);
+        }
+        atlas.default_primary = atlas.primary_font.clone();
         atlas.apply_family();
         atlas
     }
@@ -324,7 +333,7 @@ impl GlyphAtlas {
                 builtin_fonts: false,
             },
         );
-        atlas.db = db;
+        atlas.db = font_system::FontDatabase::Own(db);
         atlas
     }
     /// Identifies the current set of cached glyph rasters. While it is unchanged,
@@ -357,9 +366,10 @@ impl GlyphAtlas {
     pub fn cached_symbol_count(&self) -> usize {
         self.symbols.len()
     }
-    /// Returns the font database.
+    /// Returns the font database; the first call in the process reads the
+    /// system's fonts.
     pub fn database(&self) -> &Database {
-        &self.db
+        self.db.get()
     }
 }
 

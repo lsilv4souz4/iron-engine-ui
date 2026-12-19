@@ -4,7 +4,7 @@
 
 use crate::GalleryApp;
 use iron_engine_ui::core::telemetry::TelemetryRecorder;
-use iron_engine_ui::window::WinitApp;
+use iron_engine_ui::window::{GraphicsApi, WinitApp};
 
 /// Title of the gallery window (title bar, taskbar, browser tab).
 pub const WINDOW_TITLE: &str = "Iron Gallery · Material Design 3 Showcase";
@@ -13,7 +13,8 @@ pub const WINDOW_SIZE: (u32, u32) = (1280, 800);
 
 /// The gallery window with its title and size.
 pub fn window() -> WinitApp {
-    WinitApp::new(WINDOW_TITLE, WINDOW_SIZE.0, WINDOW_SIZE.1)
+    // The 3D, video and canvas pages draw on the window's own wgpu device.
+    WinitApp::new(WINDOW_TITLE, WINDOW_SIZE.0, WINDOW_SIZE.1).with_graphics_api(GraphicsApi::Wgpu)
 }
 
 /// The gallery root wired to `app` (metrics, theme, direction and locale

@@ -12,7 +12,7 @@
 
 [![The Iron Gallery home page: navigation rail, search, and cards that open live component examples](.github/images/gallery-home.png)](https://lsilv4souz4.github.io/iron-engine-ui/)
 
-> **Version 0.3, pre-1.0:** the API still changes between minor versions (see [CHANGELOG.md](CHANGELOG.md)). **Windows** and **Android** are the tested platforms; the browser build (wasm32 + WebGPU) runs in Chrome and Edge. Linux, macOS and iOS have platform code that compiles but has not been run yet.
+> **Version 0.4, pre-1.0:** the API still changes between minor versions (see [CHANGELOG.md](CHANGELOG.md)). **Windows** and **Android** are the tested platforms; the browser build (wasm32 + WebGPU) runs in Chrome and Edge. Linux, macOS and iOS have platform code that compiles but has not been run yet.
 
 ## Why Iron Engine UI
 
@@ -22,7 +22,7 @@
 | **A complete Material Design 3 kit** | More than 140 components: fields with validation (sync and async), selects with multiple choice and filter, date and time pickers with limits and 12 calendar systems, data grid, treegrid, menus, dialogs, charts and panel docking (also across native windows). |
 | **One theme, applied everywhere** | `md3-design` is the single source of color (HCT), shape, density, motion and component metrics. Local overrides are explicit (`ThemeScope`, per-instance style), so an app stays consistent by default. |
 | **Fast by construction** | GPU rendering with SDF shaders, our own Flexbox/Grid engine, fine-grained reactivity (`Signal`, `Computed`, `Effect`) and an idle loop that draws 0 frames when nothing changes. |
-| **Safe by default** | `unsafe` is denied in the workspace and forbidden in the core, layout, renderer, host, component and design crates; operating system calls are isolated in the platform crates. |
+| **Safe by default** | `unsafe` is denied in the workspace and forbidden in the core, layout, wgpu renderer, host, component and design crates; operating system and graphics driver calls are isolated in the platform crates, the Direct3D 11 renderer and the video bridge. |
 | **Few dependencies, in-house core** | Layout, JSON, JSON-RPC, the MCP server, PNG/BMP decoding and store packaging (MSIX, Android App Bundle) are written in-house. A missing platform service answers `Unsupported` instead of pretending to work. |
 | **Accessible and international** | Native accessibility through AccessKit on desktop and a DOM mirror in the browser; IME, right-to-left layout, text at 200%, six built-in locales (en-US, pt-BR, es-ES, de-DE, fr-FR, ja-JP). |
 | **Free for any use** | MIT OR Apache-2.0, including closed-source apps and app stores. |
@@ -31,7 +31,7 @@
 
 ```toml
 [dependencies]
-iron-engine-ui = "0.3"
+iron-engine-ui = "0.4"
 ```
 
 ```rust
@@ -162,6 +162,7 @@ flowchart TD
     end
     subgraph GPU["Renderer"]
         WGPU["iron-gpu-wgpu<br/>(pipelines, materials, GPU text)"]
+        GD3D["iron-gpu-d3d11<br/>(Direct3D 11, the automatic choice on Windows)"]
         GCACHE["iron-gpu-cache<br/>(pipeline cache on disk)"]
     end
     subgraph WIDGETS["Components"]

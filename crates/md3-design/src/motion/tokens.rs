@@ -536,7 +536,7 @@ mod tests {
     fn specs_compare_by_what_they_set() {
         let a = MotionSpec::default().with_duration(DurationToken::Short1, 0.07);
         assert_eq!(MotionSpec::default(), MotionSpec::MATERIAL3);
-        assert_eq!(a, a);
+        assert_eq!(a, a.with_duration(DurationToken::Short1, 0.07));
         assert_ne!(a, MotionSpec::default());
         assert_ne!(a, a.with_duration(DurationToken::Short1, 0.08));
         assert_ne!(a, a.with_duration_scale(2.0));

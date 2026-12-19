@@ -60,6 +60,10 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("active, whole frame (first frame, new size or surface rebuilt)", "ativo, quadro inteiro (primeiro quadro, novo tamanho ou superfície refeita)"),
     ("active, whole frame (background, scale or fonts changed)", "ativo, quadro inteiro (mudou o fundo, a escala ou as fontes)"),
     ("active, periodic whole frame", "ativo, quadro inteiro periódico"),
+    (
+        "active, light frame drawn whole directly to the window",
+        "ativo, quadro leve desenhado inteiro direto na janela",
+    ),
     ("active, whole frame drawn directly to the window (the change covered most of it)", "ativo, quadro inteiro direto na janela (a mudança cobria a maior parte)"),
     ("active, whole frame (the previous one went directly to the window)", "ativo, quadro inteiro (o anterior foi direto na janela)"),
     ("turned off by the app", "desligado pelo app"),

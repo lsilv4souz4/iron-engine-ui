@@ -111,11 +111,7 @@ impl WinitApp {
 
     /// What the host rebuilds on demand, released when idle.
     fn release_idle_memory(&mut self) {
-        if let Some(renderer) = &mut self.ordered_renderer {
-            renderer.release_material_scratch();
-        }
-        if let Some(damage) = &mut self.flat_damage {
-            damage.invalidate();
-        }
+        self.surface.release_scratch(true);
+        self.surface.invalidate_kept_frame();
     }
 }

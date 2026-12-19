@@ -2,6 +2,8 @@
 
 3D scenes for Iron Engine UI apps: the parts of Three.js that apps need, in Rust, rendered on the same wgpu device as the UI.
 
+On Windows the window opens with Direct3D 11 by default, which draws no 3D: an app that shows `Md3Scene3D` adds `.with_graphics_api(GraphicsApi::Wgpu)` to its `WinitApp`.
+
 | Module | What it has |
 | --- | --- |
 | `math` | `Vec3`, `Vec4`, `Quat`, column-major `Mat4`, `Aabb` (right-handed, +Y up, depth 0..1) |

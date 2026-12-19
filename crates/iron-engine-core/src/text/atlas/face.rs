@@ -9,7 +9,7 @@ use super::*;
 /// A loaded face, with a stable `FontRef` for the swash caches.
 #[derive(Clone)]
 pub struct ShapedFont {
-    pub(super) data: Arc<[u8]>,
+    pub(super) data: FontBytes,
     pub(super) index: u32,
     pub(super) offset: u32,
     cache_key: CacheKey,
@@ -66,7 +66,7 @@ impl std::fmt::Debug for ShapedFont {
     }
 }
 impl ShapedFont {
-    pub(super) fn new(data: Arc<[u8]>, index: u32) -> Option<Arc<Self>> {
+    pub(super) fn new(data: FontBytes, index: u32) -> Option<Arc<Self>> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let font = FontRef::from_index(&data, index as usize)?;
         let (offset, cache_key) = (font.offset, font.key);
@@ -212,7 +212,7 @@ impl ShapedFont {
         }
     }
     /// Raw font file shared by every run/glyph that uses this face.
-    pub fn data(&self) -> &Arc<[u8]> {
+    pub fn data(&self) -> &FontBytes {
         &self.data
     }
     /// Index of the font face inside its font file.

@@ -90,7 +90,7 @@ pub struct LayoutEngine {
     measures: Rc<RefCell<Measures>>,
     /// Nodes kept between passes, claimed positionally in creation order.
     slots: Vec<Slot>,
-    slot_of: std::collections::HashMap<NodeId, usize>,
+    slot_of: NodeMap<usize>,
     /// Next `Slot::serial`.
     next_serial: u64,
     cursor: usize,
@@ -203,19 +203,23 @@ impl LayoutStats {
 /// Sizes a measure was asked: known width/height and the available width.
 type MeasureKey = (Option<u32>, Option<u32>, (u8, u32));
 
+/// A map by node: an id the tree hands out, looked up for every node a pass
+/// touches.
+type NodeMap<T> = std::collections::HashMap<NodeId, T, crate::core::id_hash::IdBuildHasher>;
+
 /// Answers a node's measure already gave, by what was asked.
-type MeasureAnswers = std::collections::HashMap<NodeId, Vec<(MeasureKey, Size<f32>)>>;
+type MeasureAnswers = NodeMap<Vec<(MeasureKey, Size<f32>)>>;
 
 /// The intrinsic measures of the leaves, read by the measure function each
 /// measured node carries in the tree.
 #[derive(Debug, Default)]
 struct Measures {
-    text: std::collections::HashMap<NodeId, TextMeasure>,
-    height: std::collections::HashMap<NodeId, HeightMeasure>,
+    text: NodeMap<TextMeasure>,
+    height: NodeMap<HeightMeasure>,
     /// The node's preferred and maximum width in points, from its style.
-    widths: std::collections::HashMap<NodeId, (Option<f32>, Option<f32>)>,
+    widths: NodeMap<(Option<f32>, Option<f32>)>,
     /// The node's top padding plus top border in points (where its text starts).
-    tops: std::collections::HashMap<NodeId, f32>,
+    tops: NodeMap<f32>,
     /// Answers already given by each measure (they depend only on the sizes asked
     /// and on data that, when it changes, drops the node's entry).
     memo: MeasureAnswers,
@@ -505,7 +509,7 @@ impl LayoutEngine {
             measures: Rc::new(RefCell::new(Measures::default())),
             slots: Vec::new(),
             next_serial: 0,
-            slot_of: std::collections::HashMap::new(),
+            slot_of: NodeMap::default(),
             cursor: 0,
             in_pass: false,
             metrics: None,

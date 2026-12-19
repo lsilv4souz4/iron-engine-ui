@@ -212,6 +212,13 @@ mod instance;
 #[cfg(target_os = "windows")]
 pub use instance::PipeInstanceChannel;
 
+// A system font read without copying it.
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+mod font_file;
+#[cfg(target_os = "windows")]
+pub use font_file::{map_system_font, MappedFont};
+
 // A file only its owner may open (the MCP session token).
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]

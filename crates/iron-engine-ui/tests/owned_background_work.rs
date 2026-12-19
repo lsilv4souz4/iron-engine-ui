@@ -10,12 +10,6 @@
     clippy::indexing_slicing
 )]
 
-// Wasm tests (tools/test-wasm.sh): on wasm32 every `#[test]` here runs as
-// a `#[wasm_bindgen_test]`.
-#[cfg(target_arch = "wasm32")]
-#[macro_use]
-extern crate iron_wasm_test;
-
 // Reads the sources as text: native only.
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "support/source.rs"]

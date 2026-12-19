@@ -1,6 +1,7 @@
 #![allow(clippy::indexing_slicing)] // Hot per-frame path: indices come from the same loop over buffers built together.
 //! Native scene executor. All passes share one encoder and one host submission.
 use super::*;
+pub use crate::report::IntermediatePrecision;
 pub use iron_engine_core::scene::{CompositionStats, FlatDamageState, FlatWholeReason};
 
 /// Stack for building the executor's pipelines. The executor is created
@@ -178,22 +179,6 @@ pub struct OrderedFrame<'a> {
     /// Paint commands, drawn in order.
     pub commands: &'a [PaintCommand],
 }
-/// The precision of the ordered executor's intermediates (the scene,
-/// blur and opacity targets that materials, blur and group opacity are
-/// composed in).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum IntermediatePrecision {
-    /// Half-float while the scene fits six times in the material budget (up
-    /// to about 2560 x 1600 with the host's 256 MiB), 8-bit sRGB above it
-    /// (4K): the same memory as before, with the dark tones of the screen.
-    #[default]
-    Compact,
-    /// Half-float at every size: the budget grows to six half-float scenes
-    /// when the viewport needs it (about 400 MB in 4K instead of 256 MiB).
-    /// The smoothest blur and dark shadows on large screens.
-    High,
-}
-
 impl IntermediatePrecision {
     /// The material budget for `size`: `budget`, or with `High` the six
     /// half-float scenes the viewport needs when that is more.
@@ -569,6 +554,8 @@ impl OrderedRenderer {
         if let Some(vectors) = &mut self.vectors {
             vectors.release_free_effect_textures();
         }
+        // Upload slots a past peak left oversized go too.
+        self.uploads.release_idle();
         self.composer
             .as_mut()
             .map_or(0, MaterialComposer::release_unused_scratch)

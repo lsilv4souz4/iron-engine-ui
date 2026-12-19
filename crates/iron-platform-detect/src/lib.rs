@@ -78,6 +78,24 @@ pub fn secure_random(out: &mut [u8]) -> iron_platform::PlatformResult<()> {
     }
 }
 
+/// The contents of a font file of the system without copying them, where that
+/// is safe: the fonts of Windows itself. `None` means read the file.
+pub fn map_system_font(
+    path: &std::path::Path,
+) -> Option<std::sync::Arc<dyn AsRef<[u8]> + Send + Sync>> {
+    #[cfg(target_os = "windows")]
+    {
+        Some(std::sync::Arc::new(iron_platform_windows::map_system_font(
+            path,
+        )?))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = path;
+        None
+    }
+}
+
 /// The bytes of `path` only when it is private to its owner, as
 /// [`write_private_file`] leaves it: `Ok(None)` when there is no file, an
 /// `PermissionDenied` error when somebody else may change it (another

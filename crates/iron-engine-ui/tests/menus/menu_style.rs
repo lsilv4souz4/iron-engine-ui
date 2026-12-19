@@ -6,13 +6,13 @@
 use crate::support;
 use support::*;
 
+use iron_engine_core::scene::PaintCommand;
 use iron_engine_ui::core::interaction::WidgetHitBox;
 use iron_engine_ui::core::keyboard::KeyCode;
 use iron_engine_ui::core::widget::{FocusRing, RenderOutput};
 use iron_engine_ui::js::events::{DomEvent, DomEventKind};
 use iron_engine_ui::layout::LayoutEngine;
 use iron_engine_ui::prelude::*;
-use iron_engine_ui::render::PaintCommand;
 use iron_engine_ui::widgets::{
     Md3ContextMenu, Md3MegaMenu, Md3MenuBar, Md3MenuButton, Md3TieredMenu, MegaMenuCategory,
     MegaMenuColumn, MenuModel,

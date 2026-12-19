@@ -44,6 +44,8 @@ pub(crate) struct UploadRing {
     next_replacement: usize,
     /// Buffers created (initial or grown) since construction.
     pub(crate) allocations: u64,
+    /// Bytes the last encoding asked for.
+    last_bytes: u64,
 }
 
 impl UploadRing {
@@ -71,6 +73,25 @@ impl UploadRing {
         );
         (buffer, capacity)
     }
+    /// Drops the free slots a past peak left at least four times larger than
+    /// the last encoding needed; the next frame creates one of the right
+    /// size. For when the app is at rest. Returns the bytes given back.
+    pub(crate) fn release_idle(&mut self) -> u64 {
+        let keep = self
+            .last_bytes
+            .max(64 * 1024)
+            .next_power_of_two()
+            .saturating_mul(4);
+        let mut released = 0;
+        self.slots.retain(|slot| {
+            let idle = slot.capacity >= keep && !slot.busy.load(Ordering::Acquire);
+            if idle {
+                released += slot.capacity;
+            }
+            !idle
+        });
+        released
+    }
     /// A slot holding at least `bytes`, reserved for `encoder` until its work
     /// completes or the encoder is dropped.
     pub(crate) fn acquire(
@@ -80,6 +101,7 @@ impl UploadRing {
         encoder: &mut wgpu::CommandEncoder,
         bytes: u64,
     ) -> &mut UploadSlot {
+        self.last_bytes = bytes;
         let free = self.slots.iter().position(|s| {
             s.busy
                 .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)

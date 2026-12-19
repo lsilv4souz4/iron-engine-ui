@@ -219,7 +219,7 @@ impl FocusIndicator {
 impl Default for DesignTokens {
     fn default() -> Self {
         let config = DesignConfig::default();
-        Self::resolve_valid(&config, UiMetrics::default(), color_scheme(&config))
+        Self::resolve_valid(&config, UiMetrics::default(), color_scheme(&config), None)
     }
 }
 
@@ -308,7 +308,12 @@ impl DesignTokens {
     /// Resolves `config`; fails only when the text scale is out of range.
     pub fn resolve(config: &DesignConfig) -> Result<Self, crate::metrics::UiMetricsError> {
         let metrics = UiMetrics::new(config.text_scale, config.density)?;
-        Ok(Self::resolve_valid(config, metrics, color_scheme(config)))
+        Ok(Self::resolve_valid(
+            config,
+            metrics,
+            color_scheme(config),
+            None,
+        ))
     }
 
     /// `metrics` already validated; `color` already computed for `config`.
@@ -316,13 +321,14 @@ impl DesignTokens {
         config: &DesignConfig,
         metrics: UiMetrics,
         color: DynamicScheme,
+        style: Option<ResolvedStyle>,
     ) -> Self {
         Self {
             color,
             typography: config.typography,
             shape: ShapeTokens::from_scale(config.shape_family, config.shape_scale),
             elevation: config.elevation.sanitized(),
-            style: ResolvedStyle::new(&config.style),
+            style: style.unwrap_or_else(|| ResolvedStyle::new(&config.style)),
             motion: MotionTokens {
                 scheme: config.motion,
                 reduced: config.resolves_reduced_motion(false),

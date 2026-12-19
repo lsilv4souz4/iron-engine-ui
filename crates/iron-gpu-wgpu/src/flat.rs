@@ -1,10 +1,10 @@
-//! The direct (flat) frame: base primitives, base text, overlay primitives
-//! and overlay text, each in its own pass, with the same counters the
+//! The direct (flat) frame: base primitives and base text in one pass, then
+//! overlay primitives and overlay text in a pass each, with the same counters the
 //! ordered executor reports ([`CompositionStats`]) and an optional GPU
 //! timestamp scope around all of them.
 use super::{
-    CompositionStats, GpuPrimitiveInstance, GpuProfiler, PrimitiveRenderer, RenderFrameParams,
-    RenderTextParams, TextRenderer,
+    pipeline::PassWork, CompositionStats, GpuPrimitiveInstance, GpuProfiler, PrimitiveRenderer,
+    RenderFrameParams, RenderTextParams, TextRenderer,
 };
 use iron_engine_core::core::widget::TextDrawCommand;
 
@@ -29,11 +29,11 @@ pub struct FlatFrame<'a> {
     pub clear_color: wgpu::Color,
     /// Base primitive instances, drawn in the first pass.
     pub instances: &'a [GpuPrimitiveInstance],
-    /// Base text draw commands, drawn in the second pass.
+    /// Base text draw commands, drawn after the primitives in the same pass.
     pub text: &'a [TextDrawCommand],
-    /// Overlay primitive instances, drawn in the third pass.
+    /// Overlay primitive instances, drawn in the second pass.
     pub overlay_instances: &'a [GpuPrimitiveInstance],
-    /// Overlay text draw commands, drawn in the fourth pass.
+    /// Overlay text draw commands, drawn in the last pass.
     pub overlay_text: &'a [TextDrawCommand],
 }
 
@@ -66,37 +66,62 @@ pub fn encode_flat_frame(
     let mut text = text;
     let mut passes = |encoder: &mut wgpu::CommandEncoder| {
         let mut stats = CompositionStats::default();
-        // 1. Base primitives (clears the target).
-        primitives
-            .render(RenderFrameParams {
-                device,
-                queue,
-                encoder: &mut *encoder,
-                view,
-                width,
-                height,
-                scale_factor,
-                clear_color,
-                clear: true,
-                instances,
-            })
-            .add_to(&mut stats, false);
-        // 2. Base text.
+        // 1 and 2. Base primitives (the pass clears the target) and base text
+        // in one pass: opening a pass costs far more than a draw. The uploads
+        // of both go first, as a pass cannot hold them.
+        let mut base = RenderFrameParams {
+            device,
+            queue,
+            encoder: &mut *encoder,
+            view,
+            width,
+            height,
+            scale_factor,
+            clear_color,
+            clear: true,
+            instances,
+        };
+        let mut drawn = primitives.prepare(&mut base, false);
+        drawn.render_passes = 1;
+        let mut glyphs = PassWork::default();
         if let Some(text) = text.as_deref_mut() {
             text.begin_scene_at_scale(scale_factor);
             text.queue_commands(base_text);
-            text.render(RenderTextParams {
-                device,
-                queue,
-                encoder: &mut *encoder,
-                view,
-                width,
-                height,
-                scale_factor,
-                is_overlay: false,
-            })
-            .add_to(&mut stats, true);
+            glyphs = text.prepare(
+                &mut RenderTextParams {
+                    device,
+                    queue,
+                    encoder: &mut *encoder,
+                    view,
+                    width,
+                    height,
+                    scale_factor,
+                    is_overlay: false,
+                },
+                false,
+            );
         }
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Base Render Pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: primitives.target_operations(true, clear_color),
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            primitives.draw(&mut pass, true, instances.len(), None, &mut drawn);
+            if let Some(text) = text.as_deref() {
+                text.draw(&mut pass, false, None, &mut glyphs);
+            }
+        }
+        drawn.add_to(&mut stats, false);
+        glyphs.add_to(&mut stats, true);
         // 3. Overlay primitives (menus, drag previews), without clearing.
         if !overlay_instances.is_empty() {
             primitives
@@ -193,6 +218,8 @@ pub struct FlatDamage {
     stale: bool,
     /// A region above this fraction of the window goes straight to it.
     direct_above: f32,
+    /// So does a frame that costs less drawn whole than in part.
+    light_direct: bool,
 }
 
 impl Default for FlatDamage {
@@ -215,6 +242,7 @@ impl FlatDamage {
             surface_key: None,
             stale: false,
             direct_above: DIRECT_ABOVE,
+            light_direct: false,
         }
     }
     /// Draws a whole frame every `frames` frames (at least 1: always whole).
@@ -234,10 +262,22 @@ impl FlatDamage {
         };
         self
     }
+    /// A light frame is drawn whole straight into the window: a partial one
+    /// copies the whole window after the region, which costs more when little
+    /// is painted over little. Off by default.
+    pub fn with_light_frames_direct(mut self, on: bool) -> Self {
+        self.light_direct = on;
+        self
+    }
     /// Debug mode: tints the repainted region of each frame on the window
     /// (never in the persistent texture, so it does not accumulate).
     pub fn set_show_damage(&mut self, show: bool) {
         self.show = show;
+    }
+
+    /// The repainted region is tinted.
+    pub fn shows_damage(&self) -> bool {
+        self.show
     }
     /// The next frame is drawn whole (surface lost or reconfigured).
     pub fn invalidate(&mut self) {
@@ -284,6 +324,18 @@ fn digest_text(
             super::damage::text_bounds(t, super::Affine2::IDENTITY, &[], viewport, scale),
         )
     }));
+}
+
+/// Drawing every list whole paints fewer pixels than drawing the `changed`
+/// ones again and copying the `window`.
+fn is_light(lists: &[Digest; 4], changed: u64, window: u64) -> bool {
+    let painted: f64 = lists
+        .iter()
+        .flatten()
+        .map(|(_, r)| f64::from(r.width.max(0.0)) * f64::from(r.height.max(0.0)))
+        .sum();
+    let window = window.max(1) as f64;
+    painted * (1.0 - (changed as f64 / window).min(1.0)) <= window
 }
 
 /// Default fraction of the window above which a frame goes straight
@@ -577,28 +629,6 @@ fn damaged_frame(
         .target
         .as_ref()
         .is_none_or(|(t, _)| t.width() != width || t.height() != height || t.format() != format);
-    if fresh {
-        let texture = frame.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Persistent flat frame"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        damage.target_memory = primitives
-            .memory()
-            .allocate(texture_bytes(&texture), crate::GpuMemoryKind::FrameTexture);
-        damage.target = Some((texture, view));
-    }
-    damage.target_memory.track(frame.encoder);
     let viewport = iron_engine_core::layout::LayoutRect::new(0.0, 0.0, width as f32, height as f32);
     let mut current: [Digest; 4] = Default::default();
     digest_primitives(frame.instances, viewport, scale, &mut current[0]);
@@ -641,7 +671,10 @@ fn damaged_frame(
         .iter()
         .map(|s| u64::from(s[2]) * u64::from(s[3]))
         .sum();
-    if whole_reason.is_none() && changed as f64 > f64::from(damage.direct_above) * window as f64 {
+    let large =
+        whole_reason.is_none() && changed as f64 > f64::from(damage.direct_above) * window as f64;
+    if large || (damage.light_direct && !damage.show && is_light(&damage.previous, changed, window))
+    {
         damage.stale = true;
         // Same instance layout as a partial frame (empty fill slots first),
         // so the uploads of the next frames still diff against it.
@@ -668,11 +701,35 @@ fn damaged_frame(
             text,
             None,
         );
-        stats.flat_damage = iron_engine_core::scene::FlatDamageState::Whole(
-            iron_engine_core::scene::FlatWholeReason::Large,
-        );
+        stats.flat_damage = iron_engine_core::scene::FlatDamageState::Whole(if large {
+            iron_engine_core::scene::FlatWholeReason::Large
+        } else {
+            iron_engine_core::scene::FlatWholeReason::Light
+        });
         return stats;
     }
+    if fresh {
+        let texture = frame.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Persistent flat frame"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        damage.target_memory = primitives
+            .memory()
+            .allocate(texture_bytes(&texture), crate::GpuMemoryKind::FrameTexture);
+        damage.target = Some((texture, view));
+    }
+    damage.target_memory.track(frame.encoder);
     // After a direct frame the persistent frame is behind: draw it whole.
     if whole_reason.is_none() && damage.stale {
         whole_reason = Some(iron_engine_core::scene::FlatWholeReason::AfterDirect);

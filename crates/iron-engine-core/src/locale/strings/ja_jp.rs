@@ -2,7 +2,7 @@
 
 use super::UiStrings;
 
-pub(super) const JA_JP: UiStrings = UiStrings {
+pub(super) static JA_JP: UiStrings = UiStrings {
     dialog: "ダイアログ",
     fullscreen_view: "全画面表示",
     file_drop_here: "ここにファイルをドロップ",

@@ -1,7 +1,8 @@
 //! # iron-host-winit
 //!
 //! **Depends on:** `iron-thread-store` (per-thread values), `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (widget tree, scene, events), `iron-components`
-//! (component library), `iron-gpu-wgpu` (GPU renderer), `iron-gpu-cache`
+//! (component library), `iron-gpu-wgpu` (GPU renderer), `iron-gpu-d3d11`
+//! (light renderer on Windows), `iron-gpu-cache`
 //! (pipeline cache on disk), `iron-video` (zero-copy video frames), `iron-docking`
 //! (multi-window docking model), `iron-platform` (platform contracts),
 //! `iron-platform-detect` (current platform services and the system
@@ -64,14 +65,17 @@ pub use iron_engine_core::core::host_bridge as web_bridge;
 pub use iron_engine_core::core::render_diagnostics;
 // Native: a conductor worker polls the device. Web: no thread, the browser
 // delivers completions.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "wgpu", not(target_arch = "wasm32")))]
 mod gpu_completion;
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(feature = "wgpu", target_arch = "wasm32"))]
 #[path = "gpu_completion_web.rs"]
 mod gpu_completion;
 pub use gestures::TouchGestureRouter;
+#[cfg(feature = "wgpu")]
 pub use gpu_completion::GpuCompletionService;
+#[cfg(feature = "wgpu")]
 mod gpu_completion_error;
+#[cfg(feature = "wgpu")]
 pub use gpu_completion_error::GpuCompletionError;
 pub use iron_engine_core::gestures;
 pub use iron_engine_core::lifecycle;
@@ -84,7 +88,7 @@ pub use recovery::{
 mod native_queries;
 
 pub use app::{
-    post_cursor_move, FlatDamageTally, FrameCaptureError, FrameImage, GpuCacheStorage,
+    post_cursor_move, FlatDamageTally, FrameCaptureError, FrameImage, GpuCacheStorage, GraphicsApi,
     IncomingUrlStats, InputRecorder, KeyValueStateStore, MainCloseOutcome, PanelDockingError,
     PresentedFrameReadError, PresentedFrameReader, UserInput, UserTouch, WindowIconError, WinitApp,
     SAVED_STATE_KEY,

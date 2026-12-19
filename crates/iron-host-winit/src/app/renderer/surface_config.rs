@@ -19,6 +19,82 @@
 
 use super::*;
 
+/// Floating-point surface with extended linear sRGB (EDR) when requested and
+/// offered; otherwise, the usual preferred format. The UI shaders already write linear
+/// light, so the UI does not change, and the app's Rgba16Float textures keep values above 1.0.
+/// Comes from the earlier iOS port.
+pub(super) fn choose_surface_format(
+    cap: &wgpu::SurfaceCapabilities,
+    requested: bool,
+) -> (wgpu::TextureFormat, wgpu::SurfaceColorSpace) {
+    let edr = requested
+        && cap.format_capabilities.iter().any(|f| {
+            f.format == wgpu::TextureFormat::Rgba16Float
+                && f.color_spaces
+                    .contains(wgpu::SurfaceColorSpaces::EXTENDED_SRGB_LINEAR)
+        });
+    if edr {
+        (
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::SurfaceColorSpace::ExtendedSrgbLinear,
+        )
+    } else {
+        (
+            cap.formats
+                .first()
+                .copied()
+                .unwrap_or(wgpu::TextureFormat::Bgra8UnormSrgb),
+            wgpu::SurfaceColorSpace::Auto,
+        )
+    }
+}
+
+/// The surface extent for a window of `width` x `height` pixels on
+/// a device whose largest 2D texture is `max` pixels a side. A window larger
+/// than that (4200 CSS px at a device pixel ratio of 2 is 8400 px against the
+/// 8192 that WebGPU guarantees) made `configure` fail validation, which the
+/// host takes as a GPU failure. Both sides are scaled by the same factor, so
+/// the aspect ratio stays; the system stretches the smaller surface over the
+/// window. Never below 1 px; a window that fits is returned as it is.
+pub(super) fn fit_surface_extent(width: u32, height: u32, max: u32) -> (u32, u32) {
+    let (width, height, max) = (width.max(1), height.max(1), max.max(1));
+    if width <= max && height <= max {
+        return (width, height);
+    }
+    let scale = f64::from(max) / f64::from(width.max(height));
+    let side = |side: u32| ((f64::from(side) * scale).floor() as u32).clamp(1, max);
+    (side(width), side(height))
+}
+
+/// Set once the process has warned about a window over the texture limit.
+static SURFACE_CLAMP_WARNED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// [`fit_surface_extent`] for `device`'s limit; warns once when it clamps.
+pub(super) fn surface_extent_for(device: &wgpu::Device, width: u32, height: u32) -> (u32, u32) {
+    let max = device.limits().max_texture_dimension_2d;
+    let fitted = fit_surface_extent(width, height, max);
+    if fitted != (width.max(1), height.max(1))
+        && !SURFACE_CLAMP_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed)
+    {
+        log_warn!(
+            "[iron-engine-ui] Window of {width}x{height} px is over the device's texture limit ({max} px a side); drawing at {}x{} and letting the system stretch it",
+            fitted.0,
+            fitted.1
+        );
+    }
+    fitted
+}
+
+/// The window surface can be configured to take copies (`COPY_DST`).
+/// In the browser, wgpu 30 reports only `RENDER_ATTACHMENT` for the canvas
+/// ("statically set ... for now", `backend/webgpu.rs`), but WebGPU lets a
+/// canvas be configured with any texture usage and wgpu hands the requested
+/// usage to the browser as it is, so it is asked for there.
+pub(super) fn takes_copies(caps: &wgpu::SurfaceCapabilities) -> bool {
+    caps.usages.contains(wgpu::TextureUsages::COPY_DST) || cfg!(target_arch = "wasm32")
+}
+
 /// Configure attempts in a row: the race with another thread's submission
 /// is short, a second attempt finds the queue idle.
 const ATTEMPTS: u32 = 3;
@@ -87,7 +163,7 @@ pub(super) fn surface_matches(
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     fn device() -> Result<wgpu::Device, String> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -257,5 +333,97 @@ mod tests {
             "configure outside configure_surface: {offenders:?}"
         );
         Ok(())
+    }
+}
+
+/// Pure choices: these run on the web too.
+#[cfg(test)]
+mod choice_tests {
+    use super::*;
+
+    #[test]
+    fn a_window_over_the_texture_limit_is_fitted_keeping_its_shape() {
+        // 4200 CSS px at a ratio of 2, against the 8192 of WebGPU.
+        assert_eq!(fit_surface_extent(8400, 240, 8192), (8192, 234));
+        assert_eq!(fit_surface_extent(8400, 4200, 8192), (8192, 4096));
+        assert_eq!(fit_surface_extent(240, 9000, 8192), (218, 8192));
+        // A window that fits is untouched, even exactly at the limit.
+        assert_eq!(fit_surface_extent(1920, 1080, 8192), (1920, 1080));
+        assert_eq!(fit_surface_extent(8192, 8192, 8192), (8192, 8192));
+        // Never an empty surface, and never over the limit.
+        assert_eq!(fit_surface_extent(0, 0, 8192), (1, 1));
+        assert_eq!(fit_surface_extent(100_000, 1, 8192), (8192, 1));
+        for (w, h) in [(8193, 8193), (u32::MAX, u32::MAX), (16_384, 3)] {
+            let (fw, fh) = fit_surface_extent(w, h, 8192);
+            assert!((1..=8192).contains(&fw) && (1..=8192).contains(&fh));
+        }
+    }
+
+    fn capabilities(
+        format: wgpu::TextureFormat,
+        spaces: wgpu::SurfaceColorSpaces,
+    ) -> wgpu::SurfaceCapabilities {
+        wgpu::SurfaceCapabilities {
+            formats: vec![wgpu::TextureFormat::Bgra8UnormSrgb],
+            format_capabilities: vec![wgpu::SurfaceFormatCapabilities {
+                format,
+                color_spaces: spaces,
+            }],
+            present_modes: vec![],
+            alpha_modes: vec![wgpu::CompositeAlphaMode::Opaque],
+            usages: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        }
+    }
+
+    #[test]
+    fn edr_off_keeps_the_preferred_sdr_format() {
+        let cap = capabilities(
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::SurfaceColorSpaces::EXTENDED_SRGB_LINEAR,
+        );
+        assert_eq!(
+            choose_surface_format(&cap, false),
+            (
+                wgpu::TextureFormat::Bgra8UnormSrgb,
+                wgpu::SurfaceColorSpace::Auto
+            )
+        );
+    }
+
+    #[test]
+    fn edr_on_picks_the_float_extended_linear_surface() {
+        let cap = capabilities(
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::SurfaceColorSpaces::EXTENDED_SRGB_LINEAR,
+        );
+        assert_eq!(
+            choose_surface_format(&cap, true),
+            (
+                wgpu::TextureFormat::Rgba16Float,
+                wgpu::SurfaceColorSpace::ExtendedSrgbLinear
+            )
+        );
+    }
+
+    #[test]
+    fn edr_on_falls_back_without_float_or_the_color_space() {
+        for cap in [
+            capabilities(
+                wgpu::TextureFormat::Rgba16Float,
+                wgpu::SurfaceColorSpaces::empty(),
+            ),
+            capabilities(
+                wgpu::TextureFormat::Bgra8UnormSrgb,
+                wgpu::SurfaceColorSpaces::EXTENDED_SRGB_LINEAR,
+            ),
+        ] {
+            assert_eq!(
+                choose_surface_format(&cap, true),
+                (
+                    wgpu::TextureFormat::Bgra8UnormSrgb,
+                    wgpu::SurfaceColorSpace::Auto
+                )
+            );
+        }
     }
 }

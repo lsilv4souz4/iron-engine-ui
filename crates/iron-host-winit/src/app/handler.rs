@@ -24,6 +24,12 @@ pub(crate) fn preferences_key(raw: raw_window_handle::RawWindowHandle) -> Option
 }
 
 impl ApplicationHandler for WinitApp {
+    fn new_events(&mut self, event_loop: &ActiveEventLoop, _cause: winit::event::StartCause) {
+        if let Some(signal) = event_loop.take_signaled_handle() {
+            self.note_frame_signal(signal);
+        }
+    }
+
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
         // Dropping the initialization cancels its worker between steps.
         if let Some(init) = self.gpu_initializing.take() {
@@ -47,7 +53,8 @@ impl ApplicationHandler for WinitApp {
         );
         self.release_gpu_scratch(true);
     }
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: ()) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, _event: ()) {
+        self.modal_loop = event_loop.in_modal_loop();
         self.service_gpu_recovery();
         self.service_title_bar_hover();
         if self
@@ -93,15 +100,13 @@ impl ApplicationHandler for WinitApp {
         if matches!(
             self.gpu_recovery.snapshot().status,
             crate::GpuRecoveryStatus::Faulted | crate::GpuRecoveryStatus::Exhausted
-        ) && self.device.is_some()
+        ) && self.gpu.is_some()
         {
             self.discard_gpu_generation();
         }
         self.resume_native_windows();
-        if let Some(service) = &self.gpu_completion {
-            service.refresh_memory_budget();
-        }
-        if self.device.is_some() {
+        if let Some(gpu) = &self.gpu {
+            gpu.refresh_memory_budget();
             return;
         }
 
@@ -156,6 +161,7 @@ impl ApplicationHandler for WinitApp {
             None => attributes,
         };
 
+        let first = self.window.is_none();
         let win = if let Some(win) = &self.window {
             win.clone()
         } else {
@@ -225,7 +231,7 @@ impl ApplicationHandler for WinitApp {
                     self.main_handle.clone(),
                 ));
         }
-        if self.gpu_recovery.snapshot().generation == 0 {
+        if first {
             win.set_visible(true);
             win.focus_window();
         }
@@ -361,7 +367,7 @@ impl ApplicationHandler for WinitApp {
                 sec.height = size.height;
                 if size.width == 0 || size.height == 0 {
                     sec.touch_router.clear();
-                    visibility::park_ordered(&mut sec.ordered_renderer, self.device.as_ref());
+                    sec.surface.park(self.gpu.as_ref());
                     sec.interaction_manager
                         .deactivate(&mut sec.root_widget, &sec.box_map);
                 }
@@ -373,7 +379,7 @@ impl ApplicationHandler for WinitApp {
                 self.telemetry_cause(iron_engine_core::core::telemetry::FrameCause::Resize);
                 if size.width == 0 || size.height == 0 {
                     self.touch_router.clear();
-                    visibility::park_ordered(&mut self.ordered_renderer, self.device.as_ref());
+                    self.surface.park(self.gpu.as_ref());
                     if let Some(root) = &mut self.root_widget {
                         self.interaction_manager.deactivate(root, &self.box_map);
                     }
@@ -500,20 +506,11 @@ impl ApplicationHandler for WinitApp {
                 }
                 WindowEvent::Resized(_) => return,
                 WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                    if let (Some(device), Some(sec)) =
-                        (&self.device, self.secondary_windows.get_mut(&id))
+                    if let (Some(gpu), Some(sec)) = (&self.gpu, self.secondary_windows.get_mut(&id))
                     {
                         sec.scale_factor = super::window_input::system_scale(scale_factor);
                         if sec.lifecycle.is_active() {
-                            if let Some(surface) = &sec.surface {
-                                // A failure is caught by the frame, which
-                                // refuses an image the config does not describe.
-                                let _ = super::surface_config::configure_surface(
-                                    device,
-                                    surface,
-                                    &sec.config,
-                                );
-                            }
+                            sec.surface.reconfigure(gpu);
                         }
                         request_redraw(&sec.window, &self.diagnostics);
                     }
@@ -642,6 +639,9 @@ impl ApplicationHandler for WinitApp {
                     return;
                 }
                 WindowEvent::RedrawRequested => {
+                    if !self.frame_turn(event_loop, id) {
+                        return;
+                    }
                     // As on the main window, the tree sees the event
                     // before the frame is painted.
                     let pending = self
@@ -649,32 +649,17 @@ impl ApplicationHandler for WinitApp {
                         .get(&id)
                         .is_some_and(|sec| sec.tick_pending);
                     if pending && !self.was_animating {
+                        self.painting = Some(id);
                         let _ = self.step_frame_with_now(crate::HostInstant::now());
+                        self.painting = None;
                     }
                     let submits = self.telemetry_counters().map(|c| c.submits);
                     self.telemetry_frame_begin();
                     let mut waits = super::telemetry::FrameWaits::default();
-                    if let (
-                        Some(device),
-                        Some(queue),
-                        Some(renderer),
-                        Some(text_renderer),
-                        Some(sec),
-                    ) = (
-                        &self.device,
-                        &self.queue,
-                        &mut self.renderer,
-                        &mut self.text_renderer,
-                        self.secondary_windows.get_mut(&id),
-                    ) {
-                        sec.render_frame_timed(
-                            device,
-                            queue,
-                            renderer,
-                            text_renderer,
-                            &self.theme_manager,
-                            &mut waits,
-                        );
+                    if let (Some(gpu), Some(sec)) =
+                        (&mut self.gpu, self.secondary_windows.get_mut(&id))
+                    {
+                        waits = sec.render_frame(gpu, &self.theme_manager);
                     }
                     self.telemetry_frame_settle(submits, waits);
                     return;
@@ -875,7 +860,7 @@ impl ApplicationHandler for WinitApp {
                 if !host_requested {
                     iron_engine_core::core::dirty::note_wake_owner("redraw:system");
                 }
-                if self.gpu_completion.is_none() {
+                if self.gpu.is_none() {
                     return;
                 }
                 // Windows sends WM_PAINT while the window is dragged
@@ -897,7 +882,7 @@ impl ApplicationHandler for WinitApp {
                 // No blocking `nextDrawable` while the view is
                 // out of its window or a failed acquisition's backoff runs;
                 // the frame comes back at the gate's deadline.
-                if self.pre_acquired.is_none() && self.surface.is_some() {
+                if !self.surface.holds_image() && self.surface.is_open() {
                     let now = crate::HostInstant::now();
                     if !self.acquire_gate.may_acquire(now) {
                         self.acquire_gate.note_skipped();
@@ -913,6 +898,9 @@ impl ApplicationHandler for WinitApp {
                         self.accessibility_screen_changed();
                     }
                 }
+                if !self.frame_turn(event_loop, id) {
+                    return;
+                }
                 let Some(permit) = admit_native_frame(
                     &self.gpu_governor,
                     &self.gpu_memory,
@@ -923,18 +911,14 @@ impl ApplicationHandler for WinitApp {
                     return;
                 };
                 // The tree sees the event before the frame is painted.
+                self.painting = Some(id);
                 self.tick_before_paint(crate::HostInstant::now());
+                self.painting = None;
                 self.telemetry_frame_begin();
-                let Some((config_width, config_height)) =
-                    self.config.as_ref().map(|c| (c.width, c.height))
-                else {
+                let Some([config_width, config_height]) = self.surface.size() else {
                     return;
                 };
-                if self.surface.is_none()
-                    || self.device.is_none()
-                    || self.queue.is_none()
-                    || self.renderer.is_none()
-                {
+                if !self.surface.is_open() {
                     return;
                 }
                 // Layout and paint first (layout is skipped when the
@@ -945,266 +929,113 @@ impl ApplicationHandler for WinitApp {
                 self.sync_native_menu();
                 // The app submits its own render on the shared queue
                 // before the UI records this frame (queue order = ordering).
+                #[cfg(feature = "wgpu")]
                 self.run_gpu_frame_hook();
                 // The diagnostics page may switch partial repaint.
                 self.apply_flat_damage_switch();
-                let Some(completion) = &self.gpu_completion else {
+                let tiled = self
+                    .render_diagnostics
+                    .is_some_and(|d| d.tiled_damage.get_untracked());
+                let background = self.theme_manager.scheme().surface.to_linear_f32_rgba();
+                let Some(gpu) = &mut self.gpu else {
                     return;
                 };
-                let mut presented = false;
-                let mut frame_report = None;
-                if let (Some(surface), Some(device), Some(queue), Some(renderer), Some(config)) = (
-                    &self.surface,
-                    &self.device,
-                    &self.queue,
-                    &mut self.renderer,
-                    &self.config,
-                ) {
-                    // Rules version 3: the blocking acquisition (vsync /
-                    // frame latency) is not CPU work of the frame.
-                    let held = self.pre_acquired.take().filter(|t| {
-                        t.texture.width() == config.width && t.texture.height() == config.height
-                    });
-                    let (acquired, acquire_wait) = match held {
-                        Some(t) => (wgpu::CurrentSurfaceTexture::Success(t), Default::default()),
-                        None => super::telemetry::timed(|| surface.get_current_texture()),
-                    };
-                    if let Some(t) = &self.telemetry {
-                        t.frame_wait(
-                            iron_engine_core::core::telemetry::FrameWait::Acquire,
-                            acquire_wait,
-                        );
-                    }
-                    if let Some(d) = &self.diagnostics {
-                        d.acquire_waited(host_id(id), acquire_wait);
-                    }
-                    super::acquire_gate::log_slow_acquire("frame", acquire_wait, &acquired);
-                    if let Some(outcome) = super::acquire_gate::outcome_of(&acquired) {
-                        self.acquire_gate.note(outcome, crate::HostInstant::now());
-                    }
-                    let surface_texture = match acquired {
-                        wgpu::CurrentSurfaceTexture::Success(t)
-                        | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-                        status @ (wgpu::CurrentSurfaceTexture::Outdated
-                        | wgpu::CurrentSurfaceTexture::Lost) => {
-                            let _ =
-                                super::surface_config::configure_surface(device, surface, config);
-                            if let Some(damage) = &mut self.flat_damage {
-                                damage.invalidate();
-                            }
-                            if let Some(t) = &self.telemetry {
-                                t.surface_reconfigured(
-                                    if matches!(status, wgpu::CurrentSurfaceTexture::Lost) {
-                                        "lost"
-                                    } else {
-                                        "outdated"
-                                    },
-                                );
-                            }
-                            if let Some(win) = &self.window {
-                                request_redraw(win.as_ref(), &self.diagnostics);
-                            }
-                            return;
-                        }
-                        _ => return,
-                    };
-                    // The image of a configure that failed (or of the size
-                    // before it) is not drawn: configured again, the frame
-                    // starts over.
-                    if !super::surface_config::surface_matches(&surface_texture.texture, config) {
-                        drop(surface_texture);
-                        let configured =
-                            super::surface_config::configure_surface(device, surface, config)
-                                .is_ok();
-                        if let Some(damage) = &mut self.flat_damage {
-                            damage.invalidate();
-                        }
-                        if let Some(t) = &self.telemetry {
-                            t.surface_reconfigured("mismatch");
-                        }
-                        if configured {
-                            if let Some(win) = &self.window {
-                                request_redraw(win.as_ref(), &self.diagnostics);
-                            }
-                        }
-                        return;
-                    }
-
-                    let view = surface_texture
-                        .texture
-                        .create_view(&wgpu::TextureViewDescriptor::default());
-                    let mut encoder =
-                        device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                            label: Some("Primitive Command Encoder"),
-                        });
-
-                    let bg = self.theme_manager.scheme().surface.to_linear_f32_rgba();
-                    let clear_color = wgpu::Color {
-                        r: bg[0] as f64,
-                        g: bg[1] as f64,
-                        b: bg[2] as f64,
-                        a: 1.0,
-                    };
-
-                    let had_ordered = self.ordered_renderer.is_some();
-                    let tiled = self
-                        .render_diagnostics
-                        .is_some_and(|d| d.tiled_damage.get_untracked());
-                    if let Some(r) = &mut self.ordered_renderer {
-                        if r.tiled_damage() != tiled {
-                            r.set_tiled_damage(tiled);
-                        }
-                    }
-                    let ordered = render_ordered_scene(
-                        &mut self.ordered_renderer,
-                        config.format,
-                        self.diagnostics.is_some(),
-                        self.ordered_all_scenes || tiled,
-                        self.intermediate_precision,
-                        &self.gpu_memory,
-                        iron_gpu_wgpu::OrderedFrame {
-                            device,
-                            queue,
-                            encoder: &mut encoder,
-                            output: &view,
-                            size: [config.width, config.height],
-                            scale: self.scale_factor,
-                            clear: clear_color,
-                            commands: &self.scene_commands,
-                        },
-                    );
-                    // An executor created by this frame gets the switch for the next one.
-                    if let Some(r) = &mut self.ordered_renderer {
-                        if r.tiled_damage() != tiled {
-                            r.set_tiled_damage(tiled);
-                        }
-                    }
-                    if !ordered {
-                        // Base primitives, base text, overlay primitives and
-                        // overlay text, each in its own pass; with a timestamp
-                        // scope around them when the device measures (etapa 13).
-                        let flat = iron_gpu_wgpu::FlatFrame {
-                            device,
-                            queue,
-                            encoder: &mut encoder,
-                            view: &view,
-                            width: config.width,
-                            height: config.height,
-                            scale_factor: self.scale_factor,
-                            clear_color,
-                            instances: &self.instances,
-                            text: &self.text_commands,
-                            overlay_instances: &self.overlay_instances,
-                            overlay_text: &self.overlay_text,
-                        };
-                        // Only the changed region, when partial repaint is on.
-                        let stats = match &mut self.flat_damage {
-                            Some(damage) => iron_gpu_wgpu::encode_flat_frame_damaged(
-                                flat,
-                                &surface_texture.texture,
-                                damage,
-                                renderer,
-                                self.text_renderer.as_mut(),
-                                self.flat_profiler.as_ref(),
-                            ),
-                            None => {
-                                let mut stats = iron_gpu_wgpu::encode_flat_frame(
-                                    flat,
-                                    renderer,
-                                    self.text_renderer.as_mut(),
-                                    self.flat_profiler.as_ref(),
-                                );
-                                // The report says partial repaint is off.
-                                stats.flat_damage = iron_gpu_wgpu::FlatDamageState::Off;
-                                stats
-                            }
-                        };
-                        frame_report =
-                            Some((iron_engine_core::core::telemetry::RenderPath::Flat, stats));
-                    }
-                    if ordered {
-                        if let Some(renderer) = &mut self.ordered_renderer {
-                            let stats = renderer.last_frame_stats();
-                            if let Some(d) = &self.diagnostics {
-                                d.composition(host_id(id), stats);
-                            }
-                            frame_report = Some((
-                                iron_engine_core::core::telemetry::RenderPath::Ordered,
-                                stats,
-                            ));
-                        }
-                    }
-                    // Pipelines of an executor created (or rebuilt) for this frame.
-                    if let (Some(t), Some(renderer)) = (&self.telemetry, &mut self.ordered_renderer)
-                    {
-                        let context = if had_ordered { "rebuild" } else { "ordered" };
-                        for timing in renderer.take_creation_timings() {
-                            t.pipeline_created(
-                                timing.name,
-                                context,
-                                timing.shader_ms,
-                                timing.pipeline_ms,
-                            );
-                        }
-                    }
-                    self.frame_capture
-                        .encode(device, &mut encoder, &surface_texture.texture);
-                    let submitted = match completion.submit(permit, queue, encoder) {
-                        Ok(_) => true,
-                        Err(error) => {
-                            log_warn!("[iron-engine-ui] {error}");
-                            false
-                        }
-                    };
-                    self.frame_capture.after_submit();
-                    if let Some(d) = &self.diagnostics {
-                        d.submitted(host_id(id));
-                    }
-                    let (_, present_wait) =
-                        super::telemetry::timed(|| queue.present(surface_texture));
-                    self.frame_capture.after_present();
-                    if let Some(t) = &self.telemetry {
-                        t.frame_wait(
-                            iron_engine_core::core::telemetry::FrameWait::Present,
-                            present_wait,
-                        );
-                    }
-                    if let Some(d) = &self.diagnostics {
-                        d.present_called(host_id(id));
-                    }
-                    presented = submitted;
+                let report = WindowFrame {
+                    gpu,
+                    surface: &mut self.surface,
+                    capture: &mut self.frame_capture,
+                    memory: &self.gpu_memory,
+                    diagnostics: &self.diagnostics,
+                    window: id,
+                    timed: self.telemetry.is_some(),
                 }
-                if presented {
+                .present(
+                    permit,
+                    &mut self.acquire_gate,
+                    "frame",
+                    &FrameScene {
+                        scale: self.scale_factor,
+                        background,
+                        commands: &self.scene_commands,
+                        instances: &self.instances,
+                        text: &self.text_commands,
+                        overlay_instances: &self.overlay_instances,
+                        overlay_text: &self.overlay_text,
+                        all_scenes: self.ordered_all_scenes,
+                        tiled,
+                        precision: self.intermediate_precision,
+                        profile_flat: true,
+                    },
+                );
+                if let Some(t) = &self.telemetry {
+                    use iron_engine_core::core::telemetry::FrameWait;
+                    t.frame_wait(FrameWait::Acquire, report.waits.acquire);
+                    if report.drawn.is_some() {
+                        t.frame_wait(FrameWait::Present, report.waits.present);
+                    }
+                    if let Some(reason) = report.reconfigured {
+                        t.surface_reconfigured(reason);
+                    }
+                }
+                if report.redraw {
+                    if let Some(win) = &self.window {
+                        request_redraw(win.as_ref(), &self.diagnostics);
+                    }
+                }
+                let Some(drawn) = report.drawn else {
+                    if report.unchanged {
+                        self.main_presented = Some(presented_key);
+                        if let Some(t) = &self.telemetry {
+                            t.frame_abort();
+                        }
+                    }
+                    return;
+                };
+                // Pipelines of an executor created (or rebuilt) for this frame.
+                if let Some(t) = &self.telemetry {
+                    let context = if drawn.had_executor {
+                        "rebuild"
+                    } else {
+                        "ordered"
+                    };
+                    for timing in self.surface.take_creation_timings() {
+                        t.pipeline_created(
+                            timing.name,
+                            context,
+                            timing.shader_ms,
+                            timing.pipeline_ms,
+                        );
+                    }
+                }
+                let (path, stats) = (drawn.path, drawn.stats);
+                let ordered = path == iron_engine_core::core::telemetry::RenderPath::Ordered;
+                if drawn.submitted {
                     crate::dev::after_present();
                     iron_engine_core::core::telemetry::motion::mark_present();
                     self.main_presented = Some(presented_key);
                     self.pre_acquire_next();
                 }
-                match &frame_report {
-                    Some((iron_engine_core::core::telemetry::RenderPath::Ordered, stats)) => {
-                        self.flat_damage_tally.count_ordered(stats);
-                    }
-                    Some((_, stats)) => self.flat_damage_tally.count(stats.flat_damage),
-                    None => {}
+                if ordered {
+                    self.flat_damage_tally.count_ordered(&stats);
+                } else {
+                    self.flat_damage_tally.count(stats.flat_damage);
                 }
                 // A frame that drew nothing keeps the last drawn one shown.
-                let published = frame_report.as_ref().filter(|(_, stats)| {
-                    crate::render_diagnostics::RenderDiagnostics::publishes(stats)
-                });
-                if let (Some(d), Some((path, stats))) = (&self.render_diagnostics, published) {
-                    let ordered = *path == iron_engine_core::core::telemetry::RenderPath::Ordered;
+                if let Some(d) = self
+                    .render_diagnostics
+                    .as_ref()
+                    .filter(|_| crate::render_diagnostics::RenderDiagnostics::publishes(&stats))
+                {
                     d.frame.set_if_changed(
-                        crate::render_diagnostics::RenderDiagnostics::frame_stats(ordered, stats),
+                        crate::render_diagnostics::RenderDiagnostics::frame_stats(ordered, &stats),
                     );
                 }
                 if let Some(t) = &self.telemetry {
-                    if let Some((path, stats)) = frame_report {
-                        t.frame_render(path, &stats, stats.gpu_profile_tag);
-                        t.frame_gpu_memory(super::telemetry::gpu_memory_sample(
-                            &self.gpu_memory,
-                            &self.gpu_governor,
-                        ));
-                    }
+                    t.frame_render(path, &stats, stats.gpu_profile_tag);
+                    t.frame_gpu_memory(super::telemetry::gpu_memory_sample(
+                        &self.gpu_memory,
+                        &self.gpu_governor,
+                    ));
                 }
                 self.telemetry_frame_end();
             }
@@ -1219,14 +1050,15 @@ impl ApplicationHandler for WinitApp {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.modal_loop = event_loop.in_modal_loop();
         if self.exit_requested {
-            event_loop.exit();
+            leave(event_loop);
             return;
         }
         // Suspended, but the system says the app is active
         // again (the `Resumed` never came): resume here. Only read while
         // suspended, on a wake that happened anyway.
-        if self.lifecycle.is_suspended() && self.device.is_some() {
+        if self.lifecycle.is_suspended() && self.gpu.is_some() {
             self.resync_lifecycle(super::lifecycle_sync::native_activity());
         }
         self.service_gpu_recovery();
@@ -1243,7 +1075,7 @@ impl ApplicationHandler for WinitApp {
         // Windows the app asked for.
         self.drain_window_open_requests(event_loop);
         // The pipelines of the first frames, saved once per device.
-        if !self.pipeline_cache_saved && self.device.is_some() && self.renderer.is_some() {
+        if !self.pipeline_cache_saved && self.gpu.is_some() {
             self.pipeline_cache_saved = true;
             self.save_pipeline_cache();
         }
@@ -1287,6 +1119,8 @@ impl ApplicationHandler for WinitApp {
             )
             .max();
         let std_now = crate::HostInstant::now();
+        let turns = self.service_frame_turns(std_now);
+        event_loop.set_wake_handles(&turns.signals);
         let animation_deadline = self.animation_deadline(std_now, animating, refresh);
         if animation_deadline.is_none() {
             // No frame scheduled: release once per rest (a repeat finds no
@@ -1311,6 +1145,8 @@ impl ApplicationHandler for WinitApp {
         let keyboard_deadline = self.keyboard_check_deadline(std_now);
         // A frame skipped by the acquisition gate.
         let acquire_deadline = self.service_acquire_retry(std_now);
+        // Windows hidden long enough give back their swapchains.
+        let hidden_deadline = self.release_hidden_windows(std_now);
         // A frame asked for on the display's clock (an MCP wait).
         let paced_deadline = self.paced_frame_deadline(std_now);
         if let Some(deadline) = animation_deadline
@@ -1318,6 +1154,8 @@ impl ApplicationHandler for WinitApp {
             .chain(paced_deadline)
             .chain(recovery_deadline)
             .chain(acquire_deadline)
+            .chain(hidden_deadline)
+            .chain(turns.deadline)
             .chain(timer_deadline)
             .chain(idle_deadline)
             .chain(keyboard_deadline)
@@ -1327,7 +1165,20 @@ impl ApplicationHandler for WinitApp {
         } else {
             event_loop.set_control_flow(ControlFlow::Wait);
         }
+        // Jobs, timers and callbacks of this step may have asked to exit.
+        // Nothing else has to wake the loop: a hidden window gets no redraw.
+        if self.exit_requested {
+            leave(event_loop);
+        }
     }
+}
+
+/// Ends the loop from `about_to_wait`. On Windows winit waits for the next
+/// message before it looks at the exit, so the wait must not happen: an app
+/// with hidden windows may never get another one.
+fn leave(event_loop: &ActiveEventLoop) {
+    event_loop.set_control_flow(ControlFlow::Poll);
+    event_loop.exit();
 }
 
 /// The system Back key: Android's Back arrives as `BrowserBack`.

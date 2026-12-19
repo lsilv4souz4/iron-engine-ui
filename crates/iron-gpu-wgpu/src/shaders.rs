@@ -414,12 +414,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if (mode == 4u || mode == 5u) {
         let s = in.ripple_data;
         let color = in.bg_color;
-        var a = 0.0;
-        if (mode == 4u) {
-            a = blurred_box(p - s.xy, half_size, in.corner_radii, s.z, s.w, fw) * (1.0 - surface_alpha);
-        } else {
-            a = (1.0 - blurred_box(p - s.xy, half_size, in.corner_radii, s.z, -s.w, fw)) * surface_alpha;
-        }
+        // One call for both kinds: each call site is compiled again, and
+        // this function is the costliest of the shader.
+        let outer = mode == 4u;
+        let blurred = blurred_box(p - s.xy, half_size, in.corner_radii, s.z, select(-s.w, s.w, outer), fw);
+        var a = select((1.0 - blurred) * surface_alpha, blurred * (1.0 - surface_alpha), outer);
         a = a * color.a;
         return vec4<f32>(color.rgb * a, a);
     }

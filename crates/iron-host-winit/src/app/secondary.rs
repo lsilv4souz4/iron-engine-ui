@@ -68,124 +68,40 @@ impl SecondaryNativeWindow {
             self.super_pressed,
         )
     }
-    /// Renders a complete frame on the WGPU surface of the secondary window in a unified way.
-    pub fn render_frame(
+    /// Draws and presents a complete frame of the window; the time it was
+    /// blocked in the swapchain.
+    pub(super) fn render_frame(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        renderer: &mut PrimitiveRenderer,
-        text_renderer: &mut TextRenderer,
+        gpu: &mut RenderDevice,
         theme_manager: &ThemeManager,
-    ) {
-        let mut waits = super::telemetry::FrameWaits::default();
-        self.render_frame_timed(
-            device,
-            queue,
-            renderer,
-            text_renderer,
-            theme_manager,
-            &mut waits,
-        );
-    }
-
-    /// [`render_frame`](Self::render_frame) that also reports the time spent
-    /// blocked acquiring the swapchain image and presenting (telemetry).
-    pub(super) fn render_frame_timed(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        renderer: &mut PrimitiveRenderer,
-        text_renderer: &mut TextRenderer,
-        theme_manager: &ThemeManager,
-        waits: &mut super::telemetry::FrameWaits,
-    ) {
+    ) -> super::telemetry::FrameWaits {
+        let none = super::telemetry::FrameWaits::default();
+        let Some(size) = self.surface.size().filter(|_| self.surface.is_open()) else {
+            return none;
+        };
         if !self.lifecycle.is_active() {
-            return;
+            return none;
         }
-        let Some(surface) = &self.surface else {
-            return;
-        };
-        if self.gpu_completion.is_none() {
-            return;
-        }
-        let Some(permit) = admit_native_frame(
-            &self.gpu_governor,
-            &self.gpu_memory,
-            self.id,
-            [self.width, self.height],
-            &self.diagnostics,
-        ) else {
-            return;
-        };
         // After a failed acquisition, no new attempt before the
         // backoff; the skipped frame is redrawn at the gate's deadline.
-        let now = crate::HostInstant::now();
-        if !self.acquire_gate.may_acquire(now) {
+        if !self.acquire_gate.may_acquire(crate::HostInstant::now()) {
             self.acquire_gate.note_skipped();
-            return;
+            return none;
         }
-        let (acquired, acquire_wait) = super::telemetry::timed(|| surface.get_current_texture());
-        waits.acquire = acquire_wait;
-        super::acquire_gate::log_slow_acquire("secondary frame", acquire_wait, &acquired);
-        if let Some(outcome) = super::acquire_gate::outcome_of(&acquired) {
-            self.acquire_gate.note(outcome, crate::HostInstant::now());
-        }
-        let surface_texture = match acquired {
-            wgpu::CurrentSurfaceTexture::Success(t)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                let _ = super::surface_config::configure_surface(device, surface, &self.config);
-                if let Some(damage) = &mut self.flat_damage {
-                    damage.invalidate();
-                }
-                request_redraw(&self.window, &self.diagnostics);
-                return;
-            }
-            _ => return,
+        let Some(permit) = self.admit() else {
+            return none;
         };
-        // The image of a configure that failed is not drawn (as in the
-        // main window): configured again, the frame starts over.
-        if !super::surface_config::surface_matches(&surface_texture.texture, &self.config) {
-            drop(surface_texture);
-            let configured =
-                super::surface_config::configure_surface(device, surface, &self.config).is_ok();
-            if let Some(damage) = &mut self.flat_damage {
-                damage.invalidate();
-            }
-            if configured {
-                request_redraw(&self.window, &self.diagnostics);
-            }
-            return;
+        self.drawn_size = size;
+        // Laid out before the image is taken, as the main window is.
+        if !self.build_scene(size, theme_manager) {
+            return none;
         }
-
-        let Some(mut encoder) = self.encode_frame(
-            device,
-            queue,
-            renderer,
-            text_renderer,
-            theme_manager,
-            &surface_texture.texture,
-            true,
-        ) else {
-            return;
-        };
-        // The frame as drawn, before it is presented.
-        self.capture
-            .encode(device, &mut encoder, &surface_texture.texture);
-        if let Some(completion) = &self.gpu_completion {
-            if let Err(error) = completion.submit(permit, queue, encoder) {
-                log_warn!("[iron-engine-ui] {error}");
-            }
+        let (frame, scene, gate) = self.frame(gpu, theme_manager);
+        let report = frame.present(permit, gate, "secondary frame", &scene);
+        if report.redraw {
+            request_redraw(&self.window, &self.diagnostics);
         }
-        self.capture.after_submit();
-        if let Some(d) = &self.diagnostics {
-            d.submitted(host_id(self.id));
-        }
-        let (_, present_wait) = super::telemetry::timed(|| queue.present(surface_texture));
-        waits.present = present_wait;
-        if let Some(d) = &self.diagnostics {
-            d.present_called(host_id(self.id));
-        }
+        report.waits
     }
 
     /// The frame for a capture that waits while the window draws
@@ -194,99 +110,76 @@ impl SecondaryNativeWindow {
     /// window would show. Nothing runs without a capture waiting.
     pub(super) fn render_offscreen(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        renderer: &mut PrimitiveRenderer,
-        text_renderer: &mut TextRenderer,
+        gpu: &mut RenderDevice,
         theme_manager: &ThemeManager,
     ) {
-        if !self.capture.waiting() || self.gpu_completion.is_none() {
+        let size = self.drawn_size;
+        if !self.capture.waiting() || size.contains(&0) {
             return;
         }
-        let Some(permit) = admit_native_frame(
+        let Some(permit) = self.admit() else {
+            return;
+        };
+        // Laid out at that size; the next frame on the surface lays it out
+        // at its own again.
+        if self.build_scene(size, theme_manager) {
+            let (frame, scene, _) = self.frame(gpu, theme_manager);
+            frame.draw_offscreen(permit, size, &scene);
+        }
+    }
+
+    fn admit(&self) -> Option<iron_gpu_wgpu::GpuFramePermit> {
+        admit_native_frame(
             &self.gpu_governor,
             &self.gpu_memory,
             self.id,
             [self.width, self.height],
             &self.diagnostics,
-        ) else {
-            return;
-        };
-        let [width, height] = self.drawn_size;
-        if width == 0 || height == 0 {
-            return;
-        }
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Secondary Window Offscreen Frame"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: self.config.format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        // Laid out at that size; the next frame on the surface lays it out
-        // at its own again.
-        let current = (self.width, self.height);
-        (self.width, self.height) = (width, height);
-        let encoder = self.encode_frame(
-            device,
-            queue,
-            renderer,
-            text_renderer,
-            theme_manager,
-            &texture,
-            false,
-        );
-        (self.width, self.height) = current;
-        let Some(mut encoder) = encoder else {
-            return;
-        };
-        self.capture.encode(device, &mut encoder, &texture);
-        if let Some(completion) = &self.gpu_completion {
-            if let Err(error) = completion.submit(permit, queue, encoder) {
-                log_warn!("[iron-engine-ui] {error}");
-            }
-        }
-        self.capture.after_submit();
-        // The swapchain image no longer holds the last frame painted.
-        if let Some(damage) = &mut self.flat_damage {
-            damage.invalidate();
-        }
-        if let Some(d) = &self.diagnostics {
-            d.submitted(host_id(self.id));
-        }
+        )
     }
 
-    /// Lays the window out and records its frame into `target`:
-    /// its swapchain image (`on_surface`) or an offscreen texture, which the
-    /// flat path paints whole. `None` when the layout was rejected.
-    #[allow(clippy::too_many_arguments)]
-    fn encode_frame(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        renderer: &mut PrimitiveRenderer,
-        text_renderer: &mut TextRenderer,
+    /// The window's parts as one frame needs them.
+    fn frame<'a>(
+        &'a mut self,
+        gpu: &'a mut RenderDevice,
         theme_manager: &ThemeManager,
-        target: &wgpu::Texture,
-        on_surface: bool,
-    ) -> Option<wgpu::CommandEncoder> {
-        if on_surface {
-            self.drawn_size = [self.width, self.height];
-        }
-        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("Secondary Window Command Encoder"),
-        });
+    ) -> (
+        WindowFrame<'a>,
+        FrameScene<'a>,
+        &'a mut super::acquire_gate::AcquireGate,
+    ) {
+        (
+            WindowFrame {
+                gpu,
+                surface: &mut self.surface,
+                capture: &mut self.capture,
+                memory: &self.gpu_memory,
+                diagnostics: &self.diagnostics,
+                window: self.id,
+                timed: false,
+            },
+            FrameScene {
+                scale: self.scale_factor,
+                background: theme_manager.scheme().surface.to_linear_f32_rgba(),
+                commands: &self.scene_commands,
+                instances: &self.instances_buf,
+                text: &self.text_commands_buf,
+                overlay_instances: &self.overlay_instances_buf,
+                overlay_text: &self.overlay_text_buf,
+                all_scenes: self.ordered_all_scenes,
+                tiled: false,
+                precision: self.intermediate_precision,
+                profile_flat: false,
+            },
+            &mut self.acquire_gate,
+        )
+    }
 
-        let logical_width = self.width as f32 / self.scale_factor;
-        let logical_height = self.height as f32 / self.scale_factor;
+    /// Lays the window out at `size` (pixels) and paints its tree into the
+    /// frame's buffers. `false` when the layout was rejected.
+    fn build_scene(&mut self, [width, height]: [u32; 2], theme_manager: &ThemeManager) -> bool {
+        let logical_width = width as f32 / self.scale_factor;
+        let logical_height = height as f32 / self.scale_factor;
         let ctx =
             CssContext::new(logical_width, logical_height).with_scale_factor(self.scale_factor);
 
@@ -337,7 +230,7 @@ impl SecondaryNativeWindow {
                 self.layout_engine.stabilization
             );
             self.interaction_manager.reconcile_layout(&self.box_map);
-            return None;
+            return false;
         }
         // Also when a scroll moved boxes without a layout.
         if !layout_reused || self.paint_cache.boxes_moved() {
@@ -437,14 +330,6 @@ impl SecondaryNativeWindow {
             d.scene_built(host_id(self.id));
         }
 
-        let bg = theme_manager.scheme().surface.to_linear_f32_rgba();
-        let clear_color = wgpu::Color {
-            r: bg[0] as f64,
-            g: bg[1] as f64,
-            b: bg[2] as f64,
-            a: 1.0,
-        };
-
         self.scene_split =
             super::window_frame::compose_scene(&mut self.scene_commands, &mut self.scene_overlays);
         self.interaction_manager.paint_transformed_focus_indicator(
@@ -460,68 +345,7 @@ impl SecondaryNativeWindow {
                 .unwrap_or(&[]),
             self.overlay_text_buf.get(drag_text_start..).unwrap_or(&[]),
         );
-        let ordered = render_ordered_scene(
-            &mut self.ordered_renderer,
-            self.config.format,
-            self.diagnostics.is_some(),
-            self.ordered_all_scenes,
-            self.intermediate_precision,
-            &self.gpu_memory,
-            iron_gpu_wgpu::OrderedFrame {
-                device,
-                queue,
-                encoder: &mut encoder,
-                output: &view,
-                size: [self.width, self.height],
-                scale: self.scale_factor,
-                clear: clear_color,
-                commands: &self.scene_commands,
-            },
-        );
-        if !ordered {
-            // Base primitives, base text, overlay primitives and overlay text;
-            // Only the changed region when partial repaint is on.
-            let flat = iron_gpu_wgpu::FlatFrame {
-                device,
-                queue,
-                encoder: &mut encoder,
-                view: &view,
-                width: self.width,
-                height: self.height,
-                scale_factor: self.scale_factor,
-                clear_color,
-                instances: &self.instances_buf,
-                text: &self.text_commands_buf,
-                overlay_instances: &self.overlay_instances_buf,
-                overlay_text: &self.overlay_text_buf,
-            };
-            // An offscreen frame paints everything.
-            let stats = match self.flat_damage.as_mut().filter(|_| on_surface) {
-                Some(damage) => iron_gpu_wgpu::encode_flat_frame_damaged(
-                    flat,
-                    target,
-                    damage,
-                    renderer,
-                    Some(text_renderer),
-                    None,
-                ),
-                None => {
-                    let mut stats =
-                        iron_gpu_wgpu::encode_flat_frame(flat, renderer, Some(text_renderer), None);
-                    stats.flat_damage = iron_gpu_wgpu::FlatDamageState::Off;
-                    stats
-                }
-            };
-            if let Some(d) = &self.diagnostics {
-                d.composition(host_id(self.id), stats);
-            }
-        }
-        if ordered {
-            if let (Some(d), Some(renderer)) = (&self.diagnostics, &self.ordered_renderer) {
-                d.composition(host_id(self.id), renderer.last_frame_stats());
-            }
-        }
-        Some(encoder)
+        true
     }
 }
 
@@ -682,6 +506,16 @@ impl WinitApp {
     /// Opens the windows asked for through
     /// `MainContext::open_window` and tells each request which window it got.
     pub(super) fn drain_window_open_requests(&mut self, event_loop: &ActiveEventLoop) {
+        // The GPU given back while hidden is on its way: the requests wait
+        // for it, unless it will not come.
+        if self.gpu_resting
+            && self.gpu_recovery.snapshot().status != crate::GpuRecoveryStatus::Exhausted
+        {
+            if !self.window_open_requests.is_empty() {
+                self.start_gpu_initialization();
+            }
+            return;
+        }
         for request in std::mem::take(&mut self.window_open_requests) {
             let (title, (width, height), root, on_open) = request.into_parts();
             let opened = self.try_spawn_secondary_window_with_panel(
@@ -776,9 +610,8 @@ impl WinitApp {
         if self.lifecycle.is_suspended() {
             return Err((root_widget, "Host suspended".into()));
         }
-        let (instance, adapter, device) = match (&self.instance, &self.adapter, &self.device) {
-            (Some(i), Some(a), Some(d)) => (i, a, d),
-            _ => return Err((root_widget, "WGPU not initialized yet".into())),
+        let Some(gpu) = &self.gpu else {
+            return Err((root_widget, "the GPU is not ready yet".into()));
         };
 
         let win = match event_loop.create_window(attributes) {
@@ -796,53 +629,24 @@ impl WinitApp {
         ));
         win.set_visible(true);
 
-        let surface = match instance.create_surface(win.clone()) {
-            Ok(s) => s,
-            Err(e) => return Err((root_widget, e.into())),
-        };
-        let cap = surface.get_capabilities(adapter);
-        let format = cap
-            .formats
-            .first()
-            .copied()
-            .unwrap_or(wgpu::TextureFormat::Bgra8UnormSrgb);
-
         let phys_size = super::gpu::surface_size(&win);
         let phys_width = phys_size.width.max(1);
         let phys_height = phys_size.height.max(1);
 
-        // The window takes copies when partial repaint is on.
-        let copies = self.flat_damage.is_some() && super::scene::takes_copies(&cap);
-        let mut usage = if copies {
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST
-        } else {
-            wgpu::TextureUsages::RENDER_ATTACHMENT
+        let mut surface = WindowSurface::new(self.surface.partial_repaint());
+        let request = SurfaceRequest {
+            size: [phys_width, phys_height],
+            extended_range: self.extended_dynamic_range,
+            copy_frames: self.frame_capture.enabled,
+            frames_in_flight: self.gpu_governor.policy().max_frames_in_flight,
+            configure: true,
         };
+        if let Err(e) = surface.open(gpu, win.clone(), &request) {
+            return Err((root_widget, e));
+        }
         // Frames a test driver can copy, as the main window's.
         let mut capture = super::frame_capture::FrameCapture::default();
-        if self.frame_capture.enabled && cap.usages.contains(wgpu::TextureUsages::COPY_SRC) {
-            usage |= wgpu::TextureUsages::COPY_SRC;
-            capture.enabled = true;
-        }
-        let config = wgpu::SurfaceConfiguration {
-            usage,
-            format,
-            width: phys_width,
-            height: phys_height,
-            present_mode: wgpu::PresentMode::AutoVsync,
-            desired_maximum_frame_latency: self.gpu_governor.policy().max_frames_in_flight.min(2),
-            alpha_mode: cap
-                .alpha_modes
-                .first()
-                .copied()
-                .unwrap_or(wgpu::CompositeAlphaMode::Auto),
-            view_formats: vec![],
-            color_space: wgpu::SurfaceColorSpace::Auto,
-        };
-        // A surface never configured is not kept: it comes back through
-        // `restore_native_surfaces` on the window's next resize or visibility change.
-        let configured =
-            super::surface_config::configure_surface(device, &surface, &config).is_ok();
+        capture.enabled = surface.copies_frames();
         request_redraw(win.as_ref(), &self.diagnostics);
 
         self.secondary_windows.insert(
@@ -860,8 +664,7 @@ impl WinitApp {
                 diagnostics: self.diagnostics.clone(),
                 id: win_id,
                 window: win,
-                surface: configured.then_some(surface),
-                config,
+                surface,
                 width: phys_width,
                 height: phys_height,
                 scale_factor,
@@ -877,10 +680,8 @@ impl WinitApp {
                 text_commands_buf: Vec::with_capacity(128),
                 overlay_instances_buf: Vec::with_capacity(64),
                 overlay_text_buf: Vec::with_capacity(64),
-                ordered_renderer: None,
                 gpu_memory: self.gpu_memory.clone(),
                 gpu_governor: self.gpu_governor.clone(),
-                gpu_completion: self.gpu_completion.clone(),
                 touch_router: Default::default(),
                 scene_commands: Vec::new(),
                 scene_overlays: Vec::new(),
@@ -896,6 +697,7 @@ impl WinitApp {
                 refresh: None,
                 pending_dt: 0.0,
                 tick_pending: true,
+                active_streak: 0,
                 paint_cache: iron_engine_core::core::paint_cache::PaintCache::new(),
                 paint_reported: Default::default(),
                 applied_cursor: None,
@@ -905,10 +707,7 @@ impl WinitApp {
                 ordered_all_scenes: self.ordered_all_scenes,
                 scene_split: (0, 0),
                 intermediate_precision: self.intermediate_precision,
-                flat_damage: self
-                    .flat_damage
-                    .is_some()
-                    .then(super::scene::new_flat_damage),
+                hidden_since: None,
             },
         );
         self.bind_wakeups();

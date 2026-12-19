@@ -13,9 +13,9 @@
 // The README opens native windows in its examples; built without the
 // window host (`native-host`), the crate page says so instead of examples
 // that cannot compile.
-#![cfg_attr(feature = "native-host", doc = include_str!("../README.md"))]
+#![cfg_attr(feature = "window-host", doc = include_str!("../README.md"))]
 #![cfg_attr(
-    not(feature = "native-host"),
+    not(feature = "window-host"),
     doc = "Built without the `native-host` feature: no native window host,            GPU renderer nor video. The guide with examples is `README.md`."
 )]
 #![forbid(unsafe_code)]
@@ -32,7 +32,7 @@ extern crate iron_wasm_test;
 #[cfg(feature = "charts")]
 pub use md3_charts as charts;
 pub mod catalog;
-#[cfg(feature = "native-host")]
+#[cfg(feature = "window-host")]
 pub mod config;
 pub mod core;
 /// 3D scenes (crate `iron-scene3d`) on the window's GPU, behind the `scene3d` feature.
@@ -71,10 +71,10 @@ pub use iron_engine_core::svg;
 /// Implements the retained-layout contract of a leaf widget (see `iron_engine_core::core::dirty::Retained`).
 pub use iron_engine_core::{delegate_widget, retained_container, retained_leaf, store};
 /// The Android entry point of an app (see `iron_host_winit::android_main!`).
-#[cfg(feature = "native-host")]
+#[cfg(feature = "window-host")]
 pub use iron_host_winit::android_main;
 /// Host diagnostics sink (`iron_host_winit::log`).
-#[cfg(feature = "native-host")]
+#[cfg(feature = "window-host")]
 pub use iron_host_winit::log;
 /// IronDesign: `DesignConfig`, `DesignTokens`, theme, component
 /// metrics and the `color`/`tokens`/`motion`/`icons` submodules.
@@ -103,7 +103,7 @@ pub use iron_host_winit::log;
 pub use md3_design as design;
 pub mod platform;
 pub mod prelude;
-#[cfg(feature = "native-host")]
+#[cfg(feature = "window-host")]
 pub mod render;
 /// Layout of a mobile shell (`iron_components::mobile_layout`): arrangement by window
 /// size, weighted growth along and across a flex line (`Grow::grow_across` for
@@ -137,15 +137,16 @@ pub use iron_engine_runtime::observe;
 /// on the GPU (`iron_gpu_wgpu::video_yuv`), planes uploaded as they come (1.5 bytes per
 /// pixel instead of 4, no CPU colour conversion). Use the UI's device from
 /// `WinitApp::gpu_context` and show the result as an `ExternalTexture`.
-#[cfg(feature = "native-host")]
+#[cfg(feature = "wgpu")]
 pub use iron_gpu_wgpu::video_yuv;
 /// Decoder frames (`AHardwareBuffer`) shown without any copy, through
 /// Vulkan and a YCbCr sampler (`iron_video`). Turn it on with
 /// `WinitApp::with_zero_copy_video(true)`; where the device cannot,
-/// `VideoFrames::new` answers `Unsupported` and `video_yuv` stays.
-#[cfg(feature = "native-host")]
+/// `VideoFrames::new` answers `Unsupported` and `video_yuv` stays. On Windows
+/// it also takes the cargo feature `vulkan`.
+#[cfg(feature = "wgpu")]
 pub use iron_video as video;
-#[cfg(feature = "native-host")]
+#[cfg(feature = "window-host")]
 pub mod window;
 
 /// Hot reload with state. Under `iron-dev`, debug builds restore
@@ -156,7 +157,7 @@ pub mod dev {
     pub use iron_engine_core::core::hot_state::{
         capture_state, register_slot, restore_state, StateCodec, StateSnapshot,
     };
-    #[cfg(feature = "native-host")]
+    #[cfg(feature = "window-host")]
     pub use iron_host_winit::dev::persist_state;
 }
 

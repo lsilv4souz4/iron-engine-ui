@@ -1,5 +1,6 @@
 //! Opt-in GPU timestamp envelopes. No polling, waiting, submission or timers.
 //! Device creation must explicitly request TIMESTAMP_QUERY when supported.
+pub use crate::report::GpuProfileCounters;
 pub use iron_engine_core::scene::GpuTimingSample;
 use std::{
     collections::VecDeque,
@@ -9,20 +10,6 @@ use std::{
     },
 };
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-/// Counters describing timestamp scope activity.
-pub struct GpuProfileCounters {
-    /// Scopes encoded into a command buffer.
-    pub encoded: u64,
-    /// Scopes skipped because every slot was busy.
-    pub capacity_dropped: u64,
-    /// Completed samples discarded because the history was full.
-    pub history_dropped: u64,
-    /// Readback mappings that failed.
-    pub readback_errors: u64,
-    /// Samples whose timestamps could not be decoded.
-    pub invalid_timestamps: u64,
-}
 #[derive(Debug, Default)]
 struct History {
     samples: VecDeque<GpuTimingSample>,

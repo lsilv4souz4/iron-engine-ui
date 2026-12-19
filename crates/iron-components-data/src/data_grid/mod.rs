@@ -1591,6 +1591,10 @@ mod tests {
     /// A write failure on the save-dialog thread reaches `with_on_error`
     /// on the UI thread, at the next tick, and wakes the host.
     #[test]
+    #[cfg_attr(
+        target_arch = "wasm32",
+        ignore = "needs threads; wasm32 tests have none"
+    )]
     fn an_export_failure_on_the_dialog_thread_reaches_on_error() {
         use iron_engine_core::core::widget::Widget;
         let provider = VecRowProvider::new(["k"], vec![vec![CellValue::Integer(1)]]);

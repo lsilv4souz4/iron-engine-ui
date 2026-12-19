@@ -131,6 +131,9 @@ pub fn flat_damage_text(state: FlatDamageState) -> String {
         FlatDamageState::Whole(FlatWholeReason::AfterDirect) => {
             tr("active, whole frame (the previous one went directly to the window)")
         }
+        FlatDamageState::Whole(FlatWholeReason::Light) => {
+            tr("active, light frame drawn whole directly to the window")
+        }
         FlatDamageState::Off => tr("turned off by the app"),
         FlatDamageState::NoCopySurface => tr("inactive: the window surface does not accept copies"),
         FlatDamageState::NotUsed => tr("not used (the frame went through the ordered executor)"),

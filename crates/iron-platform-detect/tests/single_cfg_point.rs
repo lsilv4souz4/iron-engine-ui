@@ -52,6 +52,11 @@ fn is_allowed(path: &Path) -> bool {
         // Zero-copy video (Vulkan; the AHardwareBuffer import is Android only).
         || text.contains("/crates/iron-video/")
         || text.contains("/crates/iron-platform-detect/")
+        // Direct3D 11: the crate only exists on Windows.
+        || text.contains("/crates/iron-gpu-d3d11/")
+        // The graphics APIs wgpu is built with on each system: its manifest
+        // only, the choice at run time asks `iron-platform-detect`.
+        || text.ends_with("/crates/iron-gpu-wgpu/Cargo.toml")
         // The WebView facade and its per-platform backend crates.
         // By name; `iron-webview-core` is the platform-neutral contract.
         || text.contains("/crates/iron-webview/")

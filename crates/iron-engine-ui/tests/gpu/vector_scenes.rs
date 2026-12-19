@@ -385,6 +385,52 @@ fn clips_scene() -> VectorScene {
     finish(c)
 }
 
+/// The cut between two segments of a stroke is not an edge: no lighter dot at
+/// the vertices of a sampled curve, and no darker one where two segments meet.
+#[test]
+fn a_sampled_curve_is_solid_along_its_vertices() -> Res {
+    let _guard = gpu_lock();
+    let gpu = gpu([W, H])?;
+    for join in [LineJoin::Miter, LineJoin::Round, LineJoin::Bevel] {
+        for (n, width) in [(24usize, 3.0f32), (90, 3.0), (300, 4.0), (2000, 14.0)] {
+            let (cx, cy, radius) = (80.0f32, 60.0f32, 45.0f32);
+            let mut path = Path2D::new();
+            path.move_to(cx + radius, cy);
+            for i in 1..n {
+                let a = i as f32 / n as f32 * std::f32::consts::TAU;
+                path.line_to(cx + radius * a.cos(), cy + radius * a.sin());
+            }
+            path.close();
+            let mut c = Canvas2D::recording(W as f32, H as f32, 1.0);
+            c.stroke_path(
+                &path,
+                &StrokeStyle::new(width).with_join(join),
+                &VectorPaint::Solid(CanvasColor::rgba(255, 255, 255, 128)),
+            );
+            let (pixels, _) = both(&gpu, &finish(c))?;
+            // The chords run this far inside the circle.
+            let sagitta = radius * (1.0 - (std::f32::consts::PI / n as f32).cos());
+            let (mut low, mut high, mut inside) = (u8::MAX, 0u8, 0);
+            for y in 0..H {
+                for x in 0..W {
+                    let r = (x as f32 + 0.5 - cx).hypot(y as f32 + 0.5 - cy);
+                    if (r - radius).abs() < width * 0.5 - 0.75 - sagitta {
+                        let v = pixels[((y * W + x) * 4) as usize];
+                        (low, high, inside) = (low.min(v), high.max(v), inside + 1);
+                    }
+                }
+            }
+            if inside < 150 || low < 40 || high - low > 3 {
+                return Err(format!(
+                    "{join:?}, {n} vertices, width {width}: {low}..{high} over {inside} pixels"
+                )
+                .into());
+            }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 #[cfg_attr(
     target_arch = "wasm32",

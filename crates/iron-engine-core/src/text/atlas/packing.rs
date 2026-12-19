@@ -15,7 +15,8 @@ impl GlyphAtlas {
     }
     /// One past the last row a raster can occupy: rows below it are
     /// never sampled, so they need no upload (a new texture is zeroed).
-    pub(super) fn used_end(&self) -> u32 {
+    #[doc(hidden)]
+    pub fn used_end(&self) -> u32 {
         (self.cursor_y + self.row_height + 1).min(self.height)
     }
     #[doc(hidden)]

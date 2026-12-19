@@ -79,7 +79,8 @@ fn desktop() -> bool {
     )
 }
 
-fn read_cache(key: &str) -> Option<Vec<u8>> {
+#[cfg(feature = "wgpu")]
+pub(super) fn read_cache(key: &str) -> Option<Vec<u8>> {
     match location() {
         (GpuCacheStorage::Shared, _) => crate::platform::shared()
             .storage
@@ -124,24 +125,6 @@ fn write_cache(key: &str, bytes: &[u8]) -> Result<(), String> {
     }
 }
 
-/// Seeds the pipelines of `device` with the cache saved for this adapter, if
-/// the device has `PIPELINE_CACHE`. Call before creating the renderers.
-pub(super) fn load_pipeline_cache(device: &wgpu::Device, info: &wgpu::AdapterInfo) {
-    // A device without a cache clears the one of the device before
-    // it (a recovery onto another backend), which would keep that device.
-    if !device.features().contains(wgpu::Features::PIPELINE_CACHE) {
-        iron_gpu_wgpu::clear_pipeline_cache();
-        return;
-    }
-    let Some(key) = iron_gpu_cache::key(info) else {
-        iron_gpu_wgpu::clear_pipeline_cache();
-        return;
-    };
-    let stored = read_cache(&key);
-    let cache = iron_gpu_cache::create_for(device, stored.as_deref());
-    iron_gpu_wgpu::set_pipeline_cache(device, cache);
-}
-
 impl WinitApp {
     /// Where the compiled pipelines are kept between runs
     /// ([`GpuCacheStorage::Private`] unless the project chooses `Shared`).
@@ -158,19 +141,7 @@ impl WinitApp {
     /// UI thread. Called after the first frame and when the window hides or
     /// suspends (pipelines compiled since then are kept too).
     pub(super) fn save_pipeline_cache(&self) {
-        let (Some(device), Some(info)) = (&self.device, &self.gpu_adapter_info) else {
-            return;
-        };
-        let (Some(cache), Some(key)) = (
-            iron_gpu_wgpu::pipeline_cache(device),
-            iron_gpu_cache::key(info),
-        ) else {
-            return;
-        };
-        let Some(data) = cache.get_data() else {
-            return;
-        };
-        let Some(bytes) = iron_gpu_cache::encode_for(device, &data) else {
+        let Some((key, bytes)) = self.gpu.as_ref().and_then(RenderDevice::pipeline_cache) else {
             return;
         };
         let write = move || {

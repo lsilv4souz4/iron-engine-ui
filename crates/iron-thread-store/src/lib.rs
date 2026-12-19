@@ -45,6 +45,58 @@ std::thread_local! {
     static TABLE: Table = const { RefCell::new(Vec::new()) };
 }
 
+// The table is the same for every type of value, so what reads and writes it
+// is written once here instead of once per type and per use.
+
+/// The slot of a key, given on its first use.
+fn slot_of(key: &AtomicUsize) -> usize {
+    let current = key.load(Ordering::Relaxed);
+    if current != 0 {
+        return current - 1;
+    }
+    let fresh = NEXT_SLOT.fetch_add(1, Ordering::Relaxed);
+    match key.compare_exchange(0, fresh, Ordering::Relaxed, Ordering::Relaxed) {
+        Ok(_) => fresh - 1,
+        Err(taken) => taken - 1,
+    }
+}
+
+/// The slot of `key` and what this thread has in it; `None` once the table
+/// is gone.
+#[inline(never)]
+fn find(key: &AtomicUsize) -> Option<(usize, Option<Rc<dyn Any>>)> {
+    let slot = slot_of(key);
+    TABLE
+        .try_with(|table| table.borrow().get(slot).cloned().flatten())
+        .ok()
+        .map(|found| (slot, found))
+}
+
+/// Puts `made` in `slot` and returns what the slot holds: `made`, or the
+/// value a nested first use already put there. `None` once the table is gone.
+#[inline(never)]
+fn keep(slot: usize, made: Rc<dyn Any>) -> Option<Rc<dyn Any>> {
+    let (kept, spare) = TABLE
+        .try_with(|table| {
+            let mut table = table.borrow_mut();
+            if table.len() <= slot {
+                table.resize(slot + 1, None);
+            }
+            match table.get_mut(slot) {
+                Some(Some(existing)) => (Some(Rc::clone(existing)), Some(made)),
+                Some(entry) => {
+                    *entry = Some(Rc::clone(&made));
+                    (Some(made), None)
+                }
+                None => (None, Some(made)),
+            }
+        })
+        .ok()?;
+    // Dropped outside the borrow: its destructor may use the table.
+    drop(spare);
+    kept
+}
+
 /// Declares per-thread statics that share the library's single key.
 ///
 /// The input is the one `thread_local!` takes: attributes, visibility,
@@ -107,62 +159,32 @@ impl<T: 'static> StoreKey<T> {
         }
     }
 
-    fn slot(&self) -> usize {
-        let current = self.slot.load(Ordering::Relaxed);
-        if current != 0 {
-            return current - 1;
-        }
-        let fresh = NEXT_SLOT.fetch_add(1, Ordering::Relaxed);
-        match self
-            .slot
-            .compare_exchange(0, fresh, Ordering::Relaxed, Ordering::Relaxed)
-        {
-            Ok(_) => fresh - 1,
-            Err(taken) => taken - 1,
+    /// The thread's value, created on first use; `None` once the table is gone.
+    fn value(&'static self) -> Option<Rc<T>> {
+        let (slot, found) = find(&self.slot)?;
+        match found {
+            Some(any) => any.downcast::<T>().ok(),
+            None => self.create(slot),
         }
     }
 
-    /// The thread's value, created on first use; `None` once the table is gone.
-    fn value(&'static self) -> Option<Rc<T>> {
-        let slot = self.slot();
-        let found = TABLE
-            .try_with(|table| table.borrow().get(slot).cloned().flatten())
-            .ok()?;
-        if let Some(any) = found {
-            return any.downcast::<T>().ok();
-        }
-        // The initializer may use other per-thread values: no borrow is held
-        // while it runs.
-        let made: Rc<dyn Any> = Rc::new((self.init)());
-        let (kept, spare) = TABLE
-            .try_with(|table| {
-                let mut table = table.borrow_mut();
-                if table.len() <= slot {
-                    table.resize(slot + 1, None);
-                }
-                match table.get_mut(slot) {
-                    // A nested first use already filled the slot: keep that one.
-                    Some(Some(existing)) => (Some(Rc::clone(existing)), Some(made)),
-                    Some(entry) => {
-                        *entry = Some(Rc::clone(&made));
-                        (Some(made), None)
-                    }
-                    None => (None, Some(made)),
-                }
-            })
-            .ok()?;
-        // Dropped outside the borrow: its destructor may use the table.
-        drop(spare);
-        kept?.downcast::<T>().ok()
+    /// First use in this thread. The initializer may use other per-thread
+    /// values: no borrow is held while it runs.
+    #[cold]
+    #[inline(never)]
+    fn create(&'static self, slot: usize) -> Option<Rc<T>> {
+        keep(slot, Rc::new((self.init)()))?.downcast::<T>().ok()
     }
 
     /// Runs `f` with this thread's value. While the thread is ending and its
     /// table is gone, `f` gets a fresh value that lives only for this call.
     pub fn with<R>(&'static self, f: impl FnOnce(&T) -> R) -> R {
-        match self.value() {
-            Some(value) => f(&value),
-            None => f(&(self.init)()),
-        }
+        // One call of `f`, so its code is in the program once.
+        let value = match self.value() {
+            Some(value) => value,
+            None => Rc::new((self.init)()),
+        };
+        f(&value)
     }
 
     /// Runs `f` with this thread's value, or reports that the thread is

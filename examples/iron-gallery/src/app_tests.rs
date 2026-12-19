@@ -1821,8 +1821,10 @@ fn drawn(
         boxes,
     };
     for p in primitives.iter().chain(overlays.iter()) {
+        // As far as the shaders draw around the bounds, and a pixel of edge.
+        let margin = p.shadow_margin() + 1.0;
         out.primitives
-            .push((format!("{p:?}"), inside(p.bounds, p.clip_bounds, 64.0)));
+            .push((format!("{p:?}"), inside(p.bounds, p.clip_bounds, margin)));
     }
     for t in text.iter().chain(overlay_text.iter()) {
         let clip = LayoutRect::new(

@@ -1120,6 +1120,7 @@ mod focus_parts_check_tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(target_arch = "wasm32", ignore = "catches a panic; wasm32 aborts")]
     fn a_panic_inside_a_checked_collect_still_ends_the_check() {
         let caught = std::panic::catch_unwind(|| {
             let _outer = begin_focus_parts_check();

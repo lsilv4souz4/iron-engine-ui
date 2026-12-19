@@ -1,6 +1,11 @@
 //! Visibility of the native windows: suspension, resumption, occlusion and restoration of the surfaces.
 
 use super::*;
+
+/// How long a hidden window keeps its swapchain, so that hiding and showing it
+/// in a row costs nothing.
+const HIDDEN_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+
 impl WinitApp {
     /// `observer` hears the app come to the foreground, go to the
     /// background (minimized, hidden, another app on top) or be suspended
@@ -48,7 +53,7 @@ impl WinitApp {
                 self.touch_router.clear();
                 // Minimized or hidden: the app is in the background.
                 self.note_phase(iron_engine_runtime::guardian::AppPhase::Background);
-                park_ordered(&mut self.ordered_renderer, self.device.as_ref());
+                self.surface.park(self.gpu.as_ref());
                 self.ctrl_pressed = false;
                 self.shift_pressed = false;
                 self.alt_pressed = false;
@@ -75,7 +80,7 @@ impl WinitApp {
                 .update_visibility(sec.window.is_minimized(), sec.window.is_visible());
             if active && !sec.lifecycle.is_active() {
                 sec.touch_router.clear();
-                park_ordered(&mut sec.ordered_renderer, self.device.as_ref());
+                sec.surface.park(self.gpu.as_ref());
                 sec.ctrl_pressed = false;
                 sec.shift_pressed = false;
                 sec.alt_pressed = false;
@@ -90,6 +95,74 @@ impl WinitApp {
         if restored {
             self.restore_native_surfaces();
         }
+    }
+
+    /// A window hidden for [`HIDDEN_GRACE`] (a tray app, a launcher) gives back
+    /// its swapchain, the largest part of the memory that has its size.
+    /// Shown again, it becomes active and
+    /// [`restore_native_surfaces`](Self::restore_native_surfaces) recreates
+    /// the surface; until its first frame the window shows the theme's
+    /// background. A window shown again sooner comes back with its content.
+    ///
+    /// The kept frame of the partial repaint stays: the allocator does not
+    /// return its block to the system, and making it again took a larger one
+    /// (32 MB more while shown, measured on D3D12).
+    ///
+    /// Not for a minimized window: its swapchain is the preview of the
+    /// taskbar and Alt+Tab. Returns when to look again.
+    pub(super) fn release_hidden_windows(
+        &mut self,
+        now: crate::HostInstant,
+    ) -> Option<crate::HostInstant> {
+        let mut next = None;
+        let mut released = false;
+        let mut due = |hidden: bool, since: &mut Option<crate::HostInstant>| {
+            if !hidden {
+                *since = None;
+                return false;
+            }
+            let at = *since.get_or_insert(now) + HIDDEN_GRACE;
+            if now < at {
+                next = Some(next.map_or(at, |n: crate::HostInstant| n.min(at)));
+                return false;
+            }
+            released = true;
+            true
+        };
+        let hidden = |window: &Window| window.is_visible() == Some(false);
+        let main = self.surface.is_open() && self.window.as_deref().is_some_and(hidden);
+        if due(main, &mut self.hidden_since) {
+            self.surface.close();
+        }
+        for sec in self.secondary_windows.values_mut() {
+            let is_hidden = sec.surface.is_open() && hidden(&sec.window);
+            if due(is_hidden, &mut sec.hidden_since) {
+                sec.surface.close();
+            }
+        }
+        if let (true, Some(gpu)) = (released, &self.gpu) {
+            gpu.collect_freed();
+        }
+        // Every surface gone means the last window has been hidden for the
+        // whole grace.
+        if self.release_hidden_gpu
+            && self.gpu.is_some()
+            && !self.surface.is_open()
+            && !self.secondary_windows.values().any(|w| w.surface.is_open())
+            && self.window_open_requests.is_empty()
+            && self.every_window_hidden()
+        {
+            self.rest_gpu();
+        }
+        next
+    }
+
+    /// The main window exists and no window of the app is on screen.
+    /// A minimized window counts as on screen.
+    pub(super) fn every_window_hidden(&self) -> bool {
+        let hidden = |window: &Window| window.is_visible() == Some(false);
+        self.window.as_deref().is_some_and(hidden)
+            && self.secondary_windows.values().all(|w| hidden(&w.window))
     }
 
     /// Drop surfaces before returning from winit's Suspended callback. Widgets,
@@ -108,10 +181,9 @@ impl WinitApp {
         self.save_state_in_background();
         self.lifecycle.suspend();
         self.touch_router.clear();
-        self.pre_acquired = None;
         self.acquire_gate.reset();
-        self.surface = None;
-        park_ordered(&mut self.ordered_renderer, self.device.as_ref());
+        self.surface.close();
+        self.surface.park(self.gpu.as_ref());
         self.ctrl_pressed = false;
         self.shift_pressed = false;
         self.alt_pressed = false;
@@ -124,8 +196,8 @@ impl WinitApp {
         for secondary in self.secondary_windows.values_mut() {
             secondary.lifecycle.suspend();
             secondary.touch_router.clear();
-            secondary.surface = None;
-            park_ordered(&mut secondary.ordered_renderer, self.device.as_ref());
+            secondary.surface.close();
+            secondary.surface.park(self.gpu.as_ref());
             secondary.ctrl_pressed = false;
             secondary.shift_pressed = false;
             secondary.alt_pressed = false;
@@ -199,7 +271,7 @@ impl WinitApp {
             sec.lifecycle.set_occluded(occluded);
             if occluded {
                 sec.touch_router.clear();
-                park_ordered(&mut sec.ordered_renderer, self.device.as_ref());
+                sec.surface.park(self.gpu.as_ref());
                 sec.ctrl_pressed = false;
                 sec.shift_pressed = false;
                 sec.alt_pressed = false;
@@ -223,7 +295,7 @@ impl WinitApp {
         self.lifecycle.set_occluded(occluded);
         if occluded {
             self.touch_router.clear();
-            park_ordered(&mut self.ordered_renderer, self.device.as_ref());
+            self.surface.park(self.gpu.as_ref());
             self.ctrl_pressed = false;
             self.shift_pressed = false;
             self.alt_pressed = false;
@@ -251,46 +323,17 @@ impl WinitApp {
     /// present) of every other window, whose size had not changed: dragging
     /// the edge of a window drew all the others at the event rate.
     pub(super) fn restore_native_surfaces_of(&mut self, only: Option<WindowId>) {
-        let (Some(instance), Some(adapter), Some(device)) =
-            (&self.instance, &self.adapter, &self.device)
-        else {
+        let Some(gpu) = &self.gpu else {
             return;
         };
         let main_too = only.is_none() || only == self.main_window_id;
         if main_too && self.lifecycle.is_active() {
             // A surface coming back tries its image at once.
             self.acquire_gate.reset();
-            if let (Some(win), Some(config)) = (&self.window, &mut self.config) {
-                if let Some(surface) = &self.surface {
-                    // A window over the device's texture limit
-                    // gets the surface the device can make.
-                    let (width, height) =
-                        super::gpu::surface_extent_for(device, self.width, self.height);
-                    if config.width != width || config.height != height {
-                        // A held image belongs to the old size.
-                        self.pre_acquired = None;
-                        config.width = width;
-                        config.height = height;
-                        // A failure is caught by the frame (`surface_matches`).
-                        let _ = super::surface_config::configure_surface(device, surface, config);
-                        if let Some(t) = &self.telemetry {
-                            t.surface_reconfigured("resize");
-                        }
-                    }
-                }
-                if self.surface.is_none() {
-                    match restore_surface(instance, adapter, device, win, config) {
-                        Ok(surface) => {
-                            self.pre_acquired = None;
-                            self.surface = Some(surface);
-                            if let Some(t) = &self.telemetry {
-                                t.surface_reconfigured("restore");
-                            }
-                        }
-                        Err(e) => {
-                            log_warn!("[iron-engine-ui] Main surface resume: {e}")
-                        }
-                    }
+            if let Some(win) = &self.window {
+                let change = restore_window(&mut self.surface, gpu, win, [self.width, self.height]);
+                if let (Some(t), Some(change)) = (&self.telemetry, change) {
+                    t.surface_reconfigured(change);
                 }
                 request_redraw(win, &self.diagnostics);
             }
@@ -300,53 +343,30 @@ impl WinitApp {
             .values_mut()
             .filter(|s| s.lifecycle.is_active() && only.is_none_or(|id| id == s.id))
         {
-            // A surface coming back tries its image at once.
             secondary.acquire_gate.reset();
-            if let Some(surface) = &secondary.surface {
-                let (width, height) =
-                    super::gpu::surface_extent_for(device, secondary.width, secondary.height);
-                if secondary.config.width != width || secondary.config.height != height {
-                    secondary.config.width = width;
-                    secondary.config.height = height;
-                    let _ = super::surface_config::configure_surface(
-                        device,
-                        surface,
-                        &secondary.config,
-                    );
-                }
-            }
-            if secondary.surface.is_none() {
-                match restore_surface(
-                    instance,
-                    adapter,
-                    device,
-                    &secondary.window,
-                    &mut secondary.config,
-                ) {
-                    Ok(surface) => secondary.surface = Some(surface),
-                    Err(e) => log_warn!("[iron-engine-ui] Secondary surface resume: {e}"),
-                }
-            }
+            let size = [secondary.width, secondary.height];
+            restore_window(&mut secondary.surface, gpu, &secondary.window, size);
             request_redraw(&secondary.window, &self.diagnostics);
         }
     }
 }
 
-/// A window going hidden (minimized, occluded, zero size, Android in
-/// the background or recreating its surface on rotation) keeps its ordered
-/// executor's compiled pipelines and gives back the window-sized targets
-/// (`OrderedRenderer::park`); coming back only recreates the targets.
-/// Without a device, or if the targets cannot shrink, the executor is dropped.
-pub(super) fn park_ordered(
-    renderer: &mut Option<iron_gpu_wgpu::OrderedRenderer>,
-    device: Option<&wgpu::Device>,
-) {
-    let parked = match (renderer.as_mut(), device) {
-        (Some(r), Some(d)) => r.park(d),
-        (None, _) => true,
-        _ => false,
-    };
-    if !parked {
-        *renderer = None;
+/// Gives a window on screen a swapchain of its size; what changed, if
+/// anything did.
+fn restore_window(
+    surface: &mut WindowSurface,
+    gpu: &RenderDevice,
+    window: &Arc<Window>,
+    [width, height]: [u32; 2],
+) -> Option<&'static str> {
+    if surface.resize(gpu, width, height) {
+        return Some("resize");
+    }
+    match surface.reopen(gpu, window) {
+        Ok(made) => made.then_some("restore"),
+        Err(e) => {
+            log_warn!("[iron-engine-ui] Window surface resume: {e}");
+            None
+        }
     }
 }

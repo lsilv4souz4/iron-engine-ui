@@ -22,18 +22,25 @@ Use the official crate unless you need these changes:
 - **iOS keyboard:** the view stores the `UITextInputTraits` (keyboard type,
   return key, capitalization, correction, spell checking, secure entry,
   content type), so the app can say which keyboard a field expects.
+- **Windows frame signals:** `ActiveEventLoop::set_wake_handles`
+  ends the next wait of the loop when a kernel handle is signaled (the frame
+  latency object of a swapchain), `take_signaled_handle` says which one, and
+  `in_modal_loop` tells when the system runs a loop of its own.
+- **Windows paint:** a `WM_PAINT` with no region to repaint (every redraw the
+  app asks for) is not handed to the default procedure, which would begin and
+  end a paint of nothing on each frame.
 
 The changes are in `src/window.rs`,
 `src/platform/android.rs`, `src/platform_impl/android/mod.rs`,
 `src/platform_impl/web/event_loop/window_target.rs`,
-`src/event.rs`, `src/platform_impl/ios/view.rs`,
+`src/event.rs`, `src/event_loop.rs`, `src/platform_impl/ios/view.rs`,
 `src/platform_impl/linux/x11/{dnd,event_processor}.rs`,
 `src/platform_impl/macos/window_delegate.rs` and
 `src/platform_impl/windows/{drop_handler,event_loop,window,window_state}.rs`.
 
 ```toml
 [dependencies]
-winit = { package = "iron-engine-winit", version = "0.30.14" }
+winit = { package = "iron-engine-winit", version = "0.30.15" }
 ```
 
 The rest of this file is the README of winit 0.30.13.

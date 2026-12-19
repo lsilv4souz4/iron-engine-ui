@@ -7,6 +7,171 @@ public API).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-19
+
+On Windows apps now draw with Direct3D 11 by default and take far less memory:
+a resident app with two windows went from 66 to 16 MB of private memory and from
+74 to 22 MB of video memory (at 100% scale). **Moving from 0.3:** see the bold items under
+Changed, and Removed.
+
+### Added
+
+- `WinitApp::with_gpu_released_when_hidden`: an app that stays in the
+  background (a tray app, a launcher) gives the whole GPU back five seconds
+  after its last window is hidden, and opens it again when a window is shown
+  or opened. A two-window app went from about 60 to 10 MB of private memory
+  and to zero video memory while hidden; the first frame after showing takes
+  about 0.4 s instead of 7 ms. Off by default.
+- A second renderer on Windows, in Direct3D 11 (new crate `iron-gpu-d3d11`),
+  with a small memory footprint. The host chooses by itself when it opens the
+  device (see Changed); `WinitApp::with_graphics_api` fixes one, and the
+  environment variable `IRON_GRAPHICS_API` (`d3d11` or `wgpu`) wins over the
+  app. Only the chosen one is opened. A two-window app
+  went from 66 to 24 MB of private memory. Not drawn with it: 3D, textures of
+  a wgpu device, zero-copy video, partial repaint and extended range; charts
+  are drawn on the CPU.
+- `WinitApp::with_on_renderer_ready`: called once the windows can draw, with
+  either renderer. `with_on_gpu_ready` needs a wgpu device, so it is never
+  called with Direct3D 11, and `gpu_context` is `None`.
+- A Windows app can leave wgpu out and draw with Direct3D 11 alone: the
+  features `window-host` (the window host) and `wgpu` (the renderer), which
+  `native-host` turns on together. A two-window app goes from 15.3 to 9.5 MB on
+  disk. Without `wgpu` there is no 3D, no GPU code of the app's own, no
+  zero-copy video and no extended range; every other system needs it.
+- `WinitApp::with_gpu_binding_limit`, for an app that keeps tens of thousands
+  of textures or materials alive (see below).
+- `iron_engine_core::text::quads`: text draw commands turned into glyph quads
+  (`GlyphRuns`, `GpuGlyphInstance`) with no GPU type, so any renderer queues
+  text the same way. The wgpu text renderer uses it; its API is unchanged.
+- `inspect_tree` tells the state of each node: `selected`, `checked`, `mixed`,
+  `expanded`, `collapsed` and `invalid` in the text, plus `unselected` and
+  `unchecked` in the JSON (`states`). `NodeView::states` has them in Rust, and
+  the inspector's `diff` compares them and `offscreen`.
+
+### Changed
+
+- On Windows an app is drawn with Direct3D 11 unless it declares something only
+  wgpu (Direct3D 12) does: `with_on_gpu_ready`, `with_on_gpu_frame`,
+  `with_extended_dynamic_range(true)`, `with_zero_copy_video(true)` or
+  `with_flat_damage(true)`. **An app that shows 3D (`Md3Scene3D`) or reads
+  `gpu_context` without those must add
+  `.with_graphics_api(GraphicsApi::Wgpu)`**; the log and the telemetry warn
+  when that is missing. Other systems still use wgpu.
+- On Windows the event loop no longer stops while the display takes a frame: a
+  window whose turn has not come is put aside, and the loop waits for it
+  together with the messages. During an animation the loop answers at once
+  instead of after about 24 ms, hiding the windows takes 1 to 2 ms instead of
+  up to 63, and one of two animated windows can no longer take most of the
+  frames. With Direct3D 11 and 12.
+- One change draws one frame: each window asked for itself again while it was
+  being drawn, so ten separate changes drew thirty frames.
+- The renderer is built with the graphics APIs each system draws with: on
+  Windows OpenGL is gone (0.7 MB less in the executable, 0.5 MB less private
+  memory, and `opengl32.dll` is no longer loaded), so `WGPU_BACKEND=gl` does
+  nothing there. An app that uses `iron-host-winit` directly with
+  `default-features = false` now turns on its `wgpu` feature; in
+  `iron-engine-ui` the features `mcp`, `inspector` and `native-accessibility`
+  no longer turn wgpu on by themselves, `native-host` (default) does.
+- A change of text costs less: a short label that goes back and forth between
+  two names is no longer shaped again each time, plain ASCII text takes a
+  shorter path through the shaper, and looking a shaped text up takes half the
+  time. About 5% less CPU in a two-window app whose labels keep changing.
+- A smaller program: the code that reads the per-thread values is written
+  once instead of once per type of value, and printing a table of UI texts
+  for debugging (`UiStrings`) shows one field instead of all of them. The
+  measured two-window app lost 215 KB (16.1 to 15.9 MB).
+- **Vulkan on Windows is now the cargo feature `vulkan`, off by default**
+  (`iron-engine-ui`, `iron-host-winit`, `iron-gpu-wgpu`, `iron-video`): the
+  same app lost another 1.3 MB (15.9 to 14.6 MB). The host never chose Vulkan
+  there by itself. Without the feature `WGPU_BACKEND=vulkan` is ignored with a
+  warning, as is any backend the program was built without. Linux and Android
+  always have Vulkan.
+- With Direct3D 11 the device opens while the window is being made instead of
+  after it: a two-window app is up in 201 ms instead of 225. Most of what is
+  left is the graphics driver loading.
+- A frame that shows what the window already shows is not drawn nor sent to
+  the display: a row that changed out of view, an animation scrolled away, a
+  value set to what it was. Scenes with effects are still drawn every time.
+  `FrameCounters::unchanged` counts them, and `iron_engine_core::scene::digest`
+  has the hash.
+- `Md3List` draws only the rows in view. A list of hundreds of rows inside a
+  scroll view made the text of all of them at each change. The screen reader
+  still finds every row.
+- The tables of interface texts are stored once in a program instead of once
+  per crate that reads them: 1.4 MB less in every executable.
+- With Direct3D 11 a two-window app uses 16 MB of private memory instead of 25,
+  and a quarter less CPU while it animates: the driver no longer keeps threads
+  of its own, only the rows in use of the glyph atlas go to the card, and the
+  shaders of images, vectors and effects are made when first drawn.
+- The embedded fonts are read from the program instead of copied, and the
+  system's fonts are listed only when some text needs a character the embedded
+  font lacks. `ShapedFont::data` returns the new `FontBytes` (it dereferences
+  to the bytes) instead of `&Arc<[u8]>`.
+- The first emoji and the first Chinese character of an app take 0.2 MB and
+  1 ms instead of 40 MB and 26 ms: only the font that draws the character is
+  opened (every font tried before it was copied to memory), and on Windows the
+  system's own fonts are mapped. `text::install_font_file_reader` lets a host
+  do the same for its fonts.
+- On Windows the device reserves room for 65,536 bindings instead of one
+  million: 28.6 MB less video memory in every app (a two-window app went from
+  74 to 45 MB).
+- On Windows the adapters are listed once when the app opens, not twice: about
+  0.15 s less until the GPU is ready.
+- On Windows the two pipelines every frame needs compile at the same time, and
+  the primitive shader no longer repeats its costliest call: they are ready in
+  about 137 ms instead of 168, and the first frame comes about 25 ms sooner.
+- Instance buffers that grew for one large frame shrink again once the app is
+  at rest with a small scene, instead of keeping the peak size until it
+  closes.
+- A window hidden for 5 seconds (a tray app, a launcher) gives back its
+  swapchain; the video memory of a two-window app went from 134 to 75 MB. It
+  is created again when the window is shown, which may show the theme's
+  background for one frame. A minimized window keeps it, for the taskbar
+  preview.
+- A theme change that leaves the style alone (light to dark, text size, color)
+  keeps the resolved style tables instead of building them again: switching
+  light and dark takes about 0.4 µs, down from 4.6 µs.
+- Less CPU while an app animates, most of it with Direct3D 12 and Vulkan: the
+  window's thread no longer waits for the GPU while it presents (the thread
+  that follows the frames held a lock of wgpu that presenting needs), a
+  finished frame wakes the app only when something reads its result, a change
+  that comes before the display takes another frame no longer costs a paint
+  message, base shapes and text share one render pass, and a paint message
+  with nothing to repaint is not handed to the system.
+- A light frame is drawn whole straight into the window instead of in part and
+  then copied (`FlatDamage::with_light_frames_direct`, on in the host;
+  `FlatWholeReason::Light` in the telemetry). Such a window keeps no
+  persistent frame.
+- The host keeps everything it knows about the graphics API behind one
+  internal boundary, and the main and the secondary windows draw through the
+  same steps. Nothing changes on screen.
+
+### Removed
+
+- The public fields `surface` and `config` and the method `render_frame` of
+  `SecondaryNativeWindow`: they exposed the graphics API of the host. The
+  host draws the window; `WinitApp::request_secondary_capture` reads what it
+  shows.
+
+### Fixed
+
+- A window opened after the first one takes the color format of the app's
+  pipelines. With extended dynamic range it took its own, which the pipelines
+  were not made for. Its first size is also kept within what the device can
+  make.
+- Strokes made of many short segments (sampled curves, chart lines) no longer
+  show a lighter dot at every vertex, on the CPU canvas and on the GPU. The cut
+  between two segments was smoothed as if it were an edge of the line. On the
+  GPU, translucent strokes with round joins no longer show darker dots either.
+- `request_exit` ends the app when its windows are hidden or minimized. The
+  event loop went back to waiting for a message after the request, and the
+  system sends none to a hidden window, so a tray app stayed alive after
+  asking to leave.
+- `iron test`: a step with `expect_effect` that only selects, checks or expands
+  something no longer fails with "the screen did not change". After a script that
+  fails, `--launch` opens a new app for the next one, so one failure does not take
+  down the rest.
+
 ## [0.3.1] - 2026-12-17
 
 ### Fixed

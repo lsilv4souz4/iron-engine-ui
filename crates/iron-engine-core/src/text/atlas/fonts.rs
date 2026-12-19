@@ -8,9 +8,10 @@ use super::*;
 use crate::text::font_system::{FontLoadError, MAX_APP_FONTS, MAX_APP_FONT_BYTES};
 
 impl GlyphAtlas {
-    /// Bytes and face index of the primary face; empty bytes when no font exists.
+    /// Bytes and face index of the primary face; empty bytes when no font
+    /// exists. The bytes of a font compiled into the program are copied.
     pub fn primary_font_bytes(&self) -> (Arc<[u8]>, u32) {
-        (self.font_data.clone(), self.face_index)
+        (self.font_data.to_arc(), self.face_index)
     }
     /// `false` when neither the system nor an embedded font provides a usable
     /// primary face. Text then shapes to nothing and measures zero.
@@ -28,6 +29,7 @@ impl GlyphAtlas {
     }
     /// Sets the primary font from raw font data and its face index.
     pub fn set_primary_font(&mut self, data: Arc<[u8]>, index: u32) -> Result<(), FontLoadError> {
+        let data = FontBytes::from(data);
         let font =
             ShapedFont::new(data.clone(), index).ok_or(FontLoadError::InvalidFont { index })?;
         self.font_data = data;
@@ -56,8 +58,8 @@ impl GlyphAtlas {
                 bytes: used + data.len(),
             });
         }
-        let font =
-            ShapedFont::new(data, index).ok_or(FontLoadError::InvalidFallbackFont { index })?;
+        let font = ShapedFont::new(data.into(), index)
+            .ok_or(FontLoadError::InvalidFallbackFont { index })?;
         self.fallback_fonts.push(font);
         self.fallback_choices.clear();
         Ok(())
@@ -103,8 +105,9 @@ impl GlyphAtlas {
             return;
         }
         let named = match &self.font_settings.family {
-            md3_design::FontFamily::Named(name) if !self.db.is_empty() => self
+            md3_design::FontFamily::Named(name) if !self.db.get().is_empty() => self
                 .db
+                .get()
                 .query(&Query {
                     families: &[Family::Name(name)],
                     ..Default::default()
@@ -198,12 +201,12 @@ impl GlyphAtlas {
             return italic.clone();
         }
         let sibling = face_family_name(face).and_then(|family| {
-            let id = self.db.query(&Query {
+            let id = self.db.get().query(&Query {
                 families: &[Family::Name(&family)],
                 style: fontdb::Style::Italic,
                 ..Default::default()
             })?;
-            let info = self.db.face(id)?;
+            let info = self.db.get().face(id)?;
             (info.style != fontdb::Style::Normal).then_some(id)
         });
         let italic = sibling
@@ -217,10 +220,11 @@ impl GlyphAtlas {
         italic
     }
     pub(super) fn install_embedded(&mut self, data: Arc<[u8]>, index: u32) {
+        let data = FontBytes::from(data);
         if self
             .fallback_fonts
             .iter()
-            .any(|f| Arc::ptr_eq(&f.data, &data) && f.index == index)
+            .any(|f| f.data.same(&data) && f.index == index)
         {
             return;
         }
@@ -272,22 +276,22 @@ impl GlyphAtlas {
         before != self.fallback_fonts.len() || had_primary != self.primary_font.is_some()
     }
     pub(super) fn resolve_system_primary(&mut self, any_face: bool) -> Option<Arc<ShapedFont>> {
-        if self.db.is_empty() {
+        if self.db.get().is_empty() {
             return None;
         }
         let mut ids: Vec<ID> = Vec::new();
         if any_face {
-            ids.extend(self.db.faces().map(|f| f.id));
+            ids.extend(self.db.get().faces().map(|f| f.id));
         } else {
             for family in primary_families() {
-                if let Some(id) = self.db.query(&Query {
+                if let Some(id) = self.db.get().query(&Query {
                     families: &[Family::Name(family)],
                     ..Default::default()
                 }) {
                     ids.push(id);
                 }
             }
-            if let Some(id) = self.db.query(&Query {
+            if let Some(id) = self.db.get().query(&Query {
                 families: &[Family::SansSerif],
                 ..Default::default()
             }) {
@@ -308,7 +312,7 @@ impl GlyphAtlas {
         if let Some(font) = self.system_faces.get(&id) {
             return Some(font.clone());
         }
-        let Some((data, index)) = font_system::shared_face_data(&self.db, id) else {
+        let Some((data, index)) = font_system::shared_face_data(self.db.get(), id) else {
             // Unreadable bytes may be transient: the running scan is not memoized.
             self.face_load_failed = true;
             return None;
@@ -356,7 +360,7 @@ impl GlyphAtlas {
                 break;
             }
         }
-        if chosen.is_none() && !self.db.is_empty() {
+        if chosen.is_none() {
             chosen = self.resolve_system_fallback(cluster, wants);
         }
         if chosen.is_none() {
@@ -473,34 +477,25 @@ impl GlyphAtlas {
         };
         let mut mono = None;
         for family in families {
-            let Some(id) = self.db.query(&Query {
+            let Some(id) = self.db.get().query(&Query {
                 families: &[Family::Name(family)],
                 ..Default::default()
             }) else {
                 continue;
             };
-            if let Some(font) = self.system_face(id) {
-                if font.covers(cluster) {
-                    if emoji && !font.color {
-                        mono.get_or_insert(id);
-                        continue;
-                    }
-                    return Some(id);
+            match self.inspect_face(id, cluster) {
+                Some(false) if emoji => {
+                    mono.get_or_insert(id);
                 }
+                Some(_) => return Some(id),
+                None => {}
             }
         }
-        // Last resort: inspect every face without copying it. Runs at most once
-        // per cluster per database thanks to the memo in `font_system`.
-        let ids: Vec<ID> = self.db.faces().map(|f| f.id).collect();
+        // Last resort: inspect every face. Runs at most once per cluster per
+        // database thanks to the memo in `font_system`.
+        let ids: Vec<ID> = self.db.get().faces().map(|f| f.id).collect();
         for id in ids {
-            let Some(verdict) = self.db.with_face_data(id, |data, index| {
-                let font = FontRef::from_index(data, index as usize)?;
-                covers(font, cluster).then(|| has_color_tables(font))
-            }) else {
-                self.face_load_failed = true;
-                continue;
-            };
-            match verdict {
+            match self.inspect_face(id, cluster) {
                 Some(true) => return Some(id),
                 Some(false) if !emoji => return Some(id),
                 Some(false) => {
@@ -510,6 +505,20 @@ impl GlyphAtlas {
             }
         }
         mono
+    }
+    /// Whether face `id` is a color one, when it draws `cluster`. The file is
+    /// not kept: only the face that is chosen is.
+    fn inspect_face(&mut self, id: ID, cluster: &str) -> Option<bool> {
+        if let Some(font) = self.system_faces.get(&id) {
+            return font.covers(cluster).then_some(font.color);
+        }
+        let verdict = self.db.get().with_face_data(id, |data, index| {
+            let font = FontRef::from_index(data, index as usize)?;
+            covers(font, cluster).then(|| has_color_tables(font))
+        });
+        // Unreadable bytes may be transient: the running scan is not memoized.
+        self.face_load_failed |= verdict.is_none();
+        verdict.flatten()
     }
     /// Returns the number of fallback fonts loaded.
     pub fn fallback_font_count(&self) -> usize {

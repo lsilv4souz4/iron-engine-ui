@@ -220,6 +220,11 @@ fn dash_gap(s: f32) -> f32 {
     return 0.0;
 }
 
+/// Distance `e` past the cut where a segment meets the next one, or its join.
+/// The cut is not an edge of the stroke, so being before it says nothing about
+/// the distance to the outline (`past_cut` of `scene::vector::sdf`).
+fn past_cut(e: f32) -> f32 { return select(-FAR, e, e > 0.01); }
+
 fn seg_sdf(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, sa: f32, sb: f32, start_cap: bool, end_cap: bool) -> f32 {
     let hw = u.stroke.x;
     let cap = u32(u.stroke.y);
@@ -235,9 +240,12 @@ fn seg_sdf(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, sa: f32, sb: f32, start_cap
     let dir = ab / len;
     let t = dot(ap, dir);
     let n = abs(dir.x * ap.y - dir.y * ap.x);
-    let e_end = max(-t, t - len);
+    var e_start = -t;
+    if (!start_cap) { e_start = past_cut(e_start); }
+    var e_end = t - len;
+    if (!end_cap) { e_end = past_cut(e_end); }
     var capped_end = end_cap;
-    if (t < len * 0.5) { capped_end = start_cap; }
+    if (e_start > e_end) { e_end = e_start; capped_end = start_cap; }
     var e_dash = -FAR;
     if (u.dash_info.x > 0.5 && abs(sb - sa) > 1e-9) {
         let k = (sb - sa) / len;
@@ -257,6 +265,8 @@ fn seg_sdf(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, sa: f32, sb: f32, start_cap
     return box2(e, y);
 }
 
+/// The join polygon: `q0` is the vertex, so the first and the last edge are
+/// the cuts with the two segments.
 fn convex(p: vec2<f32>, q0: vec2<f32>, q1: vec2<f32>, q2: vec2<f32>, q3: vec2<f32>, count: u32) -> f32 {
     var pts = array<vec2<f32>, 4>(q0, q1, q2, q3);
     var area = 0.0;
@@ -275,7 +285,9 @@ fn convex(p: vec2<f32>, q0: vec2<f32>, q1: vec2<f32>, q2: vec2<f32>, q3: vec2<f3
         let l = length(e);
         if (l < 1e-9) { continue; }
         let nrm = vec2<f32>(sgn * e.y / l, -sgn * e.x / l);
-        d = max(d, dot(p - a, nrm));
+        var v = dot(p - a, nrm);
+        if (i == 0u || i + 1u == count) { v = past_cut(v); }
+        d = max(d, v);
     }
     return d;
 }
@@ -385,7 +397,10 @@ fn fs_stroke(in: StrokeOut) -> @location(0) vec4<f32> {
     // Pixel owner: only the nearest segment among the neighbors paints
     // (union without double blending at the joins).
     if (!start_cap) {
-        let dp = seg_sdf(p, in.z, in.a, in.s.x, in.s.y, false, false);
+        var dp = seg_sdf(p, in.z, in.a, in.s.x, in.s.y, false, false);
+        // The previous segment also paints the round join at its start. (Its
+        // other joins need one more vertex, and stay inside their own wedge.)
+        if (u32(u.stroke.z) == 1u && dash_on(in.s.x)) { dp = min(dp, length(p - in.z) - u.stroke.x); }
         if (dp < d) { discard; }
     }
     if (!end_cap) {

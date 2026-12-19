@@ -7,6 +7,7 @@ use bytemuck::{Pod, Zeroable};
 use std::borrow::Cow;
 
 use crate::instance::GpuPrimitiveInstance;
+pub use crate::report::PipelineTiming;
 use crate::shaders::PRIMITIVE_SHADER_WGSL;
 
 #[repr(C)]
@@ -58,6 +59,18 @@ impl PrimitiveUniforms {
     }
 }
 
+/// Instances each primitive buffer starts with room for.
+const INITIAL_INSTANCES: usize = 256;
+
+/// The capacity an instance buffer shrinks to at rest, when a past peak left
+/// it at least four times larger than the last frame needed. Two doublings
+/// of slack: a list that hovers around a power of two never makes the buffer
+/// shrink and grow in turns.
+pub(crate) fn idle_capacity(capacity: usize, drawn: usize, initial: usize) -> Option<usize> {
+    let target = drawn.next_power_of_two().max(initial);
+    (capacity >= target.saturating_mul(4)).then_some(target)
+}
+
 /// Hardware-accelerated 2D SDF primitive renderer via WGPU.
 pub struct PrimitiveRenderer {
     memory: GpuMemoryTracker,
@@ -81,6 +94,8 @@ pub struct PrimitiveRenderer {
     base_instance_capacity: usize,
     overlay_instance_buffer: TrackedBuffer,
     overlay_instance_capacity: usize,
+    /// Instances the last base and overlay passes drew.
+    drawn: [usize; 2],
     timing: PipelineTiming,
 }
 
@@ -266,7 +281,7 @@ impl PrimitiveRenderer {
         };
 
         // Initial instance buffer
-        let initial_capacity = 256;
+        let initial_capacity = INITIAL_INSTANCES;
         let base_instance_buffer = memory.create_buffer(
             device,
             &wgpu::BufferDescriptor {
@@ -303,33 +318,13 @@ impl PrimitiveRenderer {
             base_instance_capacity: initial_capacity,
             overlay_instance_buffer,
             overlay_instance_capacity: initial_capacity,
+            drawn: [0; 2],
             timing,
         }
     }
     /// How long creating the shader module and the pipeline took.
     pub fn creation_timing(&self) -> PipelineTiming {
         self.timing
-    }
-}
-
-/// CPU time spent creating one render pipeline and its shader module
-/// A driver that compiles lazily may move part of the cost to
-/// the first draw.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PipelineTiming {
-    /// `sdf`, `text`, `ordered_sdf`, `ordered_text`, `material_blur`,
-    /// `composite` or `damage_clear`.
-    pub name: &'static str,
-    /// `create_shader_module` (0 when the module is shared with another entry).
-    pub shader_ms: f64,
-    /// `create_render_pipeline`.
-    pub pipeline_ms: f64,
-}
-
-impl PipelineTiming {
-    /// The same timing under another name.
-    pub fn renamed(self, name: &'static str) -> Self {
-        Self { name, ..self }
     }
 }
 
@@ -427,6 +422,51 @@ impl PrimitiveRenderer {
     pub(crate) fn set_keep_target(&mut self, keep: bool) {
         self.keep_target = keep;
     }
+    /// Gives back the room a past peak left in the instance buffers: one at
+    /// least four times larger than its last pass needed shrinks to fit that
+    /// pass. For when the app is at rest. Returns the bytes given back.
+    pub fn release_idle_capacity(&mut self, device: &wgpu::Device) -> u64 {
+        let size = std::mem::size_of::<GpuPrimitiveInstance>();
+        let mut released = 0;
+        for index in 0..2 {
+            let (buffer, capacity, label) = if index == 0 {
+                (
+                    &mut self.base_instance_buffer,
+                    &mut self.base_instance_capacity,
+                    "Base Primitive Instance Buffer",
+                )
+            } else {
+                (
+                    &mut self.overlay_instance_buffer,
+                    &mut self.overlay_instance_capacity,
+                    "Overlay Primitive Instance Buffer",
+                )
+            };
+            let Some(target) = idle_capacity(
+                *capacity,
+                self.drawn.get(index).copied().unwrap_or(0),
+                INITIAL_INSTANCES,
+            ) else {
+                continue;
+            };
+            released += ((*capacity - target) * size) as u64;
+            *capacity = target;
+            *buffer = self.memory.create_buffer(
+                device,
+                &wgpu::BufferDescriptor {
+                    label: Some(label),
+                    size: (target * size) as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                },
+            );
+            // The new buffer holds nothing yet.
+            if let Some(shadow) = self.uploaded.as_mut().and_then(|u| u.get_mut(index)) {
+                shadow.clear();
+            }
+        }
+        released
+    }
     /// Remembers the uploaded instances and sends only the range that
     /// differs from them; off drops the copies.
     pub(crate) fn set_upload_diff(&mut self, on: bool) {
@@ -486,13 +526,60 @@ impl PrimitiveRenderer {
     }
     pub(crate) fn render_prepared(
         &mut self,
-        params: RenderFrameParams<'_>,
+        mut params: RenderFrameParams<'_>,
         vertices: Option<wgpu::BufferSlice<'_>>,
     ) -> PassWork {
-        let mut work = PassWork {
-            render_passes: 1,
-            ..PassWork::default()
-        };
+        let mut work = self.prepare(&mut params, vertices.is_some());
+        work.render_passes = 1;
+        let mut rpass = params
+            .encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: if params.clear {
+                    Some("Base Primitive Render Pass")
+                } else {
+                    Some("Overlay Primitive Render Pass")
+                },
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: params.view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: self.target_operations(params.clear, params.clear_color),
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+        self.draw(
+            &mut rpass,
+            params.clear,
+            params.instances.len(),
+            vertices,
+            &mut work,
+        );
+        work
+    }
+
+    /// What a pass does with the target before the first draw.
+    pub(crate) fn target_operations(
+        &self,
+        clear: bool,
+        color: wgpu::Color,
+    ) -> wgpu::Operations<wgpu::Color> {
+        wgpu::Operations {
+            load: if clear && !self.keep_target {
+                wgpu::LoadOp::Clear(color)
+            } else {
+                wgpu::LoadOp::Load
+            },
+            store: wgpu::StoreOp::Store,
+        }
+    }
+
+    /// Uploads what [`draw`](Self::draw) needs, before the pass opens.
+    /// `staged`: the instances already are in a buffer of the caller.
+    pub(crate) fn prepare(&mut self, params: &mut RenderFrameParams<'_>, staged: bool) -> PassWork {
+        let mut work = PassWork::default();
         // Update uniforms
         let uniforms = PrimitiveUniforms::for_scene(
             params.width,
@@ -543,11 +630,16 @@ impl PrimitiveRenderer {
             )
         };
 
+        if !staged {
+            if let Some(drawn) = self.drawn.get_mut(usize::from(!is_base)) {
+                *drawn = params.instances.len();
+            }
+        }
         let mut shadow = self
             .uploaded
             .as_mut()
             .and_then(|u| u.get_mut(usize::from(!is_base)));
-        if vertices.is_none() && params.instances.len() > *cap {
+        if !staged && params.instances.len() > *cap {
             *cap = params.instances.len().next_power_of_two();
             *buf = self.memory.create_buffer(
                 params.device,
@@ -568,7 +660,7 @@ impl PrimitiveRenderer {
             }
         }
 
-        if vertices.is_none() && !params.instances.is_empty() {
+        if !staged && !params.instances.is_empty() {
             // The instances go straight into the persistent GPU buffer
             // (the queue stages them); no per-frame upload buffer is created.
             let range = match shadow {
@@ -593,54 +685,42 @@ impl PrimitiveRenderer {
             self.uniform_buffer.track(params.encoder);
         }
 
-        if vertices.is_none() && !params.instances.is_empty() {
+        if !staged && !params.instances.is_empty() {
             buf.track(params.encoder);
         }
-        let load_op = if params.clear && !self.keep_target {
-            wgpu::LoadOp::Clear(params.clear_color)
-        } else {
-            wgpu::LoadOp::Load
-        };
-
-        let mut rpass = params
-            .encoder
-            .begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: if is_base {
-                    Some("Base Primitive Render Pass")
-                } else {
-                    Some("Overlay Primitive Render Pass")
-                },
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: params.view,
-                    resolve_target: None,
-                    depth_slice: None,
-                    ops: wgpu::Operations {
-                        load: load_op,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-
-        if !params.instances.is_empty() {
-            rpass.set_pipeline(&self.pipeline);
-            rpass.set_bind_group(0, &self.bind_group, &[0]);
-            rpass.set_vertex_buffer(0, vertices.unwrap_or_else(|| buf.slice(..)));
-            let count = params.instances.len() as u32;
-            if self.damage_scissors.is_empty() {
-                rpass.draw(0..6, 0..count);
-            }
-            for &[x, y, w, h] in &self.damage_scissors {
-                rpass.set_scissor_rect(x, y, w, h);
-                rpass.draw(0..6, 0..count);
-            }
-            work.batches = self.damage_scissors.len().max(1);
-            work.instances = params.instances.len() * work.batches;
-        }
         work
+    }
+
+    /// Records the draws of a list [`prepare`](Self::prepare) uploaded.
+    pub(crate) fn draw(
+        &self,
+        rpass: &mut wgpu::RenderPass<'_>,
+        is_base: bool,
+        instances: usize,
+        vertices: Option<wgpu::BufferSlice<'_>>,
+        work: &mut PassWork,
+    ) {
+        if instances == 0 {
+            return;
+        }
+        let buffer = if is_base {
+            &self.base_instance_buffer
+        } else {
+            &self.overlay_instance_buffer
+        };
+        rpass.set_pipeline(&self.pipeline);
+        rpass.set_bind_group(0, &self.bind_group, &[0]);
+        rpass.set_vertex_buffer(0, vertices.unwrap_or_else(|| buffer.slice(..)));
+        let count = instances as u32;
+        if self.damage_scissors.is_empty() {
+            rpass.draw(0..6, 0..count);
+        }
+        for &[x, y, w, h] in &self.damage_scissors {
+            rpass.set_scissor_rect(x, y, w, h);
+            rpass.draw(0..6, 0..count);
+        }
+        work.batches = self.damage_scissors.len().max(1);
+        work.instances = instances * work.batches;
     }
 }
 
@@ -675,6 +755,19 @@ pub(crate) fn changed_range<T: Pod>(old: &[T], new: &[T]) -> Option<std::ops::Ra
 
 #[cfg(test)]
 mod upload_tests {
+    /// A buffer shrinks only when it is at least four times what the last
+    /// frame needed, to that frame rounded up to a power of two, and never
+    /// under its starting size.
+    #[test]
+    fn an_idle_buffer_shrinks_only_past_four_times_its_use() {
+        assert_eq!(super::idle_capacity(8192, 10, 256), Some(256));
+        assert_eq!(super::idle_capacity(8192, 2000, 256), Some(2048));
+        assert_eq!(super::idle_capacity(8192, 2049, 256), None);
+        assert_eq!(super::idle_capacity(512, 0, 256), None);
+        assert_eq!(super::idle_capacity(256, 0, 256), None);
+        assert_eq!(super::idle_capacity(1024, 0, 256), Some(256));
+    }
+
     use super::*;
 
     fn at(x: f32) -> GpuPrimitiveInstance {

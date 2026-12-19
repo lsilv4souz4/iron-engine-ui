@@ -69,12 +69,26 @@ impl GpuCompletionService {
         &self,
         permit: iron_gpu_wgpu::GpuFramePermit,
         queue: &wgpu::Queue,
-        mut encoder: wgpu::CommandEncoder,
+        encoder: wgpu::CommandEncoder,
     ) -> Result<wgpu::SubmissionIndex, crate::GpuCompletionError> {
+        self.follow(true)?;
+        Ok(Self::submit_unfollowed(permit, queue, encoder))
+    }
+    /// [`submit`](Self::submit) for a frame about to be presented.
+    pub(crate) fn submit_unfollowed(
+        permit: iron_gpu_wgpu::GpuFramePermit,
+        queue: &wgpu::Queue,
+        mut encoder: wgpu::CommandEncoder,
+    ) -> wgpu::SubmissionIndex {
+        permit.attach(&mut encoder);
+        queue.submit([encoder.finish()])
+    }
+    /// The browser follows the frames by itself; an error when the service
+    /// refuses work.
+    pub(crate) fn follow(&self, _announce: bool) -> Result<(), crate::GpuCompletionError> {
         if self.is_failed() {
             return Err(crate::GpuCompletionError::ServiceUnavailable);
         }
-        permit.attach(&mut encoder);
-        Ok(queue.submit([encoder.finish()]))
+        Ok(())
     }
 }

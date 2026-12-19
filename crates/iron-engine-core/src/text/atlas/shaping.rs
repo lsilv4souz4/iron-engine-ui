@@ -53,6 +53,19 @@ impl GlyphAtlas {
             shape::Direction,
             text::{Codepoint, Script},
         };
+        // Printable ASCII the primary face draws (labels, numbers, most of
+        // an interface in a Latin language) is one left-to-right run: the
+        // general path below would find exactly that, one character at a time.
+        if text.bytes().all(|b| matches!(b, b' '..=b'~')) {
+            let primary = self.primary_font.as_ref().filter(|f| f.covers(text));
+            if let Some(face) = primary.filter(|f| f.external.is_none()).cloned() {
+                let range = 0..text.len();
+                out.reserve_exact(text.len());
+                let run = (range, &face, Script::Latin, Direction::LeftToRight);
+                self.shape_run(text, run, size_pt as f32, style_weight, options, &mut out);
+                return out;
+            }
+        }
         let bidi = unicode_bidi::BidiInfo::new(text, None);
         for paragraph in &bidi.paragraphs {
             let (_, visual_runs) = bidi.visual_runs(paragraph, paragraph.range.clone());
@@ -111,49 +124,78 @@ impl GlyphAtlas {
                         out.extend(clusters);
                         continue;
                     }
-                    let face = self.styled_instance(&face, size, style_weight, options);
-                    let mut shaper = self
-                        .shape_context
-                        .builder(face.font_ref())
-                        .normalized_coords(&face.coords)
-                        .features(options.features.iter())
-                        .script(script)
-                        .direction(if rtl {
-                            Direction::RightToLeft
-                        } else {
-                            Direction::LeftToRight
-                        })
-                        .size(size_pt as f32)
-                        .build();
-                    shaper.add_str(&text[start..end]);
-                    let mut clusters = Vec::new();
-                    shaper.shape_with(|cluster| {
-                        let mut glyphs = Vec::with_capacity(cluster.glyphs.len());
-                        for g in cluster.glyphs {
-                            glyphs.push(ShapedGlyph {
-                                font: face.clone(),
-                                glyph_id: g.id,
-                                x_offset: g.x,
-                                y_offset: g.y,
-                                advance: g.advance,
-                                cluster: cluster.source.start + start as u32,
-                                cluster_end: cluster.source.end + start as u32,
-                                rtl,
-                            });
-                        }
-                        if let Some(last) = glyphs.last_mut() {
-                            last.advance = (last.advance + tracking).max(0.0);
-                        }
-                        clusters.push(glyphs);
-                    });
-                    if rtl {
-                        clusters.reverse();
-                    }
-                    out.extend(clusters.into_iter().flatten());
+                    let direction = if rtl {
+                        Direction::RightToLeft
+                    } else {
+                        Direction::LeftToRight
+                    };
+                    let run = (start..end, &face, script, direction);
+                    self.shape_run(text, run, size, style_weight, options, &mut out);
                 }
             }
         }
         out
+    }
+
+    /// Shapes one run of `text` (a byte range in one face, script and
+    /// direction) and appends its glyphs to `out` in visual order.
+    fn shape_run(
+        &mut self,
+        text: &str,
+        (range, face, script, direction): (
+            std::ops::Range<usize>,
+            &Arc<ShapedFont>,
+            swash::text::Script,
+            swash::shape::Direction,
+        ),
+        size: f32,
+        style_weight: u16,
+        options: &FontOptions,
+        out: &mut Vec<ShapedGlyph>,
+    ) {
+        // Optical sizing: tracking after every cluster.
+        let tracking = self.font_settings.tracking_em(size) * size;
+        let rtl = direction == swash::shape::Direction::RightToLeft;
+        let start = range.start as u32;
+        let face = self.styled_instance(face, size, style_weight, options);
+        let mut shaper = self
+            .shape_context
+            .builder(face.font_ref())
+            .normalized_coords(&face.coords)
+            .features(options.features.iter())
+            .script(script)
+            .direction(direction)
+            .size(size)
+            .build();
+        shaper.add_str(&text[range]);
+        let first = out.len();
+        shaper.shape_with(|cluster| {
+            let begin = out.len();
+            out.extend(cluster.glyphs.iter().map(|g| ShapedGlyph {
+                font: face.clone(),
+                glyph_id: g.id,
+                x_offset: g.x,
+                y_offset: g.y,
+                advance: g.advance,
+                cluster: cluster.source.start + start,
+                cluster_end: cluster.source.end + start,
+                rtl,
+            }));
+            if out.len() > begin {
+                if let Some(last) = out.last_mut() {
+                    last.advance = (last.advance + tracking).max(0.0);
+                }
+                if rtl {
+                    // Reversed here and again with the whole run below, so
+                    // the clusters end up in visual order, each with its
+                    // glyphs as shaped.
+                    out[begin..].reverse();
+                }
+            }
+        });
+        if rtl {
+            out[first..].reverse();
+        }
     }
 
     /// Width of a grapheme cluster with real shaping (same contract as `TextLayout`).

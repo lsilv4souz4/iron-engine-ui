@@ -182,7 +182,13 @@ Graph signals belong to the UI thread; workers use `RemoteSignal`.
 
 Default: `native-host`, `native-accessibility`, both text families, `image-png`, `docking`, `components-data` and `components-media`.
 
-- `native-host`: the window host (winit), the wgpu renderer and the video frames (`window`, `render`, `video`, `log` and the window parts of the prelude). Whoever only needs the widgets and the declarative screens (`iron-js`, a wasm module with no host of its own) turns it off and does not compile winit, wgpu or the Vulkan bridge. `native-accessibility`, `inspector`, `scene3d` and `mcp` turn `native-host` on by themselves.
+- `native-host`: `window-host` and `wgpu` together: the window host (winit), the wgpu renderer and the video frames (`window`, `render`, `video`, `log` and the window parts of the prelude). Whoever only needs the widgets and the declarative screens (`iron-js`, a wasm module with no host of its own) turns it off and does not compile winit, wgpu or the Vulkan bridge. `scene3d` turns `native-host` on by itself; `native-accessibility`, `inspector` and `mcp` turn on `window-host`.
+- `window-host` without `wgpu`, on Windows only: the windows are drawn with Direct3D 11 alone, and a small app goes from 15.3 to 9.5 MB on disk. It has no 3D, no GPU code of the app's own, no zero-copy video and no extended dynamic range. Every other system needs `wgpu`:
+
+  ```toml
+  iron-engine-ui = { version = "0.4", default-features = false, features = ["window-host", "native-accessibility", "font-geist", "font-roboto", "image-png"] }
+  ```
+- `vulkan`: Vulkan on Windows next to Direct3D 12, chosen with the environment variable `WGPU_BACKEND=vulkan`. Off by default (1.4 MB of executable); Linux and Android always have it.
 - `native-accessibility`: AccessKit adapters for the winit host. It does not replace testing with screen readers.
 - `symbols-outlined`, `symbols-rounded`, `symbols-sharp`: embed the Material Symbols fonts (10.7 MB, 15.2 MB and 8.9 MB). They are **optional**: turn on only the styles the app shows. The name catalog (`find_symbol`, `MATERIAL_SYMBOLS`) and the SVG icons work without them.
 - Before offering a style, check `MaterialSymbolStyle::is_available()`. An icon of a disabled style is not drawn; `GlyphAtlas::unavailable_symbol_requests()` (in `TextRenderer::atlas`) counts those requests so the app can detect the forgotten feature.
@@ -194,7 +200,7 @@ The three fonts are not on by default. To get all of them:
 
 ```toml
 [dependencies]
-iron-engine-ui = { version = "0.3", features = ["symbols-outlined", "symbols-rounded", "symbols-sharp"] }
+iron-engine-ui = { version = "0.4", features = ["symbols-outlined", "symbols-rounded", "symbols-sharp"] }
 ```
 
 If the app also depends on `md3-icons` directly, its features follow the same rule.
@@ -631,7 +637,7 @@ The waits/readbacks of this CLI are offline. They were not added to the interfac
 
 The example `native_timing` records host CPU milestones and exports CSV after the window closes. With `native_timing -- target/native.csv --material`, it mounts `Md3Material` and also exports the completed GPU intervals, correlated by tag; unavailable/pending fields stay empty. `present_called` is the return of the present call, not a physical measurement of the monitor. Text uses runs with direction/script and grapheme selection; bidi affinities, per-character accessible positions and sessions with screen readers still need checking on Windows.
 
-Version 0.3, with an evolving API. Constructors/builders are preferred over struct literals. Local Windows tests and offscreen GPU tests do not prove operational macOS/Linux support. CI and manual scripts are part of each platform's acceptance. Suspension, screen readers, monitor change and presentation need their own native validation. This version is not declared production-ready just because it compiles. Licenses of dependencies and of the embedded assets must accompany the distribution; Material Symbols keeps its license/provenance in `md3-icons/assets/material-symbols`.
+Version 0.4, with an evolving API. Constructors/builders are preferred over struct literals. Local Windows tests and offscreen GPU tests do not prove operational macOS/Linux support. CI and manual scripts are part of each platform's acceptance. Suspension, screen readers, monitor change and presentation need their own native validation. This version is not declared production-ready just because it compiles. Licenses of dependencies and of the embedded assets must accompany the distribution; Material Symbols keeps its license/provenance in `md3-icons/assets/material-symbols`.
 
 
 ### Global frame admission and memory pressure

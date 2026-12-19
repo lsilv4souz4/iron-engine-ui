@@ -282,7 +282,7 @@ impl WinitApp {
                 .flatten()
         };
         if self.lifecycle.is_active()
-            && self.surface.is_some()
+            && self.surface.is_open()
             && self.layout_engine.stabilization.converged
         {
             if let Some(window) = self.window.as_ref().filter(|w| Some(w.id()) != skip) {
@@ -296,7 +296,7 @@ impl WinitApp {
             .filter(|window| {
                 Some(window.id) != skip
                     && window.lifecycle.is_active()
-                    && window.surface.is_some()
+                    && window.surface.is_open()
                     && window.layout_engine.stabilization.converged
             })
             .find_map(|window| at(&window.window).map(|point| DragPlace::Window(window.id, point)))

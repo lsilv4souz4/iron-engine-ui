@@ -342,6 +342,61 @@ fn a_large_change_goes_straight_to_the_window() -> Result<(), Box<dyn std::error
     Ok(())
 }
 
+/// With light frames direct, a scene that paints little goes straight to the
+/// window, without a persistent frame nor a copy; one that paints the window
+/// several times over is repainted in part, and the other way back. Pixels
+/// always match.
+#[test]
+#[cfg_attr(
+    target_arch = "wasm32",
+    ignore = "needs a GPU device; these tests cannot open one on wasm32"
+)]
+fn a_light_frame_goes_straight_to_the_window() -> Result<(), Box<dyn std::error::Error>> {
+    let _gpu = gpu_lock();
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&Default::default()))?;
+    let (device, queue) = block_on(adapter.request_device(&Default::default()))?;
+    let mut full = Path::new(&device);
+    let mut partial = Path::new(&device);
+    let mut damage = FlatDamage::new().with_light_frames_direct(true);
+    // `layers` sheets that cover the window under a card that changes.
+    let scene = |layers: usize, green: f32| {
+        let sheet = GpuPrimitiveInstance {
+            bounds: [0.0, 0.0, SIZE as f32, SIZE as f32],
+            ..card(0.0, 0.0, [0.2, 0.3, 0.4, 0.5])
+        };
+        let mut instances = vec![sheet; layers];
+        instances.push(card(10.0, 10.0, [0.9, green, 0.1, 1.0]));
+        Scene {
+            instances,
+            text: vec![label("12:00", 60.0, 60.0)],
+            overlay: vec![],
+        }
+    };
+    let light = FlatDamageState::Whole(FlatWholeReason::Light);
+    let steps = [
+        (0, 0.1, light),
+        (0, 0.5, light),
+        (3, 0.5, FlatDamageState::Whole(FlatWholeReason::NewTarget)),
+        (3, 0.9, FlatDamageState::Partial),
+        (0, 0.9, FlatDamageState::Whole(FlatWholeReason::Large)),
+        (0, 0.1, light),
+    ];
+    for (i, (layers, green, expected)) in steps.into_iter().enumerate() {
+        let step = scene(layers, green);
+        draw(&device, &queue, &mut full, &step, 1.0, None);
+        let stats = draw(&device, &queue, &mut partial, &step, 1.0, Some(&mut damage));
+        let a = super::damage::pixels(&device, &queue, &full.output)?;
+        let b = super::damage::pixels(&device, &queue, &partial.output)?;
+        let differing = a.chunks(4).zip(b.chunks(4)).filter(|(p, q)| p != q).count();
+        assert_eq!(differing, 0, "step {i}: {differing} pixels differ");
+        assert_eq!(stats.flat_damage, expected, "step {i}: {stats:?}");
+        assert_eq!(layers == 0, stats.window_copy_bytes == 0, "step {i}");
+        assert_eq!(damage.retained_bytes() == 0, i < 2, "step {i}");
+    }
+    Ok(())
+}
+
 /// Two windows drawn by one renderer (as the host draws secondary
 /// windows), each with its own partial repaint, interleaved: a change in one
 /// window repaints only its region, and both match whole frames.

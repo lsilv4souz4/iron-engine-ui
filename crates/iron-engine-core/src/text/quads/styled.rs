@@ -7,12 +7,12 @@
 //! used, so a steady frame only emits quads.
 #![allow(clippy::indexing_slicing)] // Hot per-frame path, indices from the same loops.
 
-use super::text_pipeline::{GpuGlyphInstance, COLOR_GLYPH_U_OFFSET};
-use iron_engine_core::core::widget::TextDrawCommand;
-use iron_engine_core::text::atlas::GlyphAtlas;
-use iron_engine_core::text::effects::{DecorationLines, TextDecoration, TextShadow};
-use iron_engine_core::text::layout::{is_word_separator, TextLayout};
-use iron_engine_core::text::CachedGlyph;
+use super::{GpuGlyphInstance, COLOR_GLYPH_U_OFFSET};
+use crate::core::widget::TextDrawCommand;
+use crate::text::atlas::GlyphAtlas;
+use crate::text::effects::{DecorationLines, TextDecoration, TextShadow};
+use crate::text::layout::{is_word_separator, TextLayout};
+use crate::text::CachedGlyph;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -41,7 +41,7 @@ struct StyledGlyph {
 }
 
 /// A styled run kept between frames.
-pub(crate) struct StyledRun {
+pub(super) struct StyledRun {
     layout: Arc<TextLayout>,
     glyphs: Box<[StyledGlyph]>,
     separators: usize,
@@ -52,10 +52,8 @@ pub(crate) struct StyledRun {
 }
 
 /// Styled runs by (size, weight, font options, raster px bits) and text.
-pub(crate) type StyledCache = HashMap<
-    (u32, u16, iron_engine_core::text::opentype::FontOptions, u32),
-    HashMap<Box<str>, StyledRun>,
->;
+pub(super) type StyledCache =
+    HashMap<(u32, u16, crate::text::opentype::FontOptions, u32), HashMap<Box<str>, StyledRun>>;
 
 fn blur_bits(blur_px: f32) -> u32 {
     (blur_px.max(0.0) * 16.0).round() as u32
@@ -266,7 +264,7 @@ fn emit_decoration(
 
 /// Queues the quads of a run with effects: shadows (last first), underline
 /// and overline, glyphs, line-through.
-pub(crate) fn queue_styled(
+pub(super) fn queue_styled(
     atlas: &mut GlyphAtlas,
     cache: &mut StyledCache,
     out: &mut Vec<GpuGlyphInstance>,
@@ -387,11 +385,12 @@ pub(crate) fn queue_styled(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iron_engine_core::text::effects::{DecorationStyle, TextDecoration};
-    use iron_engine_core::text::FontSourceConfig;
+    use crate::text::effects::{DecorationStyle, TextDecoration};
+    use crate::text::FontSourceConfig;
 
     fn atlas() -> GlyphAtlas {
-        let roboto: &[u8] = include_bytes!("../../md3-fonts/assets/roboto/Roboto-Variable.ttf");
+        let roboto: &[u8] =
+            include_bytes!("../../../../md3-fonts/assets/roboto/Roboto-Variable.ttf");
         let _ = TextLayout::set_primary_font(Arc::from(roboto), 0);
         GlyphAtlas::with_font_config(
             512,

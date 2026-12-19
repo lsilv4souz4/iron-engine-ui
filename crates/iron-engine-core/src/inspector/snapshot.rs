@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use crate::core::accessibility::{AccessibilityTree, AccessibleNode};
+use crate::core::accessibility::{AccessibilityTree, AccessibleNode, AccessibleToggled};
 use crate::core::WidgetId;
 
 use super::json;
@@ -74,6 +74,28 @@ pub struct NodeView {
     pub set_position: (Option<usize>, Option<usize>),
     /// Hierarchical level.
     pub level: Option<usize>,
+    /// The states the node declares: `selected` or `unselected`, `checked`,
+    /// `unchecked` or `mixed`, `expanded` or `collapsed`, and `invalid`. Empty
+    /// for a node that has none of them.
+    pub states: Vec<&'static str>,
+}
+
+/// The states of a node, by the names the checks of the automation use.
+fn states(node: &AccessibleNode) -> Vec<&'static str> {
+    let either = |state: Option<bool>, yes, no| state.map(|on| if on { yes } else { no });
+    [
+        either(node.selected, "selected", "unselected"),
+        node.toggled.map(|toggled| match toggled {
+            AccessibleToggled::True => "checked",
+            AccessibleToggled::False => "unchecked",
+            AccessibleToggled::Mixed => "mixed",
+        }),
+        either(node.expanded, "expanded", "collapsed"),
+        node.is_invalid.then_some("invalid"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// Text that replaces the value of a password field.
@@ -109,6 +131,7 @@ impl NodeView {
             range: node.range.map(|r| (r.value, r.min, r.max)),
             set_position: (node.pos_in_set, node.set_size),
             level: node.level,
+            states: states(node),
         }
     }
 }
@@ -212,12 +235,19 @@ impl Snapshot {
                     out.push_str(&format!(" [{name}]"));
                 }
             }
+            // "Not selected" on every option of a list says nothing new.
+            for state in &n.states {
+                if !matches!(*state, "unselected" | "unchecked") {
+                    out.push_str(&format!(" [{state}]"));
+                }
+            }
             out.push('\n');
         }
         out
     }
 
-    /// JSON in the format `{"nodes":[{...}]}`.
+    /// JSON in the format `{"nodes":[{...}]}`. `states` is there only in the
+    /// nodes that have some.
     pub fn to_json(&self) -> String {
         let mut out = String::from("{\"nodes\":[");
         for (i, n) in self.nodes.iter().enumerate() {
@@ -244,11 +274,60 @@ impl Snapshot {
                 json::number(&mut out, v);
             }
             out.push_str(&format!(
-                "],\"focusable\":{},\"focused\":{},\"disabled\":{},\"hidden\":{},\"offscreen\":{},\"orphan\":{}}}",
+                "],\"focusable\":{},\"focused\":{},\"disabled\":{},\"hidden\":{},\"offscreen\":{},\"orphan\":{}",
                 n.focusable, n.focused, n.disabled, n.hidden, n.offscreen, n.orphan
             ));
+            if !n.states.is_empty() {
+                out.push_str(&format!(",\"states\":[\"{}\"]", n.states.join("\",\"")));
+            }
+            out.push('}');
         }
         out.push_str("]}");
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::accessibility::{AccessibilityRole, AccessibleNode};
+    use crate::inspector::diff;
+
+    fn option(selected: bool) -> Snapshot {
+        let node = AccessibleNode::new(
+            WidgetId(7),
+            AccessibilityRole::RadioButton,
+            Default::default(),
+        )
+        .with_label("125")
+        .with_selected(selected);
+        Snapshot {
+            nodes: vec![NodeView::from_node(&node, None, 0, false)],
+        }
+    }
+
+    /// Choosing an option that already has the focus changes nothing but its
+    /// state: the tree has to tell it, or whoever compares two trees sees
+    /// no effect.
+    #[test]
+    fn choosing_an_option_changes_the_tree() {
+        let (before, after) = (option(false), option(true));
+        assert_ne!(before.to_json(), after.to_json());
+        assert!(after.to_json().contains("\"states\":[\"selected\"]}"));
+        assert!(after.to_text().contains("[selected]"));
+        assert!(!before.to_text().contains("selected"));
+        assert_eq!(diff(&before, &after).changed[0].fields, ["states"]);
+    }
+
+    /// A node with no state keeps the JSON it had.
+    #[test]
+    fn a_node_without_states_says_nothing_of_them() {
+        let node = AccessibleNode::new(
+            WidgetId(1),
+            AccessibilityRole::StaticText,
+            Default::default(),
+        );
+        let view = NodeView::from_node(&node, None, 0, false);
+        assert!(!Snapshot { nodes: vec![view] }.to_json().contains("states"));
     }
 }

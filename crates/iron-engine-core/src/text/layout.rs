@@ -122,6 +122,18 @@ pub struct TextCacheStats {
 /// Painted frames an entry may go unused before `end_frame` drops it; generous
 /// enough for a blinking caret or a toggled panel to keep its entries.
 const SWEEP_FRAMES: u64 = 3;
+/// Painted frames between two sweeps.
+const SWEEP_EVERY: u64 = 4;
+/// A short text (a label that goes back and forth between two names, a
+/// counter that repeats) may go unused for longer: its entry costs little and
+/// shaping it again costs as much as shaping a longer one. Four seconds of
+/// animation at 60 frames per second.
+const SHORT_SWEEP_FRAMES: u64 = 240;
+/// Largest entry [`SHORT_SWEEP_FRAMES`] is for.
+const SHORT_ENTRY_BYTES: usize = 2 * 1024;
+/// All the unused short entries together keep at most this, so a heavy screen
+/// that closed still gives its memory back at once.
+const SHORT_UNUSED_BUDGET: usize = 128 * 1024;
 /// The count limits never evict an entry touched in the current or the last
 /// painted frame: a frame that paints more texts than the limit (800 tab
 /// labels against 512) would otherwise reshape all of them on every frame,
@@ -463,12 +475,19 @@ impl LayoutService {
         self.stats.retained_bytes = self.stats.retained_bytes.saturating_sub(freed);
         self.stats.evictions = self.stats.evictions.saturating_add(dropped as u64);
     }
-    /// Drops entries untouched for more than `SWEEP_FRAMES` painted frames.
+    /// Drops entries untouched for more than `SWEEP_FRAMES` painted frames;
+    /// short ones last [`SHORT_SWEEP_FRAMES`], within [`SHORT_UNUSED_BUDGET`].
     fn sweep_unused(&mut self) {
         let (frame, mut freed, mut dropped) = (self.frame, 0usize, 0usize);
+        let mut short_unused = 0usize;
         for runs in self.cache.values_mut() {
             runs.retain(|_, e| {
-                let keep = frame.saturating_sub(e.frame) <= SWEEP_FRAMES;
+                let unused = frame.saturating_sub(e.frame);
+                let mut keep = unused <= SWEEP_FRAMES;
+                if !keep && unused <= SHORT_SWEEP_FRAMES && e.bytes <= SHORT_ENTRY_BYTES {
+                    short_unused = short_unused.saturating_add(e.bytes);
+                    keep = short_unused <= SHORT_UNUSED_BUDGET;
+                }
                 if !keep {
                     freed = freed.saturating_add(e.bytes);
                     dropped += 1;
@@ -614,7 +633,10 @@ impl TextLayout {
         SERVICE.with(|s| {
             let mut s = s.borrow_mut();
             s.frame = s.frame.wrapping_add(1);
-            s.sweep_unused();
+            // Every entry is looked at, so not on every frame.
+            if s.frame % SWEEP_EVERY == 0 {
+                s.sweep_unused();
+            }
         });
     }
     /// Clears the text caches.
@@ -989,6 +1011,10 @@ impl TextLayout {
 }
 
 fn grapheme_boundaries(text: &str) -> Vec<usize> {
+    // Printable ASCII: every byte is a grapheme.
+    if text.bytes().all(|b| matches!(b, b' '..=b'~')) {
+        return (0..=text.len()).collect();
+    }
     unicode_segmentation::UnicodeSegmentation::grapheme_indices(text, true)
         .map(|(i, _)| i)
         .chain(std::iter::once(text.len()))
@@ -1811,7 +1837,39 @@ mod sweep_tests {
             }
             TextLayout::end_frame();
         }
+        // Short texts stay a little longer, but only within their budget.
+        let st = TextLayout::cache_stats();
+        assert!(st.entries < 1000, "{st:?}");
+        assert!(st.retained_bytes <= SHORT_UNUSED_BUDGET + 10 * SHORT_ENTRY_BYTES);
+        for _ in 0..=SHORT_SWEEP_FRAMES + SWEEP_EVERY {
+            for i in 0..10 {
+                TextLayout::shape(&format!("row {i}"), 14);
+            }
+            TextLayout::end_frame();
+        }
         assert_eq!(TextLayout::cache_stats().entries, 10);
+        TextLayout::clear_cache();
+    }
+
+    // A label that alternates between two names was shaped again at every
+    // change: the name it left was dropped three painted frames later.
+    #[test]
+    fn a_label_that_comes_back_is_not_shaped_again() {
+        fresh();
+        let long = "a paragraph long enough to be worth giving back ".repeat(8);
+        TextLayout::shape("K12", 14);
+        TextLayout::shape(&long, 14);
+        for _ in 0..100 {
+            TextLayout::shape("• K12", 14);
+            TextLayout::end_frame();
+        }
+        TextLayout::reset_cache_stats();
+        TextLayout::shape("K12", 14);
+        let st = TextLayout::cache_stats();
+        assert_eq!((st.hits, st.misses), (1, 0), "{st:?}");
+        // The long one was given back.
+        TextLayout::shape(&long, 14);
+        assert_eq!(TextLayout::cache_stats().misses, 1);
         TextLayout::clear_cache();
     }
 

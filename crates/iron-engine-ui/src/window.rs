@@ -19,8 +19,10 @@
 
 pub use iron_host_winit::{
     app, gestures, lifecycle, pacing, post_cursor_move, recovery, web_bridge, FrameCaptureError,
-    FrameImage, GpuCacheStorage, GpuCompletionError, GpuCompletionService, GpuFault, GpuRecovery,
-    GpuRecoveryPolicy, GpuRecoveryPolicyError, GpuRecoverySnapshot, GpuRecoveryStatus, HostError,
-    InputRecorder, PanelDockingError, PresentedFrameReadError, PresentedFrameReader,
-    TouchGestureRouter, UserInput, UserTouch, WindowIconError, WinitApp,
+    FrameImage, GpuCacheStorage, GpuFault, GpuRecovery, GpuRecoveryPolicy, GpuRecoveryPolicyError,
+    GpuRecoverySnapshot, GpuRecoveryStatus, GraphicsApi, HostError, InputRecorder,
+    PanelDockingError, PresentedFrameReadError, PresentedFrameReader, TouchGestureRouter,
+    UserInput, UserTouch, WindowIconError, WinitApp,
 };
+#[cfg(feature = "wgpu")]
+pub use iron_host_winit::{GpuCompletionError, GpuCompletionService};

@@ -162,7 +162,9 @@ fi
 # The checks of the old GitHub workflow.
 step "features: facade without defaults" feat-facade cargo test -p iron-engine-ui --no-default-features
 step "features: components without defaults" feat-components cargo test -p iron-components --no-default-features
-step "features: host without defaults" feat-host cargo test -p iron-host-winit --no-default-features
+step "features: host without defaults (Direct3D 11 alone)" feat-host cargo test -p iron-host-winit --no-default-features
+step "features: facade with Direct3D 11 alone" feat-facade-d3d11 cargo clippy -p iron-engine-ui --lib --no-default-features --features window-host,native-accessibility,font-geist,font-roboto,image-png,docking,components-data,components-media,inspector,mcp -- -D warnings
+step "features: renderer contracts without wgpu" feat-gpu-contracts cargo test -p iron-gpu-wgpu --lib --no-default-features
 step "features: icons, every font" feat-icons-all cargo test -p md3-icons --all-features
 step "features: icons, no font" feat-icons-none cargo test -p md3-icons --no-default-features
 step "features: every feature of every crate" feat-all bash tools/check-features.sh

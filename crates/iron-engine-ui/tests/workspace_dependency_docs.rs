@@ -370,6 +370,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("iron-security", 2),
     ("iron-gpu-wgpu", 2),
     ("iron-gpu-cache", 2),
+    ("iron-gpu-d3d11", 2),
     ("iron-scene3d", 2),
     ("iron-video", 2),
     // 3 Widgets

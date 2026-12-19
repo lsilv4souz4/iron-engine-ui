@@ -39,7 +39,7 @@ impl WinitApp {
     pub(super) fn pre_acquire_next(&mut self) {
         let now = crate::HostInstant::now();
         let previous = LAST_PRESENT.with(|last| last.replace(Some(now)));
-        if !enabled() || self.pre_acquired.is_some() {
+        if !enabled() || self.surface.holds_image() {
             return;
         }
         let continuous = previous
@@ -53,23 +53,13 @@ impl WinitApp {
         if !self.acquire_gate.may_acquire(now) || super::acquire_gate::main_view_hidden() {
             return;
         }
-        let Some(surface) = &self.surface else {
+        let Some(wait) = self.surface.hold_next(&mut self.acquire_gate) else {
             return;
         };
-        let (acquired, wait) = super::telemetry::timed(|| surface.get_current_texture());
+        // Nothing was skipped: no retry of its own, only the block.
+        self.acquire_gate.forget_retry();
         if let Some(t) = &self.telemetry {
             t.frame_wait(iron_engine_core::core::telemetry::FrameWait::Acquire, wait);
-        }
-        super::acquire_gate::log_slow_acquire("pre-acquire", wait, &acquired);
-        if let Some(outcome) = super::acquire_gate::outcome_of(&acquired) {
-            self.acquire_gate.note(outcome, crate::HostInstant::now());
-            // Nothing was skipped: no retry of its own, only the block.
-            self.acquire_gate.forget_retry();
-        }
-        if let wgpu::CurrentSurfaceTexture::Success(t)
-        | wgpu::CurrentSurfaceTexture::Suboptimal(t) = acquired
-        {
-            self.pre_acquired = Some(t);
         }
     }
 }

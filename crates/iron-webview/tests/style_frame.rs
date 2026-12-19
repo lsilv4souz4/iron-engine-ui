@@ -1,5 +1,5 @@
-#![cfg(not(target_arch = "wasm32"))]
 //! The embedded web view frame follows the fill and border of its slot.
+#![cfg(not(target_arch = "wasm32"))]
 
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::layout::engine::LayoutRect;

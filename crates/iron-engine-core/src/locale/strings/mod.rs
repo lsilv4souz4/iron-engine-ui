@@ -29,22 +29,25 @@ mod pt_br;
 
 use super::Locale;
 
+// The tables are `static`: as `const`, every crate that asks for a text got a
+// copy of all of them (1.4 MB in a program).
+
 /// `table` with ISO 8601 dates (see [`UiStrings::of_export`]).
-const fn exported(table: UiStrings) -> UiStrings {
+const fn exported(table: &UiStrings) -> UiStrings {
     UiStrings {
         chart_date_time: "{2}-{1}-{0} {3}:{4}",
         chart_date_day: "{2}-{1}-{0}",
         chart_date_month: "{2}-{1}",
-        ..table
+        ..*table
     }
 }
 
-const PT_BR_EXPORT: UiStrings = exported(PT_BR);
-const EN_US_EXPORT: UiStrings = exported(EN_US);
-const ES_ES_EXPORT: UiStrings = exported(ES_ES);
-const DE_DE_EXPORT: UiStrings = exported(DE_DE);
-const FR_FR_EXPORT: UiStrings = exported(FR_FR);
-const JA_JP_EXPORT: UiStrings = exported(JA_JP);
+static PT_BR_EXPORT: UiStrings = exported(&PT_BR);
+static EN_US_EXPORT: UiStrings = exported(&EN_US);
+static ES_ES_EXPORT: UiStrings = exported(&ES_ES);
+static DE_DE_EXPORT: UiStrings = exported(&DE_DE);
+static FR_FR_EXPORT: UiStrings = exported(&FR_FR);
+static JA_JP_EXPORT: UiStrings = exported(&JA_JP);
 use de_de::DE_DE;
 use en_us::EN_US;
 use es_es::ES_ES;
@@ -54,7 +57,7 @@ use pt_br::PT_BR;
 
 /// Fixed text table of a locale. The fields are public for reading;
 /// each locale's table is static.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct UiStrings {
     /// Default accessible name of a modal dialog.
@@ -1456,6 +1459,16 @@ pub struct UiStrings {
     pub panel_floated_template: &'static str,
     /// Announced when a panel moves into a window of its own; `{0}` is its title.
     pub panel_torn_off_template: &'static str,
+}
+
+/// One text is enough to tell which table it is. Printing every field took
+/// 15 KB of code in each crate that prints something holding a table.
+impl std::fmt::Debug for UiStrings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UiStrings")
+            .field("dialog", &self.dialog)
+            .finish_non_exhaustive()
+    }
 }
 
 impl UiStrings {

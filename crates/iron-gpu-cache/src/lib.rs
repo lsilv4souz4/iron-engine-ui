@@ -241,7 +241,7 @@ mod tests {
         let manifest = include_str!("../Cargo.toml");
         let version = manifest
             .lines()
-            .find_map(|line| line.trim().strip_prefix("wgpu = \""))
+            .find_map(|line| line.trim().strip_prefix("wgpu = { version = \""))
             .and_then(|rest| rest.split('.').next())
             .and_then(|major| major.parse::<u32>().ok());
         assert_eq!(version, Some(WGPU), "WGPU must follow Cargo.toml");

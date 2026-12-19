@@ -26,7 +26,8 @@ pub enum GpuFault {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Lifecycle state of GPU recovery.
 pub enum GpuRecoveryStatus {
-    /// No GPU device has been requested yet.
+    /// No GPU device has been requested yet, or the host gave it back on
+    /// purpose ([`GpuRecovery::rest`]).
     Dormant,
     /// Device initialization is in progress.
     Initializing,
@@ -296,6 +297,19 @@ impl GpuRecovery {
         s.ready_at = Some(now);
         true
     }
+    /// The host gave back a working device on purpose (every window hidden):
+    /// not a fault. The next [`begin_attempt`](Self::begin_attempt) starts a
+    /// new generation and uses none of the recovery attempts; callbacks of the
+    /// old one are ignored from now on. Returns false unless the GPU is ready.
+    pub fn rest(&self) -> bool {
+        let mut s = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        if s.snapshot.status != GpuRecoveryStatus::Ready {
+            return false;
+        }
+        s.snapshot.status = GpuRecoveryStatus::Dormant;
+        s.snapshot.deadline = None;
+        true
+    }
     /// Records a failed initialization of `generation`; returns false if the generation is stale.
     pub fn initialization_failed(&self, generation: u64, fault: GpuFault, now: Instant) -> bool {
         let mut s = self.0.lock().unwrap_or_else(|p| p.into_inner());
@@ -355,6 +369,23 @@ fn bounded_detail(detail: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_device_given_back_on_purpose_costs_no_recovery_attempt() -> Result<(), &'static str> {
+        let r = GpuRecovery::default();
+        let t = Instant::now();
+        assert!(!r.rest(), "nothing to give back yet");
+        // More rests than the policy has attempts.
+        for generation in 1..=8 {
+            assert_eq!(r.begin_attempt(t), Some(generation));
+            assert!(!r.rest(), "not while it initializes");
+            assert!(r.mark_ready(generation, t));
+            assert!(r.rest());
+            assert!(!r.report_fault(generation, GpuFault::DeviceLost, t));
+        }
+        assert_eq!(r.snapshot().attempts, 0);
+        assert_eq!(r.snapshot().last_fault, None);
+        Ok(())
+    }
     #[test]
     fn generations_backoff_exhaustion_and_explicit_retry() -> Result<(), Box<dyn std::error::Error>>
     {

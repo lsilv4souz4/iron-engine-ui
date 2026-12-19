@@ -65,6 +65,7 @@ struct Store {
     redraws: u64,
     frame_count: u64,
     submit_count: u64,
+    unchanged_count: u64,
     work: WorkCounters,
     samples: VecDeque<InputTiming>,
     capacity: usize,
@@ -131,6 +132,8 @@ pub struct FrameCounters {
     pub frames: u64,
     /// Frames submitted to the GPU queue.
     pub submits: u64,
+    /// Frames not drawn because the window already showed the same.
+    pub unchanged: u64,
     /// CPU work the engine performed, independent of GPU admission. A static
     /// screen with no visual change must leave every field unchanged.
     pub work: WorkCounters,
@@ -281,6 +284,7 @@ impl FrameCounters {
             redraw_requests: self.redraw_requests.saturating_sub(earlier.redraw_requests),
             frames: self.frames.saturating_sub(earlier.frames),
             submits: self.submits.saturating_sub(earlier.submits),
+            unchanged: self.unchanged.saturating_sub(earlier.unchanged),
             work: self.work.since(earlier.work),
             reactive_ns: self.reactive_ns.saturating_sub(earlier.reactive_ns),
         }
@@ -339,6 +343,7 @@ impl UiDiagnostics {
             redraws: 0,
             frame_count: 0,
             submit_count: 0,
+            unchanged_count: 0,
             work: WorkCounters::default(),
             samples: VecDeque::new(),
             capacity: capacity.max(1),
@@ -417,6 +422,7 @@ impl UiDiagnostics {
                 redraw_requests: store.redraws,
                 frames: store.frame_count,
                 submits: store.submit_count,
+                unchanged: store.unchanged_count,
                 work: WorkCounters {
                     reactive,
                     ..store.work
@@ -693,6 +699,14 @@ impl UiDiagnostics {
             });
         }
     }
+    /// Records a frame of `window` that was not drawn: the window already
+    /// showed it. The input that asked for it waits for no other.
+    pub fn frame_unchanged(&self, window: HostWindowId) {
+        if let Ok(mut s) = self.0.lock() {
+            s.unchanged_count = s.unchanged_count.saturating_add(1);
+            s.pending.remove(&window);
+        }
+    }
     /// Records a scene build for `window`.
     pub fn scene_built(&self, window: HostWindowId) {
         let now = Instant::now();
@@ -867,6 +881,7 @@ mod tests {
                 redraw_requests: 3,
                 frames: 3,
                 submits: 3,
+                unchanged: 0,
                 work: WorkCounters::default(),
                 reactive_ns: 0,
             }
@@ -890,6 +905,7 @@ mod tests {
                 redraw_requests: 1,
                 frames: 0,
                 submits: 0,
+                unchanged: 0,
                 work: WorkCounters {
                     layout_calls: 1,
                     layout_solves: 1,

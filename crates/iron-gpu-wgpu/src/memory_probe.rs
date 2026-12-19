@@ -27,6 +27,7 @@ pub struct GpuMemoryObservation {
     /// Identifier of the adapter the OS values belong to.
     pub os_adapter_luid: Option<i64>,
 }
+#[cfg(feature = "wgpu")]
 /// Aggregates numeric allocator data and, where the platform exposes it
 /// (`OsMemoryBudget`), current-process OS video-memory usage and budget.
 /// Peak fields are maxima of explicit samples, never an unobserved physical peak.
@@ -36,6 +37,7 @@ pub struct GpuMemoryProbe {
     os_error: Option<String>,
     peaks: GpuMemoryObservation,
 }
+#[cfg(feature = "wgpu")]
 fn describe(error: iron_platform::PlatformError) -> String {
     match error {
         iron_platform::PlatformError::Unsupported { .. } => {
@@ -46,6 +48,7 @@ fn describe(error: iron_platform::PlatformError) -> String {
         other => other.to_string(),
     }
 }
+#[cfg(feature = "wgpu")]
 impl GpuMemoryProbe {
     /// Probe over the detected platform's OS memory budget.
     pub fn new(adapter: &wgpu::AdapterInfo) -> Self {

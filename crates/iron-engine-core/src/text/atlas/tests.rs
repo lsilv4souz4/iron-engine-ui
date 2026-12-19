@@ -108,7 +108,7 @@ fn color_emoji_comes_from_the_fallback_face_in_color() {
     if !glyph.font.is_color() {
         // Enough to tell a missing face from a bad memo entry.
         let emoji_in_db = atlas
-            .db
+            .database()
             .faces()
             .any(|f| f.families.iter().any(|(name, _)| name == "Segoe UI Emoji"));
         let memo = atlas
@@ -812,4 +812,31 @@ fn a_face_that_failed_to_load_is_not_remembered_as_missing() -> Result<(), Strin
         "the face is readable again, got {back:?}"
     );
     Ok(())
+}
+
+/// Printable ASCII takes a shorter path than the rest; both give the same
+/// glyphs. A last word outside ASCII sends the same text down the other one.
+#[test]
+fn ascii_text_is_shaped_as_the_general_path_shapes_it() {
+    let mut atlas = GlyphAtlas::new(256);
+    if !atlas.has_primary_font() {
+        return;
+    }
+    for text in [
+        "Selected action 12: move, focus, or transform",
+        "office fi fl AV To",
+        "42 % (3 + 4) ~ [x]",
+    ] {
+        let short = atlas.shape_text(text, 16);
+        let long = atlas.shape_text(&format!("{text} \u{e9}"), 16);
+        assert!(!short.is_empty() && long.len() > short.len());
+        for (a, b) in short.iter().zip(&long) {
+            assert_eq!(
+                (a.glyph_id, a.cluster, a.cluster_end, a.rtl, a.font.key),
+                (b.glyph_id, b.cluster, b.cluster_end, b.rtl, b.font.key),
+                "{text}"
+            );
+            assert!((a.advance - b.advance).abs() < 1e-4, "{text}");
+        }
+    }
 }

@@ -1,11 +1,13 @@
 //! 3D scenes (crate `iron-scene3d`) wired to this crate's window host.
 //!
 //! Everything from `iron-scene3d` is re-exported here; `host_gpu` is the
-//! `GpuSource` that makes an `Md3Scene3D` draw on the window's GPU:
+//! `GpuSource` that makes an `Md3Scene3D` draw on the window's GPU. It needs
+//! wgpu, which the app asks for (on Windows the host may open Direct3D 11):
 //!
 //! ```ignore
 //! use iron_engine_ui::scene3d::*;
 //!
+//! let app = WinitApp::new("App", 1280, 800).with_graphics_api(GraphicsApi::Wgpu);
 //! let scene = SceneHandle::new(my_scene);
 //! let view = Md3Scene3D::new(scene.clone(), camera, host_gpu()).with_size(480.0, 320.0);
 //! // Later, from a button: one redraw.
@@ -29,7 +31,9 @@ use std::sync::Arc;
 
 /// Runs [`GpuJob`]s on the window host's GPU, on the UI thread, on the
 /// next turn of its loop. Without a running host or before the GPU exists
-/// the job is dropped, and the view asks again on its next paint.
+/// the job is dropped, and the view asks again on its next paint. With
+/// Direct3D 11 every job is dropped, with a warning in the log: ask for
+/// `GraphicsApi::Wgpu` with `WinitApp::with_graphics_api`.
 pub fn host_gpu() -> GpuSource {
     Arc::new(|job: GpuJob| {
         let Some(main) = crate::core::conductor::current_main_handle() else {

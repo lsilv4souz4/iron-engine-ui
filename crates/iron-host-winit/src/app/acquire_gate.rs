@@ -142,33 +142,6 @@ pub(crate) fn earliest(
     }
 }
 
-/// Outcome of a `get_current_texture` status for the gate.
-pub(crate) fn outcome_of(acquired: &wgpu::CurrentSurfaceTexture) -> Option<AcquireOutcome> {
-    match acquired {
-        wgpu::CurrentSurfaceTexture::Success(_) | wgpu::CurrentSurfaceTexture::Suboptimal(_) => {
-            Some(AcquireOutcome::Acquired)
-        }
-        wgpu::CurrentSurfaceTexture::Timeout
-        | wgpu::CurrentSurfaceTexture::Occluded
-        | wgpu::CurrentSurfaceTexture::Validation => Some(AcquireOutcome::Failed),
-        // Outdated and Lost reconfigure the surface and redraw at once.
-        wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => None,
-    }
-}
-
-/// Short name of a status for the log.
-pub(crate) fn status_name(acquired: &wgpu::CurrentSurfaceTexture) -> &'static str {
-    match acquired {
-        wgpu::CurrentSurfaceTexture::Success(_) => "success",
-        wgpu::CurrentSurfaceTexture::Suboptimal(_) => "suboptimal",
-        wgpu::CurrentSurfaceTexture::Timeout => "timeout",
-        wgpu::CurrentSurfaceTexture::Occluded => "occluded",
-        wgpu::CurrentSurfaceTexture::Outdated => "outdated",
-        wgpu::CurrentSurfaceTexture::Lost => "lost",
-        wgpu::CurrentSurfaceTexture::Validation => "validation",
-    }
-}
-
 /// `true` when the platform says the main view is out of its window. Where it
 /// cannot tell (`Unsupported`, error), the view counts as in its window.
 pub(crate) fn main_view_hidden() -> bool {
@@ -183,12 +156,12 @@ pub(crate) fn main_view_hidden() -> bool {
 
 /// Logs a slow acquisition (over [`SLOW_ACQUIRE`]) with where it came from
 /// and what it returned.
-pub(crate) fn log_slow_acquire(site: &str, wait: Duration, acquired: &wgpu::CurrentSurfaceTexture) {
+pub(crate) fn log_slow_acquire(site: &str, wait: Duration, status: &str) {
     if wait > SLOW_ACQUIRE {
         crate::log::log_warn!(
             "[iron-engine-ui] acquire_wait {} ms ({site}, {})",
             wait.as_millis(),
-            status_name(acquired)
+            status
         );
     }
 }

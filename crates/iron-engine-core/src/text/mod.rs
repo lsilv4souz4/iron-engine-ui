@@ -12,6 +12,7 @@ pub mod hyphenation;
 pub mod layout;
 pub(crate) mod linebreak;
 pub mod opentype;
+pub mod quads;
 pub mod suggest;
 
 pub use atlas::{AtlasStats, CachedGlyph, GlyphAtlas};
@@ -19,8 +20,8 @@ pub use cluster_raster::{
     cluster_rasterizer, install_cluster_rasterizer, ClusterBitmap, ClusterRasterizer,
 };
 pub use font_system::{
-    install_font_discovery, register_embedded_font, DefaultFontDiscovery, FontDiscovery,
-    FontLoadError, FontPlatform, FontSourceConfig, FontSystem,
+    install_font_discovery, install_font_file_reader, register_embedded_font, DefaultFontDiscovery, FontBytes,
+    FontDiscovery, FontLoadError, FontPlatform, FontSourceConfig, FontSystem,
 };
 pub use layout::TextCacheBudgetError;
 use unicode_segmentation::UnicodeSegmentation;

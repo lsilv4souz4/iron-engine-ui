@@ -63,7 +63,7 @@ iron-engine-ui = { path = "../../crates/iron-engine-ui", features = ["native-acc
 # Frame policy of the latency probe experiments (--frames-in-flight).
 iron-gpu-wgpu = { path = "../../crates/iron-gpu-wgpu" }
 # YUV conversion of the video page: the same wgpu as the interface.
-wgpu = "30.0.1"
+wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"] }
 
 [dev-dependencies]
 # Web icon subset test: reads the glyphs of the generated font.

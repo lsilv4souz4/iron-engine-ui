@@ -363,12 +363,14 @@ fn main_context_exposes_windows_theme_and_exit() {
     assert_eq!(app.redraw_log, vec![(true, None)]);
 }
 
+#[cfg(feature = "wgpu")]
 #[test]
 #[cfg_attr(
     target_arch = "wasm32",
     ignore = "needs a GPU device; these tests cannot open one on wasm32"
 )]
 fn ordinary_scenes_keep_the_ordered_executor_alive() -> Result<(), String> {
+    use super::renderer::{render_ordered_scene, uses_ordered_executor};
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let Ok(adapter) =
         iron_engine_runtime::conductor::block_on(instance.request_adapter(&Default::default()))

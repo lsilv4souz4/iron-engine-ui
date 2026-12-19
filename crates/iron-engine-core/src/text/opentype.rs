@@ -93,10 +93,23 @@ fn sorted_unset<T: Copy + Default>(items: &mut [(u32, T)], len: usize, bits: u32
 /// Value `0` turns a feature off, `1` on; features with alternates
 /// (`salt`, `cvNN`, `aalt`) take the alternate's index. Unset features keep
 /// the shaper defaults (`liga`, `clig`, `calt`, `kern` on, the rest off).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub struct FontFeatures {
     len: u8,
     items: [(u32, u16); FontFeatures::CAPACITY],
+}
+
+/// Only the settings in use are hashed, not the empty places after them:
+/// this is part of the key of every shaped text, looked up several times per
+/// text and frame, almost always with no setting at all. Equal values have
+/// equal settings in use, so they still hash the same.
+impl std::hash::Hash for FontFeatures {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.items
+            .get(..usize::from(self.len))
+            .unwrap_or_default()
+            .hash(state);
+    }
 }
 
 impl FontFeatures {
@@ -268,11 +281,24 @@ impl std::fmt::Debug for FontFeatures {
 /// let v = FontVariations::new().grade(-50.0).set(b"XTRA", 468.0);
 /// assert_eq!(v.get(b"GRAD"), Some(-50.0));
 /// ```
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub struct FontVariations {
     len: u8,
     /// (big-endian tag, `f32` bits); `-0.0` is stored as `0.0`.
     items: [(u32, u32); FontVariations::CAPACITY],
+}
+
+/// Only the settings in use are hashed, not the empty places after them:
+/// this is part of the key of every shaped text, looked up several times per
+/// text and frame, almost always with no setting at all. Equal values have
+/// equal settings in use, so they still hash the same.
+impl std::hash::Hash for FontVariations {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.items
+            .get(..usize::from(self.len))
+            .unwrap_or_default()
+            .hash(state);
+    }
 }
 
 impl FontVariations {

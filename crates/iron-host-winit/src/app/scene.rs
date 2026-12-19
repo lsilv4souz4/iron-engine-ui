@@ -54,6 +54,30 @@ pub(super) fn request_redraw_if(named: bool, window: &Window, diagnostics: &Opti
     window.request_redraw();
 }
 
+/// [`request_redraw_if`] for a change of the app. While the display does not
+/// take another frame of the window, the frame is put aside here, and the
+/// event loop asks for it when its turn comes: the paint the system would
+/// send meanwhile could only do the same. `modal`: a loop of the system runs,
+/// which serves no turns.
+#[track_caller]
+pub(super) fn request_frame(
+    named: bool,
+    window: &Window,
+    surface: &mut super::renderer::WindowSurface,
+    modal: bool,
+    diagnostics: &Option<UiDiagnostics>,
+) {
+    if modal || surface.ask_turn(crate::HostInstant::now()) {
+        return request_redraw_if(named, window, diagnostics);
+    }
+    if named {
+        iron_engine_core::core::dirty::note_wake_site("redraw", std::panic::Location::caller());
+    }
+    if let Some(d) = diagnostics {
+        d.redraw(host_id(window.id()));
+    }
+}
+
 iron_thread_store::thread_store! {
     /// Windows with a redraw the host itself asked for and not yet served.
     static HOST_REDRAWS: std::cell::RefCell<Vec<WindowId>> =
@@ -118,99 +142,6 @@ pub(super) fn cached_refresh(cache: &mut Option<Option<u32>>, window: &Window) -
             .current_monitor()
             .and_then(|monitor| monitor.refresh_rate_millihertz())
     })
-}
-
-/// Scenes with materials, transforms, effect groups or scoped paint need the ordered
-/// executor; with `all_scenes` every non-empty scene uses it.
-pub(super) fn uses_ordered_executor(
-    commands: &[iron_gpu_wgpu::PaintCommand],
-    all_scenes: bool,
-) -> bool {
-    (all_scenes && !commands.is_empty())
-        || commands.iter().any(|c| {
-            matches!(
-                c,
-                iron_gpu_wgpu::PaintCommand::Material { .. }
-                    | iron_gpu_wgpu::PaintCommand::ExternalTexture { .. }
-                    | iron_gpu_wgpu::PaintCommand::Vector { .. }
-                    | iron_gpu_wgpu::PaintCommand::Transform { .. }
-                    | iron_gpu_wgpu::PaintCommand::Effects { .. }
-                    | iron_gpu_wgpu::PaintCommand::ScopedPaint { .. }
-            )
-        })
-}
-
-pub(super) fn render_ordered_scene(
-    renderer: &mut Option<iron_gpu_wgpu::OrderedRenderer>,
-    format: wgpu::TextureFormat,
-    profiling: bool,
-    all_scenes: bool,
-    precision: iron_gpu_wgpu::IntermediatePrecision,
-    memory: &iron_gpu_wgpu::GpuMemoryTracker,
-    frame: iron_gpu_wgpu::OrderedFrame<'_>,
-) -> bool {
-    if !uses_ordered_executor(frame.commands, all_scenes) {
-        // Keep the executor (pipelines, glyph atlas, scene digest)
-        // for the next effect scene instead of rebuilding it. Effect scratch
-        // is released; the composed scene still matches its digest because
-        // the direct path never writes it.
-        if let Some(renderer) = renderer {
-            renderer.release_material_scratch();
-        }
-        return false;
-    }
-    if renderer
-        .as_ref()
-        // A parked executor comes back through `resize`; only a
-        // new surface format needs a new one.
-        .is_none_or(|r| {
-            (r.is_direct() && r.viewport_size() != frame.size)
-                || r.output_format() != format
-                // The app chose another precision.
-                || (!r.is_direct() && r.intermediate_precision() != precision)
-        })
-    {
-        match iron_gpu_wgpu::OrderedRenderer::new_with_precision(
-            frame.device,
-            format,
-            frame.size,
-            256 * 1024 * 1024,
-            memory.clone(),
-            precision,
-        ) {
-            Ok(value) => *renderer = Some(value),
-            Err(error) => {
-                log_warn!("[iron-engine-ui] Material fallback: {error}");
-                *renderer = Some(iron_gpu_wgpu::OrderedRenderer::new_direct_with_memory(
-                    frame.device,
-                    format,
-                    memory.clone(),
-                ));
-            }
-        }
-    }
-    if let Some(renderer) = renderer {
-        if let Err(error) = renderer.resize(frame.device, frame.size) {
-            log_warn!("[iron-engine-ui] Viewport material fallback: {error}");
-            *renderer = iron_gpu_wgpu::OrderedRenderer::new_direct_with_memory(
-                frame.device,
-                format,
-                memory.clone(),
-            );
-        }
-        if profiling && renderer.gpu_profiling_supported().is_none() {
-            // Eight query slots: with two frames in flight and the readback
-            // one or more frames later, three slots skipped frames (etapa 13).
-            if let Err(error) = renderer.enable_gpu_profiling(frame.device, frame.queue, 8) {
-                log_warn!("[iron-engine-ui] GPU profiling unavailable: {error}");
-            }
-        }
-        if let Err(error) = renderer.render(frame) {
-            log_warn!("[iron-engine-ui] Ordered scene fallback: {error}");
-            return false;
-        }
-    }
-    true
 }
 
 impl WinitApp {
@@ -694,8 +625,10 @@ impl WinitApp {
     /// Without frames in flight nothing could wake it, so it is not deferred.
     pub(super) fn frame_deferred(&self, id: Option<WindowId>) -> bool {
         id.is_some_and(|id| {
-            self.gpu_governor.is_waiting(id.into())
-                && self.gpu_governor.stats().frames_in_flight > 0
+            // The display's signal, or at most a second, brings it back.
+            self.turn_waiting(id)
+                || (self.gpu_governor.is_waiting(id.into())
+                    && self.gpu_governor.stats().frames_in_flight > 0)
         })
     }
 
@@ -827,7 +760,7 @@ impl WinitApp {
             Some(window) => cached_refresh(&mut self.main_refresh, window),
             None => None,
         };
-        let main_dt = if self.main_tick_pending && (self.window.is_none() || self.surface.is_some())
+        let main_dt = if self.main_tick_pending && (self.window.is_none() || self.surface.is_open())
         {
             self.lifecycle.animation_delta_at_refresh(
                 if !self.was_animating {
@@ -842,6 +775,7 @@ impl WinitApp {
         };
         let main_deferred = self.frame_deferred(self.main_window_id);
         let mut tick_ms = 0.0;
+        let mut main_settled = false;
         if let (Some(root), Some(dt)) = (&mut self.root_widget, main_dt) {
             if main_deferred {
                 // Keep the time, skip the tick and the redraw request.
@@ -866,13 +800,18 @@ impl WinitApp {
                         t.note_cause(iron_engine_core::core::telemetry::FrameCause::Animation);
                     }
                     animating = true;
+                    self.main_streak = self.main_streak.saturating_add(1);
                     self.redraw_invalidated = true;
                     if let Some(win) = &self.window {
-                        request_redraw(win.as_ref(), &self.diagnostics);
+                        if self.painting != Some(win.id()) {
+                            let (surface, modal) = (&mut self.surface, self.modal_loop);
+                            request_frame(true, win, surface, modal, &self.diagnostics);
+                        }
                     }
                 } else {
                     // Settled: nothing to visit until an event, wake or job.
                     self.main_tick_pending = false;
+                    main_settled = std::mem::take(&mut self.main_streak) >= 2;
                 }
             }
         }
@@ -895,7 +834,7 @@ impl WinitApp {
             .collect();
         for (id, sec) in self.secondary_windows.iter_mut() {
             let refresh = cached_refresh(&mut sec.refresh, &sec.window);
-            if sec.surface.is_none() || !sec.tick_pending {
+            if !sec.surface.is_open() || !sec.tick_pending {
                 continue;
             }
             let Some(dt) = sec.lifecycle.animation_delta_at_refresh(
@@ -923,10 +862,24 @@ impl WinitApp {
                     t.note_cause(iron_engine_core::core::telemetry::FrameCause::Animation);
                 }
                 animating = true;
+                sec.active_streak = sec.active_streak.saturating_add(1);
                 self.redraw_invalidated = true;
-                request_redraw(&sec.window, &self.diagnostics);
+                if self.painting != Some(*id) {
+                    let surface = &mut sec.surface;
+                    request_frame(
+                        true,
+                        &sec.window,
+                        surface,
+                        self.modal_loop,
+                        &self.diagnostics,
+                    );
+                }
             } else {
                 sec.tick_pending = false;
+                if std::mem::take(&mut sec.active_streak) >= 2 && self.painting != Some(*id) {
+                    // Its settle frame (see below).
+                    request_redraw(&sec.window, &self.diagnostics);
+                }
             }
         }
         self.telemetry_tick_owners();
@@ -949,9 +902,10 @@ impl WinitApp {
         // applied, as when a timer updates a text) that the frame of that tick
         // already showed; its settle frame reproduced it exactly (one identical
         // `cause:other` frame per timer fire). Only bursts of two or more
-        // active ticks, which are animations, get the settle frame.
-        let settled = self.was_animating && !animating;
-        self.settle_requested = settled && self.active_streak >= 2;
+        // active ticks, which are animations, get the settle frame. Each
+        // window by its own ticks: one that stops while another goes on
+        // settles at once, and one that did not move is left alone.
+        self.settle_requested = main_settled;
         self.active_streak = if animating {
             self.active_streak.saturating_add(1)
         } else {
@@ -960,12 +914,9 @@ impl WinitApp {
         if self.settle_requested {
             self.redraw_invalidated = true;
             if let Some(win) = &self.window {
-                request_redraw(win.as_ref(), &self.diagnostics);
-            }
-        }
-        if settled {
-            for sec in self.secondary_windows.values() {
-                request_redraw(&sec.window, &self.diagnostics);
+                if self.painting != Some(win.id()) {
+                    request_redraw(win.as_ref(), &self.diagnostics);
+                }
             }
         }
         self.was_animating = animating;
@@ -1006,22 +957,24 @@ impl WinitApp {
     /// surface and every 600 frames; a change over 60% of the window goes
     /// straight to it, without the copy. Needs a surface that accepts copies;
     /// where it does not, frames stay whole (`CompositionStats::flat_damage`
-    /// says why). It is on by default on Windows, where it was
+    /// says why). Only wgpu does it: turning it on here makes the host open
+    /// wgpu (see [`with_graphics_api`](Self::with_graphics_api)). With wgpu it
+    /// is on by default on Windows, where it was
     /// measured to save GPU time in every case, and off elsewhere (the web
     /// lost time; macOS, Linux, Android and iOS are not measured yet). With
     /// `IRON_SHOW_DAMAGE=1` the repainted region is tinted on screen; `IRON_FLAT_DAMAGE=0` or `=1` overrides
     /// the app's choice.
     pub fn with_flat_damage(mut self, enabled: bool) -> Self {
-        self.flat_damage = flat_damage_for(enabled);
+        self.surface
+            .set_partial_repaint(flat_damage_for(enabled), self.gpu.as_ref());
+        self.needs_wgpu |= enabled;
         self
     }
 
     /// Tints the region each flat frame repainted (debug), when
     /// [`with_flat_damage`](Self::with_flat_damage) is on.
     pub fn set_show_damage(&mut self, show: bool) {
-        if let Some(damage) = &mut self.flat_damage {
-            damage.set_show_damage(show);
-        }
+        self.surface.set_show_damage(show);
     }
 
     /// Applies `RenderDiagnostics::flat_damage` before a frame. Turning
@@ -1055,37 +1008,18 @@ impl WinitApp {
 
     /// Whether flat frames of the main window repaint only what changed.
     pub fn flat_damage_enabled(&self) -> bool {
-        self.flat_damage.is_some()
+        self.surface.partial_repaint()
     }
 
     fn switch_flat_damage(&mut self, want: bool) {
-        if want == self.flat_damage.is_some() {
+        if want == self.surface.partial_repaint() {
             return;
         }
-        self.flat_damage = want.then(new_flat_damage);
+        let gpu = self.gpu.as_ref();
+        self.surface.set_partial_repaint(want, gpu);
         // Secondary windows follow the main one.
         for secondary in self.secondary_windows.values_mut() {
-            secondary.flat_damage = want.then(new_flat_damage);
-        }
-        if !want {
-            return;
-        }
-        let (Some(adapter), Some(device)) = (&self.adapter, &self.device) else {
-            return;
-        };
-        if let (Some(surface), Some(config)) = (&self.surface, &mut self.config) {
-            // An image held from the surface is let go before the
-            // surface is configured again (as on resize): configuring with it
-            // still held stopped every later frame on DX12.
-            if needs_copies(surface, adapter, config) {
-                self.pre_acquired = None;
-                accept_copies(surface, adapter, device, config);
-            }
-        }
-        for secondary in self.secondary_windows.values_mut() {
-            if let Some(surface) = &secondary.surface {
-                accept_copies(surface, adapter, device, &mut secondary.config);
-            }
+            secondary.surface.set_partial_repaint(want, gpu);
         }
     }
 
@@ -1147,43 +1081,6 @@ impl WinitApp {
         }
         self
     }
-}
-
-/// The window surface can be configured to take copies (`COPY_DST`).
-/// In the browser, wgpu 30 reports only `RENDER_ATTACHMENT` for the canvas
-/// ("statically set ... for now", `backend/webgpu.rs`), but WebGPU lets a
-/// canvas be configured with any texture usage and wgpu hands the requested
-/// usage to the browser as it is, so it is asked for there.
-pub(super) fn takes_copies(caps: &wgpu::SurfaceCapabilities) -> bool {
-    caps.usages.contains(wgpu::TextureUsages::COPY_DST) || cfg!(target_arch = "wasm32")
-}
-
-/// Reconfigures `surface` to take copies when it can and does not
-/// yet; true when it was reconfigured.
-fn accept_copies(
-    surface: &wgpu::Surface<'static>,
-    adapter: &wgpu::Adapter,
-    device: &wgpu::Device,
-    config: &mut wgpu::SurfaceConfiguration,
-) -> bool {
-    if !needs_copies(surface, adapter, config) {
-        return false;
-    }
-    config.usage |= wgpu::TextureUsages::COPY_DST;
-    // Kept in the config even when the configure fails: the frame then
-    // refuses the image without copies and configures again.
-    let _ = super::surface_config::configure_surface(device, surface, config);
-    true
-}
-
-/// Whether the surface takes copies but is not configured for them yet.
-fn needs_copies(
-    surface: &wgpu::Surface<'static>,
-    adapter: &wgpu::Adapter,
-    config: &wgpu::SurfaceConfiguration,
-) -> bool {
-    !config.usage.contains(wgpu::TextureUsages::COPY_DST)
-        && takes_copies(&surface.get_capabilities(adapter))
 }
 
 /// How the main window's frames were drawn, counted since the app
@@ -1263,13 +1160,6 @@ impl WinitApp {
     }
 }
 
-/// Partial repaint state, with the debug tint from `IRON_SHOW_DAMAGE`.
-pub(super) fn new_flat_damage() -> iron_gpu_wgpu::FlatDamage {
-    let mut damage = iron_gpu_wgpu::FlatDamage::new();
-    damage.set_show_damage(std::env::var_os("IRON_SHOW_DAMAGE").is_some_and(|v| v == "1"));
-    damage
-}
-
 /// Partial repaint is on by default; `IRON_FLAT_DAMAGE=0` turns it
 /// off and `IRON_FLAT_DAMAGE=1` on, whatever the app chose (field diagnosis
 /// without a rebuild). Any other value leaves the app's choice.
@@ -1292,12 +1182,12 @@ pub(super) fn flat_damage_default(family: crate::platform::OsFamily) -> bool {
 
 /// The default state: [`flat_damage_default`] on this system, unless
 /// `IRON_FLAT_DAMAGE`.
-pub(super) fn flat_damage_from_env() -> Option<iron_gpu_wgpu::FlatDamage> {
+pub(super) fn flat_damage_from_env() -> bool {
     flat_damage_for(flat_damage_default(iron_platform_detect::detect_family()))
 }
 
-fn flat_damage_for(app: bool) -> Option<iron_gpu_wgpu::FlatDamage> {
-    flat_damage_wanted(app, std::env::var_os("IRON_FLAT_DAMAGE").as_deref()).then(new_flat_damage)
+fn flat_damage_for(app: bool) -> bool {
+    flat_damage_wanted(app, std::env::var_os("IRON_FLAT_DAMAGE").as_deref())
 }
 
 /// Deferred guardian releases run per frame; the rest wait for the next one.

@@ -920,6 +920,10 @@ mod widgets {
 /// gap is background; the shape keeps its fill. A ring drawn inside the shape
 /// (the old placement) would be the fill's own color and show nothing.
 #[test]
+#[cfg_attr(
+    target_arch = "wasm32",
+    ignore = "needs a GPU device; these tests cannot open one on wasm32"
+)]
 fn a_focus_ring_outside_a_filled_shape_shows_on_the_background() -> Result<()> {
     let _lock = gpu_lock();
     let gpu = gpu()?;

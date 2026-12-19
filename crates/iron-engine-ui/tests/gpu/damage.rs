@@ -2021,6 +2021,43 @@ fn coalesced_completion_mailbox_does_not_strand_bursts_of_frames(
     Ok(())
 }
 
+/// A frame submitted while the worker finishes the one before it still wakes
+/// the host: its request was taken with the wake of the earlier frame, and
+/// the last frame of a burst completed in silence.
+#[test]
+#[cfg_attr(
+    target_arch = "wasm32",
+    ignore = "needs a GPU device; these tests cannot open one on wasm32"
+)]
+fn the_last_frame_of_every_burst_wakes_the_host() -> Result<(), Box<dyn std::error::Error>> {
+    use iron_engine_ui::{render::GpuFrameGovernor, window::GpuCompletionService};
+    let _gpu = gpu_lock();
+    let gpu = DamageHarness::new()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let service = GpuCompletionService::new(gpu.device.clone(), move || {
+        let _ = tx.send(());
+    })?;
+    let governor = GpuFrameGovernor::default();
+    for burst in 0..3000_u32 {
+        for client in 0..2 {
+            let permit = governor
+                .try_acquire(client, 0, 1024)
+                .ok_or("two frames fit")?;
+            let encoder = gpu.device.create_command_encoder(&Default::default());
+            service.submit(permit, &gpu.queue, encoder)?;
+            // The second submission lands at a different point of the first.
+            for _ in 0..(burst * 7) % 2000 {
+                std::hint::spin_loop();
+            }
+        }
+        while governor.stats().frames_in_flight != 0 {
+            rx.recv_timeout(Duration::from_secs(5))
+                .map_err(|e| format!("burst {burst}: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
 #[test]
 #[cfg_attr(
     target_arch = "wasm32",

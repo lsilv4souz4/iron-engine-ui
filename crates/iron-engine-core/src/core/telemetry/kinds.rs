@@ -153,7 +153,9 @@ impl Area {
     }
 }
 
-/// Startup milestones, in the order a native host reaches them.
+/// Startup milestones, in the order a native host reaches them. A device that
+/// needs no window (Direct3D 11) opens while the window is being made, so its
+/// milestones may come first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Milestone {
     /// The native window was created.

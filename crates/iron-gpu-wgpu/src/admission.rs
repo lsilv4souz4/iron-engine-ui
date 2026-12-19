@@ -311,6 +311,7 @@ pub struct GpuFramePermit {
     bytes: u64,
 }
 impl GpuFramePermit {
+    #[cfg(feature = "wgpu")]
     /// Call exactly once per actual frame submission, after all encoding succeeds.
     /// A custom host must service device completion callbacks outside its UI thread.
     pub fn attach(self, encoder: &mut wgpu::CommandEncoder) {
