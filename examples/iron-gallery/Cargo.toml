@@ -28,6 +28,8 @@ devtools = ["iron-engine-ui/devtools"]
 # MCP `navigate` with `state: "session"` rebuilds a page with its state. Off
 # by default: the release build is the same as before.
 test-state = ["iron-engine-core/dev-state"]
+# Counts heap allocations for `read_metrics` and `assert_perf` of the MCP server.
+count-allocations = ["dep:iron-platform-detect"]
 symbol-fonts = [
     "iron-engine-ui/symbols-outlined",
     "iron-engine-ui/symbols-rounded",
@@ -62,6 +64,8 @@ md3-icons = { path = "../../crates/md3-icons" }
 iron-engine-ui = { path = "../../crates/iron-engine-ui", features = ["native-accessibility", "inspector"] }
 # Frame policy of the latency probe experiments (--frames-in-flight).
 iron-gpu-wgpu = { path = "../../crates/iron-gpu-wgpu" }
+# Only for the allocator of `count-allocations`.
+iron-platform-detect = { path = "../../crates/iron-platform-detect", optional = true }
 # YUV conversion of the video page: the same wgpu as the interface.
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"] }
 

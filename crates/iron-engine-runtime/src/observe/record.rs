@@ -82,6 +82,7 @@ impl Observer {
             if let Some(ms) = gpu_frame_ms {
                 push_cap(&mut s.gpu_samples, hist, (now_ms, ms));
                 push_cap(&mut s.gpu_ms, hist, ms);
+                s.gpu_hist.add(ms);
                 if let Some(busy) = gpu_busy(&s.gpu_samples) {
                     o.trace(
                         s,
@@ -149,10 +150,14 @@ impl Observer {
             }
             s.frames += 1;
             push_cap(&mut s.frame_ms, o.hist(), dur);
+            s.frame_hist.add(dur);
             let phase = |v: f64| if v.is_finite() { v.max(0.0) } else { 0.0 };
             push_cap(&mut s.layout_ms, o.hist(), phase(f.cpu_layout_ms));
             push_cap(&mut s.paint_ms, o.hist(), phase(f.cpu_paint_ms));
             push_cap(&mut s.tick_ms, o.hist(), phase(f.cpu_tick_ms));
+            s.layout_hist.add(phase(f.cpu_layout_ms));
+            s.paint_hist.add(phase(f.cpu_paint_ms));
+            s.tick_hist.add(phase(f.cpu_tick_ms));
             let budget = o.0.cfg.frame_budget_ms;
             if dur > o.0.cfg.thresholds.jank_factor * budget {
                 s.jank += 1;
@@ -216,6 +221,7 @@ impl Observer {
                 let lat = end - a.received_ms;
                 if lat >= 0.0 {
                     push_cap(&mut s.action_ms, o.hist(), lat);
+                    s.action_hist.add(lat);
                     if lat > o.0.cfg.thresholds.input_latency_ms {
                         s.raise(
                             out,
@@ -425,6 +431,7 @@ impl Observer {
                 return;
             }
             push_cap(&mut s.timers, o.hist(), late_ms);
+            s.timer_hist.add(late_ms);
             if late_ms > o.0.cfg.thresholds.timer_late_ms {
                 let at = s.last_cpu.map_or(0.0, |c| c.0);
                 s.raise(out, "timer_late", Severity::Warn, Area::Timer, at, || {

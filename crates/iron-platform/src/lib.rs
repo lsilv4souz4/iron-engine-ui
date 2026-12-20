@@ -50,7 +50,9 @@ pub mod incoming_url;
 pub mod memory;
 pub mod menu;
 pub mod mock;
+pub mod motion;
 pub mod preferences;
+pub mod process;
 pub mod random;
 pub mod scripted_dialogs;
 pub mod services;
@@ -91,10 +93,12 @@ pub use memory::{
 pub use menu::{
     MenuActionFn, NativeCheck, NativeMenu, NativeMenuBar, NativeMenuItem, NativeShortcut,
 };
+pub use motion::{Gravity, MotionReadings, MotionSensor, UnsupportedMotion};
 pub use preferences::{
     ColorScheme, PreferencesSubscription, SystemPreferences, SystemPreferencesProvider, WakeFn,
     WakeRegistry,
 };
+pub use process::{GpuProcessUsage, ProcessSample};
 pub use services::{OsFamily, PlatformServices};
 pub use speech::{
     set_speech_recognizer, SpeechError, SpeechEvent, SpeechInbox, SpeechOptions, SpeechRecognizer,
@@ -110,7 +114,7 @@ pub use window::{
     resident_bytes_from_proc_status, set_main_window, ActivityState, AppActivity,
     NativeWindowHandle, NativeWindowQueries, PointerMetrics, ProcessMetrics, SafeAreaInsets,
     ScreenOrientation, TitleBarDoubleClickAction, TitleBarHoverFn, TitleBarRegions,
-    WindowCapabilities,
+    WindowCapabilities, WindowMaterial,
 };
 
 /// Compiles and runs the crate README's Rust blocks as doctests.

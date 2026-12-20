@@ -1,7 +1,7 @@
 //! A reusable backdrop surface. The host composes the background before its children.
 use crate::prelude::*;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
-use iron_engine_core::scene::material::{GlassTuning, GLASS_CLEAR_DIM};
+use iron_engine_core::scene::material::{GlassTuning, MaterialEdge, GLASS_CLEAR_DIM};
 use md3_design::app_style::{BorderRole, StyleSlot};
 
 /// Time the interaction light of glass takes to fade, seconds, in the
@@ -11,7 +11,7 @@ pub const GLASS_GLOW_FADE_S: f32 = 0.45;
 #[derive(Debug)]
 /// Background surface that paints a material style behind its content.
 pub struct Md3Material {
-    container: FlexContainer,
+    pub(super) container: FlexContainer,
     // Private, changed through `set_material` (which marks), so the
     // surface's paint is retained.
     material: MaterialStyle,
@@ -36,7 +36,7 @@ pub struct Md3Material {
     glow_fade: f32,
     glow_center: [f32; 2],
     /// Rectangle of the last paint, to place the press point.
-    painted: std::cell::Cell<LayoutRect>,
+    pub(super) painted: std::cell::Cell<LayoutRect>,
 }
 impl Md3Material {
     /// Creates a surface with `material` wrapping `content`.
@@ -148,6 +148,16 @@ impl Md3Material {
         self
     }
 
+    /// Continues the picture that is next to `edge` of this surface under it,
+    /// mirrored and with the blur of the material, instead of showing what is
+    /// behind (builder): a header image that goes on below a side bar. Glass
+    /// takes it too. The picture must come before the surface in the tree.
+    #[must_use]
+    pub fn with_extended_backdrop(mut self, edge: MaterialEdge) -> Self {
+        self.material.mirror = Some(edge);
+        self
+    }
+
     /// Material style used by the surface.
     pub fn material(&self) -> &MaterialStyle {
         &self.material
@@ -165,7 +175,7 @@ impl Md3Material {
         &mut self.material
     }
 
-    fn mark_paint(&self) {
+    pub(super) fn mark_paint(&self) {
         if let Some(flags) = self.container.dirty_flags() {
             flags.mark(iron_engine_core::core::dirty::Dirty::PAINT);
         }
@@ -242,12 +252,12 @@ impl Md3Material {
         theme.reduced_transparency() || theme.contrast() == md3_design::color::ContrastLevel::High
     }
 
-    fn resolved_style(&self, theme: &ThemeManager) -> MaterialStyle {
+    pub(super) fn resolved_style(&self, theme: &ThemeManager) -> MaterialStyle {
         if let Some(variant) = self.glass {
-            let mut style = MaterialStyle::glass(variant, theme);
+            let mut style = MaterialStyle::glass_tuned(variant, theme, self.tuning);
             style.corner_radius = self.material.corner_radius;
             style.geometry = self.material.geometry;
-            style.apply_glass_tuning(self.tuning);
+            style.mirror = self.material.mirror;
             if self.dimming && variant == GlassVariant::Clear {
                 style.glass.dim = GLASS_CLEAR_DIM;
             }
@@ -396,7 +406,12 @@ impl Widget for Md3Material {
         if !overlay && !rect.intersect(clip).is_empty() {
             self.painted.set(rect);
             let style = self.resolved_style(theme);
-            out.push(iron_engine_core::scene::paint::PaintCommand::Material { rect, clip, style });
+            out.push(iron_engine_core::scene::paint::PaintCommand::Material {
+                rect,
+                clip,
+                style,
+                union: None,
+            });
         }
     }
 }

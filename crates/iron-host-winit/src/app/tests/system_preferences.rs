@@ -73,11 +73,8 @@ fn accent_becomes_the_seed_only_when_following_system_colors() {
 #[test]
 fn the_keyboard_is_watched_for_a_time_not_for_loop_turns() {
     use super::{keyboard_step, KeyboardStep, KEYBOARD_READ_EVERY, KEYBOARD_WATCH};
-    #[cfg(target_arch = "wasm32")]
-    use iron_engine_core::time::Instant;
+    use crate::HostInstant as Instant;
     use std::time::Duration;
-    #[cfg(not(target_arch = "wasm32"))]
-    use std::time::Instant;
     let start = Instant::now();
     assert_eq!(keyboard_step(None, None, start), KeyboardStep::Idle);
     let mut read = None;
@@ -122,11 +119,8 @@ fn the_keyboard_is_watched_for_a_time_not_for_loop_turns() {
 #[test]
 fn a_keyboard_that_is_up_is_checked_now_and_then() {
     use super::{keyboard_check_at, KEYBOARD_CHECK_EVERY};
-    #[cfg(target_arch = "wasm32")]
-    use iron_engine_core::time::Instant;
+    use crate::HostInstant as Instant;
     use std::time::Duration;
-    #[cfg(not(target_arch = "wasm32"))]
-    use std::time::Instant;
     let now = Instant::now();
     assert_eq!(
         keyboard_check_at(false, false, Some(now), now),

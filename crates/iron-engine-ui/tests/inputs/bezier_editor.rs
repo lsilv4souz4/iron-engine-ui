@@ -401,11 +401,8 @@ fn a_signal_turns_the_preview_on_and_off() -> Result<(), String> {
 /// and the dot moves (the widget-level tests drive `tick` by hand).
 #[test]
 fn under_a_host_the_preview_animates_when_switched_on() -> Result<(), String> {
-    #[cfg(target_arch = "wasm32")]
-    use iron_engine_ui::time::Instant;
+    use iron_engine_ui::window::HostInstant as Instant;
     use std::time::Duration;
-    #[cfg(not(target_arch = "wasm32"))]
-    use std::time::Instant;
     let on = Signal::new(false);
     let mut app = WinitApp::new("bezier editor", 800, 900)
         .with_root(Md3BezierEditor::new("Curve").with_preview(on));
@@ -435,12 +432,9 @@ fn under_a_host_the_preview_animates_when_switched_on() -> Result<(), String> {
 /// view stays quiet, and starts once the editor is scrolled back in.
 #[test]
 fn a_preview_switched_on_off_screen_starts_when_scrolled_in() -> Result<(), String> {
-    #[cfg(target_arch = "wasm32")]
-    use iron_engine_ui::time::Instant;
     use iron_engine_ui::widgets::Md3ScrollView;
+    use iron_engine_ui::window::HostInstant as Instant;
     use std::time::Duration;
-    #[cfg(not(target_arch = "wasm32"))]
-    use std::time::Instant;
     let on = Signal::new(false);
     let mut spacer = FlexContainer::col();
     spacer.style.height = iron_engine_ui::css::values::CssValue::Dp(1500.0);
@@ -506,11 +500,8 @@ fn a_screen_reader_activates_a_preset() -> Result<(), String> {
 #[test]
 fn a_host_click_action_on_a_preset_applies_it() -> Result<(), String> {
     use iron_engine_ui::core::accessibility::SemanticAction;
-    #[cfg(target_arch = "wasm32")]
-    use iron_engine_ui::time::Instant;
+    use iron_engine_ui::window::HostInstant as Instant;
     use std::time::Duration;
-    #[cfg(not(target_arch = "wasm32"))]
-    use std::time::Instant;
     let (e, _, commits) = editor();
     let e = e.with_presets(presets());
     let ids = e.preset_ids().to_vec();

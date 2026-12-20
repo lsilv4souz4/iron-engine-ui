@@ -25,8 +25,12 @@
 //! [`PaintCommand::Effects`]: iron_engine_core::scene::PaintCommand::Effects
 use super::memory::TrackedBuffer;
 use super::GpuMemoryTracker;
-use iron_engine_core::scene::{BlendMode, BoxMask, ColorMatrix};
+use iron_engine_core::scene::shader_effect::ShaderSource;
+use iron_engine_core::scene::{
+    Affine2, BlendMode, BoxMask, ColorMatrix, Projective2, ShaderEffect,
+};
 use std::cell::RefCell;
+use std::sync::Weak;
 
 /// Most cached parameter buffers / bind groups (a group uses one per pass).
 const CACHE: usize = 48;
@@ -62,6 +66,10 @@ pub(crate) struct EffectParams {
     poly_info: [f32; 4],
     /// Polygon vertices, two per vec4.
     poly: [[f32; 4]; 32],
+    /// Where in the flat layer a pixel of the group seen in perspective comes
+    /// from: the rows of a 3x3 matrix between pixels. The last value is 1
+    /// when there is a perspective.
+    source: [[f32; 4]; 3],
 }
 
 impl EffectParams {
@@ -77,7 +85,16 @@ impl EffectParams {
             mask_radii: [0.0; 4],
             poly_info: [0.0; 4],
             poly: [[0.0; 4]; 32],
+            source: [[0.0; 4]; 3],
         }
+    }
+
+    /// Sees the group in the perspective `projection` (between pixels).
+    pub(crate) fn projected(mut self, projection: Option<Projective2>) -> Self {
+        if let Some(back) = projection.and_then(Projective2::inverse) {
+            self.source = back.0.map(|[a, b, c]| [a, b, c, 1.0]);
+        }
+        self
     }
 
     /// A color-matrix pass.
@@ -97,6 +114,30 @@ impl EffectParams {
         let reach = (3.0 * sigma).ceil().max(1.0);
         let step = (reach / MAX_TAPS).ceil().max(1.0);
         p.blur = [sigma, step, (reach / step).ceil(), 0.0];
+        p
+    }
+
+    /// A pass of the app's `effect` over a box of `size`; `to_box` maps a
+    /// physical pixel to the box and `to_pixel` back. The polygon of the mask
+    /// carries its numbers.
+    pub(crate) fn shader(
+        roi: [u32; 4],
+        effect: &ShaderEffect,
+        size: [f32; 2],
+        to_box: Affine2,
+        to_pixel: Affine2,
+    ) -> Self {
+        let rows = |m: Affine2| {
+            let [a, b, c, d, x, y] = m.0;
+            [[a, c, x, 0.0], [b, d, y, 0.0]]
+        };
+        let mut p = Self::new(roi, MODE_COMPOSITE);
+        [p.inverse_x, p.inverse_y] = rows(to_box);
+        p.mask_rect = [0.0, 0.0, size[0], size[1]];
+        let values = effect.values.as_chunks::<4>().0.iter().copied();
+        for (slot, row) in p.poly.iter_mut().zip(values.chain(rows(to_pixel))) {
+            *slot = row;
+        }
         p
     }
 
@@ -144,11 +185,18 @@ type BindingKey = (
     wgpu::BindGroup,
 );
 
+/// An app effect: its source, its number and its pipeline, `None` when the
+/// source has an error.
+type AppShader = (Weak<ShaderSource>, u64, Option<wgpu::RenderPipeline>);
+
 /// Pipeline and caches of the group passes (one per scene format).
 #[derive(Debug)]
 pub(crate) struct GroupCompositor {
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
+    format: wgpu::TextureFormat,
+    /// The app's effects, compiled.
+    shaders: RefCell<Vec<AppShader>>,
     parameters: RefCell<Vec<(EffectParams, TrackedBuffer)>>,
     bindings: RefCell<Vec<BindingKey>>,
 }
@@ -189,42 +237,52 @@ impl GroupCompositor {
                 },
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Effect group layout"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Effect group pass"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: crate::pipeline_cache(device).as_ref(),
-        });
+        let pipeline = group_pipeline(device, &layout, &shader, ["vs", "fs"], format);
         Self {
             layout,
             pipeline,
+            format,
+            shaders: RefCell::default(),
             parameters: RefCell::default(),
             bindings: RefCell::default(),
         }
+    }
+
+    /// The pipeline of the app's `effect`, compiled the first time; `None`
+    /// when its source has an error.
+    pub(crate) fn shader(
+        &self,
+        device: &wgpu::Device,
+        effect: &ShaderEffect,
+    ) -> Option<wgpu::RenderPipeline> {
+        let shader = &effect.shader;
+        let mut kept = self.shaders.borrow_mut();
+        if let Some((_, _, pipeline)) = kept.iter().find(|(_, id, _)| *id == shader.id()) {
+            return pipeline.clone();
+        }
+        kept.retain(|(source, ..)| source.strong_count() > 0);
+        // The app's code goes first, so that an error names its own line.
+        let source = format!("{}\n{SHADER_PRELUDE}", shader.wgsl());
+        let (layout, format) = (&self.layout, self.format);
+        let built = crate::ordered::with_pipeline_stack(move || {
+            super::material::validated(device, || {
+                let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("Component shader"),
+                    source: wgpu::ShaderSource::Wgsl(source.into()),
+                });
+                group_pipeline(device, layout, &module, ["iron_vs", "iron_fs"], format)
+            })
+            .map_err(|error| error.to_string())
+        });
+        let pipeline = match built {
+            Ok(pipeline) => Some(pipeline),
+            Err(why) => {
+                shader.refuse(&why);
+                None
+            }
+        };
+        kept.push((shader.downgrade(), shader.id(), pipeline.clone()));
+        pipeline
     }
 
     /// Encodes one pass: reads `layer` (and `backdrop` in the composite),
@@ -240,6 +298,7 @@ impl GroupCompositor {
         backdrop: &wgpu::TextureView,
         target: &wgpu::TextureView,
         params: &EffectParams,
+        shader: Option<&wgpu::RenderPipeline>,
     ) -> (u64, u64) {
         let mut created = (0, 0);
         let buffer = {
@@ -318,7 +377,7 @@ impl GroupCompositor {
             })],
             ..Default::default()
         });
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(shader.unwrap_or(&self.pipeline));
         pass.set_bind_group(0, &bind_group, &[]);
         pass.set_scissor_rect(x, y, w, h);
         pass.draw(0..3, 0..1);
@@ -330,6 +389,103 @@ impl GroupCompositor {
         self.bindings.borrow_mut().clear();
     }
 }
+
+/// A full-screen triangle that replaces what the scissor lets through.
+fn group_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    module: &wgpu::ShaderModule,
+    [vertex, fragment]: [&str; 2],
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("Effect group layout"),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("Effect group pass"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some(vertex),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some(fragment),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: crate::pipeline_cache(device).as_ref(),
+    })
+}
+
+/// What an app's shader is compiled with
+/// ([`iron_engine_core::scene::shader_effect`]). The layout is that of the
+/// other passes; its names start with `iron_` to leave the others to the app.
+const SHADER_PRELUDE: &str = r#"
+struct IronParams {
+    roi: vec4<f32>,
+    unused: array<vec4<f32>, 7>,
+    box_x: vec4<f32>,
+    box_y: vec4<f32>,
+    area: vec4<f32>,
+    unused_too: array<vec4<f32>, 2>,
+    numbers: array<vec4<f32>, 4>,
+    pixel_x: vec4<f32>,
+    pixel_y: vec4<f32>,
+    rest: array<vec4<f32>, 29>,
+};
+@group(0) @binding(0) var iron_layer: texture_2d<f32>;
+@group(0) @binding(1) var iron_backdrop: texture_2d<f32>;
+@group(0) @binding(2) var<uniform> iron_u: IronParams;
+
+@vertex fn iron_vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+    let xy = vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u));
+    return vec4<f32>(xy * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), 0.0, 1.0);
+}
+
+fn value(index: u32) -> f32 {
+    let i = min(index, 15u);
+    return iron_u.numbers[i / 4u][i % 4u];
+}
+
+fn box_size() -> vec2<f32> { return iron_u.area.zw; }
+
+fn iron_texel(at: vec2<i32>) -> vec4<f32> {
+    let size = vec2<i32>(iron_u.roi.zw);
+    if (any(at < vec2<i32>(0)) || any(at >= size)) { return vec4<f32>(0.0); }
+    return textureLoad(iron_layer, at, 0);
+}
+
+fn layer(at: vec2<f32>) -> vec4<f32> {
+    let place = vec3<f32>(at, 1.0);
+    let pixel = vec2<f32>(dot(iron_u.pixel_x.xyz, place), dot(iron_u.pixel_y.xyz, place));
+    let p = pixel - iron_u.roi.xy - vec2<f32>(0.5);
+    let base = floor(p);
+    let t = p - base;
+    let i = vec2<i32>(clamp(base, vec2<f32>(-2.0), iron_u.roi.zw));
+    let top = mix(iron_texel(i), iron_texel(i + vec2<i32>(1, 0)), t.x);
+    let bottom = mix(iron_texel(i + vec2<i32>(0, 1)), iron_texel(i + vec2<i32>(1, 1)), t.x);
+    return mix(top, bottom, t.y);
+}
+
+@fragment fn iron_fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+    let pixel = vec3<f32>(position.xy, 1.0);
+    let at = vec2<f32>(dot(iron_u.box_x.xyz, pixel), dot(iron_u.box_y.xyz, pixel));
+    return effect(at);
+}
+"#;
 
 /// WGSL of the group passes; `blend_px` comes from `effects_blend`.
 const GROUP_WGSL: &str = r#"
@@ -344,6 +500,9 @@ struct Params {
     mask_radii: vec4<f32>,
     poly_info: vec4<f32>,
     poly: array<vec4<f32>, 32>,
+    source_x: vec4<f32>,
+    source_y: vec4<f32>,
+    source_w: vec4<f32>,
 };
 @group(0) @binding(0) var layer: texture_2d<f32>;
 @group(0) @binding(1) var backdrop: texture_2d<f32>;
@@ -479,13 +638,54 @@ fn mask_coverage(pixel: vec2<f32>) -> f32 {
     return clamp(0.5 - d / max(u.blur.w, 1e-4), 0.0, 1.0);
 }
 
+// The layer between four texels.
+fn layer_between(pixel: vec2<f32>) -> vec4<f32> {
+    let p = pixel - u.roi.xy - vec2<f32>(0.5);
+    let base = floor(p);
+    let t = p - base;
+    let at = vec2<i32>(base);
+    let top = mix(layer_at(at), layer_at(at + vec2<i32>(1, 0)), t.x);
+    let bottom = mix(layer_at(at + vec2<i32>(0, 1)), layer_at(at + vec2<i32>(1, 1)), t.x);
+    return mix(top, bottom, t.y);
+}
+
+// Place in the flat layer (xy) of a pixel of the group in perspective; z is
+// not positive behind the viewer.
+fn flat_place(pixel: vec2<f32>) -> vec3<f32> {
+    let p = vec3<f32>(pixel, 1.0);
+    let w = dot(u.source_w.xyz, p);
+    return vec3<f32>(vec2<f32>(dot(u.source_x.xyz, p), dot(u.source_y.xyz, p)) / max(w, 1e-6), w);
+}
+
+// The finished layer under its mask. In perspective, the mean of as many
+// samples as the pixel covers of the layer, up to 5 x 5.
+fn masked_layer(pixel: vec2<f32>) -> vec4<f32> {
+    if (u.source_w.w < 0.5) {
+        return layer_at(vec2<i32>(pixel - u.roi.xy)) * mask_coverage(pixel);
+    }
+    let here = flat_place(pixel);
+    let right = flat_place(pixel + vec2<f32>(1.0, 0.0));
+    let below = flat_place(pixel + vec2<f32>(0.0, 1.0));
+    let reach = max(distance(right.xy, here.xy), distance(below.xy, here.xy));
+    let count = i32(clamp(ceil(reach - 0.25), 1.0, 5.0));
+    var sum = vec4<f32>(0.0);
+    for (var j = 0; j < count; j = j + 1) {
+        for (var i = 0; i < count; i = i + 1) {
+            let offset = (vec2<f32>(f32(i), f32(j)) + 0.5) / f32(count) - 0.5;
+            let at = flat_place(pixel + offset);
+            if (at.z > 1e-6) { sum = sum + layer_between(at.xy) * mask_coverage(at.xy); }
+        }
+    }
+    return sum / f32(count * count);
+}
+
 @fragment fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let at = vec2<i32>(position.xy - u.roi.xy);
     let mode = u32(u.mode.x);
     if (mode == 0u) { return color_matrix(layer_at(at)); }
     if (mode == 1u) { return blur(at, vec2<i32>(1, 0)); }
     if (mode == 2u) { return blur(at, vec2<i32>(0, 1)); }
-    let source = layer_at(at) * (mask_coverage(position.xy) * clamp(u.mode.z, 0.0, 1.0));
+    let source = masked_layer(position.xy) * clamp(u.mode.z, 0.0, 1.0);
     let below = textureLoad(backdrop, at, 0);
     let blend = u32(u.mode.y);
     if (blend == 3u) {

@@ -179,7 +179,15 @@ pub struct GlyphAtlas {
     icons: HashMap<u32, HashMap<String, Slot>>,
     /// Shadow masks and decoration tiles (see `effects.rs`).
     effects: HashMap<EffectKey, Slot>,
-    symbols: HashMap<(md3_icons::MaterialSymbolStyle, char, u32), Slot>,
+    symbols: HashMap<
+        (
+            md3_icons::MaterialSymbolStyle,
+            char,
+            u32,
+            super::opentype::FontVariations,
+        ),
+        Slot,
+    >,
     /// Scene counter (bumped by `prepare_scene`) for LRU eviction.
     frame: u64,
     /// Largest side the mask atlas may grow to.

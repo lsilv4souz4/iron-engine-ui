@@ -215,11 +215,26 @@ pub const TESTER_TOOLS: [(&str, bool, &str); 11] = [
 /// Tools for automated tests that replace manual ones:
 /// performance budgets, a controllable clock, system situations, the app's
 /// life cycle, scripted native dialogs and what the screen reader receives.
-pub const AUTOMATION_TOOLS: [(&str, bool, &str); 7] = [
+pub const AUTOMATION_TOOLS: [(&str, bool, &str); 10] = [
+    (
+        "read_metrics",
+        false,
+        "Every number the app knows about itself, read now, with OpenTelemetry names and units (process.cpu.time, process.memory.usage... and iron.* for what the standard has no name for): CPU, private and resident memory, threads, handles, GPU share and memory of the process, startup, frames, input latency, engine work, caches, allocations, queues. format summary (default) or otlp (the OTLP/JSON a collector takes); filter keeps the names that contain it. Shares (utilization) are since the previous reading.",
+    ),
+    (
+        "diagnose",
+        false,
+        "What is wrong with the app now, worst first, for whoever will fix it: each finding has its evidence (metric, value, threshold), the source files where the cause usually is, the tools that narrow it down and the call that proves the fix. Says what could not be measured. include_info: true adds the notes.",
+    ),
+    (
+        "compare_metrics",
+        true,
+        "Tells whether a change made the app better. action start (recording on and empty; do the steps), save (name: keeps the run; repeat the same steps 4 or more times), compare (baseline, and candidate or the run being measured: metric by metric improved, regressed or within the noise, the surest first; fail_on_regression: true makes it fail) or delete (name). Counters are compared per frame drawn, or per second when nothing was drawn. Runs are kept next to the capture baselines, so they outlive a rebuild.",
+    ),
     (
         "assert_perf",
         false,
-        "Fails when the run so far breaks a budget: max_frame_ms_p95, max_frame_ms_max, max_jank, max_action_ms_p95, max_rss_mib, max_gpu_mib, max_cpu_percent (of one core), max_threads, max_gpu_busy_percent, and between two points max_rss_growth_mib and max_frames_since_mark (mark: true records the first point). The answer says how many frames a percentile is made of. Needs recording on (observe_control enabled: true; reset: true before the steps to measure).",
+        "Fails when the run so far breaks a budget: max_frame_ms_p95, max_frame_ms_max, max_jank, max_action_ms_p95, max_rss_mib, max_gpu_mib, max_cpu_percent (of one core), max_threads, max_gpu_busy_percent, as the system counts the process max_private_mib, max_gpu_dedicated_mib and max_gpu_utilization_percent (since the previous reading), max_cache_mib, and between two points max_rss_growth_mib, max_frames_since_mark and max_allocs_per_frame (mark: true records the first point). The answer says how many frames a percentile is made of. Needs recording on (observe_control enabled: true; reset: true before the steps to measure).",
     ),
     (
         "clock",
@@ -407,6 +422,9 @@ pub const TOOL_HINTS: &[(&str, ToolHints)] = &[
     ("read_faults", READ),
     ("record", WRITE),
     ("assert_perf", READ),
+    ("read_metrics", READ),
+    ("diagnose", READ),
+    ("compare_metrics", WRITE),
     ("clock", WRITE),
     ("set_system", SETTING),
     ("lifecycle", WRITE),

@@ -1,8 +1,7 @@
 //! Tests for focus while suspended.
 use iron_engine_ui::core::accessibility::AccessibilityTreeBuild;
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 use iron_engine_ui::{
     core::{
         accessibility::AccessibilityTree,
@@ -13,8 +12,6 @@ use iron_engine_ui::{
     layout::LayoutEngine,
     prelude::*,
 };
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,

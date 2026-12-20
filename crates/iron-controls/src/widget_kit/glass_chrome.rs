@@ -12,6 +12,7 @@ use iron_engine_core::layout::engine::LayoutRect;
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use iron_engine_core::scene::material::{GlassVariant, MaterialStyle};
 use iron_engine_core::scene::paint::{append_paint, PaintCommand};
+use iron_engine_core::scene::GroupEffects;
 use md3_design::shape::CornerGeometry;
 
 /// Ordered paint with each primitive at `containers` replaced by glass:
@@ -53,7 +54,66 @@ pub fn paint_glass_chrome(
             rest.push(over);
         }
     }
-    append_paint(out, &rest, text);
+    paint_ink(
+        &rest,
+        text,
+        over_glass(containers, primitives).intersect(clip),
+        theme,
+        out,
+    );
+}
+
+/// The labels and icons over the glass. Those in the inks of a surface
+/// (`on_surface`, `on_surface_variant`) take their light from what is behind
+/// them, as [`ColorRole::VibrantPrimary`](md3_design::ColorRole) does; the
+/// others, over a container of their own, stay as they are.
+fn paint_ink(
+    primitives: &[GpuPrimitiveInstance],
+    text: &[TextDrawCommand],
+    clip: LayoutRect,
+    theme: &ThemeManager,
+    out: &mut Vec<PaintCommand>,
+) {
+    let scheme = theme.scheme();
+    let inks = [scheme.on_surface, scheme.on_surface_variant].map(|c| c.to_linear_f32_rgba());
+    let (vibrant, plain): (Vec<_>, Vec<_>) = text
+        .iter()
+        .cloned()
+        .partition(|t| inks.iter().any(|ink| same_ink(*ink, t.color)));
+    append_paint(out, primitives, &plain);
+    let Some(effects) = GroupEffects::for_role(Some(md3_design::ColorRole::VibrantPrimary)) else {
+        return append_paint(out, &[], &vibrant);
+    };
+    if !vibrant.is_empty() {
+        let mut commands = Vec::new();
+        append_paint(&mut commands, &[], &vibrant);
+        out.push(PaintCommand::Effects {
+            rect: clip,
+            effects: effects.clone(),
+            commands,
+        });
+    }
+}
+
+/// The box around the glass containers: what is worth reading back for the ink.
+fn over_glass(containers: &[usize], primitives: &[GpuPrimitiveInstance]) -> LayoutRect {
+    let edges = containers
+        .iter()
+        .filter_map(|i| primitives.get(*i))
+        .map(|p| p.bounds)
+        .fold(None::<[f32; 4]>, |all, [x, y, w, h]| {
+            let [l, t, r, b] = all.unwrap_or([x, y, x + w, y + h]);
+            Some([l.min(x), t.min(y), r.max(x + w), b.max(y + h)])
+        });
+    let [l, t, r, b] = edges.unwrap_or_default();
+    LayoutRect::new(l, t, r - l, b - t)
+}
+
+/// The same color, at any opacity.
+fn same_ink(ink: [f32; 4], color: [f32; 4]) -> bool {
+    let [r, g, b, _] = ink;
+    let [x, y, z, _] = color;
+    (r - x).abs() + (g - y).abs() + (b - z).abs() < 1e-4
 }
 
 /// Where a menu painted its floating surfaces, so the ordered paint can turn
@@ -162,6 +222,7 @@ fn glass_for(
         rect,
         clip: clip.intersect(bounds),
         style,
+        union: None,
     });
 }
 
@@ -180,7 +241,9 @@ mod tests {
 
     fn material(out: &[PaintCommand]) -> Option<(LayoutRect, LayoutRect, MaterialStyle)> {
         out.iter().find_map(|c| match c {
-            PaintCommand::Material { rect, clip, style } => Some((*rect, *clip, *style)),
+            PaintCommand::Material {
+                rect, clip, style, ..
+            } => Some((*rect, *clip, *style)),
             _ => None,
         })
     }
@@ -217,6 +280,57 @@ mod tests {
             .flatten()
             .collect();
         assert_eq!(painted, vec![label]);
+    }
+
+    #[test]
+    fn surface_inks_are_vibrant_over_the_glass_and_the_others_are_not() {
+        let theme = ThemeManager::default();
+        let scheme = theme.scheme();
+        let ink = |color: md3_design::color::Argb| TextDrawCommand {
+            text: "Home".into(),
+            x: 20.0,
+            baseline_y: 40.0,
+            size_pt: 14,
+            color: color.to_linear_f32_rgba(),
+            clip_bounds: [0.0, 0.0, 500.0, 500.0],
+            icon_path: None,
+            owned_icon_path: None,
+            material_symbol: None,
+            weight: 400,
+            effects: Default::default(),
+        };
+        let text = [ink(scheme.on_surface), ink(scheme.on_primary_container)];
+        let mut out = Vec::new();
+        paint_glass_chrome(
+            &[0],
+            LayoutRect::new(0.0, 0.0, 500.0, 500.0),
+            &theme,
+            &[container([16.0; 4])],
+            &text,
+            &mut out,
+        );
+        let plain: usize = out
+            .iter()
+            .map(|c| match c {
+                PaintCommand::Paint { text, .. } => text.len(),
+                _ => 0,
+            })
+            .sum();
+        assert_eq!(plain, 1, "only the ink with a container of its own");
+        let group = out.iter().find_map(|c| match c {
+            PaintCommand::Effects {
+                rect,
+                effects,
+                commands,
+            } => Some((*rect, effects.blend, commands.len())),
+            _ => None,
+        });
+        let glass = LayoutRect::new(10.0, 20.0, 100.0, 50.0);
+        assert_eq!(
+            group,
+            Some((glass, iron_engine_core::scene::BlendMode::Vibrant, 1)),
+            "the group is as big as the glass, not as the window"
+        );
     }
 
     #[test]

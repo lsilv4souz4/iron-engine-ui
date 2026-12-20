@@ -1,4 +1,5 @@
 //! Backdrop material description (plain data); the GPU composer lives in `iron-gpu-wgpu`.
+use crate::layout::LayoutRect;
 use md3_design::shape::CornerGeometry;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -28,7 +29,142 @@ pub struct MaterialStyle {
     pub border_width: f32,
     /// Linear, unpremultiplied RGBA color of the border.
     pub border_color: [f32; 4],
+    /// Progressive material: at full strength on one line and gone on the
+    /// other. `None` (the default) is uniform.
+    pub ramp: Option<MaterialRamp>,
+    /// Fine noise over the material (0..=1), against the color bands of a
+    /// wide blur. Zero (the default) draws none.
+    pub grain: f32,
+    /// Fills the material with the picture next to this side, mirrored,
+    /// instead of what is behind it.
+    pub mirror: Option<MaterialEdge>,
 }
+
+/// Direction in which a progressive material fades, in fractions of its
+/// rectangle (`[0, 0]` is the top left corner, `[1, 1]` the bottom right).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MaterialRamp {
+    /// Where the material has its full strength.
+    pub from: [f32; 2],
+    /// Where nothing of it is left and the backdrop is sharp.
+    pub to: [f32; 2],
+}
+
+impl MaterialRamp {
+    /// Full strength at `edge`, gone at the opposite side.
+    pub fn from_edge(edge: MaterialEdge) -> Self {
+        let (from, to) = match edge {
+            MaterialEdge::Top => ([0.0, 0.0], [0.0, 1.0]),
+            MaterialEdge::Bottom => ([0.0, 1.0], [0.0, 0.0]),
+            MaterialEdge::Left => ([0.0, 0.0], [1.0, 0.0]),
+            MaterialEdge::Right => ([1.0, 0.0], [0.0, 0.0]),
+        };
+        Self { from, to }
+    }
+
+    fn valid(self) -> bool {
+        self.from
+            .iter()
+            .chain(&self.to)
+            .all(|v| v.is_finite() && v.abs() <= 16.0)
+            && self.from != self.to
+    }
+}
+
+/// A side of a material.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MaterialEdge {
+    /// The top side.
+    Top,
+    /// The right side.
+    Right,
+    /// The bottom side.
+    Bottom,
+    /// The left side.
+    Left,
+}
+
+/// Most shapes one [`MaterialUnion`] draws.
+pub const MAX_UNION_SHAPES: usize = 8;
+
+/// One shape of a [`MaterialUnion`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MaterialShape {
+    /// Rectangle of the shape, in the space of the material.
+    pub rect: LayoutRect,
+    /// Corner radius in logical dp.
+    pub radius: f32,
+}
+
+/// Shapes drawn as one piece of material: those closer than `reach` flow
+/// into each other with a rounded neck, and part again as they move away.
+/// All of them read the backdrop once, so glass never shows other glass.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MaterialUnion {
+    shapes: Vec<MaterialShape>,
+    reach: f32,
+}
+
+impl MaterialUnion {
+    /// Joins `shapes` (the first [`MAX_UNION_SHAPES`]; empty ones are left
+    /// out) that are up to `reach` dp apart. `None` without a visible shape.
+    pub fn new(shapes: impl IntoIterator<Item = MaterialShape>, reach: f32) -> Option<Self> {
+        let shapes: Vec<_> = shapes
+            .into_iter()
+            .filter(|s| {
+                s.rect.to_array().iter().all(|v| v.is_finite())
+                    && s.rect.width > 0.0
+                    && s.rect.height > 0.0
+                    && s.radius.is_finite()
+            })
+            .take(MAX_UNION_SHAPES)
+            .collect();
+        (!shapes.is_empty()).then(|| Self {
+            shapes,
+            reach: if reach.is_finite() {
+                reach.clamp(0.0, 256.0)
+            } else {
+                0.0
+            },
+        })
+    }
+
+    /// The shapes joined here.
+    pub fn shapes(&self) -> &[MaterialShape] {
+        &self.shapes
+    }
+
+    /// Distance in dp at which two shapes start to touch.
+    pub fn reach(&self) -> f32 {
+        self.reach
+    }
+
+    /// The rectangle around every shape: the one its material command takes.
+    /// The joined outline never leaves it.
+    pub fn bounds(&self) -> LayoutRect {
+        let mut edges = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for s in &self.shapes {
+            edges[0] = edges[0].min(s.rect.x);
+            edges[1] = edges[1].min(s.rect.y);
+            edges[2] = edges[2].max(s.rect.x + s.rect.width);
+            edges[3] = edges[3].max(s.rect.y + s.rect.height);
+        }
+        let [left, top, right, bottom] = edges;
+        LayoutRect::new(left, top, right - left, bottom - top)
+    }
+
+    /// The smallest corner of the shapes, dp: the corner of [`Self::bounds`].
+    pub fn corner_radius(&self) -> f32 {
+        let smallest = |r: f32, s: &MaterialShape| {
+            let half = s.rect.width.min(s.rect.height) * 0.5;
+            r.min(s.radius.clamp(0.0, half))
+        };
+        self.shapes.iter().fold(f32::MAX, smallest)
+    }
+}
+
+/// Rows of [`MaterialStyle::detail_uniforms`].
+pub const DETAIL_ROWS: usize = 13;
 
 /// Optical layer of a glass material. Every
 /// field off (zero) reproduces the plain blurred material.
@@ -121,6 +257,9 @@ impl Default for MaterialStyle {
             glass: GlassOptics::default(),
             border_width: 0.0,
             border_color: [0.0; 4],
+            ramp: None,
+            grain: 0.0,
+            mirror: None,
         }
     }
 }
@@ -145,9 +284,35 @@ impl MaterialStyle {
     /// The app-level tuning of the theme for `variant`
     /// (`DesignConfig::with_glass_tuning`) is already applied.
     pub fn glass(variant: GlassVariant, theme: &crate::core::theme::ThemeManager) -> Self {
+        Self::glass_tuned(variant, theme, GlassTuning::NONE)
+    }
+
+    /// [`Self::glass`] with the tuning of one surface over the theme's. The
+    /// glass intensity of the theme comes last, so it scales a tuned surface
+    /// like any other.
+    pub fn glass_tuned(
+        variant: GlassVariant,
+        theme: &crate::core::theme::ThemeManager,
+        tuning: GlassTuning,
+    ) -> Self {
         let mut style = Self::glass_preset(variant, theme);
-        style.apply_glass_tuning(theme.glass_tuning(variant));
+        style.apply_glass_tuning(tuning.over(theme.glass_tuning(variant)));
+        style.scale_glass(theme.glass_intensity());
+        style.glass.light_angle += theme.light_turn();
         style
+    }
+
+    /// Goes from this glass (`intensity` 1) to an opaque surface (0): less
+    /// blur, lens and light, color back to normal, and a denser tint.
+    fn scale_glass(&mut self, intensity: f32) {
+        if intensity >= 1.0 {
+            return;
+        }
+        self.radius *= intensity;
+        self.glass.lens *= intensity;
+        self.glass.specular *= intensity;
+        self.saturation = 1.0 + (self.saturation - 1.0) * intensity;
+        self.tint[3] = 1.0 - (1.0 - self.tint[3]) * intensity;
     }
 
     /// Applies `tuning` over the style: each value it sets replaces the
@@ -176,6 +341,9 @@ impl MaterialStyle {
         }
         if let Some(v) = t.light_angle {
             self.glass.light_angle = v;
+        }
+        if let Some(v) = t.grain {
+            self.grain = v;
         }
     }
 
@@ -214,6 +382,9 @@ impl MaterialStyle {
             },
             border_width: 0.0,
             border_color: [0.0; 4],
+            ramp: None,
+            grain: 0.0,
+            mirror: None,
         };
         match variant {
             GlassVariant::Regular => base,
@@ -248,6 +419,61 @@ impl MaterialStyle {
             .ceil()
             .min(4096.0) as u32
     }
+    /// How far outside `rect` (the same unit as `scale` gives) the backdrop is
+    /// read: the blur's support, and the mirrored picture when there is one.
+    pub fn backdrop_padding(self, rect: LayoutRect, scale: f32) -> u32 {
+        let mirrored = match self.mirror {
+            Some(_) if self.reduced_transparency => 0.0,
+            Some(MaterialEdge::Left | MaterialEdge::Right) => rect.width,
+            Some(MaterialEdge::Top | MaterialEdge::Bottom) => rect.height,
+            None => 0.0,
+        };
+        self.filter_padding(scale)
+            .saturating_add(mirrored.clamp(0.0, 8192.0).ceil() as u32)
+    }
+
+    /// The values the material shader reads for the ramp, the grain, the
+    /// mirrored picture and the joined shapes. `rect` is the material's, in
+    /// physical pixels; both renderers fill their uniforms from here.
+    pub fn detail_uniforms(
+        &self,
+        rect: LayoutRect,
+        scale: f32,
+        union: Option<&MaterialUnion>,
+    ) -> [[f32; 4]; DETAIL_ROWS] {
+        let mut out = [[0.0; 4]; DETAIL_ROWS];
+        let [ramp, info, mirror, rest @ ..] = &mut out;
+        let at = |p: [f32; 2]| [rect.x + p[0] * rect.width, rect.y + p[1] * rect.height];
+        if let (Some(r), false) = (self.ramp, self.reduced_transparency) {
+            let ([fx, fy], [tx, ty]) = (at(r.from), at(r.to));
+            *ramp = [fx, fy, tx, ty];
+            // At least one pixel, so a ramp without blur still fades.
+            info[0] = (self.radius * scale * 0.35).clamp(1.0, 24.0);
+        }
+        if !self.reduced_transparency {
+            info[1] = self.grain;
+            *mirror = match self.mirror {
+                None => [0.0; 4],
+                Some(MaterialEdge::Left) => [1.0, rect.x, 0.0, 0.0],
+                Some(MaterialEdge::Right) => [1.0, rect.x + rect.width, 0.0, 0.0],
+                Some(MaterialEdge::Top) => [2.0, rect.y, 0.0, 0.0],
+                Some(MaterialEdge::Bottom) => [2.0, rect.y + rect.height, 0.0, 0.0],
+            };
+        }
+        if let Some(union) = union {
+            info[2] = union.shapes.len() as f32;
+            // The smooth minimum bridges a gap of half its width.
+            info[3] = (union.reach * 2.0 * scale).max(1e-3);
+            let (rects, radii) = rest.split_at_mut(MAX_UNION_SHAPES);
+            let corners = radii.iter_mut().flatten();
+            for ((shape, row), corner) in union.shapes.iter().zip(rects).zip(corners) {
+                *row = shape.rect.to_array().map(|v| v * scale);
+                *corner = shape.radius.max(0.0) * scale;
+            }
+        }
+        out
+    }
+
     /// Returns the flat-color instance used when the material cannot be drawn.
     pub fn fallback_instance(
         self,
@@ -298,6 +524,8 @@ impl MaterialStyle {
             && (0.0..=4.0).contains(&self.refraction)
             && self.glass.valid()
             && (0.0..=64.0).contains(&self.border_width)
+            && (0.0..=1.0).contains(&self.grain)
+            && self.ramp.is_none_or(MaterialRamp::valid)
             && self.border_color.iter().all(|v| (0.0..=1.0).contains(v))
             && self
                 .tint

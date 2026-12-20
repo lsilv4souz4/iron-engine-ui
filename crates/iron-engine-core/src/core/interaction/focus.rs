@@ -596,6 +596,7 @@ impl InteractionManager {
         out: &mut Vec<crate::scene::instance::GpuPrimitiveInstance>,
     ) {
         self.publish_focus_visible();
+        let last_ring = self.ring_glide.take();
         // Focus-visible. After a pointer press the focus exists but
         // its ring does not, until the next key.
         if !self.focus_visible {
@@ -610,7 +611,9 @@ impl InteractionManager {
         let Some((index, hit)) = hits
             .iter()
             .enumerate()
-            .find(|(_, h)| h.id == id && h.rect == r && h.is_focusable)
+            // One painted under a transform gets its ring there
+            // (`paint_transformed_focus_indicator`).
+            .find(|(_, h)| h.id == id && h.rect == r && h.is_focusable && h.geometry.is_none())
         else {
             return;
         };
@@ -635,6 +638,7 @@ impl InteractionManager {
             let clip = cover.rect.intersect(cover.clip);
             regions = regions.into_iter().flat_map(|r| r.subtract(clip)).collect();
         }
+        let start = out.len();
         for clip in regions {
             out.push(crate::scene::instance::GpuPrimitiveInstance {
                 bounds: ring.to_array(),
@@ -645,6 +649,7 @@ impl InteractionManager {
                 ..Default::default()
             });
         }
+        self.glide_ring(last_ring, id, r, theme, out, start);
     }
 
     /// The painted shape the ring must follow: the widget's own
@@ -764,23 +769,53 @@ impl InteractionManager {
             return;
         };
         let theme = scoped.as_deref().unwrap_or(theme);
+        let outline = crate::scene::GpuPrimitiveInstance {
+            bounds: ring.to_array(),
+            clip_bounds: hit.clip.to_array(),
+            corner_radii: radii,
+            border_color: theme.focus_ring_color().to_linear_f32_rgba(),
+            notch_data: [0.0, 0.0, theme.focus_indicator().width, 0.0],
+            ..Default::default()
+        };
+        let Some(matrix) = geometry.matrix.affine() else {
+            // Seen in perspective: the ring is drawn flat, cut to what is
+            // visible, and turned with the same projection.
+            let Some(back) = geometry.matrix.inverse() else {
+                return;
+            };
+            for polygon in visible.iter().filter(|p| !p.is_empty()) {
+                let flat: Option<Vec<[f32; 2]>> = polygon
+                    .iter()
+                    .map(|[x, y]| {
+                        let [x, y] = back.point(*x, *y)?;
+                        Some([x - hit.rect.x, y - hit.rect.y])
+                    })
+                    .collect();
+                out.extend(flat.map(|flat| crate::scene::PaintCommand::Effects {
+                    rect: hit.rect,
+                    effects: std::sync::Arc::new(crate::scene::GroupEffects {
+                        mask: Some(crate::scene::BoxMask::Path(flat.into())),
+                        projection: Some(geometry.matrix),
+                        ..Default::default()
+                    }),
+                    commands: vec![crate::scene::PaintCommand::Paint {
+                        primitives: vec![outline],
+                        text: Vec::new(),
+                    }],
+                }));
+            }
+            return;
+        };
         for polygon in visible.iter().filter(|p| !p.is_empty()) {
             let clips = crate::scene::transform::polygon_clips(polygon);
             if clips.len() > 32 {
                 continue;
             }
             out.push(crate::scene::PaintCommand::ScopedPaint {
-                matrix: geometry.matrix,
+                matrix,
                 clips,
                 text: Vec::new(),
-                primitives: vec![crate::scene::GpuPrimitiveInstance {
-                    bounds: ring.to_array(),
-                    clip_bounds: hit.clip.to_array(),
-                    corner_radii: radii,
-                    border_color: theme.focus_ring_color().to_linear_f32_rgba(),
-                    notch_data: [0.0, 0.0, theme.focus_indicator().width, 0.0],
-                    ..Default::default()
-                }],
+                primitives: vec![outline],
             });
         }
     }

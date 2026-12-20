@@ -2,16 +2,13 @@
 //! the next frame, with no user input to wake the tick scheduler (found on the
 //! Mac, C1: it waited for the next key or scroll).
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
 use iron_engine_ui::widgets::native_menu::set_native_menu_supported;
 use iron_engine_ui::widgets::{Md3MenuBar, MenuModel};
+use iron_engine_ui::window::HostInstant as Instant;
 use iron_engine_ui::window::WinitApp;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 #[test]
 fn a_system_menu_item_without_shortcut_fires_on_the_next_frame() {

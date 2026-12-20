@@ -32,6 +32,7 @@ use crate::config::{DesignConfig, MotionPolicy};
 use crate::design_tokens::{color_scheme, DesignTokens, MotionTokens};
 use crate::metrics::{UiDensity, UiMetrics, UiMetricsError};
 use crate::shape::CornerGeometry;
+use crate::theme_fade::ColorFade;
 
 /// Unknown native preference values preserve application choices.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +62,8 @@ pub struct ThemeManager {
     config: DesignConfig,
     system: SystemUiPreferences,
     tokens: DesignTokens,
+    /// A change of colors on its way: `tokens.color` is then in between.
+    fade: Option<Box<ColorFade>>,
     /// The effective configuration (system preferences applied) the
     /// tokens were resolved from. A rebuild that arrives at the same one
     /// changed nothing: it resolves nothing and keeps the revision.
@@ -70,6 +73,8 @@ pub struct ThemeManager {
     direction: TextDirection,
     /// BCP 47 tag of the interface locale (en-US by default).
     locale_tag: LocaleTag,
+    /// Degrees the light on glass is turned by, beyond its own angle.
+    light_turn: f32,
 }
 
 /// Two themes are equal when they hold the same state. The tokens are a pure
@@ -84,6 +89,7 @@ impl PartialEq for ThemeManager {
                 && self.system == other.system
                 && self.resolved == other.resolved
                 && self.tokens.metrics == other.tokens.metrics
+                && self.light_turn == other.light_turn
                 && self.direction == other.direction
                 && self.locale_tag == other.locale_tag)
     }
@@ -171,12 +177,14 @@ impl ThemeManager {
                 color_scheme(&config),
                 None,
             ),
+            fade: None,
             resolved: config.clone(),
             config,
             system: SystemUiPreferences::default(),
             revision: Revision::default(),
             direction: TextDirection::Ltr,
             locale_tag: LocaleTag::default(),
+            light_turn: 0.0,
         }
     }
 
@@ -489,6 +497,46 @@ impl ThemeManager {
     pub fn glass_tuning(&self, variant: crate::glass::GlassVariant) -> crate::glass::GlassTuning {
         self.config.glass.get(variant)
     }
+    /// Degrees the light on every glass surface is turned by, beyond the
+    /// angle of the surface: the host sets it as the device tilts.
+    pub fn light_turn(&self) -> f32 {
+        self.light_turn
+    }
+    /// Turns the light on every glass surface; the revision changes to
+    /// invalidate the retained paint. Layout stays.
+    pub fn set_light_turn(&mut self, degrees: f32) {
+        let degrees = if degrees.is_finite() { degrees } else { 0.0 };
+        if self.light_turn != degrees {
+            self.light_turn = degrees;
+            self.revision = Revision::fresh();
+        }
+    }
+    /// How much glass the app shows, 0 (opaque) to 1 (the preset).
+    pub fn glass_intensity(&self) -> f32 {
+        crate::glass::sanitize_intensity(self.config.glass_intensity)
+    }
+    /// Scales every glass surface at once: blur, lens, light and transparency.
+    /// At 0 the theme answers as under reduced transparency.
+    pub fn set_glass_intensity(&mut self, intensity: f32) {
+        let intensity = crate::glass::sanitize_intensity(intensity);
+        if self.config.glass_intensity != intensity {
+            self.config.glass_intensity = intensity;
+            self.rebuild(self.tokens.metrics);
+        }
+    }
+    /// Depth of the band at the edges of every scrolling area, in dp; 0 draws none.
+    pub fn scroll_edges(&self) -> f32 {
+        crate::config::sanitize_scroll_edges(self.config.scroll_edges)
+    }
+    /// Blurs and fades the content of every scrolling area at an edge with
+    /// more beyond it, in a band of `depth` dp.
+    pub fn set_scroll_edges(&mut self, depth: f32) {
+        let depth = crate::config::sanitize_scroll_edges(depth);
+        if self.config.scroll_edges != depth {
+            self.config.scroll_edges = depth;
+            self.revision = Revision::fresh();
+        }
+    }
     /// Adjusts the glass preset of `variant` for every surface that uses it
     /// (the revision changes only if the value does).
     pub fn set_glass_tuning(
@@ -610,6 +658,12 @@ impl ThemeManager {
             plain: self.forced_colors() || high,
             solid: self.reduced_transparency() || high,
         }
+    }
+    /// Whether a change of colors (light and dark, seed, palette) passes from
+    /// one to the other instead of switching. On by default.
+    pub fn set_color_transition(&mut self, enabled: bool) {
+        self.config.color_transition = enabled;
+        self.rebuild(self.tokens.metrics);
     }
     /// Replaces the corner scale; the revision changes only if the value does.
     pub fn set_shape_scale(&mut self, scale: crate::shape::ShapeScale) {
@@ -891,6 +945,7 @@ impl ThemeManager {
                 .config
                 .resolves_reduced_motion(self.system_requests_reduced_motion()),
             reduced_transparency: self.config.reduced_transparency
+                || self.glass_intensity() <= 0.0
                 || self.system.high_contrast == Some(true)
                 || self.system.transparency == Some(false),
             ..self.config.clone()
@@ -906,6 +961,21 @@ impl ThemeManager {
     /// - the colours are resolved only when a colour input changed (seed,
     ///   variant, dark, effective contrast, pinned colours), and a scheme
     ///   this thread solved before comes from the memo of [`color_scheme`].
+    pub(crate) fn fade(&self) -> Option<&ColorFade> {
+        self.fade.as_deref()
+    }
+    pub(crate) fn take_fade(&mut self) -> Option<Box<ColorFade>> {
+        self.fade.take()
+    }
+    /// Hands out `color`, which is on its way to the colors of the
+    /// configuration while there is a `fade`.
+    pub(crate) fn show_colors(&mut self, color: DynamicScheme, fade: Option<Box<ColorFade>>) {
+        self.fade = fade;
+        if self.tokens.color != color {
+            self.tokens.color = color;
+            self.revision = Revision::fresh();
+        }
+    }
     fn rebuild(&mut self, metrics: UiMetrics) {
         // The resolved text scale is always the application's scale times the
         // system factor, recomputed from the configuration (never compounded).
@@ -926,6 +996,7 @@ impl ThemeManager {
         let color = if same_colors {
             self.tokens.color
         } else {
+            self.fade = None;
             color_scheme(&effective)
         };
         // The style tables hold every slot under every filter: shared, not

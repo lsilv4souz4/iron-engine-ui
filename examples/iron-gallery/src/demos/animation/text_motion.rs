@@ -1,11 +1,14 @@
 //! "Text in motion": words that rise, a typewriter and a scramble.
 use super::stage::action;
 use crate::catalog::GallerySection;
+use crate::demos::common::wrap_row;
 use crate::i18n::tr;
 use crate::page::Page;
 use crate::template::{column, section};
+use iron_engine_ui::design::color::Argb;
 use iron_engine_ui::prelude::motion::*;
 use iron_engine_ui::prelude::*;
+use iron_engine_ui::widgets::text::TextStroke;
 
 const ROLE: TypeRole = TypeRole::TitleLarge;
 
@@ -44,7 +47,48 @@ pub fn build_text_demo() -> Box<dyn Widget> {
         player.add(TextScramble::new(&splitter).with_seed(7).tween());
     });
 
+    let points = Signal::new(198i64);
+    let mut counter = column(8.0);
+    let mut buttons = wrap_row(8.0);
+    for (label, by) in [("+1", 1), ("+25", 25), ("-1", -1)] {
+        buttons.add_child(action(label, move || points.set(points.get() + by)));
+    }
+    counter.add_child(buttons);
+    counter.add_child(Md3NumberMotion::new(
+        Md3Text::new(Prop::derived(move || points.get().to_string()))
+            .with_role(TypeRole::DisplayMedium),
+        move || points.get(),
+    ));
+
+    let stops = [
+        (0.0, Argb::from_rgb(0xff, 0x6a, 0x3d)),
+        (0.5, Argb::from_rgb(0xc2, 0x3a, 0xd6)),
+        (1.0, Argb::from_rgb(0x2f, 0x6b, 0xff)),
+    ];
+    let mut painted = column(8.0);
+    painted.add_child(
+        Md3Text::new(tr("Painted with a gradient"))
+            .with_role(TypeRole::DisplaySmall)
+            .with_gradient(Gradient::linear(90.0, stops)),
+    );
+    painted.add_child(
+        Md3Text::new(tr("Only the outline"))
+            .with_role(TypeRole::DisplaySmall)
+            .with_color(Argb(0))
+            .with_stroke(TextStroke::new(1.0, stops[2].1.to_linear_f32_rgba())),
+    );
+
     let mut page = column(16.0);
+    page.add_child(section(
+        tr("Rolling numbers"),
+        tr("Only the digits that changed roll, up or down with the value."),
+        counter,
+    ));
+    page.add_child(section(
+        tr("Outline and gradient"),
+        tr("Any text, in all its lines."),
+        painted,
+    ));
     for (title, note, view, button) in [
         (
             tr("Words"),

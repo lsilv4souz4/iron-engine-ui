@@ -16,6 +16,7 @@
 //!   usable font (web, minimal Linux) and as a fallback before the system fonts.
 
 use fontdb::{Database, ID};
+use iron_engine_runtime::guardian::{Cache, CacheUsage, Pressure};
 use md3_design::tokens::TextStyle;
 pub use md3_fonts::EmbeddedFamily;
 use std::collections::HashMap;
@@ -72,6 +73,14 @@ impl FontBytes {
         match &self.0 {
             Contents::Shared(bytes) => bytes.len(),
             Contents::Program(_) | Contents::Mapped(_) => 0,
+        }
+    }
+    /// Nobody else holds these bytes (those of the program are nobody's).
+    fn unshared(&self) -> bool {
+        match &self.0 {
+            Contents::Shared(bytes) => Arc::strong_count(bytes) == 1,
+            Contents::Mapped(owner) => Arc::strong_count(owner) == 1,
+            Contents::Program(_) => true,
         }
     }
     /// Both are the same bytes in memory, not only equal ones.
@@ -269,13 +278,39 @@ impl FontDatabase {
             Self::Own(db) => db,
         }
     }
+    fn shared(&self) -> &Arc<Database> {
+        match self {
+            Self::System => shared_system_database(),
+            Self::Own(db) => db,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 #[cfg_attr(not(feature = "system-fonts"), allow(dead_code))]
 enum FileKey {
     Path(std::path::PathBuf),
-    Face(usize, ID),
+    /// A face whose bytes live in a database. The key keeps the database: an
+    /// address alone could belong to another one later.
+    Face(DatabaseKey, ID),
+}
+
+/// A database, equal only to itself.
+#[derive(Clone)]
+struct DatabaseKey(Arc<Database>);
+
+impl PartialEq for DatabaseKey {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for DatabaseKey {}
+
+impl std::hash::Hash for DatabaseKey {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
+    }
 }
 
 /// Reads a system font file without copying it, or declines with `None`.
@@ -302,16 +337,20 @@ pub fn open_system_fonts() -> (usize, usize) {
 }
 
 /// Bytes of the file holding face `id`, opened once per process and shared.
-pub(crate) fn shared_face_data(db: &Database, id: ID) -> Option<(FontBytes, u32)> {
+pub(crate) fn shared_face_data(source: &FontDatabase, id: ID) -> Option<(FontBytes, u32)> {
+    let db = source.shared();
     let face = db.face(id)?;
     let key = match &face.source {
         #[cfg(feature = "system-fonts")]
         fontdb::Source::File(path) | fontdb::Source::SharedFile(path, _) => {
             FileKey::Path(path.clone())
         }
-        _ => FileKey::Face(db as *const Database as usize, id),
+        _ => FileKey::Face(DatabaseKey(db.clone()), id),
     };
-    let files = FILES.get_or_init(|| Mutex::new(HashMap::new()));
+    let files = FILES.get_or_init(|| {
+        iron_engine_runtime::guardian::register_cache(&FILES_CACHE);
+        Mutex::new(HashMap::new())
+    });
     if let Some(data) = files
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -328,11 +367,45 @@ pub(crate) fn shared_face_data(db: &Database, id: ID) -> Option<(FontBytes, u32)
         Some(data) => (data, face.index),
         None => db.with_face_data(id, |data, index| (Arc::<[u8]>::from(data).into(), index))?,
     };
+    let mut files = files.lock().unwrap_or_else(|e| e.into_inner());
+    // A database the app replaced: nobody reads its faces any more.
+    files.retain(|key, data| matches!(key, FileKey::Path(_)) || !data.unshared());
+    files.insert(key, data.clone());
+    Some((data, index))
+}
+
+/// The open font files in the guardian's inventory.
+static FILES_CACHE: Cache = Cache::new(
+    "text.fonts",
+    || {
+        let (entries, bytes) = open_system_fonts();
+        CacheUsage {
+            bytes: bytes as u64,
+            entries: entries as u64,
+            ..CacheUsage::default()
+        }
+    },
+    release_unused_fonts,
+);
+
+/// Closes the font files no shaped text and no atlas uses; returns the private
+/// memory given back. The next text that needs one opens it again.
+fn release_unused_fonts(_level: Pressure) -> usize {
+    let Some(files) = FILES.get() else {
+        return 0;
+    };
+    let mut freed = 0;
     files
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(key, data.clone());
-    Some((data, index))
+        .retain(|_, data| {
+            let keep = !data.unshared();
+            if !keep {
+                freed += data.copied();
+            }
+            keep
+        });
+    freed
 }
 
 /// Fallback scan results of one font database, keyed by the whole grapheme

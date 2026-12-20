@@ -1,8 +1,7 @@
 //! `Prop`, `Bind` and the reactive graph as the path of
 //! widget reactivity. Everything is counted (graph runs, wake-ups,
 //! layout passes), never measured in time.
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 use iron_engine_ui::{
     core::{
         diagnostics::{UiDiagnostics, WorkCounters},
@@ -14,8 +13,6 @@ use iron_engine_ui::{
     layout::{LayoutEngine, LayoutRect},
     prelude::*,
 };
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 use std::{
     sync::{
         atomic::{AtomicUsize, Ordering},

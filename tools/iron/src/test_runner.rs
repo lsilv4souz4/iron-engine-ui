@@ -257,7 +257,6 @@ fn open_web(
         format!("--user-data-dir={}", profile.display()),
         "--no-first-run".to_owned(),
         "--no-default-browser-check".to_owned(),
-        "--enable-unsafe-webgpu".to_owned(),
         // A window behind others (or a run nobody watches) keeps
         // drawing frames; otherwise Chrome stops the page's animation frames.
         "--disable-backgrounding-occluded-windows".to_owned(),

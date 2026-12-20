@@ -28,19 +28,25 @@
 //!    [`pending_deferred`]): big resources are queued and freed a few per
 //!    frame to avoid jank. Fed by the frame loop (`RedrawRequested`,
 //!    `requestAnimationFrame`, `CADisplayLink`, `Choreographer`).
-//! 4. **Memory pressure and lifecycle** ([`register_purgeable`],
+//! 4. **Memory pressure and lifecycle** ([`register_cache`], [`register_purgeable`],
 //!    [`memory_pressure`], [`app_phase`]): fed by Android `onTrimMemory`, iOS
 //!    `didReceiveMemoryWarning` / `applicationDidEnterBackground`, web
 //!    `visibilitychange` / `pagehide`, desktop low-memory notices and
 //!    minimize events.
 //! 5. **Diagnostics** ([`report`]): held leases per label, age of the oldest
 //!    one in frames, queue length and running totals, to spot leaks.
+//! 6. **Inventory of caches** ([`Cache`], [`caches`]): what every cache of the
+//!    library holds, its limit and its hit ratio. A cache registers itself on
+//!    first use, so a memory notice reaches all of them.
 
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
+
+mod cache;
+pub use cache::{caches, register_cache, Cache, CacheReport, CacheUsage};
 
 const MAX_FAILURES: usize = 64;
 
@@ -104,8 +110,12 @@ pub struct GuardianReport {
     pub orphans_swept_total: u64,
     /// Failures recorded so far (not capped like the history).
     pub failures_total: u64,
-    /// Bytes reported freed by purgeables so far.
+    /// Bytes reported freed by caches and purgeables so far.
     pub purged_bytes_total: u64,
+    /// Times memory was asked back so far ([`memory_pressure`]).
+    pub purges_total: u64,
+    /// Every registered cache and what it holds.
+    pub caches: Vec<CacheReport>,
 }
 
 type Observer = Rc<dyn Fn(&Failure)>;
@@ -135,6 +145,7 @@ struct State {
     orphans_swept_total: u64,
     failures_total: u64,
     purged_bytes_total: u64,
+    purges_total: u64,
 }
 
 iron_thread_store::thread_store! {
@@ -500,8 +511,9 @@ pub fn pending_deferred() -> usize {
     with(|s| s.deferred.len())
 }
 
-/// Registers a cache that can free memory on request. `purge` returns the
-/// bytes it freed.
+/// Registers something one component owns that can free memory on request;
+/// `purge` returns the bytes it freed. A cache with one instance per thread or
+/// per process uses [`register_cache`], which also reports what it holds.
 pub fn register_purgeable(
     label: &'static str,
     purge: impl Fn(Pressure) -> usize + 'static,
@@ -523,11 +535,11 @@ pub fn unregister_purgeable(id: PurgeableId) -> bool {
     })
 }
 
-/// Asks every purgeable to free memory; returns total bytes freed.
+/// Asks every cache and purgeable to free memory; returns total bytes freed.
 /// [`Pressure::Critical`] also runs all deferred cleanups.
 pub fn memory_pressure(level: Pressure) -> usize {
     let list: Vec<Purge> = with(|s| s.purgeables.iter().map(|(_, _, p)| Rc::clone(p)).collect());
-    let mut total = 0usize;
+    let mut total = cache::purge(level);
     for p in list {
         if let Ok(n) = catch_unwind(AssertUnwindSafe(|| p(level))) {
             total = total.saturating_add(n);
@@ -539,7 +551,10 @@ pub fn memory_pressure(level: Pressure) -> usize {
             let _ = catch_unwind(AssertUnwindSafe(e.cleanup));
         }
     }
-    with(|s| s.purged_bytes_total += total as u64);
+    with(|s| {
+        s.purged_bytes_total += total as u64;
+        s.purges_total += 1;
+    });
     total
 }
 
@@ -561,6 +576,8 @@ pub fn current_phase() -> AppPhase {
 
 /// Snapshot of what is held, for leak hunting.
 pub fn report() -> GuardianReport {
+    // Outside the borrow: a cache may use the guardian while it answers.
+    let caches = caches();
     with(|s| {
         let mut by: BTreeMap<&'static str, usize> = BTreeMap::new();
         for e in s.slots.values() {
@@ -579,6 +596,8 @@ pub fn report() -> GuardianReport {
             orphans_swept_total: s.orphans_swept_total,
             failures_total: s.failures_total,
             purged_bytes_total: s.purged_bytes_total,
+            purges_total: s.purges_total,
+            caches,
         }
     })
 }

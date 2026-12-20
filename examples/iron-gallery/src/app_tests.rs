@@ -36,6 +36,15 @@ fn frame_with_theme(
     height: f32,
     theme: &ThemeManager,
 ) -> Frame {
+    frame_with_engine(root, &mut LayoutEngine::new(), width, height, theme)
+}
+fn frame_with_engine(
+    root: &mut Box<dyn Widget>,
+    engine: &mut LayoutEngine,
+    width: f32,
+    height: f32,
+    theme: &ThemeManager,
+) -> Frame {
     // These read what the page builds, shown or not (texts below the
     // fold, a sheet still sliding in): every widget draws.
     iron_engine_ui::core::widget::set_paint_culling(false);
@@ -45,10 +54,9 @@ fn frame_with_theme(
     let mut overlay_text = Vec::new();
     let mut hits = Vec::new();
     let mut boxes = HashMap::new();
-    let mut engine = LayoutEngine::new();
     render_widget_tree(
         root,
-        &mut engine,
+        engine,
         &CssContext::new(width, height),
         theme,
         width,
@@ -2979,4 +2987,28 @@ fn audit_inventory_does_not_grow() -> Result<(), String> {
     let new: Vec<&str> = now.lines().filter(|l| !known.contains(l)).collect();
     assert!(new.is_empty(), "new audit findings:\n{}", new.join("\n"));
     Ok(())
+}
+
+/// With the content under the system bars, the gallery fills the screen and
+/// keeps its buttons clear of them.
+#[test]
+fn buttons_stay_clear_of_the_system_bars() {
+    use crate::demos::platforms::system_effects::set_content_under_bars;
+    let (top, bottom) = (40.0, 24.0);
+    let mut root: Box<dyn Widget> = Box::new(GalleryApp::new());
+    for under in [false, true, false] {
+        set_content_under_bars(under);
+        let mut engine = LayoutEngine::new();
+        engine.set_safe_area([top, 0.0, bottom, 0.0]);
+        engine.set_covers_safe_area(under);
+        let theme = ThemeManager::default();
+        let f = frame_with_engine(&mut root, &mut engine, 400.0, 800.0, &theme);
+        let shown = f.text.iter().find(|t| t.text == "Home");
+        let label = shown.map(|t| t.baseline_y).unwrap_or_default();
+        assert!(label > 700.0 && label < 800.0 - bottom, "{under}: {label}");
+        let first = f.hits.iter().map(|h| h.rect);
+        let first = first.filter(|r| r.width < 100.0 && r.height < 100.0);
+        let first = first.map(|r| r.y).fold(f32::MAX, f32::min);
+        assert!((top..top + 30.0).contains(&first), "{under}: {first}");
+    }
 }

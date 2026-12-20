@@ -24,7 +24,7 @@ pub use iron_platform::{
     SpeechSink, StorageEdit, StorageProvider, SystemError, SystemPreferences,
     SystemPreferencesProvider, TitleBarDoubleClickAction, TitleBarHoverFn, TitleBarRegions,
     UnsupportedBrowserHistory, UrlOpener, UrlRejection, UrlSchemes, WakeFn, WakeRegistry,
-    WindowCapabilities,
+    WindowCapabilities, WindowMaterial,
 };
 /// Tells the host that the system bars, the theme or the text scale may
 /// have changed (Android and iOS tell native code nothing): it rereads the

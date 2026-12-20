@@ -501,6 +501,10 @@ The older recorders are thin feeders into this component; their own outputs are 
 | `UiDiagnostics` (input timing, layout and paint counters) | not forwarded | Input timing is the host's `action`; layout and paint cost arrives in `FrameRecord`. |
 | Motion trace (`motion_trace.rs`) | not forwarded | Per-sample spring data is too heavy for the shared rings. |
 
+### Metrics in the model of OpenTelemetry
+
+`Observer::metrics()` and `guardian_metrics()` give the same numbers as `Metric` values: a name with dots, a UCUM unit (`s`, `By`, `{frame}`), a kind (gauge, counter, up-down counter, histogram) and points with attributes. `MetricSet::to_otlp_json()` writes the OTLP/JSON a collector takes at `/v1/metrics`. Building it reads counters that exist anyway; with nobody asking, it costs nothing. `Observer::duration(name, ms)` adds an operation of your own under `iron.operation.duration`.
+
 ## `guardian` (formerly `iron-guardian`)
 
 
@@ -512,6 +516,10 @@ Components clean up through their own `Drop` (first safety factor). The guardian
 - `hold(owner, label, cleanup) -> Lease`: dropping the lease runs the cleanup once; `release` runs it now; `forget` unregisters without running.
 - `guard(owner, label, f)`: runs `f`, catching a panic, then runs the owner's remaining cleanups and returns a `Failure`.
 - `fail`, `release_owner`, `held`, `total_held`, `failures`, `on_failure`: sweep without a panic, quiet sweep, inspection and observers.
+- `Cache` and `register_cache`: the inventory of caches. Each cache says what it holds, its limit and its hits, and gives memory back when asked; `caches` lists them and `report` adds what cleaning did.
+- `memory_pressure(Moderate | Critical)`: the system is short of memory. Moderate frees what nobody shows, critical everything that can be made again. The host calls it for the notices of Windows, Android and iOS.
+
+Resources are reclaimed in five layers, each one catching what the one before cannot: the owner's `Drop`; the guardian's leases (failures and orphans); the limit of each cache; the host, when a window is idle, hidden or suspended; and memory pressure.
 
 State is thread-local (one guardian per UI thread). On `panic = "abort"` targets (typically wasm32) `guard` cannot catch; the process aborts, but leases still work.
 

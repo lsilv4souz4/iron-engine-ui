@@ -2,13 +2,10 @@
 //! contained, its guardian leases run, a failure close notice is announced, a
 //! card replaces it, Reload brings a new child back, and the failed state is idle.
 
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 use iron_engine_runtime::guardian::{hold, Lease, OwnerId};
 use iron_engine_ui::core::close::{

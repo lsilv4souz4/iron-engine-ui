@@ -30,6 +30,26 @@ impl Path2D {
         Self::default()
     }
 
+    /// The path of SVG path data (the `d` attribute), curves flattened.
+    /// `None` when the data is malformed or too long for an icon.
+    pub fn from_svg_data(data: &str) -> Option<Self> {
+        use swash::zeno::{Command, PathData};
+        if data.len() > 16_384 || swash::zeno::validate_svg(data).is_err() {
+            return None;
+        }
+        let mut path = Self::new();
+        for command in data.commands() {
+            match command {
+                Command::MoveTo(p) => path.move_to(p.x, p.y),
+                Command::LineTo(p) => path.line_to(p.x, p.y),
+                Command::QuadTo(c, p) => path.quad_to(c.x, c.y, p.x, p.y),
+                Command::CurveTo(a, b, p) => path.cubic_to(a.x, a.y, b.x, b.y, p.x, p.y),
+                Command::Close => path.close(),
+            };
+        }
+        Some(path)
+    }
+
     /// Starts a new contour at `(x, y)`.
     pub fn move_to(&mut self, x: f32, y: f32) -> &mut Self {
         self.starts.push(self.points.len());

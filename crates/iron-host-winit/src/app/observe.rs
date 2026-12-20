@@ -23,6 +23,8 @@ pub(crate) struct ObserveState {
     /// handled.
     action: Cell<Option<(&'static str, f64, f64)>>,
     last_sample: Cell<f64>,
+    /// The main window came back and its first frame is not out yet.
+    shown_at: Cell<Option<f64>>,
     guardian_hooked: Cell<bool>,
     /// CPU phases of the frame being built, in ms (the tick runs
     /// before the redraw and adds up until the frame that shows it).
@@ -39,6 +41,15 @@ impl ObserveState {
     pub(super) fn add_scene(&self, layout_ms: f64, paint_ms: f64) {
         self.layout_ms.set(layout_ms);
         self.paint_ms.set(paint_ms);
+    }
+
+    /// The main window is on screen again: its next frame ends
+    /// `window.show`.
+    pub(super) fn note_shown(&self) {
+        if global().is_enabled() {
+            self.shown_at
+                .set(Some(iron_engine_runtime::observe::now_ms()));
+        }
     }
 
     /// CPU time of an animation tick, counted in the next frame.
@@ -109,6 +120,11 @@ impl WinitApp {
             return;
         }
         let now = iron_engine_runtime::observe::now_ms();
+        if main {
+            if let Some(shown) = self.observe.shown_at.take() {
+                observer.duration("window.show", now - shown);
+            }
+        }
         if let Some(start) = self.observe.frame_start.take() {
             observer.frame(FrameRecord {
                 start_ms: start,

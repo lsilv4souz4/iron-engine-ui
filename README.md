@@ -12,16 +12,17 @@
 
 [![The Iron Gallery home page: navigation rail, search, and cards that open live component examples](.github/images/gallery-home.png)](https://lsilv4souz4.github.io/iron-engine-ui/)
 
-> **Version 0.4, pre-1.0:** the API still changes between minor versions (see [CHANGELOG.md](CHANGELOG.md)). **Windows** and **Android** are the tested platforms; the browser build (wasm32 + WebGPU) runs in Chrome and Edge. Linux, macOS and iOS have platform code that compiles but has not been run yet.
+> **Version 0.5, pre-1.0:** the API still changes between minor versions (see [CHANGELOG.md](CHANGELOG.md)). **Windows** and **Android** are the tested platforms; the browser build (wasm32 + WebGPU) runs in Chrome and Edge. Linux, macOS and iOS have platform code that compiles but has not been run yet.
 
 ## Why Iron Engine UI
 
 | | What you get |
 |---|---|
-| **AI agents and E2E tests drive the real app** | An optional MCP server inside your app exposes the live accessibility tree, theme and telemetry, and acts like a user (click, type, scroll, navigate). `iron test` turns it into end-to-end scripts on desktop, Android and the browser. Off by default, loopback-only, token and scope protected, every call audited. |
+| **AI agents and E2E tests drive the real app** | An optional MCP server inside your app exposes the live accessibility tree, theme and telemetry, and acts like a user (click, type, scroll, navigate). It also diagnoses: metrics with OpenTelemetry names, each problem with its evidence, and a before/after comparison that tells a gain from noise. `iron test` turns it into end-to-end scripts on desktop, Android and the browser. Off by default, loopback-only, token and scope protected, every call audited. |
 | **A complete Material Design 3 kit** | More than 140 components: fields with validation (sync and async), selects with multiple choice and filter, date and time pickers with limits and 12 calendar systems, data grid, treegrid, menus, dialogs, charts and panel docking (also across native windows). |
+| **Modern materials and motion** | Glass that adapts to what is behind it, joins and fades (progressive blur); mesh gradients, particles, glow, vector animation files and your own WGSL effects; springs, shared-element and zoom transitions, components in perspective. The theme turns them on for the whole app; reduced motion and reduced transparency are respected. |
 | **One theme, applied everywhere** | `md3-design` is the single source of color (HCT), shape, density, motion and component metrics. Local overrides are explicit (`ThemeScope`, per-instance style), so an app stays consistent by default. |
-| **Fast by construction** | GPU rendering with SDF shaders, our own Flexbox/Grid engine, fine-grained reactivity (`Signal`, `Computed`, `Effect`) and an idle loop that draws 0 frames when nothing changes. |
+| **Fast by construction** | GPU rendering with SDF shaders, our own Flexbox/Grid engine, fine-grained reactivity (`Signal`, `Computed`, `Effect`) and an idle loop that draws 0 frames when nothing changes. On Windows, with Direct3D 11, our two-window test app takes about 16 MB of private memory and 22 MB of video memory while animating. |
 | **Safe by default** | `unsafe` is denied in the workspace and forbidden in the core, layout, wgpu renderer, host, component and design crates; operating system and graphics driver calls are isolated in the platform crates, the Direct3D 11 renderer and the video bridge. |
 | **Few dependencies, in-house core** | Layout, JSON, JSON-RPC, the MCP server, PNG/BMP decoding and store packaging (MSIX, Android App Bundle) are written in-house. A missing platform service answers `Unsupported` instead of pretending to work. |
 | **Accessible and international** | Native accessibility through AccessKit on desktop and a DOM mirror in the browser; IME, right-to-left layout, text at 200%, six built-in locales (en-US, pt-BR, es-ES, de-DE, fr-FR, ja-JP). |
@@ -31,7 +32,7 @@
 
 ```toml
 [dependencies]
-iron-engine-ui = "0.4"
+iron-engine-ui = "0.5"
 ```
 
 ```rust
@@ -77,6 +78,7 @@ An app can run a [Model Context Protocol](https://modelcontextprotocol.io) serve
 
 - **Reads the app as it is:** accessibility tree with stable ids, theme tokens, current page, telemetry and window captures.
 - **Acts like a user:** focus, click, type, key chords, scroll, select, navigate; finds nodes by id, label or role.
+- **Finds what is wrong:** `read_metrics`, `diagnose` and `compare_metrics` report memory, GPU, caches and frame times, point to the source, and say whether a change helped beyond the noise.
 - **Waits for frames, not timers:** `wait_for` answers after the next settled frame, so scripts need no sleeps.
 - **One server for production and tests:** end-user automation in a shipped app; screenshot baselines, assertions, environment changes (theme, locale, direction, motion) and fault reports in a development build.
 - **Secure:** enabled only by the app's security profile; per-session token, scopes (read, interact, environment, debug, capture), rate limit, session expiry, masked passwords and an audit log of every call and refusal.
@@ -124,6 +126,7 @@ cargo run --release -p iron-engine-cli -- test examples/iron-gallery/scripts --l
 | Media and charts (`md3-charts`, feature `charts`) | Yes | Yes | Pending |
 | Flexbox/Grid layout, density and text at 200% | Yes | Yes | Pending |
 | Spring motion, animated transforms, materials with blur | Yes | Yes | Pending |
+| Visual effects: adaptive glass, progressive blur, mesh gradients, particles, vector animation, perspective, screen transitions, WGSL effects (wgpu only) | Yes | Yes | Pending |
 | Docking: splits, tabs, floating, persistence; between native windows on Windows | Yes | Yes | Pending |
 | Accessibility (AccessKit on desktop; DOM mirror in the browser) | Partial | Yes | Pending |
 | IME and international text | Partial | Yes | Pending |

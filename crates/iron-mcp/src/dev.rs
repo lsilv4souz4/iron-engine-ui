@@ -41,6 +41,8 @@ pub(super) struct ToolState {
     /// the client that set it.
     pub(super) perf_mark: Option<super::automation::PerfMark>,
     pub(super) perf_owner: u64,
+    /// Readings and runs of `read_metrics` and `compare_metrics`.
+    pub(super) metrics: super::metrics::MetricsState,
     /// The temporary files of `drop_files` not let go of yet, by client.
     pub(super) stashed: Vec<(u64, String)>,
 }
@@ -190,6 +192,9 @@ impl McpServer {
         }
         if self.state.perf_mark.is_some() && mine(self.state.perf_owner) {
             self.state.perf_mark = None;
+        }
+        if mine(self.state.metrics.owner) {
+            self.state.metrics.forget_start();
         }
         match only {
             None => {
@@ -1377,6 +1382,12 @@ fn guardian_report() -> String {
         ),
         ("failures_total", Json::Number(report.failures_total as f64)),
         ("failures", Json::Array(failures)),
+        (
+            "purged_bytes_total",
+            Json::Number(report.purged_bytes_total as f64),
+        ),
+        ("purges_total", Json::Number(report.purges_total as f64)),
+        ("caches", super::caches_json(&report.caches)),
     ])
     .to_text()
 }
@@ -1385,7 +1396,7 @@ impl McpServer {
     /// The file of baseline `name` in the baseline folder (`None` without
     /// one). Names are plain (letters, digits, `-`, `_`, `.`), so none
     /// leaves the folder.
-    fn baseline_file(&self, name: &str) -> Result<Option<std::path::PathBuf>, String> {
+    pub(super) fn baseline_file(&self, name: &str) -> Result<Option<std::path::PathBuf>, String> {
         let plain = name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));

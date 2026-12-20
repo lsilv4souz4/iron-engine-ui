@@ -4,8 +4,12 @@
 //! pipeline health, issues and logs, runs a set of expert health checks and
 //! exports everything as JSON or as Chrome Trace Event JSON (Perfetto).
 //!
+//! [`Observer::metrics`] gives the same numbers in the model of
+//! OpenTelemetry, and [`MetricSet::to_otlp_json`] sends them in its protocol.
+//!
 //! Split by role: `types` (public data), `record` (write side), `snapshot`
-//! (read side), `export` (JSON and trace) and `faults`. This file keeps the
+//! (read side), `export` (JSON and trace), `metrics` (OpenTelemetry)
+//! and `faults`. This file keeps the
 //! shared state, the clock and the global instance.
 //!
 //! The observer spawns no threads. Entry points take
@@ -20,10 +24,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 mod export;
 mod faults;
+mod metrics;
 mod record;
 mod snapshot;
 mod types;
 pub use faults::{capture_panics, clear_faults, faults, record_fault, Fault, FAULT_CAPACITY};
+pub use metrics::{
+    guardian_metrics, Histogram, Metric, MetricKind, MetricSet, MetricValue, Point, Scalar,
+};
 pub use types::*;
 
 const MAX_QUEUES: usize = 64;
@@ -123,6 +131,15 @@ struct State {
     queues: Vec<QueueState>,
     drains: DrainHealth,
     timers: VecDeque<f64>,
+    // since the start, by range (the windows above keep only the last)
+    frame_hist: metrics::TimeHistogram,
+    layout_hist: metrics::TimeHistogram,
+    paint_hist: metrics::TimeHistogram,
+    tick_hist: metrics::TimeHistogram,
+    action_hist: metrics::TimeHistogram,
+    gpu_hist: metrics::TimeHistogram,
+    timer_hist: metrics::TimeHistogram,
+    durations: Vec<metrics::DurationState>,
     // issues / logs / trace
     issues: VecDeque<Issue>,
     counts: [u64; 5],

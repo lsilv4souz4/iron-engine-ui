@@ -312,7 +312,7 @@ impl GlyphAtlas {
         if let Some(font) = self.system_faces.get(&id) {
             return Some(font.clone());
         }
-        let Some((data, index)) = font_system::shared_face_data(self.db.get(), id) else {
+        let Some((data, index)) = font_system::shared_face_data(&self.db, id) else {
             // Unreadable bytes may be transient: the running scan is not memoized.
             self.face_load_failed = true;
             return None;

@@ -16,6 +16,9 @@ use windows::Win32::Graphics::Direct3D::{
     D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0,
 };
 use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::DirectComposition::{
+    IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
+};
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::System::LibraryLoader::{
@@ -107,13 +110,14 @@ pub(crate) enum Rare {
     VectorPoints,
     VectorRects,
     VectorSegments,
+    VectorMesh,
     Material,
     Present,
     Group,
 }
 
 impl Rare {
-    const COUNT: usize = 9;
+    const COUNT: usize = 10;
 }
 
 /// The device, its pipelines and what every window shares.
@@ -123,6 +127,8 @@ pub struct Gpu {
     factory: IDXGIFactory2,
     pub(crate) pipelines: Pipelines,
     blend: ID3D11BlendState,
+    /// Replaces, multiplied by a factor: the last pass of an extended range.
+    scaled: ID3D11BlendState,
     raster: ID3D11RasterizerState,
     linear: ID3D11SamplerState,
     nearest: ID3D11SamplerState,
@@ -151,11 +157,14 @@ impl std::fmt::Debug for Gpu {
 /// The swapchain of one window, or a texture with no window.
 pub struct Target {
     swapchain: Option<IDXGISwapChain2>,
+    _composition: Option<Composition>,
     /// Signaled when the swapchain takes another frame.
     ready: Option<HANDLE>,
     texture: Option<ID3D11Texture2D>,
     pub(crate) view: Option<ID3D11RenderTargetView>,
     pub(crate) surfaces: Surfaces,
+    /// What white is multiplied by, in extended range.
+    white: Option<f32>,
     width: u32,
     height: u32,
 }
@@ -166,6 +175,57 @@ impl std::fmt::Debug for Target {
             .field("size", &self.size())
             .field("window", &self.swapchain.is_some())
             .finish_non_exhaustive()
+    }
+}
+
+/// What shows a see-through swapchain in its window, for as long as it lives.
+struct Composition {
+    _device: IDCompositionDevice,
+    _target: IDCompositionTarget,
+    _visual: IDCompositionVisual,
+}
+
+impl Composition {
+    /// Shows `swapchain` over the whole of `window`, under its child windows.
+    fn new(
+        device: &ID3D11Device,
+        window: HWND,
+        swapchain: &IDXGISwapChain1,
+    ) -> Result<Self, Error> {
+        type CreateDevice = unsafe extern "system" fn(
+            *mut std::ffi::c_void,
+            *const windows::core::GUID,
+            *mut *mut std::ffi::c_void,
+        ) -> windows::core::HRESULT;
+        let dxgi: IDXGIDevice = device.cast()?;
+        // SAFETY: the library is the system's and is never unloaded, the
+        // exported function has the signature of the type, and the interface
+        // it returns is the one asked for. Looked up instead of linked, as
+        // `D3D11CreateDevice` is.
+        unsafe {
+            let library = LoadLibraryExW(w!("dcomp.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;
+            let create = std::mem::transmute::<FARPROC, Option<CreateDevice>>(GetProcAddress(
+                library,
+                s!("DCompositionCreateDevice"),
+            ))
+            .ok_or("no DirectComposition")?;
+            let mut made = std::ptr::null_mut();
+            create(dxgi.as_raw(), &IDCompositionDevice::IID, &mut made).ok()?;
+            if made.is_null() {
+                return Err("no composition device".into());
+            }
+            let composer = IDCompositionDevice::from_raw(made);
+            let target = composer.CreateTargetForHwnd(window, false)?;
+            let visual = composer.CreateVisual()?;
+            visual.SetContent(swapchain)?;
+            target.SetRoot(&visual)?;
+            composer.Commit()?;
+            Ok(Self {
+                _device: composer,
+                _target: target,
+                _visual: visual,
+            })
+        }
     }
 }
 
@@ -282,10 +342,17 @@ impl Gpu {
                 RenderTargetWriteMask: D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8,
             };
         }
-        let mut blend = None;
+        let (mut blend, mut scaled) = (None, None);
         // SAFETY: COM calls on live interfaces; every descriptor, slice and out
         // pointer passed outlives the call.
         unsafe { device.CreateBlendState(&blend_desc, Some(&mut blend))? };
+        if let Some(target) = blend_desc.RenderTarget.first_mut() {
+            target.SrcBlend = D3D11_BLEND_BLEND_FACTOR;
+            target.DestBlend = D3D11_BLEND_ZERO;
+            target.DestBlendAlpha = D3D11_BLEND_ZERO;
+        }
+        // SAFETY: as above.
+        unsafe { device.CreateBlendState(&blend_desc, Some(&mut scaled))? };
         let raster_desc = D3D11_RASTERIZER_DESC {
             FillMode: D3D11_FILL_SOLID,
             CullMode: D3D11_CULL_NONE,
@@ -334,6 +401,7 @@ impl Gpu {
             factory,
             pipelines,
             blend: blend.ok_or("no blend state")?,
+            scaled: scaled.ok_or("no blend state")?,
             raster: raster.ok_or("no rasterizer state")?,
             linear,
             nearest,
@@ -364,12 +432,56 @@ impl Gpu {
         [width, height]: [u32; 2],
         latency: u32,
     ) -> Result<Target, Error> {
+        self.open_target(window, [width, height], latency, false, None)
+    }
+
+    /// Like [`target`](Self::target), but the alpha of the frame lets what is
+    /// behind the window through: the system's window material, or the
+    /// desktop. The color is premultiplied. It goes
+    /// through DirectComposition, the only way Windows takes that alpha.
+    pub fn see_through_target(
+        &self,
+        window: isize,
+        size: [u32; 2],
+        latency: u32,
+    ) -> Result<Target, Error> {
+        self.open_target(window, size, latency, true, None)
+    }
+
+    /// Like [`target`](Self::target), in half float and linear light, where
+    /// what is brighter than white shows brighter. `white` is the level
+    /// [`extended_white`](crate::extended_white) gives for the display, which
+    /// keeps the interface as bright as the other apps; `see_through` is as in
+    /// [`see_through_target`](Self::see_through_target).
+    pub fn extended_target(
+        &self,
+        window: isize,
+        size: [u32; 2],
+        latency: u32,
+        see_through: bool,
+        white: f32,
+    ) -> Result<Target, Error> {
+        self.open_target(window, size, latency, see_through, Some(white))
+    }
+
+    fn open_target(
+        &self,
+        window: isize,
+        [width, height]: [u32; 2],
+        latency: u32,
+        see_through: bool,
+        white: Option<f32>,
+    ) -> Result<Target, Error> {
         // The one the window had before may still wait to be destroyed.
         self.collect_freed();
         let desc = DXGI_SWAP_CHAIN_DESC1 {
             Width: width.max(1),
             Height: height.max(1),
-            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            // Windows reads half float as linear sRGB without an upper limit.
+            Format: match white {
+                Some(_) => DXGI_FORMAT_R16G16B16A16_FLOAT,
+                None => DXGI_FORMAT_B8G8R8A8_UNORM,
+            },
             SampleDesc: DXGI_SAMPLE_DESC {
                 Count: 1,
                 Quality: 0,
@@ -378,31 +490,46 @@ impl Gpu {
             BufferCount: 2,
             Scaling: DXGI_SCALING_STRETCH,
             SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
-            AlphaMode: DXGI_ALPHA_MODE_IGNORE,
+            AlphaMode: if see_through {
+                DXGI_ALPHA_MODE_PREMULTIPLIED
+            } else {
+                DXGI_ALPHA_MODE_IGNORE
+            },
             Flags: SWAPCHAIN_FLAGS.0 as u32,
             ..Default::default()
         };
         let window = HWND(window as *mut _);
         // SAFETY: COM calls on live interfaces; every descriptor, slice and out
         // pointer passed outlives the call.
-        let (swapchain, ready) = unsafe {
-            let swapchain =
+        let (swapchain, ready, shown_by) = unsafe {
+            let (swapchain, shown_by) = if see_through {
+                let swapchain =
+                    self.factory
+                        .CreateSwapChainForComposition(&self.device, &desc, None)?;
+                let shown_by = Composition::new(&self.device, window, &swapchain)?;
+                (swapchain, Some(shown_by))
+            } else {
+                let swapchain =
+                    self.factory
+                        .CreateSwapChainForHwnd(&self.device, window, &desc, None, None)?;
+                // The host decides what Alt+Enter does.
                 self.factory
-                    .CreateSwapChainForHwnd(&self.device, window, &desc, None, None)?;
-            // The host decides what Alt+Enter does.
-            self.factory
-                .MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER)?;
+                    .MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER)?;
+                (swapchain, None)
+            };
             let swapchain: IDXGISwapChain2 = swapchain.cast()?;
             swapchain.SetMaximumFrameLatency(latency.max(1))?;
             let ready = swapchain.GetFrameLatencyWaitableObject();
-            (swapchain, ready)
+            (swapchain, ready, shown_by)
         };
         let mut target = Target {
             swapchain: Some(swapchain),
+            _composition: shown_by,
             ready: (!ready.is_invalid()).then_some(ready),
             texture: None,
             view: None,
             surfaces: Surfaces::default(),
+            white,
             width: desc.Width,
             height: desc.Height,
         };
@@ -412,14 +539,20 @@ impl Gpu {
 
     /// A target with no window.
     pub fn offscreen(&self, size: [u32; 2]) -> Result<Target, Error> {
+        self.open_offscreen(size, None)
+    }
+
+    fn open_offscreen(&self, size: [u32; 2], white: Option<f32>) -> Result<Target, Error> {
         let size = size.map(|v| v.max(1));
-        let surface = Surface::new(&self.device, size, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB)?;
+        let surface = Surface::new(&self.device, size, view_format(white))?;
         Ok(Target {
             swapchain: None,
+            _composition: None,
             ready: None,
             texture: Some(surface.page.texture),
             view: Some(surface.target),
             surfaces: Surfaces::default(),
+            white,
             width: size[0],
             height: size[1],
         })
@@ -428,7 +561,7 @@ impl Gpu {
     fn bind_view(&self, target: &mut Target) -> Result<(), Error> {
         let buffer = target.buffer()?;
         let desc = D3D11_RENDER_TARGET_VIEW_DESC {
-            Format: DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
+            Format: view_format(target.white),
             ViewDimension: D3D11_RTV_DIMENSION_TEXTURE2D,
             ..Default::default()
         };
@@ -495,6 +628,18 @@ impl Gpu {
             context.RSSetScissorRects(Some(&[rect(output.scissor)]));
             context.OMSetBlendState(blended.then_some(&self.blend), None, u32::MAX);
         }
+    }
+
+    /// The whole of `output` is replaced from here on, its color multiplied
+    /// by `white`.
+    pub(crate) fn bind_scaled(&self, output: Output<'_>, white: f32) {
+        self.bind(output, false);
+        let factor = [white, white, white, 1.0];
+        // SAFETY: a COM call on live interfaces; the factor outlives it.
+        unsafe {
+            self.context
+                .OMSetBlendState(&self.scaled, Some(&factor), u32::MAX)
+        };
     }
 
     pub(crate) fn clear(&self, output: Output<'_>, color: [f32; 4]) {
@@ -591,6 +736,7 @@ impl Gpu {
             VectorKind::Points => (Rare::VectorPoints, 1, 16),
             VectorKind::Rects => (Rare::VectorRects, 1, 24),
             VectorKind::Segments => (Rare::VectorSegments, 1, 20),
+            VectorKind::Mesh => (Rare::VectorMesh, 1, 12),
         };
         self.use_pipeline(self.pipelines.rare(&self.device, pipeline)?);
         let buffers = [0; 4].map(|_| Some(buffer.clone()));
@@ -606,7 +752,7 @@ impl Gpu {
                 Some(strides.as_ptr()),
                 Some(offsets.as_ptr()),
             );
-            if kind == VectorKind::Fill {
+            if matches!(kind, VectorKind::Fill | VectorKind::Mesh) {
                 self.context.Draw(count, 0);
             } else {
                 self.context.DrawInstanced(6, count, 0, 0);
@@ -744,9 +890,28 @@ impl Gpu {
         Ok(())
     }
 
-    /// What was drawn, as BGRA rows. Call it before `present`; it waits for
-    /// the card.
+    /// What was drawn, as BGRA rows; an extended range ends at white. Call it
+    /// before `present`; it waits for the card.
     pub fn read_pixels(&self, target: &Target) -> Result<Vec<u8>, Error> {
+        let rows = self.read_rows(target)?;
+        let Some(white) = target.white else {
+            return Ok(rows);
+        };
+        let pixels = rows.as_chunks::<8>().0.iter().flat_map(|&pixel| {
+            let [r, g, b, a] = half_pixel(pixel);
+            let shown = |v: f32| (linear_to_srgb(v / white) * 255.0).round() as u8;
+            [
+                shown(b),
+                shown(g),
+                shown(r),
+                (a.clamp(0.0, 1.0) * 255.0).round() as u8,
+            ]
+        });
+        Ok(pixels.collect())
+    }
+
+    /// The bytes of the target, row by row.
+    fn read_rows(&self, target: &Target) -> Result<Vec<u8>, Error> {
         let buffer = target.buffer()?;
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         // SAFETY: COM calls on live interfaces; every descriptor, slice and out
@@ -765,10 +930,10 @@ impl Gpu {
         };
         let staging = staging.ok_or("no staging texture")?;
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        let row = desc.Width as usize * 4;
+        let row = desc.Width as usize * if target.white.is_some() { 8 } else { 4 };
         let mut pixels = Vec::with_capacity(row * desc.Height as usize);
         // SAFETY: the staging texture is mapped for reading: each of its
-        // `Height` rows holds at least `Width * 4` bytes at `RowPitch` steps.
+        // `Height` rows holds at least `row` bytes at `RowPitch` steps.
         unsafe {
             self.context.CopyResource(&staging, &buffer);
             self.context
@@ -780,6 +945,35 @@ impl Gpu {
             self.context.Unmap(&staging, 0);
         }
         Ok(pixels)
+    }
+}
+
+/// How a target is drawn to: sRGB, or half float in extended range.
+fn view_format(white: Option<f32>) -> DXGI_FORMAT {
+    match white {
+        Some(_) => DXGI_FORMAT_R16G16B16A16_FLOAT,
+        None => DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
+    }
+}
+
+/// The four half floats of a pixel.
+fn half_pixel(pixel: [u8; 8]) -> [f32; 4] {
+    let [r0, r1, g0, g1, b0, b1, a0, a1] = pixel;
+    [[r0, r1], [g0, g1], [b0, b1], [a0, a1]].map(|bytes| {
+        let half = u16::from_le_bytes(bytes);
+        let sign = if half >> 15 == 0 { 1.0 } else { -1.0 };
+        let (exponent, fraction) = (i32::from(half >> 10 & 31), f32::from(half & 1023));
+        sign * match exponent {
+            0 => fraction * 2.0f32.powi(-24),
+            _ => (1024.0 + fraction) * 2.0f32.powi(exponent - 25),
+        }
+    })
+}
+
+fn linear_to_srgb(v: f32) -> f32 {
+    match v.clamp(0.0, 1.0) {
+        v if v <= 0.003_130_8 => v * 12.92,
+        v => 1.055 * v.powf(1.0 / 2.4) - 0.055,
     }
 }
 
@@ -803,6 +997,19 @@ impl Target {
     /// target.
     pub fn frame_signal(&self) -> Option<isize> {
         self.ready.map(|handle| handle.0 as isize)
+    }
+
+    /// What the white of the interface is multiplied by, in extended range
+    /// (see [`Gpu::extended_target`]).
+    pub fn white(&self) -> Option<f32> {
+        self.white
+    }
+
+    /// Follows the display's brightness; only in extended range.
+    pub fn set_white(&mut self, white: f32) {
+        if let Some(level) = &mut self.white {
+            *level = white;
+        }
     }
 
     /// Gives back the textures effects were composed in: all of them, or
@@ -905,6 +1112,7 @@ impl Pipelines {
         let points = [(F2, 0, 0), (F1, 0, 8), (RGBA, 0, 12)];
         let rects = [(F4, 0, 0), (RGBA, 0, 16), (F1, 0, 20)];
         let segments = [(F4, 0, 0), (RGBA, 0, 16)];
+        let mesh = [(F2, 0, 0), (RGBA, 0, 8)];
         match which {
             Rare::Texture => pipeline!(device, "texture", instance, &[]),
             Rare::VectorFill => pipeline!(device, "vector-fill", vertex, &fill),
@@ -912,6 +1120,7 @@ impl Pipelines {
             Rare::VectorPoints => pipeline!(device, "vector-points", instance, &points),
             Rare::VectorRects => pipeline!(device, "vector-rects", instance, &rects),
             Rare::VectorSegments => pipeline!(device, "vector-segments", instance, &segments),
+            Rare::VectorMesh => pipeline!(device, "vector-mesh", vertex, &mesh),
             Rare::Material => pipeline!(device, "material", instance, &[]),
             Rare::Present => pipeline!(device, "present", instance, &[]),
             Rare::Group => pipeline!(device, "group", instance, &[]),
@@ -1116,4 +1325,67 @@ fn write_buffer(
         context.Unmap(buffer, 0);
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use super::*;
+    use crate::{Content, Frame, Layer};
+    use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+
+    /// Light is kept above white in extended range, with white at the level of
+    /// the display; a capture shows the interface as in standard range.
+    #[test]
+    fn extended_range_keeps_what_is_brighter_than_white() {
+        let Ok(mut gpu) = Gpu::new() else { return };
+        let quad = |x: f32, color: [f32; 4]| GpuPrimitiveInstance {
+            bounds: [x, 0.0, 8.0, 8.0],
+            bg_color: color,
+            ..Default::default()
+        };
+        // White, gray, and white with as much light again on it.
+        let light = quad(16.0, [1.0; 4]);
+        let primitives = [
+            quad(0.0, [1.0; 4]),
+            quad(8.0, [0.25, 0.25, 0.25, 1.0]),
+            light,
+            GpuPrimitiveInstance {
+                bg_color: [2.0, 2.0, 2.0, 0.5],
+                ..light
+            },
+        ];
+        let mut draw = |white: Option<f32>| {
+            let mut target = gpu.open_offscreen([24, 8], white).expect("a target");
+            let frame = Frame {
+                content: Content::Layers([
+                    Layer {
+                        primitives: &primitives,
+                        text: &[],
+                    },
+                    Layer {
+                        primitives: &[],
+                        text: &[],
+                    },
+                ]),
+                clear: [0.0, 0.0, 0.0, 1.0],
+                scale: 1.0,
+                composed: false,
+            };
+            gpu.draw(&mut target, &frame).expect("a frame");
+            let rows = gpu.read_rows(&target).expect("its bytes");
+            (rows, gpu.read_pixels(&target).expect("its pixels"))
+        };
+        let (rows, shown) = draw(Some(2.5));
+        let red = |x: usize| {
+            let at = (4 * 24 + x) * 8;
+            half_pixel(rows[at..at + 8].try_into().expect("a pixel"))[0]
+        };
+        for (x, want) in [(4, 2.5), (12, 0.625), (20, 3.75)] {
+            assert!((red(x) - want).abs() < 0.01, "{x}: {}", red(x));
+        }
+        let (_, standard) = draw(None);
+        let apart = shown.iter().zip(&standard).map(|(a, b)| a.abs_diff(*b));
+        assert!(apart.max() <= Some(1));
+    }
 }

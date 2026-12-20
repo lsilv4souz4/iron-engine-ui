@@ -75,7 +75,8 @@ fn ltr_digest() -> u64 {
     for mut scene in ltr_scenes() {
         let rect = layout_dir(scene.as_mut(), TextDirection::Ltr);
         let (prims, text) = paint(scene.as_ref(), rect);
-        let bytes = format!("{rect:?}{prims:?}{text:?}");
+        // An effect added later and left empty draws nothing.
+        let bytes = format!("{rect:?}{prims:?}{text:?}").replace(", ink: None", "");
         for byte in bytes.bytes() {
             hash ^= u64::from(byte);
             hash = hash.wrapping_mul(0x0100_0000_01b3);

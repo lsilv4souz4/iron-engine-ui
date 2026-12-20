@@ -16,6 +16,10 @@ pub fn wait_signal(_: isize, _: Duration) -> bool {
     true
 }
 
+pub fn extended_white(_: isize) -> Option<f32> {
+    None
+}
+
 impl Gpu {
     pub fn new() -> Result<Self, Error> {
         Err(Error::Unsupported)
@@ -24,6 +28,19 @@ impl Gpu {
         match *self {}
     }
     pub fn target(&self, _: isize, _: [u32; 2], _: u32) -> Result<Target, Error> {
+        match *self {}
+    }
+    pub fn see_through_target(&self, _: isize, _: [u32; 2], _: u32) -> Result<Target, Error> {
+        match *self {}
+    }
+    pub fn extended_target(
+        &self,
+        _: isize,
+        _: [u32; 2],
+        _: u32,
+        _: bool,
+        _: f32,
+    ) -> Result<Target, Error> {
         match *self {}
     }
     pub fn offscreen(&self, _: [u32; 2]) -> Result<Target, Error> {
@@ -57,6 +74,12 @@ impl Target {
         match *self {}
     }
     pub fn frame_signal(&self) -> Option<isize> {
+        match *self {}
+    }
+    pub fn white(&self) -> Option<f32> {
+        match *self {}
+    }
+    pub fn set_white(&mut self, _: f32) {
         match *self {}
     }
     pub fn release_surfaces(&mut self, _: bool) {

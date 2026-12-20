@@ -228,6 +228,7 @@ fn animated_real_button_and_field_keep_tab_focus_text_state_and_semantic_bounds(
                     scale: [0.9, 0.9],
                     rotation: 0.1,
                     opacity: 0.8,
+                    ..Default::default()
                 },
             ),
     );
@@ -374,7 +375,7 @@ fn transformed_focus_uses_polygon_occlusion_and_clips_its_common_ring() {
         z_layer: 0,
         is_focusable: true,
         geometry: Some(HitGeometry {
-            matrix: Affine2::IDENTITY,
+            matrix: Default::default(),
             clips: vec![],
         }),
     };
@@ -387,7 +388,8 @@ fn transformed_focus_uses_polygon_occlusion_and_clips_its_common_ring() {
         geometry: Some(HitGeometry {
             matrix: Affine2::scale(0.8, 0.8)
                 .then(Affine2::rotation(std::f32::consts::FRAC_PI_4))
-                .around(50.0, 50.0),
+                .around(50.0, 50.0)
+                .into(),
             clips: vec![],
         }),
     };
@@ -411,7 +413,8 @@ fn transformed_focus_uses_polygon_occlusion_and_clips_its_common_ring() {
     if let Some(g) = &mut cover.geometry {
         g.matrix = Affine2::scale(1.5, 1.5)
             .then(Affine2::rotation(std::f32::consts::FRAC_PI_4))
-            .around(50.0, 50.0);
+            .around(50.0, 50.0)
+            .into();
     }
     assert!(InteractionManager::focus_order(&[hit, cover]).is_empty());
 }

@@ -2,12 +2,9 @@
 //! at a point scrolls the view under it, even over a non-focusable node; the
 //! old PageDown path left the page where it was.
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
 use iron_engine_ui::widgets::Md3ScrollView;
+use iron_engine_ui::window::HostInstant as Instant;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 #[test]
 fn an_injected_wheel_scrolls_the_view_under_the_point() -> Result<(), String> {

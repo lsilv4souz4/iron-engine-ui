@@ -660,7 +660,7 @@ fn checker(n: u32) -> Res<Bitmap> {
 )]
 fn raster_blend_modes_through_gpu_match_cpu() -> Res {
     let _gpu = gpu_lock();
-    let (w, h) = (480u32, 120u32);
+    let (w, h) = (500u32, 120u32);
     let g = gpu_srgb([w, h])?;
     let mut c = Canvas2D::new(w as f32, h as f32, 1.0);
     c.fill_rect(

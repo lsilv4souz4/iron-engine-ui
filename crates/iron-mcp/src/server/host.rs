@@ -110,6 +110,11 @@ pub trait McpHost {
     fn capture_rgba(&mut self) -> Result<(u32, u32, Vec<u8>), McpCaptureError>;
     /// Telemetry of the run, as JSON text.
     fn telemetry_json(&self) -> Option<String>;
+    /// The session's recorder, for `diagnose` and the startup times of
+    /// `read_metrics` (`None`: the app runs without telemetry).
+    fn telemetry_recorder(&self) -> Option<&iron_engine_core::core::telemetry::TelemetryRecorder> {
+        None
+    }
     /// The request being handled reads counters and changes nothing:
     /// the host does not redraw or tick because of it.
     fn note_inert_request(&mut self) {}

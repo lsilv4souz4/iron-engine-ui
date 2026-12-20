@@ -68,6 +68,7 @@ mod observe;
 mod page_host;
 mod pre_acquire;
 // Without wgpu its side of the dispatch stays, over types with no value.
+mod light_motion;
 #[cfg_attr(not(feature = "wgpu"), allow(dead_code))]
 mod renderer;
 mod scene;
@@ -84,6 +85,7 @@ mod visibility;
 mod window_chrome;
 mod window_frame;
 mod window_input;
+mod window_material;
 
 pub use gpu::GraphicsApi;
 use gpu::*;
@@ -176,18 +178,6 @@ mod system_redraw_tests;
 #[path = "tests/timers_host.rs"]
 mod timers_host_tests;
 
-/// Converts a host deadline to the instant type winit waits on.
-#[cfg(not(target_arch = "wasm32"))]
-fn winit_deadline(deadline: crate::HostInstant) -> crate::HostInstant {
-    deadline
-}
-/// winit's web backend counts with `web_time`; the deadline is rebased from
-/// the portable clock (which the web host also reads from the page timer).
-#[cfg(target_arch = "wasm32")]
-fn winit_deadline(deadline: crate::HostInstant) -> web_time::Instant {
-    web_time::Instant::now() + deadline.saturating_duration_since(crate::HostInstant::now())
-}
-
 /// winit id to the windowing-library-neutral id used by `iron-engine-core`.
 fn host_id(id: WindowId) -> HostWindowId {
     HostWindowId(u64::from(id))
@@ -204,7 +194,7 @@ fn native_id(id: HostWindowId) -> WindowId {
 fn system_interaction_manager() -> InteractionManager {
     let platform = crate::platform::shared();
     let television = platform.preferences.is_television().unwrap_or(false);
-    let manager = match platform.window.pointer_metrics() {
+    let mut manager = match platform.window.pointer_metrics() {
         Ok(m) => InteractionManager::new().with_pointer_metrics(
             m.double_click,
             m.drag_threshold_dp,
@@ -212,6 +202,7 @@ fn system_interaction_manager() -> InteractionManager {
         ),
         Err(_) => InteractionManager::new(),
     };
+    manager.set_focus_ring_motion(true);
     manager.with_spatial_navigation(television)
 }
 
@@ -256,6 +247,7 @@ pub struct SecondaryNativeWindow {
     pub window: Arc<Window>,
     /// What the window keeps at the GPU.
     surface: WindowSurface,
+    backdrop: window_material::WindowBackdrop,
     /// Width in physical pixels.
     pub width: u32,
     /// Height in physical pixels.
@@ -298,7 +290,7 @@ pub struct SecondaryNativeWindow {
     /// minimized window is 0 by 0; its offscreen frame keeps this size).
     drawn_size: [u32; 2],
     /// Lengths the last composition left (see `window_frame`).
-    scene_split: (usize, usize),
+    scene_split: window_frame::SceneSplit,
     /// Whether Control is held.
     pub ctrl_pressed: bool,
     /// Whether Shift is held.
@@ -424,6 +416,7 @@ pub struct WinitApp {
     follow_system_accessibility: bool,
     follow_system_color_scheme: bool,
     preferences_dirty: Arc<std::sync::atomic::AtomicBool>,
+    low_memory: idle::LowMemory,
     /// Idle hook (`with_on_idle`, `with_on_wake`).
     idle_hook: idle::IdleHook,
     /// PCI ids of the adapter in use, for `memory_report`.
@@ -439,6 +432,8 @@ pub struct WinitApp {
     safe_area_stale: bool,
     /// Failed reads of the system areas retried so far.
     safe_area_retries: u8,
+    /// Theme darkness the system bars were last colored for.
+    system_bars_over: Option<bool>,
     /// Since when the keyboard height is watched (it slides in and out
     /// after the text input opens or closes, without resizing the window),
     /// when it was last read, and whether the text input was open at the
@@ -472,6 +467,12 @@ pub struct WinitApp {
     title_bar: window_chrome::TitleBarHost,
     /// EDR surface requested by the app (see `with_extended_dynamic_range`).
     extended_dynamic_range: bool,
+    /// Material asked for the app's windows (see `with_window_material`), and
+    /// what the main one got.
+    window_material: crate::platform::WindowMaterial,
+    /// The light of glass that follows the device (see `with_light_from_motion`).
+    light_motion: light_motion::LightMotion,
+    backdrop: window_material::WindowBackdrop,
     /// The `AndroidApp` handed to `android_main`; the event loop cannot be
     /// built on Android without it.
     #[cfg(target_os = "android")]
@@ -519,6 +520,8 @@ pub struct WinitApp {
     /// a popup window took it (else every popup is dismissed).
     popup_dismiss_pending: bool,
     theme_manager: ThemeManager,
+    /// Turns a change of the theme colors into a passage.
+    theme_fade: md3_design::ThemeFade,
     layout_engine: LayoutEngine,
     interaction_manager: InteractionManager,
     root_widget: Option<Box<dyn Widget>>,
@@ -574,7 +577,7 @@ pub struct WinitApp {
     /// Lengths of `scene_commands` and `scene_overlays` as the paint
     /// traversal left them, before the frame was composed (see
     /// `window_frame::restore_traversal_scene`).
-    scene_split: (usize, usize),
+    scene_split: window_frame::SceneSplit,
     hit_boxes: Vec<WidgetHitBox>,
     box_map: HashMap<WidgetId, LayoutRect>,
     last_frame_instant: crate::HostInstant,
@@ -765,6 +768,9 @@ impl WinitApp {
             automation_hold: false,
             title_bar: Default::default(),
             extended_dynamic_range: false,
+            window_material: Default::default(),
+            light_motion: Default::default(),
+            backdrop: Default::default(),
             #[cfg(target_os = "android")]
             android_app: None,
             dev_geometry: None,
@@ -792,6 +798,7 @@ impl WinitApp {
             recoverable_native_windows: Vec::new(),
             lifecycle: super::lifecycle::NativeWindowLifecycle::new(width, height),
             theme_manager: ThemeManager::default(),
+            theme_fade: md3_design::ThemeFade::new(),
             layout_engine: LayoutEngine::new(),
             interaction_manager: system_interaction_manager(),
             root_widget: None,
@@ -826,8 +833,10 @@ impl WinitApp {
             follow_system_accessibility: true,
             follow_system_color_scheme: false,
             preferences_dirty: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            low_memory: idle::LowMemory::default(),
             safe_area_stale: true,
             safe_area_retries: 0,
+            system_bars_over: None,
             keyboard_watch: None,
             keyboard_read: None,
             keyboard_reported: false,
@@ -859,7 +868,7 @@ impl WinitApp {
             gpu_profile: None,
             scene_commands: Vec::new(),
             scene_overlays: Vec::new(),
-            scene_split: (0, 0),
+            scene_split: Default::default(),
             hit_boxes: Vec::with_capacity(256),
             box_map: HashMap::with_capacity(256),
             last_frame_instant: crate::HostInstant::now(),
@@ -1065,12 +1074,18 @@ impl WinitApp {
     }
 
     /// Prefers a floating-point surface with extended linear sRGB (EDR), when
-    /// the GPU and the system offer it; otherwise the usual SDR surface stays. The UI does not change; the
-    /// app's Rgba16Float textures (HDR preview) show values above 1.0 as extra brightness.
-    /// Off by default; `gpu_context().surface_format` tells what applied.
+    /// the GPU and the system offer it; otherwise the usual SDR surface stays.
+    /// The UI keeps its look; what is brighter than white, such as a glow over
+    /// a light surface, shows as extra brightness. Off by default: each pixel
+    /// takes twice the memory.
+    ///
+    /// On Windows, Direct3D 11 follows the display the window is on, at the
+    /// brightness the system gives to other apps. An app with `Rgba16Float`
+    /// textures of its own (an HDR preview) also needs
+    /// [`with_graphics_api`](Self::with_graphics_api)`(GraphicsApi::Wgpu)`;
+    /// there, `gpu_context().surface_format` tells what applied.
     pub fn with_extended_dynamic_range(mut self, enabled: bool) -> Self {
         self.extended_dynamic_range = enabled;
-        self.needs_wgpu |= enabled;
         self
     }
 

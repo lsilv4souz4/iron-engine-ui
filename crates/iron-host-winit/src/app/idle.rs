@@ -19,6 +19,16 @@ pub(crate) struct IdleHook {
     trim_working_set: bool,
 }
 
+/// The system's notice of low memory, where it comes through
+/// [`ProcessMetrics::watch_low_memory`](crate::platform::ProcessMetrics::watch_low_memory)
+/// and not through the event loop.
+#[derive(Debug, Default)]
+pub(crate) struct LowMemory {
+    /// Left by the system's thread, taken by the loop.
+    pub(crate) notice: Arc<std::sync::atomic::AtomicBool>,
+    watching: bool,
+}
+
 impl std::fmt::Debug for IdleHook {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("IdleHook")
@@ -109,9 +119,63 @@ impl WinitApp {
         }
     }
 
+    /// Asks once to be told when the system runs out of memory.
+    pub(crate) fn watch_low_memory(&mut self, services: &crate::platform::PlatformServices) {
+        if std::mem::replace(&mut self.low_memory.watching, true) {
+            return;
+        }
+        let (notice, wake) = (self.low_memory.notice.clone(), self.main_handle.clone());
+        // Unsupported where the event loop tells (Android, iOS) or nobody does.
+        let _ = services.process.watch_low_memory(Arc::new(move || {
+            if !notice.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                wake.wake();
+            }
+        }));
+    }
+
+    /// The system is short of memory: every cache of the inventory, the
+    /// deferred cleanups and the GPU scratch go; frames rebuild what they need.
+    /// The only path, whoever brings the notice.
+    pub(crate) fn release_for_low_memory(&mut self) {
+        iron_engine_runtime::guardian::memory_pressure(
+            iron_engine_runtime::guardian::Pressure::Critical,
+        );
+        self.release_gpu_scratch(true);
+    }
+
     /// What the host rebuilds on demand, released when idle.
     fn release_idle_memory(&mut self) {
         self.surface.release_scratch(true);
         self.surface.invalidate_kept_frame();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iron_engine_runtime::guardian;
+
+    #[test]
+    fn a_shortage_of_memory_reaches_the_loop_and_cleans_once() {
+        let (services, device) = iron_platform::mock::MockPlatform::services();
+        let mut app = WinitApp::new("Low memory", 100, 100);
+        assert!(!device.run_out_of_memory(), "nobody asked yet");
+        app.watch_low_memory(&services);
+        let before = guardian::report().purges_total;
+        assert!(device.run_out_of_memory());
+        assert!(device.run_out_of_memory());
+        assert_eq!(
+            guardian::report().purges_total,
+            before,
+            "the system's thread only leaves a mark"
+        );
+        // A drain may take the wake; the mark stays.
+        app.drain_pending_tasks();
+        app.service_notices(&services);
+        app.service_notices(&services);
+        assert_eq!(guardian::report().purges_total, before + 1);
+        // The same path for the event loop's warning and for automation.
+        app.simulate_memory_warning();
+        assert_eq!(guardian::report().purges_total, before + 2);
     }
 }

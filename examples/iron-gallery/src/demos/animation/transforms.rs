@@ -56,6 +56,7 @@ pub fn build_transform_demo() -> Box<dyn Widget> {
                     scale: [0.9, 0.9],
                     rotation: 0.08,
                     opacity: 0.7,
+                    ..Default::default()
                 },
             ),
     );

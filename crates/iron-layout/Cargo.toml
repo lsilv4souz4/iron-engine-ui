@@ -7,7 +7,10 @@ repository.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 readme = "README.md"
-description = "Iron Engine UI layout engine: flexbox modelled on Yoga and CSS Grid, with incremental caching and native RTL"
+description = "Flexbox and CSS Grid layout engine in pure Rust: usable without the rest of the library, incremental caching, native RTL, checked against Yoga and Chrome"
+homepage.workspace = true
+keywords = ["flexbox", "css-grid", "layout", "gui", "rtl"]
+categories = ["gui", "mathematics"]
 
 [lints]
 workspace = true

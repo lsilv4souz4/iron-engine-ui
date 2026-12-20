@@ -40,7 +40,7 @@ The changes are in `src/window.rs`,
 
 ```toml
 [dependencies]
-winit = { package = "iron-engine-winit", version = "0.30.15" }
+winit = { package = "iron-engine-winit", version = "0.30.16" }
 ```
 
 The rest of this file is the README of winit 0.30.13.

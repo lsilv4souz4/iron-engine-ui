@@ -12,16 +12,17 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
-fn probe_path() -> std::path::PathBuf {
+/// The example `name`, built with the tests in `target/<profile>/examples`.
+/// Only that folder is Cargo's contract; how deep below `<profile>` the test
+/// binary sits is not, and changed in 1.100.
+fn probe_path(name: &str) -> std::path::PathBuf {
+    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let exe = std::env::current_exe().unwrap_or_default();
-    let debug = exe
-        .parent()
-        .and_then(std::path::Path::parent)
-        .map(std::path::Path::to_path_buf)
-        .unwrap_or_default();
-    debug
-        .join("examples")
-        .join(format!("mcp_stdio_probe{}", std::env::consts::EXE_SUFFIX))
+    exe.ancestors()
+        .skip(1)
+        .map(|folder| folder.join("examples").join(&file))
+        .find(|probe| probe.is_file())
+        .unwrap_or_else(|| file.into())
 }
 
 fn code(reply: &str) -> Option<i64> {
@@ -35,7 +36,7 @@ fn code(reply: &str) -> Option<i64> {
 
 #[test]
 fn a_bad_line_gets_an_error_and_the_loop_goes_on() -> std::io::Result<()> {
-    let probe = probe_path();
+    let probe = probe_path("mcp_stdio_probe");
     assert!(
         probe.exists(),
         "the example is built with the tests: {probe:?}"
@@ -94,10 +95,7 @@ fn a_bad_line_gets_an_error_and_the_loop_goes_on() -> std::io::Result<()> {
 /// that a stdio client ever saw an update.
 #[test]
 fn a_stdio_client_gets_resource_updates_from_the_real_host() -> std::io::Result<()> {
-    let probe = probe_path().with_file_name(format!(
-        "mcp_stdio_app_probe{}",
-        std::env::consts::EXE_SUFFIX
-    ));
+    let probe = probe_path("mcp_stdio_app_probe");
     assert!(
         probe.exists(),
         "the example is built with the tests: {probe:?}"
@@ -119,8 +117,15 @@ fn a_stdio_client_gets_resource_updates_from_the_real_host() -> std::io::Result<
         stdin.write_all(b"\n")?;
         stdin.flush()
     };
-    // The answer with `id`, skipping notifications, or the update for `uri`.
+    // The answer with `id`, or the update for `uri`. Answers and updates are
+    // written by different threads, so an update may come before the answer
+    // of the request that caused it: what nobody asked for yet is kept.
+    let early = std::cell::RefCell::new(Vec::<Json>::new());
     let wait_for = |want: &dyn Fn(&Json) -> bool, why: &str| -> Json {
+        let kept = early.borrow().iter().position(want);
+        if let Some(at) = kept {
+            return early.borrow_mut().remove(at);
+        }
         let deadline = std::time::Instant::now() + Duration::from_secs(20);
         while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
             match rx.recv_timeout(left) {
@@ -129,6 +134,7 @@ fn a_stdio_client_gets_resource_updates_from_the_real_host() -> std::io::Result<
                     if want(&json) {
                         return json;
                     }
+                    early.borrow_mut().push(json);
                 }
                 Err(_) => break,
             }

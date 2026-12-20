@@ -13,18 +13,15 @@ use std::rc::Rc;
 use crate::support::widgets::focus;
 use crate::support::{key, std_layout};
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 use crate::retained_twin::Twin;
 use iron_engine_ui::js::events::set_key_repeat;
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
 use iron_engine_ui::widgets::{
     ButtonVariant, Md3Button, Md3ContextMenu, Md3IconButton, Md3MenuButton, Md3MenuItem, Md3Select,
     PopupHost,
 };
+use iron_engine_ui::window::HostInstant as Instant;
 
 // ---- One activation-key check, and it ignores repeats ----
 

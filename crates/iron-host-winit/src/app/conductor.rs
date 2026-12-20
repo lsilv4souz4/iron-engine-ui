@@ -271,6 +271,35 @@ impl MainContext for WinitApp {
         self.theme_changed_by_job();
         true
     }
+    fn set_scroll_edges(&mut self, depth: f32) -> bool {
+        let before = self.theme_manager.revision();
+        self.theme_manager.set_scroll_edges(depth);
+        let changed = self.theme_manager.revision() != before;
+        if changed {
+            self.theme_changed_by_job();
+        }
+        changed
+    }
+    fn set_glass_intensity(&mut self, intensity: f32) -> bool {
+        let before = self.theme_manager.revision();
+        self.theme_manager.set_glass_intensity(intensity);
+        let changed = self.theme_manager.revision() != before;
+        if changed {
+            self.theme_changed_by_job();
+        }
+        changed
+    }
+    fn set_light_from_motion(&mut self, enabled: bool) -> bool {
+        self.set_light_motion(enabled, crate::platform::shared())
+    }
+    fn set_content_under_system_bars(&mut self, under: bool) -> bool {
+        if self.layout_engine.covers_safe_area() == under {
+            return false;
+        }
+        self.layout_engine.set_covers_safe_area(under);
+        self.theme_changed_by_job();
+        true
+    }
     fn set_reduced_motion_policy(&mut self, policy: md3_design::motion::ReducedMotion) -> bool {
         if self.theme_manager.reduced_motion_policy() == policy {
             return false;
@@ -372,7 +401,7 @@ impl MainContext for WinitApp {
 impl WinitApp {
     /// A job changed the theme: everything is painted again, once per window
     /// (at the end of the drain, or right away outside one).
-    fn theme_changed_by_job(&mut self) {
+    pub(super) fn theme_changed_by_job(&mut self) {
         self.redraw_invalidated = true;
         self.telemetry_theme();
         if self.conductor.is_draining() {

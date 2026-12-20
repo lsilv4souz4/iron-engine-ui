@@ -37,7 +37,10 @@ fn s02_surface_container_with_children() {
         )
         .with_child(Md3Text::new("a"));
     assert_eq!(card.variant(), CardVariant::Filled);
-    assert_eq!(iron_engine_ui::core::widget::Widget::children(&card).len(), 1);
+    assert_eq!(
+        iron_engine_ui::core::widget::Widget::children(&card).len(),
+        1
+    );
     let theme = ThemeManager::default();
     assert_eq!(
         card.container_color(&theme),
@@ -497,12 +500,9 @@ fn imm25_fullscreen_shows_external_texture_after_rebuild() {
 fn imm25_fullscreen_texture_on_the_host_frame_path() {
     use iron_engine_ui::prelude::*;
     use iron_engine_ui::render::{PaintCommand, TextureHandle};
-    #[cfg(target_arch = "wasm32")]
-    use iron_engine_ui::time::Instant;
     use iron_engine_ui::widgets::{FullscreenController, FullscreenView, ImageSource, Md3Image};
+    use iron_engine_ui::window::HostInstant as Instant;
     use std::time::Duration;
-    #[cfg(not(target_arch = "wasm32"))]
-    use std::time::Instant;
 
     fn texture_in(commands: &[PaintCommand], opacity: f32) -> Option<(f32, LayoutRect)> {
         commands.iter().find_map(|c| match c {

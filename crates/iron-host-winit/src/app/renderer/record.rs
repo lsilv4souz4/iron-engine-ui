@@ -29,8 +29,11 @@ impl WgpuSurface {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("Window Command Encoder"),
             });
-        let [r, g, b, _] = scene.background.map(f64::from);
-        let clear = wgpu::Color { r, g, b, a: 1.0 };
+        let color = |[r, g, b, a]: [f32; 4]| {
+            let [r, g, b, a] = [r, g, b, a].map(f64::from);
+            wgpu::Color { r, g, b, a }
+        };
+        let clear = color(scene.background);
 
         self.set_tiled_damage(scene.tiled);
         let ordered = render_ordered_scene(
@@ -68,16 +71,20 @@ impl WgpuSurface {
             width: target.width(),
             height: target.height(),
             scale_factor: scene.scale,
-            clear_color: clear,
+            clear_color: color(iron_engine_core::scene::blend::window_clear(
+                scene.background,
+            )),
             instances: scene.instances,
             text: scene.text,
             overlay_instances: scene.overlay_instances,
             overlay_text: scene.overlay_text,
         };
+        // A see-through background cannot be painted over the old pixels.
+        let partial = on_screen && !self.is_see_through();
         let profiler = gpu.flat_profiler.as_ref().filter(|_| scene.profile_flat);
         // Only the changed region, when partial repaint is on; an offscreen
         // frame paints everything.
-        let stats = match self.damage.as_mut().filter(|_| on_screen) {
+        let stats = match self.damage.as_mut().filter(|_| partial) {
             Some(damage) => iron_gpu_wgpu::encode_flat_frame_damaged(
                 flat,
                 target,

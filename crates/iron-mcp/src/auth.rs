@@ -103,6 +103,7 @@ pub fn tool_scope(tool: &str) -> Option<Scope> {
     Some(match tool {
         "read_value" | "wait_for_frame" | "wait_for" | "assert" | "wait_for_idle" => Scope::Read,
         "clock" | "set_system" | "lifecycle" | "dialog_answer" => Scope::Environment,
+        "read_metrics" | "diagnose" | "compare_metrics" => Scope::Debug,
         "assert_perf" | "read_platform_accessibility" | "animation_list" => Scope::Debug,
         "animation_seek" | "animation_speed" | "animation_pause" => Scope::Environment,
         "windows" | "type_keys" => Scope::Interact,

@@ -6,7 +6,7 @@
 )]
 //! Route tables that must not compile, and the message each one
 //! gives. Every file in `tests/compile_fail/` is compiled with `rustc`
-//! against the `iron_router` library this test was built with; it must fail
+//! against the `iron_router` library Cargo builds; it must fail
 //! and print every `// expect:` line of the file. `tests/compile_pass/`
 //! holds the control: the same command compiles a valid table, so a failure
 //! above is about the table, not about the command.
@@ -24,27 +24,69 @@ extern crate iron_wasm_test;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
-/// The deps folder of this test binary and the newest `iron_router` rlib in it.
-fn library() -> (PathBuf, PathBuf) {
-    let exe = std::env::current_exe().unwrap();
-    let deps = exe.parent().unwrap().to_path_buf();
-    let rlib = fs::read_dir(&deps)
-        .unwrap()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("libiron_router-") && n.ends_with(".rlib"))
+/// The files Cargo made for the library of `package` and its dependencies, one
+/// list per crate, the library last. Asked of Cargo (its JSON messages): where
+/// it keeps them inside `target/` is its own business and changed in 1.100.
+fn cargo_artifacts(package: &str) -> Vec<Vec<PathBuf>> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut command = Command::new(cargo);
+    command.args(["build", "--lib", "--message-format=json", "-p", package]);
+    // A relative `CARGO_TARGET_DIR` is relative to the workspace, not to the
+    // folder of the crate, where Cargo runs its tests.
+    command.current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    if !cfg!(debug_assertions) {
+        command.arg("--release");
+    }
+    let output = command.output();
+    assert!(output.is_ok(), "could not run cargo: {output:?}");
+    let Ok(output) = output else {
+        return Vec::new();
+    };
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter(|line| line.contains("\"reason\":\"compiler-artifact\""))
+        .filter_map(|line| line.split_once("\"filenames\":[")?.1.split_once(']'))
+        .map(|(files, _)| {
+            files
+                .split(',')
+                .map(|file| PathBuf::from(file.trim_matches('"').replace("\\\\", "\\")))
+                .collect()
         })
-        .max_by_key(|path| fs::metadata(path).and_then(|m| m.modified()).ok())
-        .expect("iron_router rlib next to the test binary");
-    (deps, rlib)
+        .collect()
+}
+
+/// The `iron_router` rlib and the folders of the crates it needs.
+fn library() -> &'static (PathBuf, Vec<PathBuf>) {
+    static LIBRARY: OnceLock<(PathBuf, Vec<PathBuf>)> = OnceLock::new();
+    LIBRARY.get_or_init(|| {
+        let crates = cargo_artifacts("iron-router");
+        let rlib = crates
+            .last()
+            .unwrap()
+            .iter()
+            .find(|file| file.extension().is_some_and(|e| e == "rlib"))
+            .expect("cargo builds the iron_router rlib")
+            .clone();
+        let mut folders: Vec<PathBuf> = crates
+            .iter()
+            .flatten()
+            .filter_map(|file| file.parent().map(Path::to_path_buf))
+            .collect();
+        folders.sort();
+        folders.dedup();
+        (rlib, folders)
+    })
 }
 
 fn compile(file: &Path, out_dir: &Path) -> (bool, String) {
-    let (deps, rlib) = library();
+    let (rlib, folders) = library();
     let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_owned());
     let output = Command::new(rustc)
         .arg("--edition=2021")
@@ -55,8 +97,11 @@ fn compile(file: &Path, out_dir: &Path) -> (bool, String) {
         .arg(out_dir)
         .arg("--extern")
         .arg(format!("iron_router={}", rlib.display()))
-        .arg("-L")
-        .arg(format!("dependency={}", deps.display()))
+        .args(
+            folders
+                .iter()
+                .map(|folder| format!("-Ldependency={}", folder.display())),
+        )
         .arg(file)
         .output()
         .unwrap();

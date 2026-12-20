@@ -10,6 +10,8 @@ use crate::text::effects::DecorationStyle;
 pub(super) enum EffectKey {
     /// Blurred mask of a glyph: face key, glyph id, size key, blur key.
     Shadow(u64, u16, u32, u32),
+    /// Outline of a glyph: face key, glyph id, size key, width key.
+    Stroke(u64, u16, u32, u32),
     /// Decoration tile: style, thickness in px, blur key.
     Tile(u8, u32, u32),
 }
@@ -109,6 +111,25 @@ fn blur_pad(blur_px: f32) -> u32 {
     (blur_px.max(0.0) * 1.5).ceil() as u32
 }
 
+impl Slot {
+    /// A glyph known to have nothing to draw.
+    fn nothing(frame: u64) -> Self {
+        Self {
+            glyph: CachedGlyph {
+                uv_bounds: [0.0; 4],
+                width: 0.0,
+                height: 0.0,
+                left: 0.0,
+                top: 0.0,
+                advance: 0.0,
+                color: false,
+            },
+            rect: [0; 4],
+            used: frame,
+        }
+    }
+}
+
 impl GlyphAtlas {
     /// Stores a mask of `(w, h)` px with its `(left, top, advance)`.
     fn store_effect(
@@ -139,6 +160,52 @@ impl GlyphAtlas {
             },
         );
         Some(cached)
+    }
+
+    /// Mask of the line that follows the outline of a glyph at the physical
+    /// size `px`, reaching `width` physical pixels to each side of it. `None`
+    /// for an empty glyph, a glyph without an outline or a full atlas.
+    pub fn get_or_rasterize_stroke_px(
+        &mut self,
+        glyph: &ShapedGlyph,
+        px: f32,
+        width: f32,
+    ) -> Option<CachedGlyph> {
+        if !px.is_finite() || px <= 0.0 || glyph.font.external.is_some() {
+            return None;
+        }
+        let face = glyph.font.clone();
+        let key = EffectKey::Stroke(face.key, glyph.glyph_id, size_key(px), blur_key(width));
+        let frame = self.frame;
+        if let Some(slot) = self.effects.get_mut(&key) {
+            return (slot.rect[2] > 0).then(|| slot.touch(frame));
+        }
+        let mut scaler = self
+            .scale_context
+            .builder(face.font_ref())
+            .size(px)
+            .hint(true)
+            .normalized_coords(&face.coords)
+            .build();
+        let mut line = swash::zeno::Stroke::new(width * 2.0);
+        line.join(swash::zeno::Join::Round);
+        let image = Render::new(&[Source::Outline])
+            .format(Format::Alpha)
+            .style(line)
+            .transform(face.oblique.then(super::raster::oblique_transform))
+            .render(&mut scaler, glyph.glyph_id)
+            .filter(|img| img.placement.width > 0 && img.placement.height > 0);
+        let Some(image) = image else {
+            self.effects.insert(key, Slot::nothing(frame));
+            return None;
+        };
+        let placed = image.placement;
+        self.store_effect(
+            key,
+            &image.data,
+            (placed.width, placed.height),
+            (placed.left as f32, placed.top as f32, 0.0),
+        )
     }
 
     /// Shadow mask of a shaped glyph at the physical size `px`, blurred by
@@ -177,22 +244,7 @@ impl GlyphAtlas {
         .render(&mut scaler, glyph.glyph_id)
         .filter(|img| img.placement.width > 0 && img.placement.height > 0);
         let Some(image) = image else {
-            self.effects.insert(
-                key,
-                Slot {
-                    glyph: CachedGlyph {
-                        uv_bounds: [0.0; 4],
-                        width: 0.0,
-                        height: 0.0,
-                        left: 0.0,
-                        top: 0.0,
-                        advance: 0.0,
-                        color: false,
-                    },
-                    rect: [0; 4],
-                    used: frame,
-                },
-            );
+            self.effects.insert(key, Slot::nothing(frame));
             return None;
         };
         let (w, h) = (image.placement.width, image.placement.height);

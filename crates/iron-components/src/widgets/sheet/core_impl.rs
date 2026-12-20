@@ -18,8 +18,20 @@ impl SheetCore {
         clip: LayoutRect,
         theme: &ThemeManager,
     ) {
+        self.paint_panel(out, usize::from(self.modal), primitives, text, clip, theme);
+    }
+
+    /// [`Self::paint_own`] of primitives whose panel is number `panel`.
+    pub(super) fn paint_panel(
+        &self,
+        out: &mut Vec<iron_engine_core::scene::paint::PaintCommand>,
+        panel: usize,
+        primitives: &[GpuPrimitiveInstance],
+        text: &[TextDrawCommand],
+        clip: LayoutRect,
+        theme: &ThemeManager,
+    ) {
         if self.glass && self.kind == Kind::Bottom {
-            let panel = usize::from(self.modal);
             crate::widgets::glass_chrome::paint_glass_chrome(
                 &[panel],
                 clip,
@@ -77,6 +89,8 @@ impl SheetCore {
             viewport: Cell::new(LayoutRect::default()),
             wake_binding: WidgetWakeBinding::default(),
             progress,
+            entrance: PanelEntrance::Own,
+            emerge: InteractiveTransition::new(0.0, SpringPreset::DefaultEffects),
             measured: false,
             partial_height: None,
             side_width: None,
@@ -233,7 +247,7 @@ impl SheetCore {
     }
 
     pub(super) fn visible(&self) -> bool {
-        self.controller.is_open() || self.progress.value() > 0.5 * self.epsilon()
+        self.controller.is_open() || self.visible_panel()
     }
 
     /// Smallest visible value: 0.5 dp of height or 0.5 % of progress.
@@ -341,6 +355,49 @@ impl SheetCore {
         }
     }
 
+    /// Where the panel is and how opaque: its entrance and the predictive Back.
+    pub(super) fn pose(&self, panel: LayoutRect) -> (Affine2, f32) {
+        let back = self.back_matrix(panel);
+        if self.entrance.is_own() {
+            return (back, 1.0);
+        }
+        let reduced = self.reduced == Some(true);
+        let (pose, opacity) = self.entrance.pose(panel, self.emerge.value(), reduced);
+        (back.then(pose), opacity)
+    }
+
+    /// Moves the panel `dt` seconds ahead; `true` while it moves.
+    pub(super) fn advance_panel(&mut self, dt: f32) -> bool {
+        let held = self.drag.is_some() || self.wheel_drag.is_some();
+        let open = self.controller.is_open();
+        if self.entrance.is_own() {
+            if held {
+                return false;
+            }
+            self.progress.set_target(self.target_progress());
+            return self.progress.tick(dt);
+        }
+        // In place: the full size at once, and it keeps it while it leaves.
+        self.emerge.set_target(if open { 1.0 } else { 0.0 });
+        if open && !self.visible_panel() {
+            self.progress.snap_to(self.target_progress());
+        }
+        let emerging = self.emerge.tick(dt);
+        let sizing = open && !held && {
+            self.progress.set_target(self.target_progress());
+            self.progress.tick(dt)
+        };
+        if !open && !emerging && !held {
+            self.progress.snap_to(0.0);
+        }
+        emerging || sizing
+    }
+
+    /// The panel has a size, whether it is to open or to leave.
+    fn visible_panel(&self) -> bool {
+        self.progress.value() > 0.5 * self.epsilon()
+    }
+
     pub(super) fn base_on_top(&self) -> bool {
         self.base.top_modal_stamp() > self.modal_stamp()
     }
@@ -375,7 +432,7 @@ impl SheetCore {
     /// the drag).
     pub(super) fn paint_key(&self) -> SheetPaintKey {
         (
-            self.progress.value().to_bits(),
+            self.progress.value().to_bits() ^ self.emerge.value().to_bits().rotate_left(16),
             self.back.to_bits(),
             self.focused,
             self.handle,
@@ -950,6 +1007,10 @@ impl SheetCore {
             Kind::Side => 1.0,
         };
         let r = (self.progress.value() / full).clamp(0.0, 1.0);
-        self.sizes().scrim_opacity * r
+        let emerged = match self.entrance.is_own() {
+            true => 1.0,
+            false => self.emerge.value(),
+        };
+        self.sizes().scrim_opacity * r * emerged
     }
 }

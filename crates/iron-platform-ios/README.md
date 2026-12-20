@@ -1,6 +1,6 @@
 # iron-platform-ios
 
-**Depends on:** `iron-platform` (the contracts it implements) and `iron-platform-unix` (process CPU time, on iOS).
+**Depends on:** `iron-platform` (the contracts it implements), `iron-engine-runtime` (the thread that reads the motion sensor) and `iron-platform-unix` (process CPU time, on iOS).
 
 iOS and iPadOS implementation of the [`iron-platform`](../iron-platform/README.md) contracts.
 Everything goes through UIKit in the Objective-C runtime (`objc2`, through `msg_send!`), with no
@@ -16,6 +16,7 @@ Swift code in the app. The `unsafe` code is confined to `src/native/`, which com
 | Storage | `$HOME/Library/Application Support/<application>/<key>` inside the app container (`DataDirStorage`) |
 | Process metrics | CPU time through `getrusage` |
 | Dialogs | `Unsupported`: the document picker and the photo picker are left to the app bridge |
+| Motion sensor | `CMMotionManager`, about 15 readings per second, only while something watches |
 | GPU memory | `Unsupported` |
 | Menu bar | `Unsupported` |
 | Window queries | Global pointer, window under a point and capture answer `None`; pointer metrics are `Unsupported` |

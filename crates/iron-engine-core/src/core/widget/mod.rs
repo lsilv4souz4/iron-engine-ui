@@ -32,10 +32,10 @@ pub use tree::RaisedStack;
 pub use tree::{
     begin_layout_run, dispatch_event_to_tree, find_focus_ring_of, find_focus_ring_scoped,
     find_mounted_widget, find_widget, floating_overlay_painted, layout_run, layout_widget_tree,
-    layout_widget_tree_in, paint_culling, render_widget_tree, set_paint_culling, subtree_owns,
+    layout_widget_tree_in, paint_culling, place_hit_boxes, render_widget_tree, set_paint_culling, subtree_owns,
     take_widget, take_widget_if, tick_child, walk_semantic, RenderOutput,
 };
-pub(crate) use tree::{layout_root, render_widget_recursive, transform_geometry, RaisedScope};
+pub(crate) use tree::{child_clip, layout_root, render_widget_recursive, transform_geometry, RaisedScope};
 
 pub use iron_semantics::id::{keyed, WidgetId};
 
@@ -244,6 +244,16 @@ pub trait Widget: std::fmt::Debug + WidgetAny {
     /// allocation remains stable; descendants and their overlays share the scope.
     fn paint_transform(&self, _rect: LayoutRect) -> crate::scene::Affine2 {
         crate::scene::Affine2::IDENTITY
+    }
+    /// Perspective this widget and its subtree are seen in, in the space of
+    /// `rect` (see [`Tilt::projection`](crate::scene::Tilt::projection)),
+    /// before [`Widget::paint_transform`]. `None` (default): none. The
+    /// subtree is drawn flat and turned as one picture; pointer positions go
+    /// through the inverse, and the widget that asks for it does the same to
+    /// the events it hands down, as with `paint_transform`. It needs ordered
+    /// paint ([`Widget::requires_ordered_paint`]).
+    fn paint_projection(&self, _rect: LayoutRect) -> Option<crate::scene::Projective2> {
+        None
     }
     /// Group opacity, applied after composing overlapping children/materials.
     fn paint_opacity(&self) -> f32 {
@@ -737,6 +747,20 @@ pub trait Widget: std::fmt::Debug + WidgetAny {
         text_commands: &mut Vec<TextDrawCommand>,
     ) {
         let _ = (rect, clip, theme, text_commands);
+    }
+
+    /// Emits materials drawn right before the raised paint, over the content:
+    /// a band that blurs what scrolls under an edge. Only called on the ordered
+    /// path, so a widget that uses it says so in
+    /// [`Widget::requires_ordered_paint`].
+    fn raised_materials(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<crate::scene::PaintCommand>,
+    ) {
+        let _ = (rect, clip, theme, out);
     }
 
     /// Notification that an event was consumed or handled by a descendant widget.

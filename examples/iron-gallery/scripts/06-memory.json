@@ -5,7 +5,7 @@
   "steps": [
     { "tool": "observe_control", "arguments": { "enabled": true } },
     { "tool": "wait_for_idle", "arguments": {} },
-    { "tool": "assert_perf", "arguments": { "max_rss_mib": 2048 } },
+    { "tool": "assert_perf", "arguments": { "max_rss_mib": 2048, "max_cache_mib": 512 } },
     { "tool": "observe_control", "arguments": { "enabled": false } }
   ]
 }

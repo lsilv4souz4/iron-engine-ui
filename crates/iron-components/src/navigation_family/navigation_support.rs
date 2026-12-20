@@ -25,8 +25,8 @@ use iron_controls::badge::{
 };
 use iron_controls::widget_kit::expressive_support::{
     centered, disabled_content_with, is_activation_key, key_code, shape, state_layer,
-    styled_label_command, styled_text_width, symbol_command, ExpressiveSpring, InteractionFlags,
-    KEY_END, KEY_HOME,
+    styled_label_command, styled_text_width, symbol_command, with_opacity, ExpressiveSpring,
+    InteractionFlags, KEY_END, KEY_HOME,
 };
 use iron_controls::widget_kit::state_fade::{ItemFade, StateMix};
 use iron_controls::widget_kit::style::{OwnLook, VariantMode};
@@ -125,6 +125,8 @@ pub(crate) struct NavCore {
     pub selected: usize,
     /// Labels to the left of the icon (RTL) are truncated before the icon.
     pub rtl_labels: bool,
+    /// Opacity of the labels: they leave as the bar shrinks.
+    pub label_opacity: f32,
     pub focus: usize,
     pub hovered: Option<usize>,
     pub pressed: Option<usize>,
@@ -158,6 +160,7 @@ impl NavCore {
             destinations,
             selected,
             rtl_labels: false,
+            label_opacity: 1.0,
             focus: selected,
             hovered: None,
             pressed: None,
@@ -668,7 +671,7 @@ impl NavCore {
                     clip.to_array(),
                 )),
             }
-            if let Some((x, row)) = g.label {
+            if let Some((x, row)) = g.label.filter(|_| self.label_opacity > 0.01) {
                 let max = label_max_width(g, x, self.rtl_labels);
                 let text = iron_engine_core::text::layout::ellipsize_weighted(
                     &d.label,
@@ -681,11 +684,14 @@ impl NavCore {
                     x,
                     row,
                     &label,
-                    self.item_content(
-                        theme,
-                        i,
-                        height,
-                        self.label_color(s, &theme.state_layers(), i, active_label),
+                    with_opacity(
+                        self.item_content(
+                            theme,
+                            i,
+                            height,
+                            self.label_color(s, &theme.state_layers(), i, active_label),
+                        ),
+                        self.label_opacity,
                     ),
                     c,
                 ));

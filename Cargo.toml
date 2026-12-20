@@ -57,15 +57,13 @@ members = [
 ]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 rust-version = "1.90"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/lsilv4souz4/iron-engine-ui"
-homepage = "https://github.com/lsilv4souz4/iron-engine-ui"
+homepage = "https://lsilv4souz4.github.io/iron-engine-ui/"
 authors = ["iron_engine_ui contributors"]
-readme = "README.md"
-description = "Material Design 3 UI library for Rust with GPU rendering, layout, motion and docking"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

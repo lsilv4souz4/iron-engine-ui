@@ -39,6 +39,7 @@
 
 #[cfg(feature = "webview")]
 mod pages;
+mod transition;
 mod view;
 mod window;
 
@@ -47,6 +48,7 @@ pub use pages::{
     platform_web_policy, EmbeddedPage, PageLinks, PageRequest, WebPages, WEB_PAGES_STATE_KEY,
     WEB_PAGES_STATE_VERSION,
 };
+pub use transition::ScreenTransition;
 pub use view::RouterView;
 pub use window::{RouteWindow, WindowError};
 

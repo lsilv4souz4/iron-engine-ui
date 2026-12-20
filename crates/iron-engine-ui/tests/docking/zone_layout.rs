@@ -1,11 +1,8 @@
 //! Tests for docking zone layout.
 use iron_engine_core::docking::{DockZone, WorkspaceSnapshot};
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 use iron_engine_ui::{core::widget::RenderOutput, layout::LayoutEngine, prelude::*};
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 use std::{
     cell::Cell,
     collections::HashMap,

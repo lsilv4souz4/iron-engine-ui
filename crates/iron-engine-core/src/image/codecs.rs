@@ -3,6 +3,7 @@ use super::{
     content_hash, decode_bmp, decode_jpeg, decode_png, decode_webp, is_bmp, is_jpeg, is_png,
     is_webp, DecodeLimits, ImageError, RgbaImage,
 };
+use iron_engine_runtime::guardian::{Cache, CacheUsage};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Supported encoded formats.
@@ -116,12 +117,47 @@ struct DecodeCache {
     entries: Vec<(u64, usize, SharedImage)>,
     decodes: u64,
     hits: u64,
+    evictions: u64,
 }
 
 fn cache() -> &'static Mutex<DecodeCache> {
     static CACHE: OnceLock<Mutex<DecodeCache>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(DecodeCache::default()))
+    CACHE.get_or_init(|| {
+        iron_engine_runtime::guardian::register_cache(&INVENTORY);
+        Mutex::new(DecodeCache::default())
+    })
 }
+
+/// The decoded images in the guardian's inventory.
+static INVENTORY: Cache = Cache::new(
+    "image.decode",
+    || {
+        let s = decode_cache_stats();
+        CacheUsage {
+            bytes: s.bytes as u64,
+            budget_bytes: Some(DECODE_CACHE_BYTES as u64),
+            entries: s.entries as u64,
+            hits: Some(s.hits),
+            misses: Some(s.decodes),
+            evictions: Some(s.evictions),
+        }
+    },
+    |_| {
+        // Dropping pixels something still shows frees nothing and would cost a
+        // second copy when it is asked for again.
+        let mut freed = 0;
+        let mut c = cache().lock().unwrap_or_else(|p| p.into_inner());
+        c.entries.retain(|(_, _, image)| {
+            let shown = Arc::strong_count(&image.pixels) > 1;
+            if !shown {
+                freed += image.pixels.len();
+            }
+            shown
+        });
+        c.entries.shrink_to_fit();
+        freed
+    },
+);
 
 /// Counters of [`decode_cached`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -134,6 +170,8 @@ pub struct DecodeCacheStats {
     pub entries: usize,
     /// Total bytes held by the cache.
     pub bytes: usize,
+    /// Images dropped to stay inside [`DECODE_CACHE_BYTES`].
+    pub evictions: u64,
 }
 
 /// Empties the decode cache (the counters stay). Images already on
@@ -155,6 +193,7 @@ pub fn decode_cache_stats() -> DecodeCacheStats {
         hits: c.hits,
         entries: c.entries.len(),
         bytes: c.entries.iter().map(|e| e.2.pixels.len()).sum(),
+        evictions: c.evictions,
     }
 }
 
@@ -189,6 +228,7 @@ pub fn decode_cached(bytes: &[u8]) -> Result<SharedImage, ImageError> {
     while total > DECODE_CACHE_BYTES && c.entries.len() > 1 {
         let old = c.entries.remove(0);
         total -= old.2.pixels.len();
+        c.evictions += 1;
     }
     Ok(image)
 }

@@ -49,14 +49,20 @@ pub(crate) mod platform {
     }
 }
 
-/// Monotonic instant used by the host frame path: `std::time::Instant` on
-/// native targets (public signatures unchanged) and the portable
-/// [`iron_engine_core::time::Instant`] on wasm32, where `std` would panic.
+/// Monotonic instant used by the host frame path, the one
+/// [`WinitApp::step_frame_with_now`] takes: `std::time::Instant` on
+/// native targets (public signatures unchanged) and its page counterpart on
+/// wasm32, where `std` would panic; it is also the type winit waits on.
+///
+/// Always real time: it paces frames, so it must not be the portable
+/// [`iron_engine_core::time::Instant`], which stops when automation freezes
+/// the clock. With it, the next frame of a page was never due and whoever
+/// waited for that frame hung.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) type HostInstant = std::time::Instant;
+pub type HostInstant = std::time::Instant;
 /// See the native alias above.
 #[cfg(target_arch = "wasm32")]
-pub(crate) type HostInstant = iron_engine_core::time::Instant;
+pub type HostInstant = web_time::Instant;
 
 pub mod app;
 pub mod dev;

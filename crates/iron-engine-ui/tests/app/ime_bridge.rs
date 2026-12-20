@@ -3,14 +3,11 @@
 //! composed text lands in the focused field.
 use iron_engine_core::core::accessibility::SemanticAction;
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
 use iron_engine_ui::widgets::Md3TextField;
+use iron_engine_ui::window::HostInstant as Instant;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 /// Two fields in a column, with their ids, so focus can move between them.
 fn form() -> (FlexContainer, WidgetId, WidgetId) {

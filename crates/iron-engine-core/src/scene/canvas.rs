@@ -31,8 +31,8 @@ use super::paint::{PaintCommand, TextureFilter};
 use super::texture::{TextureError, TextureHandle};
 use super::vector::{
     clip_polygon, gradient_at, polygon_contains, sdf, stroke_runs, GradientStop, LineCap,
-    PointInstance, PointShape, RectInstance, SegmentInstance, StrokeStyle, StrokeVertex,
-    VectorDraw, VectorItem, VectorPaint, VectorScene,
+    MeshVertex, PointInstance, PointShape, RectInstance, SegmentInstance, StrokeStyle,
+    StrokeVertex, VectorDraw, VectorItem, VectorPaint, VectorScene,
 };
 use crate::layout::LayoutRect;
 use std::sync::Arc;

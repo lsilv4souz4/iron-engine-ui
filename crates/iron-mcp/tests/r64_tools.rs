@@ -958,9 +958,9 @@ fn assert_perf_limits_cpu_threads_gpu_and_says_how_many_frames_made_the_p95() ->
     }
     // No number recorded is an error, not a pass.
     observer.reset();
-    let r = c.call("assert_perf", args(&[("max_threads", n(8.0))]));
+    let r = c.call("assert_perf", args(&[("max_cpu_percent", n(8.0))]));
     assert!(
-        is_error(&r) && text(&r).contains("no threads"),
+        is_error(&r) && text(&r).contains("no cpu"),
         "{}",
         text(&r)
     );

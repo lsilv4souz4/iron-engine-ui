@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::sync::Weak;
 
 use iron_engine_core::layout::LayoutRect;
+use iron_engine_core::scene::blend;
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use iron_engine_core::scene::paint::{PaintCommand, TextureFilter};
 use iron_engine_core::scene::texture::TextureHandle;
@@ -148,7 +149,12 @@ impl Batches {
                 runs.queue_commands_once(atlas, &mut self.glyphs, text);
             }
             // An unusable material is drawn as its opaque surface.
-            Op::Draw(PaintCommand::Material { rect, clip, style }, ..) if !style.valid() => {
+            Op::Draw(
+                PaintCommand::Material {
+                    rect, clip, style, ..
+                },
+                ..,
+            ) if !style.valid() => {
                 self.primitives.push(style.fallback_instance(*rect, *clip));
             }
             _ => {}
@@ -200,7 +206,9 @@ impl Gpu {
         let mut kept = std::mem::take(&mut self.kept);
         let ranges = std::mem::take(&mut self.batches.ranges);
         scratch.frame += 1;
-        let composed = frame.composed || ops.iter().any(needs_composition);
+        // The level of white is set by the last pass.
+        let composed =
+            frame.composed || target.white().is_some() || ops.iter().any(needs_composition);
         let held = scratch.scene.take().filter(|s| s.size() == size);
         let scene = match held {
             _ if !composed => None,
@@ -213,7 +221,12 @@ impl Gpu {
             scissor: [0, 0, size[0], size[1]],
         };
         let output = scene.as_ref().map_or(window, Surface::output);
-        self.clear(output, frame.clear);
+        let clear = if scene.is_some() {
+            blend::scene_clear(frame.clear)
+        } else {
+            blend::window_clear(frame.clear)
+        };
+        self.clear(output, clear);
         self.bind(output, true);
 
         let mut open: Vec<Open<'_>> = Vec::new();
@@ -246,8 +259,13 @@ impl Gpu {
                         clips: &clips,
                     };
                     match command {
-                        PaintCommand::Material { rect, clip, style } if style.valid() => {
-                            let area = (*rect, *clip, *style);
+                        PaintCommand::Material {
+                            rect,
+                            clip,
+                            style,
+                            union,
+                        } if style.valid() => {
+                            let area = (*rect, *clip, *style, union.as_deref());
                             let plan = plan::material(size, frame.scale, area, matrix, &clips);
                             if let (Some(plan), Some(scene)) = (plan, &scene) {
                                 self.draw_material(&mut scratch, scene, plan)?;
@@ -291,7 +309,10 @@ impl Gpu {
             }
         }
         if let Some(scene) = &scene {
-            self.bind(window, false);
+            match target.white() {
+                Some(white) => self.bind_scaled(window, white),
+                None => self.bind(window, false),
+            }
             self.set_textures(0, &[Some(scene.page.view.clone())], false);
             self.draw_generated(Rare::Present, 3)?;
         }
@@ -596,6 +617,12 @@ impl Gpu {
                 (Shader::Material, vec![params.floats()])
             }
             Open::Effects(group) => {
+                if let Some(effect) = &group.effects.shader {
+                    effect.shader.refuse(
+                        "Direct3D 11 runs no WGSL of the app; \
+                         .with_graphics_api(GraphicsApi::Wgpu) on the WinitApp does",
+                    );
+                }
                 let passes = plan::group_passes(group, layer.region, scale);
                 (Shader::Group, passes)
             }

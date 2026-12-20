@@ -6,7 +6,7 @@
 //! with the reason. Each fixture is mounted in Compact (360x800) and Expanded
 //! (1280x800): the root rectangle is finite, non-negative and does not exceed the
 //! viewport width, and the settled tree asks for no more work (idle).
-#![allow(dead_code)]
+#![allow(dead_code, clippy::expect_used)]
 
 use crate::support;
 
@@ -15,8 +15,6 @@ use iron_engine_ui::catalog::{self, Platform};
 use iron_engine_ui::core::diagnostics::{UiDiagnostics, WorkCounters};
 use iron_engine_ui::prelude::motion::*;
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
 use iron_engine_ui::widgets::data_grid::{CellValue, Column, VecRowProvider};
 use iron_engine_ui::widgets::tree_view::{Md3TreeView, TreeNode, VecTreeProvider};
 use iron_engine_ui::widgets::{
@@ -30,10 +28,9 @@ use iron_engine_ui::widgets::{
     SegmentedButtonMode, SegmentedButtonSegment, SheetController, SnackbarController, Step,
     TimelineEvent, ToggleButtonVariant, TooltipContent,
 };
+use iron_engine_ui::window::HostInstant as Instant;
 use md3_design::color::Argb;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 use support::*;
 
 // ------------------------------------------------------------------ Size classes
@@ -326,6 +323,37 @@ fn fixture(name: &str) -> Option<Box<dyn Widget>> {
         "Md3LinearProgressIndicator" => {
             Box::new(Md3LinearProgressIndicator::determinate("Uploading", 0.4))
         }
+        "Md3IconMotion" => Box::new(Md3IconMotion::new(
+            Md3Icon::from_path(md3_icons::Md3IconPaths::HOME),
+            IconEffect::Bounce,
+        )),
+        "Md3NumberMotion" => Box::new(Md3NumberMotion::new(Md3Text::new("199"), || 199)),
+        "Md3PhaseMotion" => Box::new(Md3PhaseMotion::new(Md3Text::new("Sent"), [Phase::new()])),
+        "Md3FlipCard" => Box::new(Md3FlipCard::new(
+            Md3Text::new("Front"),
+            Md3Text::new("Back"),
+            Signal::new(false),
+        )),
+        "Md3HoverTilt" => Box::new(Md3HoverTilt::new(Md3Text::new("Leans"))),
+        "Md3MeshGradient" => Box::new(Md3MeshGradient::new(
+            MeshGradient::new(2, vec![Argb::from_rgb(20, 40, 120); 4]),
+            Md3Text::new("Mesh"),
+        )),
+        "Md3ShaderEffect" => Box::new(Md3ShaderEffect::new(
+            &EffectShader::new("fn effect(at: vec2<f32>) -> vec4<f32> { return layer(at); }"),
+            Md3Text::new("Effect"),
+        )),
+        "Md3Particles" => Box::new(Md3Particles::new(
+            ParticleStyle::snow(),
+            Md3Text::new("Particles"),
+        )),
+        "Md3VectorAnimation" => Box::new(Md3VectorAnimation::new(
+            &VectorAnimation::parse(r#"{"w":40,"h":40,"fr":30,"ip":0,"op":30,"layers":[]}"#)
+                .expect("an empty animation"),
+        )),
+        "Md3GlassGroup" => {
+            Box::new(Md3GlassGroup::new(GlassVariant::Regular).with_item(Md3Text::new("Glass")))
+        }
         "Md3List" => Box::new(Md3List::new("List", vec![ListItem::new("Ana")])),
         "Md3LoadingIndicator" => Box::new(Md3LoadingIndicator::new("Loading")),
         "Md3Material" => Box::new(Md3Material::new(
@@ -387,6 +415,14 @@ fn fixture(name: &str) -> Option<Box<dyn Widget>> {
             Box::new(Md3ProgressIndicator::linear(ProgressController::default()))
         }
         "Md3ProgressView" => Box::new(Md3ProgressView::new(ProgressController::default())),
+        "Md3PullToRefresh" => {
+            let scroll = ScrollState::new();
+            Box::new(Md3PullToRefresh::new(
+                Md3ScrollView::new(Md3Text::new("Content")).with_state(scroll.clone()),
+                scroll,
+                Signal::new(false),
+            ))
+        }
         "Md3RadioButton" => Box::new(Md3RadioButton::new("Option")),
         "Md3RadioGroup" => Box::new(Md3RadioGroup::new(
             "Plan",

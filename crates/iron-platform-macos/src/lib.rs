@@ -68,6 +68,9 @@ pub fn services() -> PlatformServices {
         process: mac.clone(),
         menu: mac.clone(),
         feedback: mac,
+        motion: Arc::new(iron_platform::UnsupportedMotion::new(
+            OsFamily::MacOs.name(),
+        )),
     }
 }
 

@@ -1,4 +1,5 @@
 //! Process-wide CPU accounting for idle probes. Read-only, no handles kept.
+use iron_platform::ProcessSample;
 use std::time::Duration;
 use windows_sys::Win32::{
     Foundation::FILETIME,
@@ -11,6 +12,12 @@ fn filetime_100ns(time: FILETIME) -> u64 {
 
 /// User plus kernel CPU time consumed by the current process so far.
 pub fn process_cpu_time() -> Option<Duration> {
+    let (_, kernel, user) = process_times()?;
+    Some(kernel + user)
+}
+
+/// Start of the process (in 100 ns of the system clock), kernel and user time.
+fn process_times() -> Option<(u64, Duration, Duration)> {
     let zero = FILETIME {
         dwLowDateTime: 0,
         dwHighDateTime: 0,
@@ -31,8 +38,97 @@ pub fn process_cpu_time() -> Option<Duration> {
     if ok == 0 {
         return None;
     }
-    let ticks = filetime_100ns(kernel).saturating_add(filetime_100ns(user));
-    Some(Duration::from_nanos(ticks.saturating_mul(100)))
+    let time = |t| Duration::from_nanos(filetime_100ns(t).saturating_mul(100));
+    Some((filetime_100ns(creation), time(kernel), time(user)))
+}
+
+/// Everything Windows tells about the process in one reading.
+pub(crate) fn sample() -> ProcessSample {
+    use windows_sys::Win32::System::{
+        ProcessStatus::{
+            K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX2,
+        },
+        SystemInformation::GetSystemTimeAsFileTime,
+        Threading::GetProcessHandleCount,
+        WindowsProgramming::QueryProcessCycleTime,
+    };
+    let mut s = ProcessSample::default();
+    if let Some((started, kernel, user)) = process_times() {
+        s.cpu_system = Some(kernel);
+        s.cpu_user = Some(user);
+        let mut now = FILETIME::default();
+        // SAFETY: a valid, writable local.
+        unsafe { GetSystemTimeAsFileTime(&mut now) };
+        s.uptime = filetime_100ns(now)
+            .checked_sub(started)
+            .map(|t| Duration::from_nanos(t.saturating_mul(100)));
+    }
+    let mut cycles = 0u64;
+    let mut handles = 0u32;
+    // SAFETY: a pseudo-handle that needs no closing and writable locals.
+    unsafe {
+        if QueryProcessCycleTime(GetCurrentProcess(), &mut cycles) != 0 {
+            s.cpu_cycles = Some(cycles);
+        }
+        if GetProcessHandleCount(GetCurrentProcess(), &mut handles) != 0 {
+            s.handles = Some(handles);
+        }
+    }
+    let mut memory = PROCESS_MEMORY_COUNTERS_EX2::default();
+    let full = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX2>();
+    // Before Windows 10 22H2 there is no private working set: the same
+    // structure without its last two fields.
+    for size in [full, full - 16] {
+        memory.cb = size as u32;
+        // SAFETY: `memory` starts with the fields of PROCESS_MEMORY_COUNTERS
+        // and has at least `size` writable bytes.
+        let ok = unsafe {
+            K32GetProcessMemoryInfo(
+                GetCurrentProcess(),
+                std::ptr::from_mut(&mut memory).cast::<PROCESS_MEMORY_COUNTERS>(),
+                size as u32,
+            )
+        };
+        if ok != 0 {
+            s.resident_bytes = Some(memory.WorkingSetSize as u64);
+            s.peak_resident_bytes = Some(memory.PeakWorkingSetSize as u64);
+            s.committed_bytes = Some(memory.PrivateUsage as u64);
+            s.minor_faults = Some(u64::from(memory.PageFaultCount));
+            s.private_resident_bytes =
+                (size == full).then_some(memory.PrivateWorkingSetSize as u64);
+            break;
+        }
+    }
+    s.threads = thread_count();
+    s
+}
+
+/// Threads of this process, from the system's list of processes.
+fn thread_count() -> Option<u32> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    let own = std::process::id();
+    let mut entry = PROCESSENTRY32W {
+        dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+        ..PROCESSENTRY32W::default()
+    };
+    // SAFETY: the list is an owned handle, closed below; `entry` has its size
+    // set, as the calls require.
+    unsafe {
+        let list = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if list == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let mut more = Process32FirstW(list, &mut entry) != 0;
+        while more && entry.th32ProcessID != own {
+            more = Process32NextW(list, &mut entry) != 0;
+        }
+        CloseHandle(list);
+        more.then_some(entry.cntThreads)
+    }
 }
 
 /// Stack reserved for the calling thread (`GetCurrentThreadStackLimits`):
@@ -64,6 +160,30 @@ pub fn trim_working_set() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The reading follows what the process does: memory it takes, time it
+    /// spends, threads it starts.
+    #[test]
+    fn the_sample_follows_the_process() {
+        let before = sample();
+        assert!(before.threads.is_some_and(|t| t >= 1), "{before:?}");
+        assert!(before.handles.is_some_and(|h| h > 0), "{before:?}");
+        assert!(before.resident_bytes <= before.peak_resident_bytes);
+        assert!(before.private_resident_bytes <= before.resident_bytes);
+        let taken = std::hint::black_box(vec![1u8; 32 * 1024 * 1024]);
+        let after = sample();
+        let grown = |f: fn(&ProcessSample) -> Option<u64>| {
+            f(&after)
+                .unwrap_or(0)
+                .saturating_sub(f(&before).unwrap_or(0))
+        };
+        // Other tests of the process may free memory meanwhile: a margin.
+        assert!(grown(|s| s.committed_bytes) > 24 * 1024 * 1024, "{after:?}");
+        assert!(grown(|s| s.minor_faults) > 0);
+        assert!(grown(|s| s.cpu_cycles) > 0);
+        assert!(after.uptime > before.uptime);
+        drop(taken);
+    }
 
     /// A thread spawned with a known stack reserve reports about that much
     /// (Windows rounds the reserve up to whole pages).

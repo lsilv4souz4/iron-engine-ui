@@ -218,6 +218,15 @@ pub trait NativeWindowQueries: Send + Sync {
             self.window_platform(),
         ))
     }
+    /// Colors the clock and icons the system draws over `window` for a
+    /// `dark` or light app under them (Android: the appearance of the status
+    /// and navigation bars). The default responds `Unsupported`.
+    fn set_system_bars_over(&self, _window: NativeWindowHandle, _dark: bool) -> PlatformResult<()> {
+        Err(crate::PlatformError::unsupported(
+            "set_system_bars_over",
+            self.window_platform(),
+        ))
+    }
     /// `false` while the view that draws `window` is out of its
     /// window (iOS: a full-screen modal such as the photo picker took the
     /// screen, and `nextDrawable` would block the main thread for up to a
@@ -305,6 +314,21 @@ pub trait NativeWindowQueries: Send + Sync {
             self.window_platform(),
         ))
     }
+    /// Fills `window`, which was created transparent, with a material of the
+    /// system in its `dark` or light version; called again when that changes.
+    /// The default responds `Unsupported`, and the host keeps the window
+    /// opaque.
+    fn set_window_material(
+        &self,
+        _window: NativeWindowHandle,
+        _material: WindowMaterial,
+        _dark: bool,
+    ) -> PlatformResult<()> {
+        Err(crate::PlatformError::unsupported(
+            "window_material",
+            self.window_platform(),
+        ))
+    }
     /// What the user asked the system to do on a double click of a
     /// window's title bar, read now (macOS: "Double-click a window's title bar
     /// to" in Desktop & Dock, the `AppleActionOnDoubleClick` default, falling
@@ -317,6 +341,24 @@ pub trait NativeWindowQueries: Send + Sync {
             self.window_platform(),
         ))
     }
+}
+
+/// What fills a window behind the app's content.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum WindowMaterial {
+    /// The theme's background color.
+    #[default]
+    Solid,
+    /// A soft tint of the user's wallpaper, for a main window (Windows 11:
+    /// Mica; macOS: the material of a window's background).
+    Wallpaper,
+    /// A stronger tint of the wallpaper, for a window with tabs in its title
+    /// bar (Windows 11: Mica Alt; macOS: the material of a sidebar).
+    WallpaperStrong,
+    /// Whatever is behind the window, blurred, for a panel that comes and
+    /// goes (Windows 11: Acrylic; macOS: the material of a menu).
+    Blurred,
 }
 
 /// The system action for a double click on a window's title bar
@@ -408,6 +450,32 @@ pub trait ProcessMetrics: Send + Sync {
     /// `None` where the platform does not tell. Default: `None`.
     fn resident_bytes(&self) -> Option<u64> {
         None
+    }
+    /// Everything the platform tells about the process, read now. Default:
+    /// what [`cpu_time`](Self::cpu_time) and
+    /// [`resident_bytes`](Self::resident_bytes) give (the whole CPU time as
+    /// user time).
+    fn sample(&self) -> crate::ProcessSample {
+        crate::ProcessSample {
+            cpu_user: self.cpu_time(),
+            resident_bytes: self.resident_bytes(),
+            ..crate::ProcessSample::default()
+        }
+    }
+    /// What the process uses of the GPU as the system counts it; rates are
+    /// since the reading before. `None` where the platform does not tell
+    /// (default). The first call may load a system library.
+    fn gpu_usage(&self) -> Option<crate::GpuProcessUsage> {
+        None
+    }
+    /// Calls `notice`, from any thread, each time the system runs out of
+    /// memory; the last one given is the one called. Default: unsupported
+    /// (Android and iOS tell the app through its event loop).
+    fn watch_low_memory(&self, _notice: crate::WakeFn) -> crate::PlatformResult<()> {
+        Err(crate::PlatformError::unsupported(
+            "watch_low_memory",
+            self.process_platform(),
+        ))
     }
     /// Stack reserved for the calling thread, in bytes; `None` where the
     /// platform does not tell. The host reads it on the UI thread: Windows

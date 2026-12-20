@@ -47,6 +47,7 @@ fn scene(size: [u32; 2], index: usize) -> Vec<PaintCommand> {
                 radius: 24.0,
                 ..Default::default()
             },
+            union: None,
         },
         PaintCommand::Material {
             rect: LayoutRect::new(w * 0.4, h * 0.35, w * 0.32, h * 0.35),
@@ -55,6 +56,7 @@ fn scene(size: [u32; 2], index: usize) -> Vec<PaintCommand> {
                 radius: 40.0,
                 ..Default::default()
             },
+            union: None,
         },
         PaintCommand::Paint {
             primitives: vec![],

@@ -4,13 +4,10 @@
 //! such frame repainted about 166 widgets and rebuilt the semantic tree.
 use iron_engine_ui::core::diagnostics::UiDiagnostics;
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
 use iron_engine_ui::widgets::Md3ScrollView;
 use iron_engine_ui::window::web_bridge::SemanticsSwitch;
+use iron_engine_ui::window::HostInstant as Instant;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 const W: u32 = 1000;
 const H: u32 = 800;

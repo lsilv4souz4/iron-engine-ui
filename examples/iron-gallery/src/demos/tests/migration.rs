@@ -463,7 +463,8 @@ fn gallery_transformed_tree_retains_live_field_and_click_coordinates_after_retar
         let matrix = hit
             .geometry
             .as_ref()
-            .map_or(Affine2::IDENTITY, |g| g.matrix);
+            .and_then(|g| g.matrix.affine())
+            .unwrap_or(Affine2::IDENTITY);
         let p = matrix.point(
             hit.rect.x + hit.rect.width * 0.5,
             hit.rect.y + hit.rect.height * 0.5,
@@ -560,21 +561,7 @@ fn every_catalog_page_settles_to_idle_except_documented_defects() {
     let mut not_converged = Vec::new();
     for item in crate::catalog::get_catalog() {
         let mut root = (item.build)();
-        let mut idle = false;
-        let mut converged = true;
-        // Up to 20 simulated seconds for springs, ripples and curves to finish.
-        for _ in 0..20 {
-            converged &= host_frame(&mut root, 900.0);
-            if !root.tick(1.0) {
-                idle = true;
-                break;
-            }
-        }
-        if idle {
-            // A settled page must stay settled after a fresh layout pass.
-            converged &= host_frame(&mut root, 900.0);
-            idle = !root.tick(1.0);
-        }
+        let (converged, idle) = settle(&mut root, 900.0);
         if !converged {
             not_converged.push(item.id);
         }
@@ -616,6 +603,22 @@ fn every_catalog_page_settles_to_idle_except_documented_defects() {
     );
 }
 
+/// Runs a page one simulated second at a time until it rests: idle, and still
+/// idle after a fresh layout. Up to 40, for springs, ripples and curves to
+/// finish. A drawing made on a worker may arrive in between and wake the page
+/// once more. Returns whether every layout converged and whether it rested.
+fn settle(root: &mut Box<dyn Widget>, width: f32) -> (bool, bool) {
+    let (mut converged, mut resting) = (true, 0);
+    for _ in 0..40 {
+        converged &= host_frame(root, width);
+        resting = if root.tick(1.0) { 0 } else { resting + 1 };
+        if resting == 2 {
+            break;
+        }
+    }
+    (converged, resting == 2)
+}
+
 /// Gallery: every page of the registry (the one list desktop and web use)
 /// builds, lays out with converged layout at a phone width (360) and a
 /// desktop width (1280), and is idle once settled.
@@ -628,19 +631,7 @@ fn every_registered_page_builds_lays_out_at_360_and_1280_and_is_idle_after_settl
         assert!(!page.title.is_empty() && !page.category.is_empty());
         for width in [360.0, 1280.0] {
             let mut root = (page.build)();
-            let mut converged = true;
-            let mut idle = false;
-            for _ in 0..20 {
-                converged &= host_frame(&mut root, width);
-                if !root.tick(1.0) {
-                    idle = true;
-                    break;
-                }
-            }
-            if idle {
-                converged &= host_frame(&mut root, width);
-                idle = !root.tick(1.0);
-            }
+            let (converged, idle) = settle(&mut root, width);
             if !converged || !idle {
                 failures.push((page.id, width, converged, idle));
             }

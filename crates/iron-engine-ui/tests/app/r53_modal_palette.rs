@@ -10,14 +10,11 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 use iron_engine_ui::core::graph::Signal;
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
 use iron_engine_ui::widgets::ModalController;
+use iron_engine_ui::window::HostInstant as Instant;
 
 /// Counts the layouts of the widget it wraps (it is that widget's node).
 #[derive(Debug)]

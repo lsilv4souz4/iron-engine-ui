@@ -145,6 +145,7 @@ pub(super) static EN_US: UiStrings = UiStrings {
     decrease: "Decrease",
     image_enter_hint: "Enter opens the preview",
     image_unavailable_template: "Image unavailable: {0}",
+    animation_unavailable_template: "Animation unavailable: {0}",
     image_preview_template: "Preview: {0}",
     image_preview_default: "Image preview",
     image_keys_help: "+ and - zoom, arrows move, 0 fits, 1 shows 1:1, Esc closes",

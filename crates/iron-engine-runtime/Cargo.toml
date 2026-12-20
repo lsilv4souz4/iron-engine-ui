@@ -8,6 +8,9 @@ repository.workspace = true
 authors.workspace = true
 readme = "README.md"
 description = "Runtime of Iron Engine UI without a window: orchestrated concurrency (conductors, replies, timers, executor), debug and telemetry observer, cleanup guardian and small shared helpers; no third-party dependencies"
+homepage.workspace = true
+keywords = ["concurrency", "executor", "telemetry", "opentelemetry", "gui"]
+categories = ["concurrency", "gui"]
 
 [features]
 # Distributed conductors (`conductor::distributed`): nodes, remote handles and
@@ -18,7 +21,7 @@ distributed = []
 workspace = true
 
 [dependencies]
-iron-thread-store = { version = "0.4.0", path = "../iron-thread-store" }
+iron-thread-store = { version = "0.5.0", path = "../iron-thread-store" }
 
 # Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
 # wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.

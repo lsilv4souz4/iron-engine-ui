@@ -145,6 +145,7 @@ pub(super) static DE_DE: UiStrings = UiStrings {
     decrease: "Verringern",
     image_enter_hint: "Eingabe öffnet die Vorschau",
     image_unavailable_template: "Bild nicht verfügbar: {0}",
+    animation_unavailable_template: "Animation nicht verfügbar: {0}",
     image_preview_template: "Vorschau: {0}",
     image_preview_default: "Bildvorschau",
     image_keys_help:

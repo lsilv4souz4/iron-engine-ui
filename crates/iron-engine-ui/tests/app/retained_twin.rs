@@ -18,14 +18,11 @@
 //! and marks happen, as in an app with one window.
 use iron_engine_ui::core::dirty::{Dirty, DirtyFlags};
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 pub const W: u32 = 600;
 pub const H: u32 = 400;

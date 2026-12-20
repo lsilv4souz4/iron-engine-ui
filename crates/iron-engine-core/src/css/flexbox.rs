@@ -133,7 +133,8 @@ pub struct FlexDivStyle {
     /// Logical insets, `[start, end]` (see `padding_inline`).
     pub inset_inline: [Option<CssValue>; 2],
     /// What happens to content larger than the box (`overflow`).
-    /// `Auto` (the default) clips and scrolls the excess on that axis; `Hidden`
+    /// `Auto` (the default) clips and scrolls the excess on that axis, and clips
+    /// nothing while the children fit (a shadow keeps its reach); `Hidden`
     /// only clips; `Visible` lets it spill. None of
     /// the three changes the automatic minimum sizes. `Scroll` is `Auto` with
     /// the CSS minimum of zero, so the box can shrink below its content.

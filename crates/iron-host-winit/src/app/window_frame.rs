@@ -17,7 +17,7 @@ pub(super) struct WindowBuffers<'a> {
     pub scene: &'a mut Vec<iron_gpu_wgpu::PaintCommand>,
     pub overlays: &'a mut Vec<iron_gpu_wgpu::PaintCommand>,
     /// Lengths [`compose_scene`] recorded for the last frame.
-    pub split: (usize, usize),
+    pub split: SceneSplit,
     pub instances: &'a mut Vec<GpuPrimitiveInstance>,
     pub text: &'a mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     pub overlay_instances: &'a mut Vec<GpuPrimitiveInstance>,
@@ -25,6 +25,14 @@ pub(super) struct WindowBuffers<'a> {
     pub hit_boxes: &'a mut Vec<WidgetHitBox>,
     pub box_map: &'a mut HashMap<WidgetId, LayoutRect>,
     pub paint_cache: &'a mut iron_engine_core::core::paint_cache::PaintCache,
+}
+
+/// Where [`compose_scene`] put each part of a frame: their lengths, in order.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct SceneSplit {
+    scene: usize,
+    bars: usize,
+    overlays: usize,
 }
 
 /// What the window's root and layout engine are painted with.
@@ -66,15 +74,22 @@ pub(super) fn traverse_window(tree: WindowTree<'_>, buffers: WindowBuffers<'_>) 
     )
 }
 
-/// Moves the overlay scene after the scene, as the frame is drawn, and
+/// Moves what goes under the system `bars` and then the overlay scene after
+/// the scene, as the frame is drawn, and
 /// returns the split [`traverse_window`] needs to undo it next frame. What
 /// the host appends after this call (focus ring, decorations) is dropped by
 /// that undo and appended again.
 pub(super) fn compose_scene(
     scene: &mut Vec<iron_gpu_wgpu::PaintCommand>,
+    mut bars: Vec<iron_gpu_wgpu::PaintCommand>,
     overlays: &mut Vec<iron_gpu_wgpu::PaintCommand>,
-) -> (usize, usize) {
-    let split = (scene.len(), overlays.len());
+) -> SceneSplit {
+    let split = SceneSplit {
+        scene: scene.len(),
+        bars: bars.len(),
+        overlays: overlays.len(),
+    };
+    scene.append(&mut bars);
     scene.append(overlays);
     split
 }
@@ -90,12 +105,13 @@ pub(super) fn compose_scene(
 pub(super) fn restore_traversal_scene(
     scene: &mut Vec<iron_gpu_wgpu::PaintCommand>,
     overlays: &mut Vec<iron_gpu_wgpu::PaintCommand>,
-    (base, overlay): (usize, usize),
+    split: SceneSplit,
 ) {
-    let end = base.saturating_add(overlay);
+    let start = split.scene.saturating_add(split.bars);
+    let end = start.saturating_add(split.overlays);
     if !overlays.is_empty() || scene.len() < end {
         return;
     }
-    overlays.extend(scene.drain(base..end));
-    scene.truncate(base);
+    overlays.extend(scene.drain(start..end));
+    scene.truncate(split.scene);
 }

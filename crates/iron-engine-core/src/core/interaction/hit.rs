@@ -110,8 +110,7 @@ impl InteractionManager {
         let local = hb
             .geometry
             .as_ref()
-            .and_then(|g| g.matrix.inverse())
-            .map(|m| m.point(point.x, point.y));
+            .and_then(|g| g.matrix.inverse()?.point(point.x, point.y));
         let [x, y] = local.unwrap_or([point.x, point.y]);
         hb.geometry
             .as_ref()
@@ -122,25 +121,19 @@ impl InteractionManager {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-/// Exact geometry of a hit box: an affine matrix and its transform clips.
+/// Exact geometry of a hit box: its transform and its transform clips.
 pub struct HitGeometry {
-    /// Affine matrix from the widget to the window.
-    pub matrix: crate::scene::Affine2,
+    /// Transform from the widget to the window.
+    pub matrix: crate::scene::Projective2,
     /// Transform clips inherited from the ancestors.
-    pub clips: Vec<crate::scene::TransformClip>,
+    pub clips: Vec<crate::scene::TransformClip<crate::scene::Projective2>>,
 }
 
 impl WidgetHitBox {
-    /// Exact convex polygon after affine ancestor clipping, in window coordinates.
+    /// Exact convex polygon after ancestor clipping, in window coordinates.
     pub fn visible_polygon(&self) -> Vec<[f32; 2]> {
-        use crate::scene::{
-            transform::{intersect_polygon, rect_polygon},
-            Affine2,
-        };
-        let matrix = self
-            .geometry
-            .as_ref()
-            .map_or(Affine2::IDENTITY, |g| g.matrix);
+        use crate::scene::transform::{intersect_polygon, rect_polygon};
+        let matrix = self.geometry.as_ref().map(|g| g.matrix).unwrap_or_default();
         let mut polygon = rect_polygon(self.rect.intersect(self.clip), matrix);
         if let Some(geometry) = &self.geometry {
             if geometry.clips.len() > 32 {
@@ -200,10 +193,10 @@ mod tests {
                     1.0 + next(300) as f32,
                 );
                 let geometry = (next(5) == 0).then(|| HitGeometry {
-                    matrix: Affine2([1.0, 0.0, 0.0, 1.0, next(50) as f32, next(50) as f32]),
+                    matrix: Affine2([1.0, 0.0, 0.0, 1.0, next(50) as f32, next(50) as f32]).into(),
                     clips: vec![TransformClip {
                         rect: rect(0.0, 0.0, 900.0, 700.0),
-                        transform: Affine2::IDENTITY,
+                        transform: Default::default(),
                     }],
                 });
                 WidgetHitBox {

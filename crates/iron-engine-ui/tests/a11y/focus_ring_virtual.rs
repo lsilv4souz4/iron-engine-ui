@@ -147,7 +147,7 @@ fn transformed_split_pane_handle_gets_no_layout_box_ring() {
     let mut x = mount(split(), &[]);
     for h in x.f.hits.iter_mut() {
         h.geometry = Some(HitGeometry {
-            matrix: Affine2::translation(5.0, 5.0),
+            matrix: Affine2::translation(5.0, 5.0).into(),
             clips: vec![],
         });
     }

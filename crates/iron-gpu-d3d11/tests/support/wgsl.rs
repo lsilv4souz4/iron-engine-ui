@@ -35,6 +35,7 @@ pub const MODULES: &[Module] = &[
             ("vector-points", "vs_points", "fs_points"),
             ("vector-rects", "vs_rects", "fs_rects"),
             ("vector-segments", "vs_segments", "fs_segments"),
+            ("vector-mesh", "vs_mesh", "fs_mesh"),
         ],
     },
     Module {

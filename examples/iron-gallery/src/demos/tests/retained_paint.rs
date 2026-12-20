@@ -109,6 +109,11 @@ fn compare(plain: &mut Host, retained: &mut Host, what: &str) -> Result<(), Stri
 fn retained_paint_draws_the_same_frames_as_full_paint_on_every_page() -> Result<(), String> {
     let mut reused_total = 0;
     for item in crate::catalog::get_catalog() {
+        // It shows the memory of the process now: the two hosts read it at
+        // different moments and differ with the same drawing.
+        if item.id == "app_metrics" {
+            continue;
+        }
         // An image decoded in the background is adopted by a host
         // at the first frame after the decode ends, and the decode started
         // by one host can end between its frame and the other's (the JPEGs

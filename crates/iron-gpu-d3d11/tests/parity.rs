@@ -11,15 +11,20 @@ use iron_engine_core::core::widget::{TextDrawCommand, TextEffects};
 use iron_engine_core::layout::LayoutRect;
 use iron_engine_core::scene::box_style::{BoxFilter, BoxMask, GroupEffects};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
-use iron_engine_core::scene::material::{GlassOptics, MaterialStyle};
+use iron_engine_core::scene::material::{
+    GlassOptics, MaterialEdge, MaterialRamp, MaterialShape, MaterialStyle, MaterialUnion,
+};
 use iron_engine_core::scene::paint::{PaintCommand, TextureFilter};
 use iron_engine_core::scene::texture::TextureHandle;
-use iron_engine_core::scene::transform::{Affine2, TransformClip};
+use iron_engine_core::scene::transform::{Affine2, Tilt, TransformClip};
 use iron_engine_core::scene::vector::{
     GradientStop, LineCap, LineJoin, PointInstance, PointShape, RectInstance, SegmentInstance,
     StrokeStyle, VectorDraw, VectorItem, VectorPaint, VectorScene,
 };
-use iron_engine_core::scene::{BlendMode, CanvasColor, Path2D};
+use iron_engine_core::scene::{
+    BlendMode, BoxShadow, BoxStyle, CanvasColor, EffectShader, MeshGradient, Path2D, ShaderEffect,
+};
+use md3_design::color::Argb;
 use md3_design::tokens::CornerRadius4;
 
 use iron_gpu_d3d11::{Content, Frame, Gpu, Layer, Stats};
@@ -165,6 +170,41 @@ fn transforms_and_clips() {
         ],
     );
     assert!(stats.glyphs > 30);
+}
+
+#[test]
+fn outlined_and_gradient_text() {
+    use iron_engine_core::scene::box_style::Gradient;
+    use iron_engine_core::text::effects::{TextInk, TextStroke};
+    use md3_design::color::Argb;
+    let stops = [
+        (0.0, Argb::from_rgb(255, 80, 0)),
+        (0.5, Argb::from_rgb(200, 0, 160)),
+        (1.0, Argb::from_rgb(0, 90, 255)),
+    ];
+    let line = |y: f32, gradient: Gradient| {
+        label("Iron 2026", 12.0, y, 32).with_ink(TextInk {
+            stroke: Some(TextStroke::new(2.0, [1.0, 1.0, 1.0, 1.0])),
+            gradient: Some(gradient.into()),
+            area: [0.0, -32.0, 150.0, 40.0],
+        })
+    };
+    let text = vec![
+        line(40.0, Gradient::linear(90.0, stops)),
+        line(84.0, Gradient::linear(180.0, stops)),
+        line(128.0, Gradient::linear(30.0, stops)),
+        line(172.0, Gradient::conic(0.0, stops)),
+    ];
+    same(
+        "text ink",
+        vec![
+            backdrop(),
+            PaintCommand::Paint {
+                primitives: Vec::new(),
+                text,
+            },
+        ],
+    );
 }
 
 #[test]
@@ -406,6 +446,7 @@ fn material(rect: LayoutRect, style: MaterialStyle) -> PaintCommand {
         rect,
         clip: ALL,
         style,
+        union: None,
     }
 }
 
@@ -445,6 +486,193 @@ fn materials() {
         ],
     );
     assert_eq!(stats.materials, 5);
+}
+
+fn joined(shapes: &[([f32; 4], f32)], reach: f32, style: MaterialStyle) -> PaintCommand {
+    let shape = |&([x, y, w, h], radius): &([f32; 4], f32)| MaterialShape {
+        rect: LayoutRect::new(x, y, w, h),
+        radius,
+    };
+    let union = MaterialUnion::new(shapes.iter().map(shape), reach).unwrap();
+    PaintCommand::Material {
+        rect: union.bounds(),
+        clip: ALL,
+        style: MaterialStyle {
+            corner_radius: union.corner_radius(),
+            ..style
+        },
+        union: Some(Arc::new(union)),
+    }
+}
+
+/// Pixels of the 480-wide picture that differ from the backdrop alone.
+fn touched(commands: Vec<PaintCommand>) -> impl Fn(usize, usize) -> bool {
+    let nothing = d3d11_pixels(&[backdrop()], 1.0, true).0;
+    let mut scene = vec![backdrop()];
+    scene.extend(commands);
+    let drawn = d3d11_pixels(&scene, 1.0, true).0;
+    move |x, y| {
+        let at = (y * SIZE[0] as usize + x) * 4;
+        nothing[at..at + 3]
+            .iter()
+            .zip(&drawn[at..at + 3])
+            .any(|(a, b)| a.abs_diff(*b) > 3)
+    }
+}
+
+/// An opaque surface, so the outline is all there is to see.
+fn solid() -> MaterialStyle {
+    MaterialStyle {
+        tint: [0.0, 0.4, 0.1, 1.0],
+        geometry: md3_design::shape::CornerGeometry::Circular,
+        ..frosted(0.0)
+    }
+}
+
+#[test]
+fn close_shapes_join_and_far_ones_do_not() {
+    let pair = |gap: f32| {
+        let shapes = [
+            ([60.0, 100.0, 80.0, 60.0], 30.0),
+            ([140.0 + gap, 100.0, 80.0, 60.0], 30.0),
+        ];
+        touched(vec![joined(&shapes, 24.0, solid())])
+    };
+    // Touching, near and far: the middle of the gap is glass only when the
+    // shapes are closer than the reach.
+    for (gap, bridged) in [(2.0, true), (16.0, true), (40.0, false)] {
+        let hit = pair(gap);
+        let middle = 140 + gap as usize / 2;
+        assert_eq!(hit(middle, 130), bridged, "gap {gap}");
+        assert!(hit(100, 130) && hit(180 + gap as usize, 130), "gap {gap}");
+        // Almost touching they are one pill; further apart the neck is
+        // thinner than the shapes. Nothing ever leaves the bounds.
+        assert!(gap < 8.0 || !hit(middle, 104), "gap {gap}");
+        assert!(!hit(middle, 98) && !hit(middle, 162), "gap {gap}");
+    }
+    // Two shapes in the same place are that shape, not a swollen one.
+    let same_place = [([60.0, 100.0, 80.0, 60.0], 30.0); 2];
+    let hit = touched(vec![joined(&same_place, 24.0, solid())]);
+    assert!(hit(100, 102) && !hit(100, 98) && !hit(58, 130) && !hit(62, 103));
+}
+
+#[test]
+fn progressive_grainy_mirrored_and_joined_materials() {
+    let ramp = |edge| Some(MaterialRamp::from_edge(edge));
+    let fading = MaterialStyle {
+        ramp: ramp(MaterialEdge::Top),
+        ..frosted(24.0)
+    };
+    let shapes = [
+        ([240.0, 20.0, 90.0, 60.0], 30.0),
+        ([340.0, 30.0, 50.0, 50.0], 25.0),
+        ([300.0, 90.0, 60.0, 44.0], 22.0),
+    ];
+    let glass = MaterialStyle {
+        glass: GlassOptics {
+            lens: 10.0,
+            specular: 0.8,
+            ..Default::default()
+        },
+        ..frosted(16.0)
+    };
+    let mirror = MaterialStyle {
+        mirror: Some(MaterialEdge::Right),
+        corner_radius: 0.0,
+        ..frosted(8.0)
+    };
+    same(
+        "details",
+        vec![
+            material(LayoutRect::new(20.0, 20.0, 200.0, 120.0), fading),
+            joined(&shapes, 20.0, glass),
+            material(LayoutRect::new(0.0, 180.0, 120.0, 150.0), mirror),
+            material(
+                LayoutRect::new(240.0, 180.0, 160.0, 120.0),
+                MaterialStyle {
+                    grain: 1.0,
+                    ..frosted(20.0)
+                },
+            ),
+        ],
+    );
+}
+
+/// The steepest step between neighbouring pixels of row `y`.
+fn contrast(pixels: &[u8], y: usize, from: usize, to: usize) -> u8 {
+    let at = |x: usize| pixels[(y * SIZE[0] as usize + x) * 4];
+    (from..to).map(|x| at(x).abs_diff(at(x + 1))).max().unwrap()
+}
+
+#[test]
+fn a_ramp_is_blurred_at_one_side_and_sharp_at_the_other() {
+    let stripes = (0..30).map(|i| {
+        quad(
+            [i as f32 * 16.0, 0.0, 8.0, 360.0],
+            [0.0, 0.0, 0.0, 1.0],
+            0.0,
+        )
+    });
+    let background = PaintCommand::Paint {
+        primitives: stripes.collect(),
+        text: Vec::new(),
+    };
+    let fading = MaterialStyle {
+        ramp: Some(MaterialRamp::from_edge(MaterialEdge::Top)),
+        corner_radius: 0.0,
+        ..frosted(24.0)
+    };
+    let panel = material(LayoutRect::new(0.0, 0.0, 480.0, 200.0), fading);
+    let pixels = d3d11_pixels(&[background, panel], 1.0, true).0;
+    let rows = [4, 60, 120, 196].map(|y| contrast(&pixels, y, 100, 380));
+    assert!(rows.is_sorted(), "{rows:?}");
+    assert!(rows[0] < 12 && rows[3] > 150, "{rows:?}");
+}
+
+#[test]
+fn grain_breaks_a_flat_surface_and_keeps_its_color() {
+    let spread = |grain| {
+        let style = MaterialStyle {
+            grain,
+            tint: [0.2, 0.2, 0.2, 1.0],
+            corner_radius: 0.0,
+            ..frosted(0.0)
+        };
+        let panel = material(LayoutRect::new(0.0, 0.0, 200.0, 200.0), style);
+        let pixels = d3d11_pixels(&[panel], 1.0, true).0;
+        let red: Vec<f32> = (0..150 * 150)
+            .map(|i| f32::from(pixels[((i / 150 + 20) * 480 + i % 150 + 20) * 4]))
+            .collect();
+        let mean = red.iter().sum::<f32>() / red.len() as f32;
+        let off = red.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / red.len() as f32;
+        (mean, off.sqrt())
+    };
+    let ((flat, none), (grainy, some)) = (spread(0.0), spread(0.5));
+    assert!(none < 0.01 && some > 1.0, "{none} {some}");
+    assert!((flat - grainy).abs() < 1.5, "{flat} {grainy}");
+}
+
+#[test]
+fn a_mirrored_material_shows_the_picture_beside_it() {
+    let picture = PaintCommand::Paint {
+        primitives: vec![
+            quad([100.0, 0.0, 40.0, 360.0], [1.0, 0.0, 0.0, 1.0], 0.0),
+            quad([140.0, 0.0, 340.0, 360.0], [0.0, 0.0, 1.0, 1.0], 0.0),
+        ],
+        text: Vec::new(),
+    };
+    let mirror = MaterialStyle {
+        mirror: Some(MaterialEdge::Right),
+        corner_radius: 0.0,
+        tint: [0.0; 4],
+        saturation: 1.0,
+        ..frosted(0.0)
+    };
+    let panel = material(LayoutRect::new(0.0, 0.0, 100.0, 360.0), mirror);
+    let pixels = d3d11_pixels(&[picture, panel], 1.0, true).0;
+    let at = |x: usize| &pixels[(100 * 480 + x) * 4..][..3];
+    assert_eq!((at(80), at(30)), (at(120), at(170)));
+    assert_ne!(at(80), at(30));
 }
 
 fn group(rect: LayoutRect, effects: GroupEffects, commands: Vec<PaintCommand>) -> PaintCommand {
@@ -511,6 +739,300 @@ fn effect_groups() {
     assert_eq!(stats.groups, 4);
 }
 
+/// `card` turned around its middle.
+fn tilted(tilt: Tilt, effects: GroupEffects, card: PaintCommand) -> PaintCommand {
+    let area = LayoutRect::new(60.0, 50.0, 180.0, 110.0);
+    let effects = GroupEffects {
+        projection: tilt.projection(area, [0.5, 0.5]),
+        ..effects
+    };
+    group(area, effects, vec![card])
+}
+
+#[test]
+fn groups_in_perspective() {
+    let faded = GroupEffects {
+        opacity: 0.8,
+        mask: Some(BoxMask::RoundedRect(CornerRadius4::all(18.0))),
+        ..Default::default()
+    };
+    let stats = same(
+        "perspective",
+        vec![
+            tilted(Tilt::new(0.0, 0.8), GroupEffects::default(), card()),
+            transform(
+                rotated(5.0, 0.9, 210.0, 150.0),
+                0.9,
+                vec![tilted(
+                    Tilt::new(-0.6, 0.3).with_distance(400.0),
+                    faded,
+                    card(),
+                )],
+            ),
+        ],
+    );
+    assert_eq!(stats.groups, 3, "the fade of the transform is one too");
+}
+
+/// A card at 0, 45 and 90 degrees: whole, narrower with the far side
+/// shorter, and gone.
+#[test]
+fn a_card_turned_in_space() {
+    let draw = |angle: f32| {
+        let red = PaintCommand::Paint {
+            primitives: vec![quad([60.0, 50.0, 180.0, 110.0], [0.8, 0.0, 0.0, 1.0], 0.0)],
+            text: vec![],
+        };
+        let tilt = Tilt::new(0.0, angle.to_radians());
+        let card = tilted(tilt, GroupEffects::default(), red);
+        d3d11_pixels(&[card], 1.0, true).0
+    };
+    let nothing = d3d11_pixels(&[], 1.0, true).0;
+    let painted = |pixels: &[u8], x: usize, y: usize| {
+        let at = (y * SIZE[0] as usize + x) * 4;
+        pixels[at..at + 3]
+            .iter()
+            .zip(&nothing[at..at + 3])
+            .any(|(a, b)| a.abs_diff(*b) > 12)
+    };
+    let column = |pixels: &[u8], x: usize| (0..360).filter(|y| painted(pixels, x, *y)).count();
+    let [flat, half, edge] = [0.0, 45.0, 90.0].map(draw);
+    // The card spans 60..240: half its width goes from 90 to 64 or less.
+    assert!(column(&flat, 62) > 60 && column(&flat, 237) > 60);
+    assert!(column(&half, 62) == 0 && column(&half, 237) == 0);
+    let [near, far] = [92, 205].map(|x| column(&half, x));
+    assert!(near > far + 8 && far > 60, "near {near}, far {far}");
+    assert_eq!(difference(&edge, &nothing).1, 0, "seen edge-on");
+}
+
+/// Corners in four colors and a white middle, pulled to a side.
+fn mesh(middle: [f32; 2]) -> MeshGradient {
+    let [red, green, blue, gold, white] = [
+        (220, 30, 40),
+        (20, 160, 60),
+        (30, 60, 220),
+        (250, 190, 20),
+        (255, 255, 255),
+    ]
+    .map(|(r, g, b)| Argb::from_rgb(r, g, b));
+    let colors = vec![red, red, green, red, white, green, blue, gold, gold];
+    MeshGradient::new(3, colors).with_point(1, 1, middle[0], middle[1])
+}
+
+#[test]
+fn mesh_gradients() {
+    let area = LayoutRect::new(20.0, 20.0, 300.0, 200.0);
+    let draw = |mesh: MeshGradient, rect: LayoutRect| {
+        let scene = mesh.scene(rect.width, rect.height, None).into_handle();
+        scene.paint_command(rect, ALL).expect("in sight")
+    };
+    let other = LayoutRect::new(0.0, 0.0, 160.0, 90.0);
+    let stats = same(
+        "mesh gradient",
+        vec![
+            draw(mesh([0.5, 0.5]), area),
+            transform(
+                rotated(12.0, 1.0, 300.0, 230.0),
+                0.8,
+                vec![draw(mesh([0.8, 0.3]), other)],
+            ),
+        ],
+    );
+    assert_eq!(stats.vectors, 2);
+
+    let pixels = d3d11_pixels(&[draw(mesh([0.5, 0.5]), area)], 1.0, true).0;
+    let at = |x: usize, y: usize| {
+        let i = (y * SIZE[0] as usize + x) * 4;
+        [pixels[i + 2], pixels[i + 1], pixels[i]]
+    };
+    let near = |got: [u8; 3], want: [u8; 3]| got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 8);
+    for (x, y, want) in [
+        (21, 21, [220, 30, 40]),
+        (318, 21, [20, 160, 60]),
+        (21, 218, [30, 60, 220]),
+        (318, 218, [250, 190, 20]),
+        (170, 120, [255, 255, 255]),
+    ] {
+        assert!(near(at(x, y), want), "({x}, {y}): {:?}", at(x, y));
+    }
+}
+
+/// A glow adds its color around the box, the same on both renderers, where a
+/// shadow of that color covers what is there.
+#[test]
+fn glows_add_light() {
+    let shell = quad([160.0, 120.0, 120.0, 80.0], [0.0; 4], 20.0);
+    let dark = quad([0.0, 0.0, 480.0, 360.0], [0.02, 0.02, 0.05, 1.0], 0.0);
+    let boxed = |shadow: BoxShadow| {
+        let mut primitives = vec![dark];
+        let style = BoxStyle::new()
+            .background(Argb::from_rgb(40, 40, 60))
+            .shadow(shadow);
+        style.paint(shell, &mut primitives);
+        PaintCommand::Paint {
+            primitives,
+            text: vec![],
+        }
+    };
+    let light = Argb::from_rgb(0, 60, 255);
+    same("glow", vec![boxed(BoxShadow::glow(30.0, light))]);
+    let beside = |shadow| {
+        let pixels = d3d11_pixels(&[boxed(shadow)], 1.0, true).0;
+        let i = (160 * SIZE[0] as usize + 154) * 4;
+        [pixels[i + 2], pixels[i + 1], pixels[i]]
+    };
+    let none = beside(BoxShadow::new(0.0, 0.0, 0.0, Argb::TRANSPARENT));
+    let glow = beside(BoxShadow::glow(30.0, light));
+    let shadow = beside(BoxShadow::new(0.0, 0.0, 30.0, light));
+    assert!(glow[2] > none[2] + 60, "{none:?} {glow:?}");
+    assert!(
+        glow[0] == none[0] && shadow[0] < none[0],
+        "{shadow:?} {glow:?}"
+    );
+}
+
+/// The app's own effect runs on the wgpu renderer. Elsewhere, and with an error
+/// in the source, the component is drawn plain and the reason is kept.
+#[test]
+fn shaders_of_the_app() {
+    let rect = LayoutRect::new(100.0, 80.0, 200.0, 120.0);
+    let draw = |shader: &EffectShader, values: &[f32], reach: f32| {
+        let effects = GroupEffects {
+            shader: Some(
+                ShaderEffect::new(shader)
+                    .with_values(values)
+                    .with_reach(reach),
+            ),
+            ..Default::default()
+        };
+        let white = quad([100.0, 80.0, 200.0, 120.0], [1.0; 4], 0.0);
+        let commands = vec![PaintCommand::Paint {
+            primitives: vec![white],
+            text: vec![],
+        }];
+        group(rect, effects, commands)
+    };
+    let mut reference = Reference::new(SIZE);
+    let mut pixels = |command: PaintCommand| reference.draw(&[command], [0.0, 0.0, 0.0, 1.0], 1.0);
+    let at = |pixels: &[u8], x: usize, y: usize| {
+        let i = (y * SIZE[0] as usize + x) * 4;
+        [pixels[i + 2], pixels[i + 1], pixels[i]]
+    };
+
+    // Color: red from the left to the right of the box.
+    let ramp = EffectShader::new(
+        "fn effect(at: vec2<f32>) -> vec4<f32> {
+            return layer(at) * vec4<f32>(at.x / box_size().x, value(1), 0.0, 1.0);
+        }",
+    );
+    let drawn = pixels(draw(&ramp, &[0.0, 1.0], 0.0));
+    assert_eq!(ramp.error(), None);
+    let ([left, green, blue], [right, ..]) = (at(&drawn, 104, 140), at(&drawn, 296, 140));
+    assert!(left < 50 && right > 245 && green == 255 && blue == 0);
+    assert_eq!(at(&drawn, 98, 140), [0; 3], "nothing beside the box");
+
+    // Distortion: 12 dp down, past the box as far as it reaches.
+    let shift = EffectShader::new(
+        "fn effect(at: vec2<f32>) -> vec4<f32> {
+            return layer(at - vec2<f32>(0.0, value(0)));
+        }",
+    );
+    let drawn = pixels(draw(&shift, &[12.0], 12.0));
+    assert_eq!(
+        (at(&drawn, 200, 90), at(&drawn, 200, 94)),
+        ([0; 3], [255; 3])
+    );
+    assert_eq!(
+        (at(&drawn, 200, 210), at(&drawn, 200, 214)),
+        ([255; 3], [0; 3])
+    );
+
+    // An error in the source, named at the line of the app.
+    let wrong = EffectShader::new("\nfn effect(at: vec2<f32>) -> vec4<f32> { return nothing; }");
+    let drawn = pixels(draw(&wrong, &[], 0.0));
+    assert_eq!(at(&drawn, 200, 140), [255; 3]);
+    let error = wrong.error().expect("the reason");
+    assert!(
+        error.contains("nothing") && error.contains(":2:"),
+        "{error}"
+    );
+
+    let elsewhere = shift.clone();
+    let (plain, _) = d3d11_pixels(&[draw(&elsewhere, &[12.0], 12.0)], 1.0, true);
+    assert_eq!(at(&plain, 200, 90), [255; 3]);
+    assert!(elsewhere
+        .error()
+        .is_some_and(|e| e.contains("GraphicsApi::Wgpu")));
+}
+
+#[test]
+fn vibrant_ink_reads_over_glass_on_light_dark_and_photo() {
+    let vibrant = GroupEffects {
+        blend: BlendMode::Vibrant,
+        ..Default::default()
+    };
+    let area = LayoutRect::new(0.0, 100.0, 480.0, 160.0);
+    let glass = MaterialStyle {
+        corner_radius: 0.0,
+        ..frosted(12.0)
+    };
+    let ink = |color| PaintCommand::Paint {
+        primitives: vec![quad([40.0, 140.0, 400.0, 80.0], color, 0.0)],
+        text: Vec::new(),
+    };
+    let flat = |v: f32| PaintCommand::Paint {
+        primitives: vec![quad([0.0, 0.0, 480.0, 360.0], [v, v, v, 1.0], 0.0)],
+        text: Vec::new(),
+    };
+    // The pixels are BGRA.
+    let luminance = |p: &[u8]| {
+        let [r, g, b] = [p[2], p[1], p[0]].map(|v| {
+            let v = f32::from(v) / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    for (name, below) in [
+        ("light", flat(0.95)),
+        ("dark", flat(0.02)),
+        ("photo", backdrop()),
+    ] {
+        for color in [
+            [0.01, 0.01, 0.015, 1.0],
+            [0.8, 0.8, 0.85, 1.0],
+            [0.2, 0.18, 0.22, 1.0],
+        ] {
+            let bare = vec![below.clone(), material(area, glass)];
+            let mut scene = bare.clone();
+            scene.push(group(area, vibrant.clone(), vec![ink(color)]));
+            let under = d3d11_pixels(&bare, 1.0, true).0;
+            let over = d3d11_pixels(&scene, 1.0, true).0;
+            let reference = Reference::new(SIZE).draw(&scene, CLEAR, 1.0);
+            let (largest, off) = difference(&reference, &over);
+            assert!(largest <= 2, "{name}: {off} pixels differ, up to {largest}");
+            for x in 50..430 {
+                let at = (180 * SIZE[0] as usize + x) * 4;
+                let (a, b) = (luminance(&under[at..at + 3]), luminance(&over[at..at + 3]));
+                let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                assert!(
+                    ratio >= 4.5,
+                    "{name} {color:?} at {x}: {ratio} {:?} {:?}",
+                    &under[at..at + 4],
+                    &over[at..at + 4]
+                );
+            }
+        }
+    }
+    same(
+        "vibrant",
+        vec![material(area, glass), group(area, vibrant, vec![card()])],
+    );
+}
+
 /// With nothing to compose, the scene goes straight to an 8-bit target: it
 /// may round each blend, and nothing more.
 #[test]
@@ -542,6 +1064,45 @@ fn a_sampled_curve() {
     let area = LayoutRect::new(20.0, 20.0, 200.0, 120.0);
     let command = scene.into_handle().paint_command(area, ALL).unwrap();
     assert_eq!(same("curve", vec![command]).vectors, 1);
+}
+
+/// Thousands of segments shorter than a pixel: no hole and no pixel painted
+/// twice inside the stroke.
+#[test]
+fn a_dense_curve_is_solid() {
+    let (center, radius, width) = (70.0f32, 45.0f32, 14.0f32);
+    for (n, join) in [700u16, 2000, 5000]
+        .into_iter()
+        .flat_map(|n| [LineJoin::Miter, LineJoin::Round, LineJoin::Bevel].map(|join| (n, join)))
+    {
+        let mut ring = Path2D::new();
+        ring.move_to(center + radius, center);
+        for i in 1..n {
+            let a = f32::from(i) / f32::from(n) * std::f32::consts::TAU;
+            ring.line_to(center + radius * a.cos(), center + radius * a.sin());
+        }
+        ring.close();
+        let mut scene = VectorScene::new(140.0, 140.0);
+        scene.push(iron_engine_core::scene::vector::VectorDraw::new(
+            VectorItem::Stroke {
+                path: ring,
+                style: StrokeStyle::new(width).with_join(join),
+                paint: CanvasColor::rgba(255, 255, 255, 128).into(),
+            },
+        ));
+        let area = LayoutRect::new(0.0, 0.0, 140.0, 140.0);
+        let command = scene.into_handle().paint_command(area, ALL).unwrap();
+        let (pixels, _) = d3d11_pixels(&[command], 1.0, false);
+        let (mut low, mut high) = (u8::MAX, 0);
+        for (i, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (i as u32 % SIZE[0], i as u32 / SIZE[0]);
+            let r = (x as f32 + 0.5 - center).hypot(y as f32 + 0.5 - center);
+            if (r - radius).abs() < width * 0.5 - 1.0 {
+                (low, high) = (low.min(pixel[0]), high.max(pixel[0]));
+            }
+        }
+        assert!(high - low <= 3, "{n} segments, {join:?}: {low}..{high}");
+    }
 }
 
 /// A scene without effects arrives as layers, not commands, and draws the
@@ -659,4 +1220,61 @@ fn scenes_with_the_same_hash_have_the_same_pixels() {
     }
     println!("{alike} alike, {different} different");
     assert!(alike > 60 && different > 60);
+}
+
+/// A see-through window: the background keeps its alpha, premultiplied in
+/// sRGB as the system blends it, whether the frame is composed or not; what is
+/// opaque stays so, and glass lets as much of the desktop through as the
+/// window around it.
+#[test]
+fn see_through_windows() {
+    let clear = [0.8, 0.7, 0.9, 0.5];
+    let plain = vec![PaintCommand::Paint {
+        primitives: vec![quad([20.0, 20.0, 60.0, 40.0], [0.1, 0.4, 0.2, 1.0], 0.0)],
+        text: Vec::new(),
+    }];
+    let at = |pixels: &[u8], x: usize, y: usize| -> [u8; 4] {
+        let start = (y * SIZE[0] as usize + x) * 4;
+        pixels[start..start + 4].try_into().unwrap()
+    };
+    let srgb = |v: f32| (1.055 * v.powf(1.0 / 2.4) - 0.055) * 255.0;
+    let frames = [false, true].map(|composed| {
+        Direct::new(SIZE)
+            .draw(&Frame {
+                content: Content::Commands(&plain),
+                clear,
+                scale: 1.0,
+                composed,
+            })
+            .0
+    });
+    let wgpu = Reference::new(SIZE).draw(&plain, clear, 1.0);
+    for pixels in frames.iter().chain([&wgpu]) {
+        let [b, g, r, a] = at(pixels, 5, 5);
+        assert!(a.abs_diff(128) <= 1, "{a}");
+        for (got, linear) in [(r, clear[0]), (g, clear[1]), (b, clear[2])] {
+            assert!((f32::from(got) - srgb(linear) * 0.5).abs() <= 1.5, "{got}");
+        }
+        assert_eq!(at(pixels, 50, 40)[3], 255, "the quad is opaque");
+    }
+
+    let mut scene = plain;
+    scene.push(material(
+        LayoutRect::new(100.0, 20.0, 60.0, 60.0),
+        MaterialStyle {
+            tint: [0.0; 4],
+            radius: 8.0,
+            ..Default::default()
+        },
+    ));
+    let expected = Reference::new(SIZE).draw(&scene, clear, 1.0);
+    let (pixels, _) = Direct::new(SIZE).draw(&Frame {
+        content: Content::Commands(&scene),
+        clear,
+        scale: 1.0,
+        composed: true,
+    });
+    assert!(difference(&expected, &pixels).0 <= 2);
+    let alpha = at(&pixels, 150, 50)[3];
+    assert!(alpha.abs_diff(128) <= 2, "clear glass: {alpha}");
 }

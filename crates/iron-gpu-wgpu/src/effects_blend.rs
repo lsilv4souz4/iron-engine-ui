@@ -1,4 +1,4 @@
-//! WGSL port of `iron_engine_core::scene::blend` (24 modes), used by the GPU effect compositor.
+//! WGSL port of `iron_engine_core::scene::blend` (25 modes), used by the GPU effect compositor.
 //! Values are premultiplied RGBA in 0..1 in the same (sRGB-encoded) space as the CPU bytes / 255.
 
 /// WGSL source: `fn blend_px(s: vec4<f32>, d: vec4<f32>, mode: u32, opacity: f32) -> vec4<f32>`.
@@ -28,6 +28,7 @@ pub(crate) const BLEND_WGSL: &str = r#"
 //   21 SoftLight        (soft-light)
 //   22 Difference       (difference)
 //   23 Exclusion        (exclusion)
+//   24 Vibrant          (vibrant)
 
 // NaN -> 0, otherwise clamp to 0..1 (Rust `unit`).
 fn bm_unit(v: f32) -> f32 {
@@ -102,6 +103,35 @@ fn bm_sep_channel(cs: f32, cb: f32, sa: f32, da: f32, mode: u32) -> f32 {
     return cs * (1.0 - da) + cb * (1.0 - sa) + sa * da * bm_separable(mode, cb_u, cs_u);
 }
 
+fn bm_linear(c: vec3<f32>) -> vec3<f32> {
+    return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
+}
+fn bm_weigh(c: vec3<f32>) -> f32 {
+    return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+}
+fn bm_over(c: vec4<f32>, a: f32) -> vec3<f32> {
+    if (a <= 0.0) { return vec3<f32>(0.0); }
+    return clamp(c.rgb / a, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+// Rust `vibrant`: ink that takes color from the backdrop and keeps its contrast.
+fn bm_vibrant(cb: vec3<f32>, cs: vec3<f32>) -> vec3<f32> {
+    let below = bm_weigh(bm_linear(cb));
+    let light = (below + 0.05) * 4.65 - 0.05;
+    let dark = (below + 0.05) / 4.65 - 0.05;
+    var up = dark < 0.0;
+    if (bm_weigh(bm_linear(cs)) >= below) { up = light <= 1.0; }
+    let gray = bm_weigh(cb);
+    var ink = bm_linear(clamp(cs + 0.5 * (cb - gray), vec3<f32>(0.0), vec3<f32>(1.0)));
+    let has = bm_weigh(ink);
+    if (up && has < light) {
+        ink = ink + (vec3<f32>(1.0) - ink) * min((light - has) / (1.0 - has), 1.0);
+    } else if (!up && has > dark) {
+        ink = ink * max(dark / has, 0.0);
+    }
+    return select(1.055 * pow(ink, vec3<f32>(1.0 / 2.4)) - 0.055, ink * 12.92, ink <= vec3<f32>(0.0031308));
+}
+
 // Rust `blend(src, dst, mode)`. kind: 0 = Porter-Duff, 1 = Plus, 2 = separable.
 fn bm_blend(src: vec4<f32>, dst: vec4<f32>, mode: u32) -> vec4<f32> {
     let s = src.rgb;
@@ -136,6 +166,7 @@ fn bm_blend(src: vec4<f32>, dst: vec4<f32>, mode: u32) -> vec4<f32> {
         case 21u: { kind = 2u; }
         case 22u: { kind = 2u; }
         case 23u: { kind = 2u; }
+        case 24u: { kind = 3u; }
         default: { kind = 2u; }
     }
 
@@ -149,6 +180,10 @@ fn bm_blend(src: vec4<f32>, dst: vec4<f32>, mode: u32) -> vec4<f32> {
     }
 
     let ao = sa + da - sa * da;
+    if (kind == 3u) {
+        let ink = bm_vibrant(bm_over(dst, da), bm_over(src, sa));
+        return bm_finish(s * (1.0 - da) + d * (1.0 - sa) + sa * da * ink, ao);
+    }
     let co = vec3<f32>(
         bm_sep_channel(s.x, d.x, sa, da, mode),
         bm_sep_channel(s.y, d.y, sa, da, mode),

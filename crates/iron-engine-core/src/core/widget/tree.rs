@@ -383,6 +383,7 @@ pub fn render_widget_tree(
         .with_ui_metrics(theme.ui_metrics())
         .with_direction(theme.text_direction())
         .with_glass_slots(theme.glass_slots())
+        .with_scroll_edges(theme.scroll_edges())
         .with_state_layers(theme.state_layers())
         .with_motion(theme.motion())
         .with_effects(theme.interaction_effects())
@@ -697,7 +698,11 @@ pub fn layout_widget_tree_in(
         root_node = root.layout(engine, ctx);
         // The system areas pad the slot the root sits in, so every
         // rectangle below (paint, hit test, accessibility) comes out offset.
-        let [top, right, bottom, left] = engine.safe_area();
+        let [top, right, bottom, left] = if engine.covers_safe_area() {
+            [0.0; 4]
+        } else {
+            engine.safe_area()
+        };
         let padded = top + right + bottom + left > 0.0;
         // A root container that scrolls its excess (`Overflow::Auto`,
         // the default) is capped at the frame: what used to be cut by the
@@ -951,14 +956,10 @@ pub(crate) fn render_widget_recursive(
     } else {
         0.0
     };
-    let transformed = matrix != crate::scene::Affine2::IDENTITY || opacity < 1.0;
-    let widget_clip = if transformed {
-        rect
-    } else if widget.clips_children() {
-        clip.intersect(rect)
-    } else {
-        clip
-    };
+    let projection = widget.paint_projection(rect);
+    let moved = matrix != crate::scene::Affine2::IDENTITY || opacity < 1.0;
+    let transformed = moved || projection.is_some();
+    let widget_clip = child_clip(widget, matrix, rect, clip);
     // Marks below this widget tell the nearest retained ancestor, and a
     // clean subtree painted whole last frame, in the same place, is copied
     // whole (instances, text, hit boxes, rectangles) without walking it.
@@ -1235,14 +1236,15 @@ pub(crate) fn render_widget_recursive(
         }
     }
     if let Some(outer) = outer_boxes {
+        let place = projection.unwrap_or_default().then(matrix);
         transform_geometry(
-            matrix,
+            place,
             clip,
             output.hit_boxes.get_mut(hit_start..).unwrap_or_default(),
             output.box_map,
             None,
         );
-        crate::core::interaction::outside_press::transform_since(watch_start, matrix);
+        crate::core::interaction::outside_press::transform_since(watch_start, place);
         let inner = std::mem::replace(&mut *output.box_map, outer);
         output.box_map.extend(inner);
         for (scene, start) in [
@@ -1250,7 +1252,17 @@ pub(crate) fn render_widget_recursive(
             (&mut output.overlay_scene, overlay_start),
         ] {
             if let Some(scene) = scene {
-                let commands = scene.drain(start..).collect();
+                let mut commands: Vec<_> = scene.drain(start..).collect();
+                if projection.is_some() && !commands.is_empty() {
+                    commands = vec![crate::scene::PaintCommand::Effects {
+                        rect,
+                        effects: std::sync::Arc::new(crate::scene::GroupEffects {
+                            projection,
+                            ..Default::default()
+                        }),
+                        commands,
+                    }];
+                }
                 scene.push(crate::scene::PaintCommand::Transform {
                     matrix,
                     clip,
@@ -1337,6 +1349,9 @@ fn emit_raised(
     let append: OrderPaint = crate::scene::paint::append_paint;
     let Some(depth) = open else {
         let (p, t) = (output.instances.len(), output.text_commands.len());
+        if let Some(scene) = output.scene.as_deref_mut() {
+            widget.raised_materials(rect, clip, theme, scene);
+        }
         widget.render_raised(rect, clip, theme, output.instances);
         widget.render_raised_text(rect, clip, theme, output.text_commands);
         let raised = (p, t) != (output.instances.len(), output.text_commands.len());
@@ -1356,6 +1371,9 @@ fn emit_raised(
         return false;
     };
     let (p, t) = (level.instances.len(), level.text.len());
+    if ordered {
+        widget.raised_materials(rect, clip, theme, &mut level.scene);
+    }
     widget.render_raised(rect, clip, theme, &mut level.instances);
     widget.render_raised_text(rect, clip, theme, &mut level.text);
     let raised = (p, t) != (level.instances.len(), level.text.len());
@@ -1371,8 +1389,43 @@ fn emit_raised(
     raised
 }
 
-pub(crate) fn transform_geometry(
+/// The clip of the children of `widget`, in the space they are laid out in.
+///
+/// A widget that does not clip lets them paint past its box (a shadow, a
+/// glow) also while it is transformed: the clip from above goes through the
+/// inverse of `matrix`, and the transform scope cuts exactly by it later.
+pub(crate) fn child_clip(
+    widget: &dyn Widget,
     matrix: crate::scene::Affine2,
+    rect: LayoutRect,
+    clip: LayoutRect,
+) -> LayoutRect {
+    match (
+        matrix == crate::scene::Affine2::IDENTITY,
+        widget.clips_children(),
+    ) {
+        (true, true) => clip.intersect(rect),
+        (true, false) => clip,
+        (false, true) => rect,
+        (false, false) => crate::scene::Projective2::from(matrix)
+            .inverse()
+            .and_then(|back| back.bounds(clip))
+            .unwrap_or(rect),
+    }
+}
+
+/// Places the hit boxes `hits` of a panel painted through `matrix` (a dialog
+/// that grows out of a button): the pointer and the focus ring find it where
+/// it is drawn. The panel maps its events back with
+/// [`DomEvent::through`](crate::js::events::DomEvent::through).
+pub fn place_hit_boxes(matrix: crate::scene::Affine2, clip: LayoutRect, hits: &mut [WidgetHitBox]) {
+    if matrix != crate::scene::Affine2::IDENTITY {
+        transform_geometry(matrix.into(), clip, hits, &mut HashMap::new(), None);
+    }
+}
+
+pub(crate) fn transform_geometry(
+    place: crate::scene::Projective2,
     clip: LayoutRect,
     hits: &mut [WidgetHitBox],
     boxes: &mut HashMap<WidgetId, LayoutRect>,
@@ -1383,16 +1436,16 @@ pub(crate) fn transform_geometry(
         let geometry = hit
             .geometry
             .get_or_insert_with(|| crate::core::interaction::HitGeometry {
-                matrix: crate::scene::Affine2::IDENTITY,
+                matrix: Default::default(),
                 clips: Vec::new(),
             });
-        geometry.matrix = geometry.matrix.then(matrix);
+        geometry.matrix = geometry.matrix.then(place);
         for c in &mut geometry.clips {
-            c.transform = c.transform.then(matrix);
+            c.transform = c.transform.then(place);
         }
         geometry.clips.push(crate::scene::TransformClip {
             rect: clip,
-            transform: crate::scene::Affine2::IDENTITY,
+            transform: Default::default(),
         });
         if geometry.matrix.inverse().is_none() || geometry.clips.len() > 32 {
             hit.clip = LayoutRect::default();
@@ -1400,11 +1453,10 @@ pub(crate) fn transform_geometry(
     }
     for (id, rect) in boxes {
         if !existing.is_some_and(|existing| existing.contains(id)) {
-            *rect = if matrix.inverse().is_some() {
-                matrix.bounds(*rect)
-            } else {
-                LayoutRect::default()
-            };
+            *rect = place
+                .inverse()
+                .and_then(|_| place.bounds(*rect))
+                .unwrap_or_default();
         }
     }
 }

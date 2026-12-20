@@ -8,13 +8,16 @@ repository.workspace = true
 authors.workspace = true
 readme = "README.md"
 description = "Material Design 3 for Iron Engine UI in one crate: color science (HCT, schemes), design tokens, motion engines and the single design configuration (theme, shapes, component metrics, CSS variables)"
+homepage.workspace = true
+keywords = ["material-design", "color", "hct", "design-tokens", "theme"]
+categories = ["gui"]
 
 [lints]
 workspace = true
 
 [dependencies]
-iron-thread-store = { version = "0.4.0", path = "../iron-thread-store" }
-md3-icons = { version = "0.4.0", path = "../md3-icons", default-features = false }
+iron-thread-store = { version = "0.5.0", path = "../iron-thread-store" }
+md3-icons = { version = "0.5.0", path = "../md3-icons", default-features = false }
 
 [dev-dependencies]
 # color benches read the clock through the runtime

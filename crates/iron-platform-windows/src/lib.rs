@@ -124,6 +124,12 @@ pub use preferences::{
 #[allow(unsafe_code)]
 mod process;
 #[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+mod gpu_usage;
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+mod low_memory;
+#[cfg(target_os = "windows")]
 pub use process::process_cpu_time;
 
 #[cfg(target_os = "windows")]
@@ -209,6 +215,9 @@ pub use url_scheme::{register_url_scheme, unregister_url_scheme};
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
 mod instance;
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+mod material;
 #[cfg(target_os = "windows")]
 pub use instance::PipeInstanceChannel;
 

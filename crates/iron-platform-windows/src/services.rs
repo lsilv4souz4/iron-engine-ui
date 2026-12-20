@@ -43,6 +43,9 @@ pub fn services() -> PlatformServices {
             OsFamily::Windows.name(),
         )),
         feedback: platform,
+        motion: Arc::new(iron_platform::UnsupportedMotion::new(
+            OsFamily::Windows.name(),
+        )),
     }
 }
 
@@ -321,6 +324,15 @@ impl NativeWindowQueries for WindowsPlatform {
         Ok(pointer_metrics())
     }
 
+    fn set_window_material(
+        &self,
+        window: NativeWindowHandle,
+        material: iron_platform::WindowMaterial,
+        dark: bool,
+    ) -> PlatformResult<()> {
+        crate::material::set_window_material(window, material, dark)
+    }
+
     fn set_capture_protection(
         &self,
         window: NativeWindowHandle,
@@ -372,6 +384,21 @@ impl ProcessMetrics for WindowsPlatform {
     }
     fn resident_bytes(&self) -> Option<u64> {
         crate::process::process_resident_bytes()
+    }
+    fn sample(&self) -> iron_platform::ProcessSample {
+        crate::process::sample()
+    }
+    fn gpu_usage(&self) -> Option<iron_platform::GpuProcessUsage> {
+        crate::gpu_usage::gpu_usage()
+    }
+    fn watch_low_memory(&self, notice: iron_platform::WakeFn) -> PlatformResult<()> {
+        if crate::low_memory::watch(notice) {
+            Ok(())
+        } else {
+            Err(iron_platform::PlatformError::Failed(
+                "CreateMemoryResourceNotification".into(),
+            ))
+        }
     }
     fn thread_stack_bytes(&self) -> Option<u64> {
         crate::process::thread_stack_bytes()

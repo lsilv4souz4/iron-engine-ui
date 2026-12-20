@@ -6,8 +6,11 @@ use crate::page::Page;
 use crate::template::{section, Playground};
 use iron_engine_ui::design::app_style::{BorderRole, FillRole, StyleOverride};
 use iron_engine_ui::design::color::{contrast_ratio, readable_foreground, Argb, Oklch};
+use iron_engine_ui::design::ColorRole;
+use iron_engine_ui::layout::AlignItems;
 use iron_engine_ui::prelude::motion::*;
 use iron_engine_ui::prelude::*;
+use md3_icons::Md3IconPaths;
 
 /// Colored stripes behind the material: the blur only shows over a backdrop.
 fn stripes_backdrop() -> FlexContainer {
@@ -493,6 +496,99 @@ fn floating(top: f32, left: f32, width: CssValue, height: f32) -> FlexDivStyle {
         .with_padding(0.0, 20.0, 0.0, 20.0)
 }
 
+/// One button that opens into a row of them, each with its own piece of glass.
+fn glass_group_stage(background: MotionController) -> FlexContainer {
+    let open = Signal::new(false);
+    let icon = |path, label| Md3IconButton::new(path, tr(label));
+    let group = Md3GlassGroup::new(GlassVariant::Regular)
+        .with_layout_style(
+            floating(120.0, 48.0, CssValue::Auto, 56.0)
+                .with_padding(0.0, 0.0, 0.0, 0.0)
+                .with_gap(8.0),
+        )
+        .with_interactive(true)
+        .with_item(
+            icon(Md3IconPaths::ADD, "More actions").with_on_click(move || open.set(!open.get())),
+        );
+    let group = StateObserver::new(group, |_| {}).with_layout_input(
+        move || open.get(),
+        move |group: &mut Md3GlassGroup, open| {
+            group.truncate_items(1);
+            if open {
+                group.add_item(icon(Md3IconPaths::EDIT, "Edit"));
+                group.add_item(icon(Md3IconPaths::SHARE, "Share"));
+                group.add_item(icon(Md3IconPaths::FAVORITE, "Favorite"));
+            }
+        },
+    );
+    glass_stage(group, background)
+}
+
+/// A blur that fades across the surface, and fine noise over it.
+fn fading_blur(background: MotionController) -> FlexContainer {
+    let fading = Signal::new(true);
+    let grain = Signal::new(0.0f32);
+    let surface = Md3Material::new(
+        MaterialStyle {
+            radius: 24.0,
+            ..Default::default()
+        },
+        Md3Text::new(tr("Text over the blur")),
+    )
+    .with_theme_surface()
+    .with_layout_style(
+        floating(24.0, 24.0, CssValue::Percent(80.0), 240.0)
+            .with_align_items(AlignItems::FlexStart)
+            .with_padding_all(20.0),
+    );
+    let surface = StateObserver::new(surface, |_| {}).with_layout_input(
+        move || (fading.get(), grain.get()),
+        |surface: &mut Md3Material, (fading, grain)| {
+            let style = surface.material_mut();
+            style.ramp = fading.then(|| MaterialRamp::from_edge(MaterialEdge::Top));
+            style.grain = grain;
+        },
+    );
+    let mut view = FlexContainer::col();
+    view.style = view.style.with_gap(12.0);
+    let mut progressive = wrap_row(12.0)
+        .with_child(Md3Switch::new(fading).with_label(tr("Progressive blur")))
+        .with_child(Md3Text::new(tr("Progressive blur")));
+    progressive.style.align_items = Some(AlignItems::Center);
+    view.with_child(progressive)
+        .with_child(Md3Text::new(tr("Grain")))
+        .with_child(
+            Md3Slider::new(tr("Grain"), 0.0, 1.0, 0.0)
+                .with_on_change(move |value| grain.set(value)),
+        )
+        .with_child(glass_stage(surface, background))
+}
+
+/// A list that blurs as it goes under the bar laid over it.
+fn scroll_edge_stage() -> FlexContainer {
+    let mut lines = FlexContainer::col();
+    lines.style = lines
+        .style
+        .with_gap(12.0)
+        .with_padding(72.0, 24.0, 24.0, 24.0);
+    for line in 1..=24 {
+        lines.add_child(Md3Text::new(format!("{} {line}", tr("Line"))));
+    }
+    let bar = FlexContainer::new(floating(0.0, 0.0, CssValue::Percent(100.0), 64.0).with_gap(8.0))
+        .with_child(Md3Text::new(tr("Scroll the list")));
+    let mut stage = FlexContainer::col();
+    stage.style = stage
+        .style
+        .with_width(CssValue::Percent(100.0))
+        .with_height(CssValue::Dp(300.0));
+    stage.style.flex_shrink = 0.0;
+    stage
+        .with_child(
+            Md3ScrollView::new(lines).with_edge_effect(ScrollEdgeEffect::soft(64.0).with_end(40.0)),
+        )
+        .with_child(bar)
+}
+
 pub fn build_glass_demo() -> Box<dyn Widget> {
     let background = MotionController::default();
     let dimming = Signal::new(false);
@@ -540,6 +636,31 @@ pub fn build_glass_demo() -> Box<dyn Widget> {
     let clear = StateObserver::new(controls_pill, |_| {})
         .with_layout_input(move || read.get(), |surface, dim| surface.set_dimming(dim));
 
+    // Ink that takes color from what is behind it, in three levels, under an
+    // intensity that scales the glass of this stage.
+    let intensity = Signal::new(1.0f32);
+    let ink = |text, role| Md3Text::new(tr(text)).with_color_role(role);
+    let mut inks = Md3Material::glass(
+        GlassVariant::Regular,
+        FlexContainer::col()
+            .with_child(ink("Title over glass", ColorRole::VibrantPrimary))
+            .with_child(ink("Supporting text", ColorRole::VibrantSecondary))
+            .with_child(ink("Quiet detail", ColorRole::VibrantTertiary)),
+    )
+    .with_layout_style(floating(48.0, 48.0, CssValue::Dp(320.0), 120.0));
+    inks.material_mut().corner_radius = 24.0;
+    let vibrant = FlexContainer::col()
+        .with_child(
+            Md3Slider::new(tr("Glass intensity"), 0.0, 1.0, 1.0)
+                .with_on_change(move |value| intensity.set(value)),
+        )
+        .with_child(ThemeScope::new(
+            Prop::derived(move || {
+                ThemeOverride::default().with_glass_intensity(intensity.try_get().unwrap_or(1.0))
+            }),
+            glass_stage(inks, background.clone()),
+        ));
+
     Box::new(
         FlexContainer::col()
             .with_child(Md3Text::new(tr(
@@ -554,7 +675,27 @@ pub fn build_glass_demo() -> Box<dyn Widget> {
             .with_child(section(
                 tr("Clear (only over photo and video)"),
                 "",
-                glass_stage(clear, background),
+                glass_stage(clear, background.clone()),
+            ))
+            .with_child(section(
+                tr("Ink that follows the backdrop, and glass intensity"),
+                "",
+                vibrant,
+            ))
+            .with_child(section(
+                tr("Blur that fades, and fine grain"),
+                tr("A progressive blur has no hard edge over the picture. A little grain hides the color bands of a wide blur; the slider goes far beyond that so it can be seen."),
+                fading_blur(background.clone()),
+            ))
+            .with_child(section(
+                tr("Pieces that join and part"),
+                "",
+                glass_group_stage(background),
+            ))
+            .with_child(section(
+                tr("Content that blurs under a bar"),
+                "",
+                scroll_edge_stage(),
             )),
     )
 }
@@ -566,7 +707,7 @@ pub const PAGE_GLASS: Page = Page::new(
     "Shape and surface",
     "Glass",
     "Dynamic glass material, regular and clear, with accessibility rules.",
-    "let bar = Md3Material::glass(GlassVariant::Regular, content)\n    .with_interactive(true);\n// Bars, menus and sheets: DesignConfig::with_glass_chrome(true)",
+    "let bar = Md3Material::glass(GlassVariant::Regular, content)\n    .with_interactive(true);\n// Bars, menus and sheets:\n// DesignConfig::with_surface_group(SurfaceGroup::Navigation, glass)",
 );
 
 #[cfg(test)]

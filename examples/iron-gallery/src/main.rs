@@ -19,6 +19,11 @@ mod telemetry_file;
 #[cfg(not(target_arch = "wasm32"))]
 mod transition_probe;
 
+#[cfg(all(feature = "count-allocations", not(target_arch = "wasm32")))]
+#[global_allocator]
+static ALLOCATOR: iron_platform_detect::alloc::CountingAllocator =
+    iron_platform_detect::alloc::CountingAllocator;
+
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     desktop::main()

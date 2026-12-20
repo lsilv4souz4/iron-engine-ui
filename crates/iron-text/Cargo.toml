@@ -8,14 +8,17 @@ repository.workspace = true
 authors.workspace = true
 readme = "README.md"
 description = "Text models for Iron Engine UI: rich text (blocks and styled spans, HTML subset, CommonMark + GFM, Markdown commands) and incremental syntax highlighting; no widgets"
+homepage.workspace = true
+keywords = ["markdown", "rich-text", "highlighting", "html", "editor"]
+categories = ["text-processing", "parsing"]
 
 [lints]
 workspace = true
 
 [dependencies]
-iron-thread-store = { version = "0.4.0", path = "../iron-thread-store" }
-iron-engine-core = { version = "0.4.0", path = "../iron-engine-core" }
-md3-design = { version = "0.4.0", path = "../md3-design" }
+iron-thread-store = { version = "0.5.0", path = "../iron-thread-store" }
+iron-engine-core = { version = "0.5.0", path = "../iron-engine-core" }
+md3-design = { version = "0.5.0", path = "../md3-design" }
 
 # Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
 # wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.

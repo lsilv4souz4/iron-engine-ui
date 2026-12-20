@@ -313,6 +313,9 @@ impl Md3Icon {
 
 impl Widget for Md3Icon {
     iron_engine_core::retained_leaf!(retained, fields = fields_key);
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
+        iron_engine_core::scene::GroupEffects::for_role(self.color_role)
+    }
     /// Icons are decorative; wrap in a button/tile to expose an action.
     fn is_hit_testable(&self) -> bool {
         false

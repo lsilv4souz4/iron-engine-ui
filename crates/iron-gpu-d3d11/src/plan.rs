@@ -6,14 +6,14 @@
 
 use iron_engine_core::layout::LayoutRect;
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
-use iron_engine_core::scene::material::MaterialStyle;
+use iron_engine_core::scene::material::{MaterialStyle, MaterialUnion, DETAIL_ROWS};
 use iron_engine_core::scene::paint::PaintCommand;
 use iron_engine_core::scene::transform::{Affine2, TransformClip};
 use iron_engine_core::scene::vector::{
     clip_polygon, stroke_runs, tessellate_fill_rule, StrokeStyle, VectorItem, VectorPaint,
     VectorScene, MAX_CLIP_POINTS, MAX_STOPS,
 };
-use iron_engine_core::scene::{BlendMode, BoxMask, CanvasColor, ColorMatrix, GroupEffects};
+use iron_engine_core::scene::{BoxMask, CanvasColor, ColorMatrix, GroupEffects, Projective2};
 
 /// Deepest clip stack the shaders hold.
 pub const MAX_CLIPS: usize = 32;
@@ -95,9 +95,7 @@ pub fn flatten<'a>(
                 effects,
                 commands,
             } => {
-                if effects.clamped_opacity() == 0.0
-                    && effects.blend.code() == BlendMode::SrcOver.code()
-                {
+                if effects.is_hidden() {
                     continue;
                 }
                 if effects.is_identity() {
@@ -188,14 +186,15 @@ fn group_area(
     viewport: LayoutRect,
     scale: f32,
 ) -> LayoutRect {
-    let halo = group.effects.blur_extent() * scale * group.matrix.max_scale();
+    let halo = group.effects.extent() * scale * group.matrix.max_scale();
     let halo = if halo.is_finite() {
         halo.ceil().min(4096.0)
     } else {
         4096.0
     };
     let logical = LayoutRect::new(0.0, 0.0, viewport.width / scale, viewport.height / scale);
-    let mut area = transformed(logical, Affine2::IDENTITY, &group.clips, viewport, scale);
+    let clip = transformed(logical, Affine2::IDENTITY, &group.clips, viewport, scale);
+    let mut area = clip;
     if let Some(mask) = &group.effects.mask {
         let local = match mask {
             BoxMask::Path(points) => {
@@ -216,7 +215,17 @@ fn group_area(
         let mask = transformed(local, group.matrix, &group.clips, viewport, scale);
         area = area.intersect(mask);
     }
-    integer_rect(expand(contents, halo).intersect(area), viewport)
+    let flat = integer_rect(expand(contents, halo).intersect(area), viewport);
+    match group.effects.pixel_projection(group.matrix, scale) {
+        Some(projection) if !flat.is_empty() => {
+            // Drawn flat and then where it is seen: the group needs both.
+            let seen = projection
+                .bounds(flat)
+                .map_or(clip, |r| expand(r, 2.0).intersect(clip));
+            integer_rect(union(flat, seen), viewport)
+        }
+        _ => flat,
+    }
 }
 
 /// What the vertex shader covers for `p`, shadows included; `None` when the
@@ -332,7 +341,7 @@ pub fn scene_uniforms(
     out
 }
 
-/// `Params` of the material shader, in its field order (1744 bytes).
+/// `Params` of the material shader, in its field order (1952 bytes).
 pub struct MaterialParams {
     pub bounds: [f32; 4],
     pub crop: [f32; 4],
@@ -342,6 +351,7 @@ pub struct MaterialParams {
     pub extra: [f32; 4],
     pub glass: [[f32; 4]; 3],
     pub border: [f32; 4],
+    pub detail: [[f32; 4]; DETAIL_ROWS],
     pub inverse: Affine2,
     pub local_clip: [f32; 4],
     pub clips: Vec<TransformClip>,
@@ -358,6 +368,7 @@ impl MaterialParams {
             extra: [0.0; 4],
             glass: [[0.0; 4]; 3],
             border: [0.0; 4],
+            detail: [[0.0; 4]; DETAIL_ROWS],
             inverse: Affine2::IDENTITY,
             local_clip: [0.0; 4],
             clips: Vec::new(),
@@ -365,12 +376,13 @@ impl MaterialParams {
     }
 
     pub fn floats(&self) -> Vec<f32> {
-        let mut out = Vec::with_capacity(436);
+        let mut out = Vec::with_capacity(488);
         for part in [self.bounds, self.crop, self.tint, self.settings, self.extra] {
             out.extend(part);
         }
         out.extend(self.glass.iter().flatten());
         out.extend(self.border);
+        out.extend(self.detail.iter().flatten());
         out.extend(rows(self.inverse));
         out.extend(self.local_clip);
         clip_uniforms(&self.clips, &mut out);
@@ -393,7 +405,12 @@ pub struct MaterialPlan {
 pub fn material(
     size: [u32; 2],
     scale: f32,
-    (rect, clip, style): (LayoutRect, LayoutRect, MaterialStyle),
+    (rect, clip, style, union): (
+        LayoutRect,
+        LayoutRect,
+        MaterialStyle,
+        Option<&MaterialUnion>,
+    ),
     matrix: Affine2,
     clips: &[TransformClip],
 ) -> Option<MaterialPlan> {
@@ -440,7 +457,7 @@ pub fn material(
     } else {
         ((radius + 1.0).log2().ceil() as usize).clamp(1, 6)
     };
-    let pad = style.filter_padding(scale);
+    let pad = style.backdrop_padding(matrix.bounds(rect), scale);
     let origin = [left.saturating_sub(pad), top.saturating_sub(pad)];
     let read = [
         origin[0],
@@ -491,6 +508,7 @@ pub fn material(
                 ],
             ],
             border: style.border_color,
+            detail: style.detail_uniforms(rect, scale, union),
             inverse: matrix.inverse()?,
             local_clip: clip.to_array(),
             clips,
@@ -506,9 +524,9 @@ pub fn group_passes(group: &Group<'_>, region: [u32; 4], scale: f32) -> Vec<Vec<
     const COMPOSITE: f32 = 3.0;
     const MAX_TAPS: f32 = 48.0;
     // roi, mode, blur, color matrix (5), inverse (2), mask rect, mask radii,
-    // polygon count, polygon (32).
+    // polygon count, polygon (32), perspective (3).
     let pass = |mode: f32| {
-        let mut p = vec![0.0f32; 180];
+        let mut p = vec![0.0f32; 192];
         p[0..4].copy_from_slice(&region.map(|v| v as f32));
         p[4] = mode;
         p[6] = 1.0;
@@ -556,11 +574,20 @@ pub fn group_passes(group: &Group<'_>, region: [u32; 4], scale: f32) -> Vec<Vec<
             BoxMask::Ellipse => {}
             BoxMask::Path(points) => {
                 last[48] = points.len().min(64) as f32;
-                let cells = last[52..].iter_mut();
+                let cells = last[52..180].iter_mut();
                 for (cell, value) in cells.zip(points.iter().flatten()) {
                     *cell = *value;
                 }
             }
+        }
+    }
+    let back = group
+        .effects
+        .pixel_projection(group.matrix, scale)
+        .and_then(Projective2::inverse);
+    if let Some(Projective2(rows)) = back {
+        for (slot, [a, b, c]) in last[180..].as_chunks_mut::<4>().0.iter_mut().zip(rows) {
+            *slot = [a, b, c, 1.0];
         }
     }
     passes.push(last);
@@ -622,6 +649,7 @@ pub enum VectorKind {
     Points,
     Rects,
     Segments,
+    Mesh,
 }
 
 /// One item of a vector scene: ranges `(first byte, vertices or instances)`.
@@ -768,6 +796,14 @@ pub fn vector_scene(scene: &VectorScene) -> (Vec<u32>, Vec<VectorDraw>) {
                 }
                 ranges.push((at, segments.len() as u32));
                 VectorKind::Segments
+            }
+            VectorItem::Mesh { vertices } => {
+                for v in vertices {
+                    push(&mut data, &[v.x, v.y]);
+                    data.push(color(v.color));
+                }
+                ranges.push((at, (vertices.len() / 3 * 3) as u32));
+                VectorKind::Mesh
             }
             _ => continue,
         };

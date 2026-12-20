@@ -56,10 +56,14 @@ use crate::core::keyboard::KeyCode;
 use crate::core::widget::WidgetId;
 use crate::layout::engine::LayoutRect;
 
+mod edges;
+mod minimize;
 mod physics;
 mod scrollbar;
 mod snap;
 
+pub use edges::{system_bar_bands, ScrollEdgeEffect, ScrollEdgeStyle};
+pub use minimize::ScrollMinimize;
 pub use physics::{
     rubber_band, rubber_band_inverse, FLING_FRICTION, FLING_MAX_VELOCITY, FLING_MIN_VELOCITY,
     FLING_STOP_VELOCITY, KEY_BOUNCE_GAIN, KEY_BOUNCE_MAX_VELOCITY, OVERSCROLL_STIFFNESS,
@@ -177,6 +181,20 @@ struct ScrollStateCells {
     /// applied at the view's next layout, so it marks that view's layout: a
     /// retained view is otherwise not laid out again while nothing changes.
     owner: RefCell<Option<crate::core::dirty::DirtyFlags>>,
+    pull: PullCells,
+}
+
+/// Pulling the content down past its start (pull to refresh).
+#[derive(Default)]
+struct PullCells {
+    /// A component listens, so a gesture may pull whatever the content.
+    accepted: Cell<bool>,
+    /// How far the content is below its place now.
+    distance: Cell<f32>,
+    /// Where it waits while the gesture has let go.
+    held: Cell<f32>,
+    /// How far it was when the finger let go.
+    released: Cell<Option<f32>>,
 }
 
 impl ScrollStateCells {
@@ -293,6 +311,30 @@ impl ScrollState {
         for observer in live {
             observer();
         }
+    }
+    /// Lets a finger or a trackpad pull the content below its start, also when
+    /// the content fits or motion is reduced (`Md3PullToRefresh` asks for it).
+    pub fn accept_pull(&self, accepted: bool) {
+        self.0.pull.accepted.set(accepted);
+    }
+    /// How far the content is below its start now, in dp.
+    pub fn pull(&self) -> f32 {
+        self.0.pull.distance.get()
+    }
+    /// Keeps the content `distance` dp below its start until this is 0
+    /// again. While the view is scrolled away from the start it waits there.
+    pub fn hold_pull(&self, distance: f32) {
+        let distance = finite(distance);
+        if self.0.pull.held.replace(distance) != distance {
+            if let Some(owner) = self.0.owner.borrow().as_ref() {
+                owner.mark(crate::core::dirty::Dirty::TICK);
+            }
+        }
+    }
+    /// The distance pulled when the gesture ended, once per gesture. A gesture
+    /// that was cancelled leaves nothing here.
+    pub fn take_released_pull(&self) -> Option<f32> {
+        self.0.pull.released.take()
     }
     /// Viewport size (width, height) last measured by the view.
     pub fn viewport(&self) -> (f32, f32) {
@@ -730,8 +772,9 @@ impl ScrollController {
 
     /// Reduced motion: no stretch, smooth scrolls and snaps jump.
     pub fn set_reduced_motion(&mut self, reduced: bool) {
+        let changed = self.reduced_motion != reduced;
         self.reduced_motion = reduced;
-        if reduced {
+        if reduced && changed {
             self.drop_stretch();
             for i in 0..2 {
                 if let Animation::Spring(s, origin) = self.am_mut(i).animation {
@@ -804,7 +847,29 @@ impl ScrollController {
     fn store(&self) {
         if let Some(state) = &self.state {
             state.store_precise(self.offset.0, self.offset.1);
+            let pull = (-self.motion[1].stretch).max(0.0);
+            if state.0.pull.distance.replace(pull) != pull {
+                state.notify();
+            }
         }
+    }
+
+    /// Where the stretch of axis `i` rests: 0, or the place a refresh in
+    /// progress keeps the content in.
+    fn stretch_rest(&self, i: usize) -> f32 {
+        match &self.state {
+            Some(state) if i == 1 && self.offset.1 <= 0.0 => -state.0.pull.held.get(),
+            _ => 0.0,
+        }
+    }
+
+    /// A gesture that goes on past the start and a component that listens.
+    fn pulls(&self, i: usize, rest: f32) -> bool {
+        i == 1
+            && rest < 0.0
+            && self.enabled(1)
+            && crate::js::events::scroll_gesture_active()
+            && self.state.as_ref().is_some_and(|s| s.0.pull.accepted.get())
     }
 
     /// The shared state, when the view has one.
@@ -861,8 +926,8 @@ impl ScrollController {
     pub fn is_animating(&self) -> bool {
         self.hold != Hold::Released
             || self.wheel_run.is_some()
-            || self.motion.iter().any(|m| {
-                m.stretch != 0.0
+            || self.motion.iter().enumerate().any(|(i, m)| {
+                m.stretch != self.stretch_rest(i)
                     || m.stretch_velocity != 0.0
                     || !matches!(m.animation, Animation::Idle)
             })
@@ -974,7 +1039,12 @@ impl ScrollController {
         let before = self.offset;
         self.apply_request();
         self.clamp();
-        if !self.can_scroll() {
+        // Content that fits has no stretch, only a pull.
+        let pulled = self
+            .state
+            .as_ref()
+            .is_some_and(|state| state.0.pull.accepted.get());
+        if !self.can_scroll() && !pulled {
             self.drop_stretch();
         }
         self.store();
@@ -1412,7 +1482,10 @@ impl ScrollController {
                 rest = (want - to) as f32;
             }
             // 3. What is left past the edge stretches.
-            if rest != 0.0 && pass != chain::Pass::ScrollOnly && self.stretch_allowed(i) {
+            if rest != 0.0
+                && pass != chain::Pass::ScrollOnly
+                && (self.stretch_allowed(i) || self.pulls(i, rest))
+            {
                 let s = self.am_mut(i).stretch;
                 let raw = if s == 0.0 || s.signum() == rest.signum() {
                     rubber_band_inverse(s.abs(), dim)
@@ -1458,6 +1531,13 @@ impl ScrollController {
         }
         if !took_part {
             return false;
+        }
+        let pull = -self.motion[1].stretch;
+        if let Some(state) = self.state.as_ref().filter(|_| pull > 0.0) {
+            if state.0.pull.accepted.get() {
+                state.0.pull.released.set(Some(pull));
+                state.notify();
+            }
         }
         let owner = self.last_move == chain::sequence();
         let speeds = [
@@ -1585,7 +1665,7 @@ impl ScrollController {
         } else {
             0.0
         };
-        let before = self.offset;
+        let before = (self.offset, self.motion[1].stretch);
         // The gesture or the wheel run ends.
         match self.hold {
             Hold::Gesture if !crate::js::events::scroll_gesture_active() => {
@@ -1671,19 +1751,21 @@ impl ScrollController {
                 }
             }
             let released = self.hold == Hold::Released;
+            let rest = self.stretch_rest(i);
+            let reduced = self.reduced_motion;
             let m = self.am_mut(i);
-            if released && (m.stretch != 0.0 || m.stretch_velocity != 0.0) {
-                let mut spring = physics::overscroll_spring(m.stretch, m.stretch_velocity);
-                if spring.step(dt) {
-                    m.stretch = spring.position;
+            if released && (m.stretch != rest || m.stretch_velocity != 0.0) {
+                let mut spring = physics::overscroll_spring(m.stretch - rest, m.stretch_velocity);
+                if !reduced && spring.step(dt) {
+                    m.stretch = rest + spring.position;
                     m.stretch_velocity = spring.velocity;
                 } else {
-                    m.stretch = 0.0;
+                    m.stretch = rest;
                     m.stretch_velocity = 0.0;
                 }
             }
         }
-        if before != self.offset {
+        if before != (self.offset, self.motion[1].stretch) {
             self.store();
         }
         self.is_animating()

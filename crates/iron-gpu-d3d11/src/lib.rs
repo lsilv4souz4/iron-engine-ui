@@ -18,14 +18,19 @@ mod compose;
 #[cfg(target_os = "windows")]
 mod device;
 #[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+mod display;
+#[cfg(target_os = "windows")]
 mod plan;
 #[cfg(not(target_os = "windows"))]
 mod unsupported;
 
 #[cfg(target_os = "windows")]
 pub use device::{wait_signal, Gpu, Target};
+#[cfg(target_os = "windows")]
+pub use display::extended_white;
 #[cfg(not(target_os = "windows"))]
-pub use unsupported::{wait_signal, Gpu, Target};
+pub use unsupported::{extended_white, wait_signal, Gpu, Target};
 
 /// The signal of a wgpu surface drawn with Direct3D 12, for [`wait_signal`],
 /// when its instance left the wait to the app
@@ -116,7 +121,8 @@ pub enum Content<'a> {
 pub struct Frame<'a> {
     /// What to draw.
     pub content: Content<'a>,
-    /// Linear color behind everything.
+    /// Linear color behind everything, not premultiplied. An alpha below 1
+    /// lets the desktop through a [`Gpu::see_through_target`].
     pub clear: [f32; 4],
     /// Physical pixels per logical pixel.
     pub scale: f32,

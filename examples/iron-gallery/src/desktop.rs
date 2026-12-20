@@ -66,6 +66,8 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut glass_chrome = false;
     // `--custom-title-bar` draws Md3TitleBar in place of the system one.
     let mut custom_title_bar = false;
+    // `--window-material=` wins over the one saved by the System effects page.
+    let mut window_material = None;
     let mut locale: Option<&'static str> = None;
     // MCP transports (`--mcp` stdio, `--mcp-http[=port]`) and confirmation.
     let mut mcp_stdio = false;
@@ -101,6 +103,11 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
             glass_chrome = true;
         } else if arg == "--custom-title-bar" {
             custom_title_bar = true;
+        } else if let Some(name) = arg.strip_prefix("--window-material=") {
+            window_material =
+                Some(iron_gallery::launch::material_named(name).ok_or(
+                    "Window material must be solid, wallpaper, wallpaper-strong or blurred",
+                )?);
         } else if arg == "--rtl" {
             rtl = true;
         } else if let Some(tag) = arg.strip_prefix("--locale=") {
@@ -205,6 +212,15 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
         root = root.with_saved_navigation(explicit_destination);
         app = app.with_saved_state("iron-gallery");
     }
+    // A probe measures the window of always, unless the command line says so.
+    let window_material = window_material.unwrap_or_else(|| {
+        if probing {
+            Default::default()
+        } else {
+            iron_gallery::launch::saved_material()
+        }
+    });
+    app = app.with_window_material(window_material);
     if transition {
         transition_probe::install(root.probe_driver());
     }

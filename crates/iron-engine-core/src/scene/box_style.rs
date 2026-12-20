@@ -271,6 +271,20 @@ impl Gradient {
         }
     }
 
+    /// The colors of this gradient over a box of `width` × `height` dp, to be
+    /// read point by point. `None` for an empty box or no stops.
+    pub fn sampler(&self, width: f32, height: f32) -> Option<GradientSampler> {
+        let (mode, geometry) = self.geometry(width, height)?;
+        let mut stops = [ColorStop::new(0.0, Argb(0)); MAX_GRADIENT_STOPS];
+        let len = self.resolved_stops(&mut stops);
+        (len > 0).then_some(GradientSampler {
+            mode,
+            geometry,
+            stops,
+            len,
+        })
+    }
+
     /// Stops ready for the bands: finite, at most [`MAX_GRADIENT_STOPS`],
     /// each at or after the previous one (CSS fix-up), written into `out`.
     fn resolved_stops(&self, out: &mut [ColorStop; MAX_GRADIENT_STOPS]) -> usize {
@@ -283,6 +297,84 @@ impl Gradient {
             n += 1;
         }
         n
+    }
+}
+
+/// The colors of a [`Gradient`] over one box ([`Gradient::sampler`]).
+#[derive(Debug, Clone, Copy)]
+pub struct GradientSampler {
+    mode: u32,
+    geometry: [f32; 4],
+    stops: [ColorStop; MAX_GRADIENT_STOPS],
+    len: usize,
+}
+
+impl GradientSampler {
+    /// Where `(x, y)`, in dp from the box origin, falls along the gradient.
+    fn position(&self, x: f32, y: f32) -> f32 {
+        let [a, b, c, d] = self.geometry;
+        match self.mode {
+            GpuPrimitiveInstance::MODE_RADIAL => {
+                let (dx, dy) = ((x - a) / c.max(1e-6), (y - b) / d.max(1e-6));
+                dx.hypot(dy)
+            }
+            GpuPrimitiveInstance::MODE_CONIC => {
+                let turn = (x - a).atan2(b - y) - c;
+                (turn / std::f32::consts::TAU).rem_euclid(1.0)
+            }
+            _ => {
+                let (vx, vy) = (c - a, d - b);
+                ((x - a) * vx + (y - b) * vy) / (vx * vx + vy * vy).max(1e-12)
+            }
+        }
+    }
+
+    /// Linear RGBA color (straight alpha) at `(x, y)`, in dp from the box
+    /// origin; mixed as the box gradients are (premultiplied sRGB).
+    pub fn color_at(&self, x: f32, y: f32) -> [f32; 4] {
+        let t = self.position(x, y);
+        let stops = self.stops.get(..self.len).unwrap_or_default();
+        let next = stops.partition_point(|stop| stop.offset <= t);
+        let of = |index: usize| stops.get(index).map(|s| (s.offset, s.color.to_f32_rgba()));
+        let before = next.checked_sub(1).and_then(of);
+        let mixed = match (before, of(next)) {
+            (Some((from, [r0, g0, b0, a0])), Some((to, [r1, g1, b1, a1]))) => {
+                let k = ((t - from) / (to - from).max(1e-6)).clamp(0.0, 1.0);
+                let alpha = a0 + (a1 - a0) * k;
+                let channel = |from: f32, to: f32| {
+                    let (a, b) = (from * a0, to * a1);
+                    (a + (b - a) * k) / alpha.max(1e-6)
+                };
+                [channel(r0, r1), channel(g0, g1), channel(b0, b1), alpha]
+            }
+            (Some((_, color)), None) | (None, Some((_, color))) => color,
+            (None, None) => [0.0; 4],
+        };
+        let [r, g, b, a] = mixed;
+        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let mut color = Argb::from_rgb(byte(r), byte(g), byte(b)).to_linear_f32_rgba();
+        color[3] = a;
+        color
+    }
+
+    /// Whether the color changes along x and along y.
+    pub(crate) fn axes(&self) -> [bool; 2] {
+        if self.mode != GpuPrimitiveInstance::MODE_LINEAR {
+            return [true; 2];
+        }
+        let [a, b, c, d] = self.geometry;
+        let (dx, dy) = ((c - a).abs(), (d - b).abs());
+        [dx > dy * 1e-3, dy > dx * 1e-3]
+    }
+
+    /// The dp the gradient takes to go through its stops.
+    pub(crate) fn extent(&self) -> f32 {
+        let [a, b, c, d] = self.geometry;
+        match self.mode {
+            GpuPrimitiveInstance::MODE_LINEAR => (c - a).hypot(d - b),
+            GpuPrimitiveInstance::MODE_RADIAL => c.min(d),
+            _ => 0.0,
+        }
     }
 }
 
@@ -387,6 +479,9 @@ pub struct BoxShadow {
     pub color: Argb,
     /// Drawn inside the box, above the background and below the border.
     pub inset: bool,
+    /// Adds its color to what is below, as light does, instead of covering
+    /// it. Only an outer shadow reads it.
+    pub additive: bool,
 }
 
 impl BoxShadow {
@@ -399,7 +494,14 @@ impl BoxShadow {
             spread: 0.0,
             color,
             inset: false,
+            additive: false,
         }
+    }
+    /// Light of `color` that spreads `radius` dp around the box.
+    pub const fn glow(radius: f32, color: Argb) -> Self {
+        let mut glow = Self::new(0.0, 0.0, radius, color);
+        glow.additive = true;
+        glow
     }
     /// Same shadow with `spread` dp.
     pub const fn with_spread(mut self, spread: f32) -> Self {
@@ -512,38 +614,80 @@ impl BoxMask {
 
 /// Effects applied to a widget **and its subtree** as one isolated group:
 /// the group is drawn into its own transparent layer, then the [`BoxFilter`]s
-/// run in order, the [`BoxMask`] clips it, the opacity scales it and the result
-/// is blended onto what is below with `blend` (CSS order: filter →
+/// run in order, then the app's shader, the [`BoxMask`] clips it, the opacity
+/// scales it and the result is blended onto what is below with `blend` (CSS order: filter →
 /// clip-path/mask → opacity → mix-blend-mode).
 #[derive(Debug, Clone, PartialEq)]
 pub struct GroupEffects {
     /// Filters, in order.
     pub filters: Vec<BoxFilter>,
+    /// An effect the app wrote, after the filters.
+    pub shader: Option<super::ShaderEffect>,
     /// How the group combines with what is below it.
     pub blend: BlendMode,
     /// Shape the group is clipped to.
     pub mask: Option<BoxMask>,
     /// Opacity of the whole group (0..=1).
     pub opacity: f32,
+    /// Perspective the finished group is seen in, in the space of its
+    /// commands. The paint walk fills it from
+    /// [`Widget::paint_projection`](crate::core::widget::Widget::paint_projection).
+    pub projection: Option<super::Projective2>,
 }
 
 impl Default for GroupEffects {
     fn default() -> Self {
         Self {
             filters: Vec::new(),
+            shader: None,
             blend: BlendMode::SrcOver,
             mask: None,
             opacity: 1.0,
+            projection: None,
         }
     }
 }
 
 impl GroupEffects {
+    /// The [`projection`](Self::projection) between physical pixels, for a
+    /// group drawn with `matrix` at `scale`.
+    pub fn pixel_projection(
+        &self,
+        matrix: super::Affine2,
+        scale: f32,
+    ) -> Option<super::Projective2> {
+        let projection = self.projection?;
+        let to_pixels = matrix.then(super::Affine2::scale(scale, scale));
+        let back = super::Projective2::from(to_pixels.inverse()?);
+        Some(back.then(projection).then(to_pixels))
+    }
+    /// Nothing of the group shows: transparent, or seen edge-on.
+    pub fn is_hidden(&self) -> bool {
+        (self.clamped_opacity() == 0.0 && self.blend.code() == BlendMode::SrcOver.code())
+            || self.projection.is_some_and(|p| p.inverse().is_none())
+    }
+    /// The group of text or an icon drawn with a vibrant color role
+    /// ([`md3_design::ColorRole::is_vibrant`]); `None` for any other role.
+    /// Shared: it is the same group for every widget.
+    pub fn for_role(role: Option<md3_design::ColorRole>) -> Option<&'static std::sync::Arc<Self>> {
+        static VIBRANT: std::sync::OnceLock<std::sync::Arc<GroupEffects>> =
+            std::sync::OnceLock::new();
+        role.filter(|role| role.is_vibrant()).map(|_| {
+            VIBRANT.get_or_init(|| {
+                std::sync::Arc::new(Self {
+                    blend: BlendMode::Vibrant,
+                    ..Self::default()
+                })
+            })
+        })
+    }
     /// No effect at all: the subtree is drawn as if the group did not exist.
     pub fn is_identity(&self) -> bool {
         self.filters.is_empty()
+            && self.shader.is_none()
             && self.blend == BlendMode::SrcOver
             && self.mask.is_none()
+            && self.projection.is_none()
             && self.opacity >= 1.0
     }
     /// Opacity clamped to 0..=1 (NaN is 0).
@@ -553,6 +697,11 @@ impl GroupEffects {
         } else {
             self.opacity.clamp(0.0, 1.0)
         }
+    }
+    /// How far (dp) the effects draw past the group's content.
+    pub fn extent(&self) -> f32 {
+        let shader = self.shader.as_ref().map_or(0.0, |s| s.safe_reach());
+        self.blur_extent() + shader
     }
     /// How far (dp) the filters spread the group past its content: three
     /// standard deviations of the blurs added up.
@@ -612,6 +761,12 @@ impl BoxStyle {
         self.shadows.get_or_insert_with(Vec::new).push(shadow);
         self
     }
+    /// A glow of `color` that spreads `radius` dp around the box and lights
+    /// what is below it. It is a box shadow: the first one replaces the MD3
+    /// elevation.
+    pub fn glow(self, radius: f32, color: Argb) -> Self {
+        self.shadow(BoxShadow::glow(radius, color))
+    }
     /// No shadow at all, not even the MD3 elevation.
     pub fn no_shadow(mut self) -> Self {
         self.shadows = Some(Vec::new());
@@ -623,6 +778,12 @@ impl BoxStyle {
     /// Adds a filter after the ones already added (subtree effect).
     pub fn filter(mut self, filter: BoxFilter) -> Self {
         self.effects_mut().filters.push(filter);
+        self
+    }
+    /// An effect the app wrote, over the whole subtree and after the filters
+    /// (see [`ShaderEffect`](super::ShaderEffect)).
+    pub fn shader(mut self, effect: super::ShaderEffect) -> Self {
+        self.effects_mut().shader = Some(effect);
         self
     }
     /// Blend mode of the subtree onto what is below it.
@@ -714,7 +875,14 @@ impl BoxStyle {
                         ripple_data: shadow.params(),
                         ..shell
                     }
-                    .with_paint_mode(GpuPrimitiveInstance::MODE_SHADOW, 0),
+                    .with_paint_mode(
+                        GpuPrimitiveInstance::MODE_SHADOW,
+                        if shadow.additive {
+                            GpuPrimitiveInstance::SHADOW_GLOW
+                        } else {
+                            0
+                        },
+                    ),
                 );
             }
         }

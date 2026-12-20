@@ -2,6 +2,7 @@
 //! and the browser entry (`platform::web`): the two only differ in how they read
 //! options (command line or query string) and in their probes.
 
+pub use crate::demos::platforms::system_effects::{material_named, saved_material};
 use crate::GalleryApp;
 use iron_engine_ui::core::telemetry::TelemetryRecorder;
 use iron_engine_ui::window::{GraphicsApi, WinitApp};

@@ -9,7 +9,13 @@ use crate::template::{code_view, column, copy_button, muted, section, GAP_PAGE};
 use iron_engine_ui::core::Widget;
 use iron_engine_ui::prelude::TypeRole;
 
-const DEPENDENCY: &str = "[dependencies]\niron-engine-ui = { path = \"crates/iron-engine-ui\" }";
+const DEPENDENCY: &str = concat!(
+    "[dependencies]\niron-engine-ui = \"",
+    env!("CARGO_PKG_VERSION_MAJOR"),
+    ".",
+    env!("CARGO_PKG_VERSION_MINOR"),
+    "\""
+);
 const PROGRAM: &str =
     include_str!("../../../../../crates/iron-engine-ui/examples/readme_quickstart.rs");
 const RUN: &str = "cargo run -p iron-engine-ui --example readme_quickstart";

@@ -24,6 +24,8 @@ pub(crate) struct WgpuSurface {
     pub(super) shown: ShownFrame,
     /// Kept without a surface, to make it again the same.
     config: Option<wgpu::SurfaceConfiguration>,
+    /// The system takes the alpha of the frames.
+    see_through: bool,
     /// Executor of scenes with effects, made by the first one.
     pub(super) ordered: Option<OrderedRenderer>,
     /// Partial repaint of flat frames, when on.
@@ -61,6 +63,10 @@ impl WgpuSurface {
 
     pub(super) fn color_space(&self) -> Option<wgpu::SurfaceColorSpace> {
         self.config.as_ref().map(|c| c.color_space)
+    }
+
+    pub(crate) fn is_see_through(&self) -> bool {
+        self.see_through
     }
 
     /// Bytes per pixel of a swapchain image (4, or 8 with EDR).
@@ -133,6 +139,14 @@ impl WgpuSurface {
         if request.copy_frames && cap.usages.contains(wgpu::TextureUsages::COPY_SRC) {
             usage |= wgpu::TextureUsages::COPY_SRC;
         }
+        let see_through = request
+            .see_through
+            .then(|| see_through_mode(&cap.alpha_modes))
+            .flatten();
+        self.see_through = see_through.is_some();
+        let alpha_mode = see_through
+            .or_else(|| cap.alpha_modes.first().copied())
+            .unwrap_or(wgpu::CompositeAlphaMode::Auto);
         let [width, height] = request.size;
         let (width, height) = surface_extent_for(device, width, height);
         let config = wgpu::SurfaceConfiguration {
@@ -142,11 +156,7 @@ impl WgpuSurface {
             height,
             present_mode: wgpu::PresentMode::AutoVsync,
             desired_maximum_frame_latency: request.frames_in_flight.min(2),
-            alpha_mode: cap
-                .alpha_modes
-                .first()
-                .copied()
-                .unwrap_or(wgpu::CompositeAlphaMode::Auto),
+            alpha_mode,
             view_formats: vec![],
             color_space,
         };
@@ -495,6 +505,17 @@ fn status_of(acquired: &wgpu::CurrentSurfaceTexture) -> (&'static str, Option<Ac
         Status::Outdated => ("outdated", None),
         Status::Lost => ("lost", None),
     }
+}
+
+/// How a surface that can show what is behind its window takes the alpha
+/// (Metal names its premultiplied layers "post multiplied").
+fn see_through_mode(offered: &[wgpu::CompositeAlphaMode]) -> Option<wgpu::CompositeAlphaMode> {
+    [
+        wgpu::CompositeAlphaMode::PreMultiplied,
+        wgpu::CompositeAlphaMode::PostMultiplied,
+    ]
+    .into_iter()
+    .find(|mode| offered.contains(mode))
 }
 
 /// The surface can be configured with this format and color space.

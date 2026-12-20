@@ -179,6 +179,15 @@ impl Feedback for UnsupportedPlatform {
     }
 }
 
+impl crate::MotionSensor for UnsupportedPlatform {
+    fn watch_gravity(
+        &self,
+        _wake: crate::WakeFn,
+    ) -> PlatformResult<Box<dyn crate::MotionReadings>> {
+        Err(self.error("motion sensors"))
+    }
+}
+
 /// "Unsupported" services for `family`. On macOS, Linux and the other
 /// families with a user data root, storage uses that directory (it is just
 /// `std::fs`); on the web it is `Unsupported`.
@@ -201,7 +210,8 @@ pub fn stub_services(family: OsFamily) -> PlatformServices {
         window: stub.clone(),
         process: stub.clone(),
         menu: stub.clone(),
-        feedback: stub,
+        feedback: stub.clone(),
+        motion: stub,
     }
 }
 
@@ -302,6 +312,10 @@ mod tests {
                 stub.title_bar_double_click_action().map(drop),
             ),
             ("trim_working_set", stub.trim_working_set()),
+            (
+                "watch_low_memory",
+                stub.watch_low_memory(std::sync::Arc::new(|| {})),
+            ),
             ("get_html", stub.get_html().map(drop)),
             ("get_files", stub.get_files().map(drop)),
             ("set_files", stub.set_files(&[])),

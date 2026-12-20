@@ -193,36 +193,207 @@ impl Affine2 {
     }
 }
 
-/// A clip in the coordinate system preceding a transform. Keeps rotated clips
-/// exact; axis-aligned bounding boxes alone would accept invisible corners.
+/// Transform of the plane seen in perspective: the rows of a 3x3 matrix.
+/// `(x, y)` goes to `(X / W, Y / W)`, with `[X, Y, W] = matrix * [x, y, 1]`.
+/// Points with `W <= 0` are behind the viewer and have no place.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TransformClip {
-    /// Rectangle of the clip, in the coordinate system before the transform.
-    pub rect: LayoutRect,
-    /// Transform that maps the clip rectangle to the current space.
-    pub transform: Affine2,
+pub struct Projective2(pub [[f32; 3]; 3]);
+impl Default for Projective2 {
+    fn default() -> Self {
+        Affine2::IDENTITY.into()
+    }
 }
-impl TransformClip {
-    /// Returns true when `(x, y)` lies inside the clip, respecting rotation.
-    pub fn contains(self, x: f32, y: f32) -> bool {
-        self.transform.inverse().is_some_and(|m| {
-            let p = m.point(x, y);
-            self.rect.contains_point(p[0], p[1])
-        })
+impl From<Affine2> for Projective2 {
+    fn from(Affine2([a, b, c, d, x, y]): Affine2) -> Self {
+        Self([[a, c, x], [b, d, y], [0.0, 0.0, 1.0]])
+    }
+}
+impl Projective2 {
+    /// Where `(x, y)` goes; `None` behind the viewer.
+    pub fn point(self, x: f32, y: f32) -> Option<[f32; 2]> {
+        let [px, py, w] = self.0.map(|[a, b, c]| a * x + b * y + c);
+        (w > 1e-6).then(|| [px / w, py / w])
+    }
+    /// Apply self, then next.
+    pub fn then(self, next: impl Into<Self>) -> Self {
+        let [[ax, bx, cx], [ay, by, cy], [aw, bw, cw]] = self.0;
+        Self(next.into().0.map(|[a, b, c]| {
+            [
+                a * ax + b * ay + c * aw,
+                a * bx + b * by + c * bw,
+                a * cx + b * cy + c * cw,
+            ]
+        }))
+    }
+    /// The inverse, or `None` when the plane is seen edge-on.
+    pub fn inverse(self) -> Option<Self> {
+        let [[a, b, c], [d, e, f], [g, h, i]] = self.0.map(|row| row.map(f64::from));
+        let (p, q, r) = (e * i - f * h, f * g - d * i, d * h - e * g);
+        let det = a * p + b * q + c * r;
+        if !det.is_finite() || det.abs() < 1e-8 {
+            return None;
+        }
+        let rows = [
+            [p, c * h - b * i, b * f - c * e],
+            [q, a * i - c * g, c * d - a * f],
+            [r, b * g - a * h, a * e - b * d],
+        ]
+        .map(|row| row.map(|v| (v / det) as f32));
+        rows.iter()
+            .flatten()
+            .all(|v| v.is_finite())
+            .then_some(Self(rows))
+    }
+    /// The same transform without perspective, when it has none.
+    pub fn affine(self) -> Option<Affine2> {
+        let [[a, c, x], [b, d, y], w] = self.0;
+        (w == [0.0, 0.0, 1.0]).then_some(Affine2([a, b, c, d, x, y]))
+    }
+    /// The affine transform closest to this one around the middle of `rect`
+    /// (the transform itself when it has no perspective).
+    pub fn affine_near(self, rect: LayoutRect) -> Affine2 {
+        if let Some(exact) = self.affine() {
+            return exact;
+        }
+        let (x, y) = (rect.x + rect.width * 0.5, rect.y + rect.height * 0.5);
+        let Some([u, v]) = self.point(x, y) else {
+            return Affine2::scale(0.0, 0.0);
+        };
+        let [[a, b, _], [d, e, _], [g, h, i]] = self.0;
+        let w = g * x + h * y + i;
+        let [a, b, d, e] = [a - u * g, b - u * h, d - v * g, e - v * h].map(|k| k / w);
+        Affine2([a, d, b, e, u - a * x - b * y, v - d * x - e * y])
+    }
+    /// The corners of `rect` in their new place, clockwise from the top left;
+    /// `None` when one of them is behind the viewer.
+    pub fn corners(self, rect: LayoutRect) -> Option<[[f32; 2]; 4]> {
+        let (right, bottom) = (rect.x + rect.width, rect.y + rect.height);
+        Some([
+            self.point(rect.x, rect.y)?,
+            self.point(right, rect.y)?,
+            self.point(right, bottom)?,
+            self.point(rect.x, bottom)?,
+        ])
+    }
+    /// The bounding rectangle of `rect` in its new place.
+    pub fn bounds(self, rect: LayoutRect) -> Option<LayoutRect> {
+        let [first, rest @ ..] = self.corners(rect)?;
+        let (mut low, mut high) = (first, first);
+        for [x, y] in rest {
+            low = [low[0].min(x), low[1].min(y)];
+            high = [high[0].max(x), high[1].max(y)];
+        }
+        Some(LayoutRect::new(
+            low[0],
+            low[1],
+            high[0] - low[0],
+            high[1] - low[1],
+        ))
     }
 }
 
-/// Returns the four corners of `rect` transformed by `matrix`.
-pub fn rect_polygon(rect: LayoutRect, matrix: Affine2) -> Vec<[f32; 2]> {
+/// A component turned in space around its own axes, seen in perspective.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tilt {
+    /// Turn around the horizontal axis, radians: positive moves the top edge
+    /// away from the viewer.
+    pub x: f32,
+    /// Turn around the vertical axis, radians: positive moves the right edge
+    /// away from the viewer.
+    pub y: f32,
+    /// Distance of the viewer, dp: the smaller, the stronger the perspective.
+    pub distance: f32,
+}
+impl Default for Tilt {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+impl Tilt {
+    /// Facing the viewer.
+    pub const NONE: Self = Self {
+        x: 0.0,
+        y: 0.0,
+        distance: 800.0,
+    };
+    /// Turned by `x` and `y` radians, seen from 800 dp.
+    pub fn new(x: f32, y: f32) -> Self {
+        Self { x, y, ..Self::NONE }
+    }
+    /// Seen from `distance` dp.
+    #[must_use]
+    pub fn with_distance(mut self, distance: f32) -> Self {
+        self.distance = distance;
+        self
+    }
+    /// Not turned at all.
+    pub fn is_flat(self) -> bool {
+        self.x == 0.0 && self.y == 0.0
+    }
+    /// The transform of `rect` turned around the point at the fraction
+    /// `pivot` of it; `None` when it faces the viewer. Seen edge-on (or with
+    /// numbers that are not finite) it has no inverse: there is nothing to
+    /// draw or touch. The viewer is kept outside of what turns.
+    pub fn projection(self, rect: LayoutRect, pivot: [f32; 2]) -> Option<Projective2> {
+        if self.is_flat() {
+            return None;
+        }
+        let ((sx, cx), (sy, cy)) = (self.x.sin_cos(), self.y.sin_cos());
+        let facing = (cx * cy).abs();
+        if !facing.is_finite() || facing < 2e-3 {
+            return Some(Projective2([[0.0; 3]; 3]));
+        }
+        let near = rect.width.hypot(rect.height) * 1.25;
+        let far = if self.distance.is_finite() {
+            self.distance.max(near).max(1.0)
+        } else {
+            f32::MAX
+        };
+        let turned = Projective2([
+            [cy, sx * sy, 0.0],
+            [0.0, cx, 0.0],
+            [sy / far, -sx * cy / far, 1.0],
+        ]);
+        let (x, y) = (
+            rect.x + rect.width * pivot[0],
+            rect.y + rect.height * pivot[1],
+        );
+        Some(
+            Projective2::from(Affine2::translation(-x, -y))
+                .then(turned)
+                .then(Affine2::translation(x, y)),
+        )
+    }
+}
+
+/// A clip in the coordinate system preceding a transform. Keeps rotated clips
+/// exact; axis-aligned bounding boxes alone would accept invisible corners.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TransformClip<M = Affine2> {
+    /// Rectangle of the clip, in the coordinate system before the transform.
+    pub rect: LayoutRect,
+    /// Transform that maps the clip rectangle to the current space.
+    pub transform: M,
+}
+impl<M: Into<Projective2>> TransformClip<M> {
+    /// Returns true when `(x, y)` lies inside the clip, respecting rotation.
+    pub fn contains(self, x: f32, y: f32) -> bool {
+        self.transform
+            .into()
+            .inverse()
+            .and_then(|m| m.point(x, y))
+            .is_some_and(|[x, y]| self.rect.contains_point(x, y))
+    }
+}
+
+/// Returns the four corners of `rect` transformed by `matrix`; nothing when
+/// it cannot be seen.
+pub fn rect_polygon(rect: LayoutRect, matrix: impl Into<Projective2>) -> Vec<[f32; 2]> {
+    let matrix = matrix.into();
     if rect.is_empty() || matrix.inverse().is_none() {
         return Vec::new();
     }
-    vec![
-        matrix.point(rect.x, rect.y),
-        matrix.point(rect.x + rect.width, rect.y),
-        matrix.point(rect.x + rect.width, rect.y + rect.height),
-        matrix.point(rect.x, rect.y + rect.height),
-    ]
+    matrix.corners(rect).map(Vec::from).unwrap_or_default()
 }
 fn area(poly: &[[f32; 2]]) -> f32 {
     poly.iter()

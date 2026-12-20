@@ -104,6 +104,7 @@ impl Widget for SheetCore {
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         // The springs of the theme (and of a `ThemeScope`).
         self.progress.set_motion(&ctx.motion);
+        self.emerge.set_motion(&ctx.motion);
         // Read before the environment below, so a change of it (a
         // keyboard, a system bar) does not recall this layout.
         let start = engine.slot_cursor();
@@ -359,23 +360,29 @@ impl Widget for SheetCore {
                 let own = primitives
                     .get(..primitives.len().saturating_sub(scene.primitives.len()))
                     .unwrap_or_default();
-                let matrix = self.back_matrix(g.panel);
-                if self.modal && matrix != Affine2::IDENTITY {
-                    // Predictive Back: the scrim stays, the panel shrinks.
-                    let (scrim, panel) = own.split_at(own.len().min(1));
+                let (matrix, opacity) = self.pose(g.panel);
+                let moved = matrix != Affine2::IDENTITY || opacity < 1.0;
+                if moved && (self.modal || !self.entrance.is_own()) {
+                    // The scrim stays; the panel comes in, or shrinks with
+                    // the predictive Back.
+                    let scrim = own.len().min(usize::from(self.modal));
+                    let (scrim, panel) = own.split_at(scrim);
                     iron_engine_core::scene::paint::append_paint(out, scrim, &[]);
                     let mut commands = Vec::new();
-                    iron_engine_core::scene::paint::append_paint(
+                    self.paint_panel(
                         &mut commands,
+                        0,
                         panel,
                         text.get(..text.len().saturating_sub(scene.text.len()))
                             .unwrap_or_default(),
+                        clip,
+                        theme,
                     );
                     commands.extend(scene.commands.iter().cloned());
                     out.push(iron_engine_core::scene::paint::PaintCommand::Transform {
                         matrix,
                         clip,
-                        opacity: 1.0,
+                        opacity,
                         commands,
                     });
                     return;
@@ -675,6 +682,11 @@ impl Widget for SheetCore {
         for hit in hits.iter_mut().skip(start) {
             hit.z_layer = hit.z_layer.saturating_add(base_z + 1);
         }
+        iron_engine_core::core::widget::place_hit_boxes(
+            self.pose(g.panel).0,
+            clip,
+            hits.get_mut(start..).unwrap_or_default(),
+        );
     }
 
     fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
@@ -763,6 +775,7 @@ impl Widget for SheetCore {
         self.reduced = Some(reduced);
         self.retained.mark(Dirty::PAINT);
         self.progress.set_reduced_motion(reduced);
+        self.emerge.set_reduced_motion(reduced);
         self.surface_fade.set_reduced_motion(reduced);
         self.parts_fade.set_reduced_motion(reduced);
         self.progress.set_target(self.target_progress());
@@ -794,12 +807,7 @@ impl Widget for SheetCore {
                 self.wheel_drag = Some(wheel);
             }
         }
-        let moving = if self.drag.is_none() && self.wheel_drag.is_none() {
-            self.progress.set_target(self.target_progress());
-            self.progress.tick(dt)
-        } else {
-            false
-        };
+        let moving = self.advance_panel(dt);
         let content = self.controller.is_open() && tick_child(self.content.as_mut(), dt);
         // A press that has not moved yet asks for no frames (zero work at
         // rest); a moving drag and a scroll drag do.
@@ -883,7 +891,9 @@ impl SheetCore {
                 }
                 // Only a response that changed something can have moved the
                 // sheet's content: an ignored hover costs no layout.
-                let response = self.content.dispatch_event_to_target(target, event, r);
+                let panel = self.geo(self.viewport.get()).panel;
+                let local = event.placed(self.pose(panel).0);
+                let response = self.content.dispatch_event_to_target(target, &local, r);
                 if response != EventResponse::Ignored {
                     self.layout.invalidate();
                     if matches!(event.kind, DomEventKind::PointerDown { .. }) {

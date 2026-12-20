@@ -1,5 +1,5 @@
-//! Access to the JVM and the activity. Three modules hold `unsafe`: this one,
-//! `a11y/android.rs` and `overlay.rs`. The pointers come from `ndk-context`,
+//! Access to the JVM and the activity. Four modules hold `unsafe`: this one,
+//! `a11y/android.rs`, `overlay.rs` and `sensor.rs`. The pointers come from `ndk-context`,
 //! which `android-activity` fills in when starting the `NativeActivity` and
 //! which stay valid for as long as the process exists.
 

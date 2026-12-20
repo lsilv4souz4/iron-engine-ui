@@ -89,6 +89,7 @@ use crate::layout::engine::LayoutRect;
 
 mod drag;
 mod focus;
+mod focus_glide;
 mod focus_request;
 mod hit;
 mod keyboard;
@@ -238,6 +239,10 @@ pub struct InteractionManager {
     /// the focused widget shows its ring; a pointer press hides it until the
     /// next key ([`Self::focus_visible`]).
     focus_visible: bool,
+    /// Whether the ring slides ([`Self::set_focus_ring_motion`]), and the one
+    /// painted last.
+    ring_motion: bool,
+    ring_glide: std::cell::RefCell<Option<focus_glide::FocusGlide>>,
     /// A focus request moved the focus away from a widget (into an
     /// overlay that opened); when the focus comes back to it, the indication
     /// it had comes back too.
@@ -469,6 +474,8 @@ impl InteractionManager {
             pending_restore_visible: true,
             focus_scopes: Vec::new(),
             focus_visible: true,
+            ring_motion: false,
+            ring_glide: std::cell::RefCell::default(),
             program_focus_origin: None,
             pending_reveal: None,
             last_move: CursorMoveWork::default(),

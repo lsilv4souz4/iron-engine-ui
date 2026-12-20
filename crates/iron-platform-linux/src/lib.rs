@@ -55,7 +55,8 @@ pub fn services() -> PlatformServices {
         window: rest.clone(),
         process: linux,
         menu: rest.clone(),
-        feedback: rest,
+        feedback: rest.clone(),
+        motion: rest,
     }
 }
 

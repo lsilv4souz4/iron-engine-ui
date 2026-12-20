@@ -223,11 +223,8 @@ fn a_container_cursor_reaches_descendants_and_its_empty_area() -> Result<(), Str
 
 #[test]
 fn the_host_window_cursor_follows_the_pointer() -> Result<(), String> {
-    #[cfg(target_arch = "wasm32")]
-    use iron_engine_ui::time::Instant;
+    use iron_engine_ui::window::HostInstant as Instant;
     use std::time::Duration;
-    #[cfg(not(target_arch = "wasm32"))]
-    use std::time::Instant;
     let chip = Md3Chip::assist("Abrir");
     let field = Md3TextField::new("Nome");
     let (c, f) = (chip.id, field.id());

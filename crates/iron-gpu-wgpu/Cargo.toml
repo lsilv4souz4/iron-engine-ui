@@ -7,7 +7,10 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 readme = "README.md"
-description = "wgpu renderer of Iron Engine UI: primitive and text pipelines, material composer, ordered renderer, damage, upload ring and GPU memory budget; depends on iron-engine-core, not on winit or the widgets"
+description = "wgpu renderer of Iron Engine UI: SDF shapes, GPU text, glass and blur materials, mesh gradients and app-written WGSL effects, with partial repaint and a GPU memory budget"
+homepage.workspace = true
+keywords = ["wgpu", "renderer", "sdf", "gui", "gpu"]
+categories = ["rendering", "gui"]
 
 [lints]
 workspace = true
@@ -23,12 +26,12 @@ wgpu = ["dep:wgpu"]
 vulkan = ["wgpu", "wgpu?/vulkan"]
 
 [dependencies]
-iron-thread-store = { version = "0.4.0", path = "../iron-thread-store" }
-iron-engine-core = { version = "0.4.0", path = "../iron-engine-core", features = ["gpu-pod"] }
-md3-design = { version = "0.4.0", path = "../md3-design" }
-iron-platform = { version = "0.4.0", path = "../iron-platform" }
-iron-platform-detect = { version = "0.4.0", path = "../iron-platform-detect" }
-md3-icons = { version = "0.4.0", path = "../md3-icons", default-features = false }
+iron-thread-store = { version = "0.5.0", path = "../iron-thread-store" }
+iron-engine-core = { version = "0.5.0", path = "../iron-engine-core", features = ["gpu-pod"] }
+md3-design = { version = "0.5.0", path = "../md3-design" }
+iron-platform = { version = "0.5.0", path = "../iron-platform" }
+iron-platform-detect = { version = "0.5.0", path = "../iron-platform-detect" }
+md3-icons = { version = "0.5.0", path = "../md3-icons", default-features = false }
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"], optional = true }
 bytemuck = { version = "1.25.2", features = ["derive"] }
 

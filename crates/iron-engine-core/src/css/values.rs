@@ -62,6 +62,9 @@ pub struct CssContext {
     /// Bars, menus, sheets and floating buttons read it in `layout`
     /// through [`Self::is_glass`].
     pub glass_slots: md3_design::SlotSet,
+    /// Depth of the band at the edges of the scrolling areas, in dp, copied
+    /// from [`ThemeManager::scroll_edges`](crate::core::theme::ThemeManager::scroll_edges).
+    pub scroll_edges: f32,
     /// Central state-layer opacities, copied from
     /// [`ThemeManager::state_layers`](crate::core::theme::ThemeManager::state_layers).
     /// Widgets that compute their state layer outside `render` (animation
@@ -232,6 +235,7 @@ impl Default for CssContext {
             locale: Default::default(),
             scale_factor: 1.0,
             glass_slots: md3_design::SlotSet::EMPTY,
+            scroll_edges: 0.0,
             state_layers: md3_design::tokens::StateLayerOpacity::DEFAULT,
             styled_states: md3_design::SlotSet::EMPTY,
             motion: md3_design::MotionTokens::default(),
@@ -256,6 +260,7 @@ impl CssContext {
             locale: Default::default(),
             scale_factor: 1.0,
             glass_slots: md3_design::SlotSet::EMPTY,
+            scroll_edges: 0.0,
             state_layers: md3_design::tokens::StateLayerOpacity::DEFAULT,
             styled_states: md3_design::SlotSet::EMPTY,
             motion: md3_design::MotionTokens::default(),
@@ -301,6 +306,7 @@ impl CssContext {
             locale,
             scale_factor,
             glass_slots,
+            scroll_edges,
             state_layers,
             styled_states,
             motion,
@@ -315,6 +321,7 @@ impl CssContext {
             && *direction == other.direction
             && *locale == other.locale
             && *glass_slots == other.glass_slots
+            && *scroll_edges == other.scroll_edges
             && *styled_states == other.styled_states
             && *state_layers == other.state_layers
             && *effects == other.effects
@@ -350,6 +357,11 @@ impl CssContext {
     /// Sets the slots that paint glass.
     pub fn with_glass_slots(mut self, slots: md3_design::SlotSet) -> Self {
         self.glass_slots = slots;
+        self
+    }
+    /// Sets the depth of the band at the edges of the scrolling areas.
+    pub fn with_scroll_edges(mut self, depth: f32) -> Self {
+        self.scroll_edges = depth;
         self
     }
     /// Sets the central state-layer opacities.

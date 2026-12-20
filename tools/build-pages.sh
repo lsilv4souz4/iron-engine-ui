@@ -4,6 +4,10 @@
 # Run tools/build-web.sh first. The copy declares its base path in
 # <meta name="iron-router-base">, so routes work under the subfolder, and
 # 404.html is the same page, so a direct link to a route opens the gallery.
+# It also declares the build (`iron-build`, a hash of the script and the module,
+# added to both addresses so a cached script never meets another build's module)
+# and the size of the module (`iron-wasm-bytes`, for the progress bar: the
+# server only tells the compressed size).
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BASE="${1:-/iron-engine-ui}"
@@ -13,7 +17,10 @@ OUT="$ROOT/target/pages"
 rm -rf "$OUT"
 mkdir -p "$OUT/pkg"
 cp "$WEB/pkg/iron_gallery.js" "$WEB/pkg/iron_gallery_bg.wasm" "$OUT/pkg/"
-sed "s#<head>#<head>\n  <meta name=\"iron-router-base\" content=\"$BASE\">#" "$WEB/index.html" > "$OUT/index.html"
+BUILD="$(cat "$OUT/pkg/iron_gallery.js" "$OUT/pkg/iron_gallery_bg.wasm" | sha256sum | cut -c1-12)"
+BYTES="$(wc -c < "$OUT/pkg/iron_gallery_bg.wasm" | tr -d ' ')"
+META="  <meta name=\"iron-router-base\" content=\"$BASE\">\n  <meta name=\"iron-build\" content=\"$BUILD\">\n  <meta name=\"iron-wasm-bytes\" content=\"$BYTES\">"
+sed "s#<head>#<head>\n$META#" "$WEB/index.html" > "$OUT/index.html"
 grep -q 'iron-router-base' "$OUT/index.html" || { echo "no <head> in index.html" >&2; exit 1; }
 cp "$OUT/index.html" "$OUT/404.html"
 # GitHub Pages must not run Jekyll over the files.

@@ -1,6 +1,6 @@
 //! Android implementation of the `iron-platform` contracts.
 //!
-//! **Depends on:** `iron-platform` (the contracts it implements).
+//! **Depends on:** `iron-platform` (the contracts it implements) and `iron-engine-runtime` (the thread that reads the motion sensor).
 //!
 //! Everything goes through JNI on the activity that `android-activity` publishes in
 //! `ndk-context` (the `NativeActivity` of the winit host), without Kotlin or
@@ -8,7 +8,8 @@
 //! `Settings`), system areas (`WindowInsets`), clipboard
 //! (`ClipboardManager`), opening URLs (`Intent.ACTION_VIEW`),
 //! storage in the private folder (`getFilesDir`) and haptics and touch
-//! sounds (`View.performHapticFeedback`, `View.playSoundEffect`). CPU time comes from
+//! sounds (`View.performHapticFeedback`, `View.playSoundEffect`). The gravity sensor
+//! comes from the NDK (`ASensorManager`). CPU time comes from
 //! `/proc/self/stat`.
 //!
 //! Android does not notify native code when the theme, the text scale or the
@@ -39,6 +40,7 @@
 pub mod a11y;
 mod clipboard;
 mod feedback;
+mod motion;
 #[cfg(target_os = "android")]
 #[allow(unsafe_code)]
 mod native;
@@ -48,6 +50,9 @@ mod overlay;
 mod overlay_plan;
 mod preferences;
 mod process;
+#[cfg(target_os = "android")]
+#[allow(unsafe_code)]
+mod sensor;
 pub mod speech;
 mod storage;
 mod url;
@@ -84,7 +89,8 @@ pub fn services() -> PlatformServices {
         window: android.clone(),
         process: android.clone(),
         menu: rest,
-        feedback: android,
+        feedback: android.clone(),
+        motion: android,
     }
 }
 

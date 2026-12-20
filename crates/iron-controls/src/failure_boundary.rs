@@ -199,6 +199,9 @@ impl Widget for Guarded {
             w.paint_transform(rect)
         })
     }
+    fn paint_projection(&self, rect: LayoutRect) -> Option<iron_engine_core::scene::Projective2> {
+        self.run_ref(None, |w| w.paint_projection(rect))
+    }
     fn paint_opacity(&self) -> f32 {
         self.run_ref(1.0, |w| w.paint_opacity())
     }

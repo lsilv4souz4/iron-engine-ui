@@ -55,6 +55,8 @@ pub(crate) struct SurfaceRequest {
     pub size: [u32; 2],
     /// The app asked for extended dynamic range.
     pub extended_range: bool,
+    /// The window has a system material behind it: frames carry alpha.
+    pub see_through: bool,
     /// Frames may be copied for a test driver.
     pub copy_frames: bool,
     pub frames_in_flight: u32,

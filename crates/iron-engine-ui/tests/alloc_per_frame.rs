@@ -12,8 +12,7 @@
 #[macro_use]
 extern crate iron_wasm_test;
 
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 use iron_engine_ui::{
     core::diagnostics::UiDiagnostics,
     css::{flexbox::FlexDivStyle, values::CssContext},
@@ -21,8 +20,6 @@ use iron_engine_ui::{
     prelude::*,
     widgets::Md3Text,
 };
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,

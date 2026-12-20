@@ -35,6 +35,7 @@ use super::*;
 use crate::core::dirty::RetainedContainer;
 use crate::core::prop::{Bind, HostWake, Prop};
 use crate::core::theme::ThemeOverride;
+use md3_design::DerivedFade;
 
 iron_thread_store::thread_store! {
     /// Theme in force for the layout walk at this point: the window theme
@@ -161,6 +162,8 @@ pub struct ThemeScope {
     retained: RetainedContainer,
     /// The derived theme and the revision of the theme it came from.
     derived: RefCell<Option<(u64, Rc<ThemeManager>)>>,
+    /// Takes a change of colors at the pace of the theme above.
+    fade: RefCell<DerivedFade>,
 }
 
 impl ThemeScope {
@@ -185,6 +188,7 @@ impl ThemeScope {
             bind,
             retained,
             derived: RefCell::new(None),
+            fade: RefCell::default(),
         }
     }
 
@@ -263,7 +267,13 @@ impl ThemeScope {
                 &fallback
             }
         };
-        let theme = Rc::new(parent.derive(&self.changes));
+        let mut theme = parent.derive(&self.changes);
+        {
+            let before = self.derived.borrow();
+            let before = before.as_ref().map(|(_, theme)| theme.scheme());
+            self.fade.borrow_mut().follow(parent, &mut theme, before);
+        }
+        let theme = Rc::new(theme);
         *self.derived.borrow_mut() = Some((parent.revision(), theme.clone()));
         Some(theme)
     }
@@ -322,6 +332,7 @@ impl Widget for ThemeScope {
             Some(theme) => ctx
                 .with_ui_metrics(theme.ui_metrics())
                 .with_glass_slots(theme.glass_slots())
+                .with_scroll_edges(theme.scroll_edges())
                 .with_state_layers(theme.state_layers())
                 .with_motion(theme.motion())
                 .with_effects(theme.interaction_effects())

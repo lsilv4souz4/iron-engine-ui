@@ -13,8 +13,8 @@ use iron_engine_core::{
 };
 use std::{cell::Cell, collections::HashMap};
 
-use super::overlay_core;
 pub(crate) use super::overlay_core::is_hover;
+use super::{overlay_core, PanelEntrance};
 
 #[derive(Debug, Clone)]
 /// Controller that opens and closes a modal.
@@ -87,6 +87,8 @@ pub struct Md3Modal {
     /// The motion policy last taken from the layout engine.
     motion_seen: iron_engine_core::core::animation::MotionPolicySeen,
     reveal: InteractiveTransition,
+    entrance: PanelEntrance,
+    reduced_motion: bool,
     wake_binding: iron_engine_core::core::reactive::WidgetWakeBinding,
     id: WidgetId,
     base: Box<dyn Widget>,
@@ -257,6 +259,8 @@ impl Md3Modal {
         Self {
             motion_seen: Default::default(),
             reveal: InteractiveTransition::new(0.0, SpringPreset::DefaultEffects),
+            entrance: PanelEntrance::Own,
+            reduced_motion: false,
             wake_binding: Default::default(),
             id: WidgetId::next(),
             base: Box::new(base),
@@ -483,6 +487,13 @@ impl Md3Modal {
         self.initial_focus = focus;
         self
     }
+    /// How the dialog comes in and leaves (builder): its own way, in place or out
+    /// of an element of the page (see [`PanelEntrance`]).
+    #[must_use]
+    pub fn with_entrance(mut self, entrance: PanelEntrance) -> Self {
+        self.entrance = entrance;
+        self
+    }
     /// Enables or disables the animated reveal.
     pub fn with_animated_reveal(mut self, enabled: bool) -> Self {
         self.reveal.set_enabled(enabled);
@@ -515,6 +526,20 @@ impl Md3Modal {
             0.0
         };
         (self.rect(viewport), 1.0 - 0.1 * progress)
+    }
+    /// Where the card is drawn and how opaque: the entrance, and the
+    /// predictive Back.
+    fn card_pose(&self, viewport: LayoutRect) -> (Affine2, f32) {
+        let (r, s) = self.card(viewport);
+        let (pose, opacity) = self
+            .entrance
+            .pose(r, self.reveal.value(), self.reduced_motion);
+        if s < 1.0 {
+            let shrunk = Affine2::scale(s, s).around(r.x + r.width * 0.5, r.y + r.height * 0.5);
+            (shrunk.then(pose), opacity)
+        } else {
+            (pose, opacity)
+        }
     }
     /// The card as painted: the laid-out card shrunk around its centre by the
     /// predictive Back. The paint transform and the focus ring both use it.
@@ -875,14 +900,9 @@ impl Widget for Md3Modal {
                     .get(..primitives.len().saturating_sub(scene.primitives.len()))
                     .unwrap_or_default();
                 // Predictive Back: the scrim stays, the dialog shrinks to
-                // 90 % around its centre.
-                let (r, s) = self.card(clip);
-                let shrunk = s < 1.0;
-                let matrix = if shrunk {
-                    Affine2::scale(s, s).around(r.x + r.width * 0.5, r.y + r.height * 0.5)
-                } else {
-                    Affine2::IDENTITY
-                };
+                // 90 % around its centre. An entrance moves it too.
+                let (matrix, opacity) = self.card_pose(clip);
+                let shrunk = matrix != Affine2::IDENTITY;
                 let (scrim, panel) = if shrunk {
                     own.split_at(own.len().min(1))
                 } else {
@@ -903,7 +923,7 @@ impl Widget for Md3Modal {
                 out.push(iron_engine_core::scene::paint::PaintCommand::Transform {
                     matrix,
                     clip,
-                    opacity: self.reveal.value(),
+                    opacity,
                     commands,
                 });
                 return;
@@ -998,6 +1018,11 @@ impl Widget for Md3Modal {
         for hit in hits.iter_mut().skip(start) {
             hit.z_layer = hit.z_layer.saturating_add(u32::MAX / 2 + 1);
         }
+        iron_engine_core::core::widget::place_hit_boxes(
+            self.card_pose(clip).0,
+            clip,
+            hits.get_mut(start..).unwrap_or_default(),
+        );
     }
     fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
         self.base.update_layout_boxes(boxes);
@@ -1026,7 +1051,8 @@ impl Widget for Md3Modal {
             if Self::owns(self.content.as_ref(), target) {
                 // Only a response that changed something can have moved the
                 // dialog's content: an ignored hover costs no layout.
-                let response = self.content.dispatch_event_to_target(target, event, r);
+                let local = event.placed(self.card_pose(self.viewport.get()).0);
+                let response = self.content.dispatch_event_to_target(target, &local, r);
                 if self.close_requested.replace(false) {
                     self.dismiss(ModalDismissReason::Escape);
                 }
@@ -1086,6 +1112,7 @@ impl Widget for Md3Modal {
         }
     }
     fn set_reduced_motion(&mut self, reduced: bool) {
+        self.reduced_motion = reduced;
         self.reveal.set_reduced_motion(reduced);
         self.reveal
             .set_target(if self.controller.is_open() { 1.0 } else { 0.0 });

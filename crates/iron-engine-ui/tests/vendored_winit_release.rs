@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 
 /// The last published `iron-engine-winit`: version and source hash.
-const PUBLISHED: (&str, u64) = ("0.30.15", 0x3c4e_6f27_c2d2_4550);
+const PUBLISHED: (&str, u64) = ("0.30.16", 0x971e_be23_3325_5f1b);
 
 /// 64-bit FNV-1a.
 fn fnv(hash: &mut u64, bytes: &[u8]) {

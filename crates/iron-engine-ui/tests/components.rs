@@ -29,18 +29,34 @@ mod failure_boundary;
 mod gallery_leftovers;
 #[path = "components/glass_chrome.rs"]
 mod glass_chrome;
+#[path = "components/glass_group.rs"]
+mod glass_group;
 #[path = "components/glass_surface.rs"]
 mod glass_surface;
+#[path = "components/icon_motion.rs"]
+mod icon_motion;
 #[path = "components/image_fit.rs"]
 mod image_fit;
+#[path = "components/mesh_gradient.rs"]
+mod mesh_gradient;
 #[path = "components/meter_timeline.rs"]
 mod meter_timeline;
 #[path = "components/modal_layer.rs"]
 mod modal_layer;
+#[path = "components/number_motion.rs"]
+mod number_motion;
 #[path = "components/observe_hud.rs"]
 mod observe_hud;
+#[path = "components/panel_entrance.rs"]
+mod panel_entrance;
+#[path = "components/particles.rs"]
+mod particles;
+#[path = "components/phase_motion.rs"]
+mod phase_motion;
 #[path = "components/progress.rs"]
 mod progress;
+#[path = "components/pull_to_refresh.rs"]
+mod pull_to_refresh;
 #[path = "components/r32_animate.rs"]
 mod r32_animate;
 #[path = "components/r32_gesture.rs"]
@@ -73,8 +89,14 @@ mod retained_r34_data_3d_web;
 mod retained_r34_navigation_pickers;
 #[path = "components/retained_r34_widgets.rs"]
 mod retained_r34_widgets;
+#[path = "components/shader_effect.rs"]
+mod shader_effect;
 #[cfg(feature = "components-media")]
 #[path = "components/surfaces.rs"]
 mod surfaces;
+#[path = "components/tilt.rs"]
+mod tilt;
 #[path = "components/timeline_tick.rs"]
 mod timeline_tick;
+#[path = "components/vector_animation.rs"]
+mod vector_animation;

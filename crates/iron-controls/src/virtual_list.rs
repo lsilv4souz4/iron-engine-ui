@@ -38,8 +38,8 @@ use iron_engine_core::core::keyboard::{KeyCode, RovingFocus};
 use iron_engine_core::core::prop::{Bind, Prop};
 use iron_engine_core::core::scroll_controller::{
     chain_wheel, paint_scrollbars, NoSnap, OverscrollEffect, ScrollAlign, ScrollAxis,
-    ScrollBehavior, ScrollController, ScrollWake, ScrollbarInteraction, ScrollbarStyle, SnapAlign,
-    SnapSource, SnapType, WheelClaim,
+    ScrollBehavior, ScrollController, ScrollEdgeEffect, ScrollState, ScrollWake,
+    ScrollbarInteraction, ScrollbarStyle, SnapAlign, SnapSource, SnapType, WheelClaim,
 };
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{EventResponse, FlexContainer, Widget, WidgetId};
@@ -241,6 +241,9 @@ pub struct VirtualList {
     /// The item edge that lines up when the list snaps.
     snap_align: SnapAlign,
     scrollbar: ScrollbarStyle,
+    edges: Option<ScrollEdgeEffect>,
+    /// The edge band the theme asks for, dp.
+    theme_edges: f32,
     bar: ScrollbarInteraction,
     wake: Option<ScrollWake>,
     /// The theme's motion scheme, read while painting.
@@ -314,6 +317,8 @@ impl VirtualList {
             multiselectable: false,
             snap_align: SnapAlign::Start,
             scrollbar: ScrollbarStyle::default(),
+            edges: None,
+            theme_edges: 0.0,
             bar: ScrollbarInteraction::default(),
             wake: None,
             scheme: Cell::new(MotionScheme::Standard),
@@ -395,6 +400,14 @@ impl VirtualList {
         self
     }
 
+    /// Restores and records the offset through `state`, which other components
+    /// can watch. The restored value is clamped at the next layout.
+    pub fn with_state(mut self, state: ScrollState) -> Self {
+        state.attach_view(self.retained.handle());
+        self.scroll = std::mem::take(&mut self.scroll).with_state(state);
+        self
+    }
+
     /// What happens at the edges; [`OverscrollEffect::Spring`] (the
     /// default) stretches and springs back like iOS.
     pub fn with_overscroll(mut self, effect: OverscrollEffect) -> Self {
@@ -409,6 +422,16 @@ impl VirtualList {
         self.scroll.set_snap_type(snap);
         self.snap_align = align;
         self
+    }
+
+    /// Blurs and fades the rows as they go under an edge, where a bar lies
+    /// over the list. Give it the height of the bar.
+    pub fn with_edge_effect(mut self, effect: ScrollEdgeEffect) -> Self {
+        self.edges = Some(effect);
+        self
+    }
+    fn edge_effect(&self) -> Option<ScrollEdgeEffect> {
+        ScrollEdgeEffect::resolve(self.edges, self.theme_edges)
     }
 
     /// The scrollbar's look and behavior (see [`ScrollbarStyle`]).
@@ -1306,6 +1329,7 @@ impl Widget for VirtualList {
         ctx: &CssContext,
     ) -> iron_engine_core::layout::NodeId {
         self.sync_provider_changes();
+        self.theme_edges = ctx.scroll_edges;
         let mut style = self.style.clone();
         style.min_height = CssValue::Dp(0.0);
         // The rows the list mounts depend on its height, so its height
@@ -1395,6 +1419,31 @@ impl Widget for VirtualList {
     /// The list orders its focus ring and scrollbar above its rows.
     fn is_stacking_context(&self) -> bool {
         true
+    }
+
+    fn requires_ordered_paint(&self) -> bool {
+        let mut ordered = self.edge_effect().is_some();
+        self.visit_semantic_children(&mut |child| {
+            ordered |= child.requires_ordered_paint();
+            if ordered {
+                std::ops::ControlFlow::Break(())
+            } else {
+                std::ops::ControlFlow::Continue(())
+            }
+        });
+        ordered
+    }
+
+    fn raised_materials(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<iron_engine_core::scene::PaintCommand>,
+    ) {
+        if let Some(edges) = self.edge_effect() {
+            edges.paint(&self.scroll, rect, clip, theme, out);
+        }
     }
 
     /// Focus ring and scrollbar cover the rows but stay in the base layer:

@@ -63,7 +63,6 @@ impl WinitApp {
     /// unless the app declared something only wgpu does with
     /// [`with_on_gpu_ready`](Self::with_on_gpu_ready),
     /// [`with_on_gpu_frame`](Self::with_on_gpu_frame),
-    /// [`with_extended_dynamic_range`](Self::with_extended_dynamic_range),
     /// [`with_zero_copy_video`](Self::with_zero_copy_video) or
     /// [`with_flat_damage`](Self::with_flat_damage); elsewhere always wgpu.
     ///
@@ -372,7 +371,11 @@ impl WinitApp {
         // runs on its own thread, not on the shared iron-io worker: the GPU
         // must never wait behind a layout write to disk.
         // The window handle is only available on this (event-loop) thread.
-        let seed = match DeviceSeed::new(self.window.clone(), self.wanted_graphics_api()) {
+        let seed = match DeviceSeed::new(
+            self.window.clone(),
+            self.wanted_graphics_api(),
+            self.window_material != Default::default(),
+        ) {
             Some(Ok(seed)) => {
                 self.telemetry_mark(iron_engine_core::core::telemetry::Milestone::GpuSurface);
                 seed
@@ -562,6 +565,7 @@ impl WinitApp {
         let request = SurfaceRequest {
             size: [size.width, size.height],
             extended_range: self.extended_dynamic_range,
+            see_through: self.backdrop.is_see_through(),
             copy_frames: self.frame_capture.enabled,
             frames_in_flight: self.gpu_governor.policy().max_frames_in_flight,
             configure: self.lifecycle.is_active(),
@@ -643,6 +647,10 @@ mod tests {
     /// Direct3D 11 opens while the window is being made, and waits for it to
     /// be installed. wgpu chooses the adapter with the window.
     #[test]
+    #[cfg_attr(
+        target_arch = "wasm32",
+        ignore = "sleeps; wasm32 cannot block its thread"
+    )]
     fn only_a_device_that_needs_no_window_opens_before_it() {
         let app = |api| {
             let mut app = WinitApp::new("early", 64, 64).with_graphics_api(api);
@@ -667,14 +675,13 @@ mod tests {
         let app = || WinitApp::new("api", 64, 64);
         assert!(!app().needs_wgpu);
         assert!(!app().with_on_renderer_ready(|_, _| {}).needs_wgpu);
-        assert!(!app().with_extended_dynamic_range(false).needs_wgpu);
+        assert!(!app().with_extended_dynamic_range(true).needs_wgpu);
         assert!(!app().with_flat_damage(false).needs_wgpu);
         #[cfg(feature = "wgpu")]
         {
             assert!(app().with_on_gpu_ready(|_, _| {}).needs_wgpu);
             assert!(app().with_on_gpu_frame(|_| {}).needs_wgpu);
         }
-        assert!(app().with_extended_dynamic_range(true).needs_wgpu);
         assert!(app().with_flat_damage(true).needs_wgpu);
     }
 }

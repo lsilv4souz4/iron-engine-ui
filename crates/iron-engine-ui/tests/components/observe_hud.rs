@@ -2,11 +2,8 @@
 //! snapshot, refreshes only after `refresh_ms` of ticks and goes idle again
 //! when closed.
 
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 use iron_engine_runtime::observe::{
     Area, FrameRecord, Issue, ObserveConfig, Observer, QueueSample, Severity,

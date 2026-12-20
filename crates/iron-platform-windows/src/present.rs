@@ -193,15 +193,23 @@ fn clear_last_error() {
 fn create_overlay(parent: HWND) -> Result<(isize, usize), WindowPresentError> {
     use windows_sys::Win32::UI::{
         Shell::SetWindowSubclass,
-        WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_CHILD},
+        WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, GetWindowLongW, SetLayeredWindowAttributes,
+            GWL_EXSTYLE, LWA_ALPHA, WS_CHILD, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP,
+        },
     };
+    // A window with a system material keeps no picture of its own for a child
+    // to draw on: a layered child has one.
+    // SAFETY: reads the style of a window; an invalid handle gives zero.
+    let bare = unsafe { GetWindowLongW(parent, GWL_EXSTYLE) } as u32 & WS_EX_NOREDIRECTIONBITMAP;
+    let style = if bare == 0 { 0 } else { WS_EX_LAYERED };
     const CLASS: [u16; 7] = [83, 84, 65, 84, 73, 67, 0]; // "STATIC"
                                                          // SAFETY: predefined STATIC class, NUL-terminated name alive for the
                                                          // call; a hidden child of `parent`, owned by this thread (checked by the
                                                          // caller) and destroyed by `end_present_window` or with its parent.
     let child = unsafe {
         CreateWindowExW(
-            0,
+            style,
             CLASS.as_ptr(),
             std::ptr::null(),
             WS_CHILD,
@@ -217,6 +225,11 @@ fn create_overlay(parent: HWND) -> Result<(isize, usize), WindowPresentError> {
     };
     if child.is_null() {
         return Err(os_error("CreateWindowExW"));
+    }
+    if style != 0 {
+        // SAFETY: the child just made; a layered window is invisible until told
+        // how opaque it is.
+        unsafe { SetLayeredWindowAttributes(child, 0, 255, LWA_ALPHA) };
     }
     let data = Box::into_raw(Box::new(Mutex::new(Frame {
         width: 0,

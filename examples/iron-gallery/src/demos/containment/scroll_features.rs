@@ -11,6 +11,7 @@ use crate::i18n::{is_pt, tr};
 use crate::page::Page;
 use crate::presentation::Label;
 use crate::template::{column, muted, section, GAP_SECTION};
+use iron_engine_ui::core::conductor::current_main_handle;
 use iron_engine_ui::core::scroll_controller::{
     OverscrollEffect, ScrollAlign, ScrollBehavior, ScrollbarMode, ScrollbarStyle, SnapAlign,
     SnapAxis, SnapType,
@@ -50,7 +51,10 @@ fn framed(view: Md3ScrollView) -> Md3Card {
     let mut style = FlexDivStyle::col();
     style.max_width = CssValue::Percent(100.0);
     Md3Card::new(CardVariant::Outlined)
-        .with_style(iron_engine_ui::design::app_style::StyleOverride::NONE.radii(iron_engine_ui::design::tokens::CornerRadius4::all(12.0)))
+        .with_style(
+            iron_engine_ui::design::app_style::StyleOverride::NONE
+                .radii(iron_engine_ui::design::tokens::CornerRadius4::all(12.0)),
+        )
         .with_hover_lift(false)
         .with_layout_style(style)
         .with_child(view)
@@ -188,7 +192,10 @@ fn sticky_section() -> FlexContainer {
     for (group, items) in [(tr("Fruits"), 6), (tr("Vegetables"), 6), (tr("Grains"), 6)] {
         let header = Md3Card::new(CardVariant::Filled)
             .with_color_role(iron_engine_ui::design::ColorRole::PrimaryContainer)
-            .with_style(iron_engine_ui::design::app_style::StyleOverride::NONE.radii(iron_engine_ui::design::tokens::CornerRadius4::all(0.0)))
+            .with_style(
+                iron_engine_ui::design::app_style::StyleOverride::NONE
+                    .radii(iron_engine_ui::design::tokens::CornerRadius4::all(0.0)),
+            )
             .with_hover_lift(false)
             .with_layout_style(FlexDivStyle::col().with_padding(8.0, 12.0, 8.0, 12.0))
             .with_child(Label::new(group).with_role(TypeRole::TitleSmall));
@@ -252,10 +259,52 @@ fn scrollbar_section() -> FlexContainer {
     )
 }
 
+fn pull_section() -> FlexContainer {
+    let scroll = ScrollState::new();
+    let refreshing = Signal::new(false);
+    // The answer of a server that takes a second and a half; dropping the
+    // handle would cancel it.
+    let timer = std::cell::RefCell::new(None);
+    let main = current_main_handle();
+    let view = Md3PullToRefresh::new(
+        Md3ScrollView::new(rows(tr("Item"), 20))
+            .with_label(tr("List that refreshes"))
+            .with_state(scroll.clone()),
+        scroll,
+        refreshing,
+    )
+    .on_refresh(move || match &main {
+        Some(main) => {
+            *timer.borrow_mut() = main
+                .run_after(std::time::Duration::from_millis(1500), move |_| {
+                    refreshing.set(false);
+                })
+                .ok();
+        }
+        None => refreshing.set(false),
+    })
+    .with_layout_style(
+        FlexDivStyle::col()
+            .with_width(CssValue::Dp(320.0))
+            .with_height(CssValue::Dp(VIEW_HEIGHT)),
+    );
+    let mut style = FlexDivStyle::col();
+    style.max_width = CssValue::Percent(100.0);
+    section(
+        tr("Pull to refresh"),
+        tr("Pull the list down with a finger or a trackpad and let go past the threshold. F5 does the same from the keyboard."),
+        Md3Card::new(CardVariant::Outlined)
+            .with_hover_lift(false)
+            .with_layout_style(style)
+            .with_child(view),
+    )
+}
+
 /// Example tab of the page.
 pub fn build_scroll_features_demo() -> Box<dyn Widget> {
     let mut col = page();
     col.add_child(overscroll_section());
+    col.add_child(pull_section());
     col.add_child(snap_section());
     col.add_child(by_code_section());
     col.add_child(sticky_section());

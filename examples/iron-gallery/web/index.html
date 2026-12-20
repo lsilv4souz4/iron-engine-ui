@@ -3,17 +3,61 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Iron Gallery</title>
+  <title>Iron Gallery: Material Design 3 in pure Rust</title>
+  <meta name="description" content="More than 140 native Material Design 3 components, glass and motion effects, drawn on the GPU by Rust through WebAssembly and WebGPU. The live gallery of Iron Engine UI.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Iron Gallery: Material Design 3 in pure Rust">
+  <meta property="og:description" content="More than 140 native Material Design 3 components, glass and motion effects, drawn on the GPU by Rust through WebAssembly and WebGPU. The live gallery of Iron Engine UI.">
+  <meta property="og:url" content="https://lsilv4souz4.github.io/iron-engine-ui/">
+  <meta property="og:image" content="https://raw.githubusercontent.com/lsilv4souz4/iron-engine-ui/main/.github/images/gallery-home.png">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/png" sizes="256x256" href="icon.png">
-  <meta name="theme-color" content="#fdf7ff">
+  <meta name="theme-color" content="#faedff">
   <style>
-    html, body { margin: 0; height: 100%; overflow: hidden; background: #fef7ff; color: #1d1b20; font: 16px system-ui, sans-serif; }
-    @media (prefers-color-scheme: dark) { html, body { background: #141218; color: #e6e0e9; } }
+    /* Light in both system themes, as the web gallery itself starts. */
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #faedff; color: #1d1b20; font: 16px system-ui, sans-serif; }
     /* winit creates the canvas; the page decides its size (a ResizeObserver reports it). */
     canvas { display: block; width: 100vw !important; height: 100vh !important; outline: none; touch-action: none; }
-    #status { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; pointer-events: none; }
+    /* Loading screen: the outline of the gallery, plus what is happening now.
+       Only opacity and transform move, so it keeps moving while the module
+       starts on the main thread. */
+    :root { --bar: #e3d6e8; --shape: #e3d6e8; --hero: #cfb8ff; --card: #fffbff; --accent: #6750a4; --on-accent: #fff; }
+    #status { position: fixed; inset: 0; z-index: 1; overflow: hidden; background: #faedff; transition: opacity .2s; }
     #status[hidden] { display: none; }
-    #status p { max-width: 36em; margin: 0; }
+    #status.done { opacity: 0; pointer-events: none; }
+    #outline { position: absolute; inset: 0; animation: breathe 1.6s ease-in-out infinite alternate; }
+    #outline i { position: absolute; border-radius: 16px; background: var(--shape); }
+    #outline .top { inset: 0 0 auto 0; height: 64px; border-radius: 0; background: var(--bar); }
+    #outline .hero { left: 120px; right: 24px; top: 88px; height: 252px; border-radius: 28px; background: var(--hero); }
+    #outline .cards { position: absolute; left: 120px; right: 24px; top: 412px; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+    #outline .cards i { position: static; height: 124px; }
+    #outline .nav { left: 20px; width: 56px; height: 32px; }
+    @media (max-width: 599px) {
+      #outline .nav { display: none; }
+      #outline .hero, #outline .cards { left: 16px; right: 16px; }
+      #outline .cards { grid-template-columns: 1fr 1fr; }
+    }
+    @keyframes breathe { from { opacity: .45; } to { opacity: .9; } }
+    #status-card { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); box-sizing: border-box; width: min(420px, calc(100vw - 32px)); padding: 24px; border-radius: 28px; background: var(--card); box-shadow: 0 4px 24px rgba(0, 0, 0, .18); }
+    #status-card p { margin: 0; overflow-wrap: anywhere; }
+    #status-title { font-size: 20px; }
+    #status-text { margin-top: 8px !important; }
+    #status-detail { margin-top: 8px !important; font-size: 13px; opacity: .75; }
+    #status-detail:empty { display: none; }
+    #progress { position: relative; overflow: hidden; height: 4px; margin-top: 20px; border-radius: 2px; background: var(--shape); }
+    #progress b { position: absolute; inset: 0; border-radius: 2px; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform .15s linear; }
+    #progress.waiting b { transition: none; animation: slide 1.2s ease-in-out infinite; }
+    @keyframes slide { from { transform: translateX(-100%) scaleX(.5); } to { transform: translateX(100%) scaleX(.5); } }
+    #status-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+    #status-actions[hidden], #progress[hidden] { display: none; }
+    #status-actions > * { box-sizing: border-box; min-height: 40px; padding: 10px 20px; border: 0; border-radius: 20px; font: 500 14px/20px system-ui, sans-serif; text-decoration: none; cursor: pointer; background: transparent; color: var(--accent); }
+    #status-actions > button { background: var(--accent); color: var(--on-accent); }
+    #status.failed #outline { animation: none; opacity: .3; }
+    @media (prefers-reduced-motion: reduce) {
+      #status, #progress b { transition: none; }
+      #outline { animation: none; opacity: .7; }
+      #progress.waiting b { animation: none; transform: scaleX(1); opacity: .5; }
+    }
     /* Download of the run telemetry (outside the canvas). */
     #telemetry-download { position: fixed; right: 8px; bottom: 6px; font: 11px system-ui, sans-serif; color: inherit; opacity: .55; text-decoration: none; }
     #telemetry-download:hover, #telemetry-download:focus { opacity: 1; text-decoration: underline; }
@@ -23,23 +67,170 @@
     // Probe, installed before anything else. It counts calls to
     // requestAnimationFrame without wrapping the callback (no closure per frame).
     (function () {
-      const probe = window.__ironProbe = { raf: 0, t0: performance.now(), initStartMs: null, initEndMs: null, firstFrameMs: null };
+      const probe = window.__ironProbe = { raf: 0, t0: performance.now(), downloadEndMs: null, initStartMs: null, initEndMs: null, firstFrameMs: null };
       const original = window.requestAnimationFrame.bind(window);
       window.requestAnimationFrame = function (callback) { probe.raf += 1; return original(callback); };
       probe.engine = function () { return window.ironProbeJson ? window.ironProbeJson() : null; };
       probe.snapshot = function () { return { raf: probe.raf, engine: probe.engine(), now: performance.now() }; };
     })();
+
+    // Both files start to download here, side by side, before the page is even
+    // parsed. tools/build-pages.sh declares the build (`iron-build`): the same
+    // value in both addresses keeps a cached script from meeting the module of
+    // another build. A browser without WebGPU downloads nothing.
+    window.__ironLoad = (function () {
+      if (!navigator.gpu) return null;
+      const build = document.querySelector('meta[name="iron-build"]');
+      const version = build ? '?v=' + encodeURIComponent(build.content) : '';
+      const load = {
+        wasm: fetch('./pkg/iron_gallery_bg.wasm' + version),
+        script: import('./pkg/iron_gallery.js' + version),
+      };
+      // Handled by the loading screen below; this only avoids the console's
+      // "unhandled rejection" while the page is still being parsed.
+      load.wasm.catch(() => {}); load.script.catch(() => {});
+      return load;
+    })();
   </script>
 </head>
 <body>
-  <div id="status"><p id="status-text">Loading Iron Gallery…</p></div>
+  <div id="status">
+    <div id="outline" aria-hidden="true">
+      <i class="top"></i><i class="nav" style="top:114px"></i><i class="nav" style="top:182px"></i><i class="nav" style="top:250px"></i><i class="nav" style="top:318px"></i>
+      <i class="hero"></i><div class="cards"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+    <div id="status-card">
+      <p id="status-title">Iron Gallery</p>
+      <p id="status-text" role="status">Loading…</p>
+      <p id="status-detail"></p>
+      <div id="progress" class="waiting" role="progressbar" aria-labelledby="status-title"><b></b></div>
+      <div id="status-actions" hidden>
+        <button id="status-retry" type="button">Try again</button>
+        <a id="status-source" href="https://github.com/lsilv4souz4/iron-engine-ui">See the source code</a>
+      </div>
+    </div>
+  </div>
+  <noscript><style>#status { display: none; }</style><p style="padding:24px">Iron Gallery needs JavaScript and WebGPU. <a href="https://github.com/lsilv4souz4/iron-engine-ui">See the source code</a>.</p></noscript>
   <a id="telemetry-download" href="#" hidden>Download telemetry</a>
   <script type="module">
-    import init, * as wasm from './pkg/iron_gallery.js';
     const probe = window.__ironProbe;
-    const status = document.getElementById('status');
-    const text = document.getElementById('status-text');
-    function fail(message) { status.hidden = false; text.textContent = message; }
+    let wasm = null; // the module's exports, once the script arrives
+
+    // ---- Loading screen ----
+    const element = (id) => document.getElementById(id);
+    const status = element('status'), progress = element('progress'), bar = progress.firstElementChild;
+    const EN = {
+      download: 'Downloading', slow: 'The connection is slow. Still downloading',
+      prepare: 'Preparing the components…', gpu: 'Starting the graphics…',
+      slowGpu: 'The graphics are taking longer than usual to start. Still trying…',
+      noWebGpu: 'This browser has no WebGPU, which Iron Gallery needs. Use a recent Chrome, Edge or Safari.',
+      offline: 'The download did not finish. Check your connection and try again.',
+      broken: 'Iron Gallery could not start.', retry: 'Try again', source: 'See the source code',
+    };
+    const PT = {
+      download: 'Baixando', slow: 'A conexão está lenta. Ainda baixando',
+      prepare: 'Preparando os componentes…', gpu: 'Iniciando os gráficos…',
+      slowGpu: 'Os gráficos estão demorando mais que o normal para iniciar. Ainda tentando…',
+      noWebGpu: 'Este navegador não tem WebGPU, necessário para a Iron Gallery. Use um Chrome, Edge ou Safari recente.',
+      offline: 'O download não terminou. Verifique sua conexão e tente de novo.',
+      broken: 'Não foi possível iniciar a Iron Gallery.', retry: 'Tentar de novo', source: 'Ver o código-fonte',
+    };
+    const portuguese = /^pt\b/i.test(navigator.language || '');
+    const words = portuguese ? PT : EN;
+    if (portuguese) status.lang = 'pt-BR';
+    element('status-retry').textContent = words.retry;
+    element('status-source').textContent = words.source;
+    element('status-retry').addEventListener('click', () => location.reload());
+
+    let phase = 'loading'; // loading -> ready | failed; the last two are final
+    function say(text) { if (element('status-text').textContent !== text) element('status-text').textContent = text; }
+    /** `share` from 0 to 1, or null when there is no way to know. */
+    function showProgress(share) {
+      progress.classList.toggle('waiting', share === null);
+      if (share === null) { progress.removeAttribute('aria-valuenow'); bar.style.transform = ''; return; }
+      progress.setAttribute('aria-valuenow', String(Math.round(share * 100)));
+      bar.style.transform = `scaleX(${share})`;
+    }
+    function fail(message, detail = '') {
+      if (phase !== 'loading') return;
+      phase = 'failed';
+      status.classList.add('failed');
+      progress.hidden = true;
+      element('status-actions').hidden = false;
+      element('status-text').setAttribute('role', 'alert');
+      say(message);
+      element('status-detail').textContent = detail;
+    }
+    function ready() {
+      if (phase !== 'loading') return;
+      phase = 'ready';
+      probe.firstFrameMs = performance.now();
+      status.classList.add('done');
+      setTimeout(() => { status.hidden = true; }, 250);
+    }
+    // The library says at once that no frame will come. After the first
+    // frame its own banner is the right place for it.
+    window.addEventListener('iron:notice', (event) => {
+      if (phase !== 'loading') return;
+      event.preventDefault();
+      fail(event.detail.message, event.detail.detail);
+    });
+
+    /** Follows the download on a copy of the response: the browser keeps
+     *  compiling the original while it arrives, and may cache the result. */
+    async function followDownload(response) {
+      // The decoded size: `Content-Length` counts compressed bytes.
+      const declared = document.querySelector('meta[name="iron-wasm-bytes"]');
+      const plain = response.headers.get('Content-Encoding') ? 0 : Number(response.headers.get('Content-Length'));
+      const total = Number(declared?.content) || plain || 0;
+      const SILENCE_MS = 6000;
+      let received = 0, shown = -1, slow = false, last = performance.now();
+      const show = () => {
+        const percent = total ? Math.min(100, Math.floor(received / total * 100)) : null;
+        showProgress(percent === null ? null : percent / 100);
+        // Read aloud only when the sentence changes: the bar has the number.
+        say(slow ? `${words.slow}…` : `${words.download}…`);
+        element('status-detail').textContent = percent === null ? `${(received / 1048576).toFixed(1)} MB` : `${percent}%`;
+      };
+      const watch = setInterval(() => {
+        const silent = performance.now() - last > SILENCE_MS;
+        if (phase !== 'loading' || silent === slow) return;
+        slow = silent;
+        element('status-actions').hidden = !slow;
+        show();
+      }, 1000);
+      try {
+        for (const reader = response.body.getReader(); ;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          received += value.byteLength;
+          last = performance.now();
+          const step = total ? Math.floor(received / total * 100) : Math.floor(received / 104858);
+          if (step !== shown && phase === 'loading') { shown = step; show(); }
+        }
+      } finally { clearInterval(watch); }
+      probe.downloadEndMs = performance.now();
+      if (phase !== 'loading') return;
+      element('status-actions').hidden = true;
+      element('status-detail').textContent = '';
+      showProgress(null);
+      say(words.prepare);
+    }
+
+    /** Waits for the first frame (timers, not animation frames). The clock
+     *  starts here: a slow download is not a slow GPU. */
+    function awaitFirstFrame() {
+      const started = performance.now();
+      say(words.gpu);
+      const poll = () => {
+        if (phase !== 'loading') return;
+        if (window.ironProbeJson().frames > 0) { ready(); return; }
+        const waited = performance.now() - started;
+        if (waited > 20000 && element('status-actions').hidden) { say(words.slowGpu); element('status-actions').hidden = false; }
+        setTimeout(poll, waited < 2000 ? 5 : 100);
+      };
+      poll();
+    }
 
     // Run telemetry (iron-telemetry/1). The listeners are installed once;
     // nothing runs per frame. When the page is hidden or left, the document
@@ -95,12 +286,20 @@
     });
     try { if (localStorage.getItem(TELEMETRY_KEY)) download.hidden = false; } catch { /* no storage */ }
 
-    if (!navigator.gpu) {
-      fail('This browser does not expose WebGPU (navigator.gpu). Iron Gallery requires WebGPU; use a recent Chrome or Edge.');
-    } else {
+    async function start() {
+      const load = window.__ironLoad;
+      if (!load) { fail(words.noWebGpu); return; }
+      let whole = false; // the module arrived to the last byte
       try {
+        say(`${words.download}…`);
+        const response = await load.wasm;
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const followed = followDownload(response.clone()).then(() => { whole = true; });
+        followed.catch(() => {}); // the same failure reaches `init` below
+        wasm = await load.script;
         probe.initStartMs = performance.now();
-        await init();
+        // Compiles while the rest is still arriving.
+        await wasm.default({ module_or_path: response });
         probe.initEndMs = performance.now();
         window.ironProbeJson = () => JSON.parse(wasm.iron_probe_json());
         telemetryReady = typeof wasm.iron_telemetry_json === 'function';
@@ -121,19 +320,13 @@
             sendTelemetry();
           }, (2 + probeSeconds) * 1000 + 1000);
         }
-        // Poll (timers, not animation frames) until the first frame is submitted.
-        const poll = () => {
-          const engine = window.ironProbeJson();
-          if (engine.frames > 0) { probe.firstFrameMs = performance.now(); status.hidden = true; }
-          else if (performance.now() - probe.t0 > 20000) { fail('The GPU did not respond in 20 s; see the console.'); }
-          else { setTimeout(poll, 5); }
-        };
-        poll();
+        awaitFirstFrame();
       } catch (error) {
         console.error(error);
-        fail('Failed to start Iron Gallery: ' + error);
+        fail(whole && wasm ? words.broken : words.offline, String(error?.message ?? error));
       }
     }
+    start();
   </script>
 </body>
 </html>

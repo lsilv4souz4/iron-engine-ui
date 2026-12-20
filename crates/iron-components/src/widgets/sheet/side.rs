@@ -41,6 +41,14 @@ impl Md3SideSheet {
         self
     }
 
+    /// How the sheet comes in and leaves (builder): its own way, in place or out
+    /// of an element of the page (see [`PanelEntrance`]).
+    #[must_use]
+    pub fn with_entrance(mut self, entrance: PanelEntrance) -> Self {
+        self.core.entrance = entrance;
+        self
+    }
+
     /// Explicit changes over the theme's slot of the panel (fill, and the
     /// styles of its interaction states).
     pub fn style(&self) -> &iron_controls::widget_kit::style::StyleOverride {

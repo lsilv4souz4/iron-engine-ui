@@ -68,6 +68,7 @@ fn scene(size: [u32; 2]) -> Vec<PaintCommand> {
                 tint: [0.6, 0.65, 0.9, 0.15],
                 ..Default::default()
             },
+            union: None,
         },
         PaintCommand::Paint {
             primitives: vec![],
@@ -88,6 +89,7 @@ fn scene(size: [u32; 2]) -> Vec<PaintCommand> {
                 tint: [0.3, 0.5, 0.4, 0.2],
                 ..Default::default()
             },
+            union: None,
         },
         PaintCommand::Paint {
             primitives: vec![],
@@ -327,7 +329,10 @@ fn isolated_blur(
                     index as u64,
                     |encoder| -> Result<(), iron_engine_ui::render::RenderError> {
                         for command in &commands {
-                            if let PaintCommand::Material { rect, clip, style } = command {
+                            if let PaintCommand::Material {
+                                rect, clip, style, ..
+                            } = command
+                            {
                                 composer.apply_clipped(
                                     device,
                                     encoder,

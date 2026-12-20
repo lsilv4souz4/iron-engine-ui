@@ -23,7 +23,6 @@ const _: () = assert!(
 
 pub(crate) type SwapchainImage = Infallible;
 pub(crate) type OwnTexture = Infallible;
-pub(crate) type Encoder = Infallible;
 
 pub(crate) fn forget_device() {}
 
@@ -39,6 +38,7 @@ macro_rules! absent {
 }
 
 absent! {
+    Encoder {}
     WgpuSeed {}
     WgpuOpened {
         profile() -> iron_platform::GpuProfile;
@@ -76,7 +76,7 @@ absent! {
 }
 
 impl WgpuSeed {
-    pub(crate) fn new(_: Arc<Window>) -> Result<Self, String> {
+    pub(crate) fn new(_: Arc<Window>, _see_through: bool) -> Result<Self, String> {
         Err("this app was built without the `wgpu` feature".into())
     }
 
@@ -120,6 +120,7 @@ absent_surface! {
     is_open() -> bool;
     size() -> Option<[u32; 2]>;
     bytes_per_pixel() -> u32;
+    is_see_through() -> bool;
     copies_frames() -> bool;
     adopt(&mut WgpuOpened, &SurfaceRequest) -> bool;
     open(&WgpuDevice, Arc<Window>, &SurfaceRequest) -> Result<(), Box<dyn std::error::Error>>;

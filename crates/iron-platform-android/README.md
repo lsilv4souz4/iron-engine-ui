@@ -1,11 +1,11 @@
 # iron-platform-android
 
-**Depends on:** `iron-platform` (the contracts it implements).
+**Depends on:** `iron-platform` (the contracts it implements) and `iron-engine-runtime` (the thread that reads the motion sensor).
 
 Android implementation of the [`iron-platform`](../iron-platform/README.md) contracts.
 Everything goes through JNI on the activity that `android-activity` publishes in `ndk-context`
 (the `NativeActivity` of the winit host), with no Kotlin or Java code in the app. The `unsafe` code
-lives in `src/native.rs`, `src/a11y/android.rs` and `src/overlay.rs`.
+lives in `src/native.rs`, `src/sensor.rs`, `src/a11y/android.rs` and `src/overlay.rs`.
 
 | Contract | Description |
 |---|---|
@@ -17,6 +17,7 @@ lives in `src/native.rs`, `src/a11y/android.rs` and `src/overlay.rs`.
 | Storage | `getFilesDir()`, in `<files>/<application>/<key>`; the application name is validated |
 | Process metrics | CPU time (`utime + stime`) from `/proc/self/stat`, with 100 ticks per second |
 | Dialogs | `Unsupported`: the document picker result only reaches Java, with no path back to native code |
+| Motion sensor | Gravity sensor (accelerometer where there is none) through the NDK `ASensorManager`, about 15 readings per second on a thread of its own, only while something watches |
 | GPU memory | `Unsupported`: no GPU budget (`supports_gpu_budget` = `false`) |
 | Menu bar | `Unsupported` |
 | Window queries | Global pointer, window under a point and capture answer `None`; pointer metrics are `Unsupported` |

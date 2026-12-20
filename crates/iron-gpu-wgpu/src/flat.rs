@@ -25,7 +25,8 @@ pub struct FlatFrame<'a> {
     pub height: u32,
     /// Scale factor applied to logical coordinates.
     pub scale_factor: f32,
-    /// Color used to clear the target before drawing.
+    /// Color used to clear the target before drawing, premultiplied for a
+    /// see-through window (`iron_engine_core::scene::blend::window_clear`).
     pub clear_color: wgpu::Color,
     /// Base primitive instances, drawn in the first pass.
     pub instances: &'a [GpuPrimitiveInstance],
@@ -35,6 +36,18 @@ pub struct FlatFrame<'a> {
     pub overlay_instances: &'a [GpuPrimitiveInstance],
     /// Overlay text draw commands, drawn in the last pass.
     pub overlay_text: &'a [TextDrawCommand],
+}
+
+/// [`window_clear`](iron_engine_core::scene::blend::window_clear) of a color
+/// of wgpu.
+pub(crate) fn window_clear(color: wgpu::Color) -> wgpu::Color {
+    if color.a >= 1.0 {
+        return color;
+    }
+    let wgpu::Color { r, g, b, a } = color;
+    let [r, g, b, a] = iron_engine_core::scene::blend::window_clear([r, g, b, a].map(|v| v as f32));
+    let [r, g, b, a] = [r, g, b, a].map(f64::from);
+    wgpu::Color { r, g, b, a }
 }
 
 /// Encodes a flat frame and returns its counters. With a `profiler` whose

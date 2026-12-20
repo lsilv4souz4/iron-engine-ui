@@ -66,6 +66,7 @@ impl WinitApp {
             }
             if !active && self.lifecycle.is_active() {
                 self.note_phase(iron_engine_runtime::guardian::AppPhase::Foreground);
+                self.observe.note_shown();
             }
             restored |= (!active || resized) && self.lifecycle.is_active();
         }

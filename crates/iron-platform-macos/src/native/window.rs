@@ -2,9 +2,14 @@
 //! pointer metrics. All on the main thread; outside it, `None`.
 
 use crate::screen::{to_physical, to_points, Screen};
-use iron_platform::{NativeWindowHandle, PointerMetrics};
+use iron_platform::{NativeWindowHandle, PointerMetrics, WindowMaterial};
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSApplication, NSEvent, NSScreen, NSWindow};
+use objc2_app_kit::{
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+    NSApplication, NSAutoresizingMaskOptions, NSEvent, NSScreen, NSVisualEffectBlendingMode,
+    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow,
+    NSWindowOrderingMode,
+};
 use objc2_foundation::NSPoint;
 use std::time::Duration;
 
@@ -96,6 +101,62 @@ fn window_of(handle: NativeWindowHandle) -> Option<objc2::rc::Retained<NSWindow>
     // during the query. Only called on the main thread.
     let view = unsafe { objc2::rc::Retained::retain(handle as *mut objc2_app_kit::NSView) }?;
     view.window()
+}
+
+/// Puts an `NSVisualEffectView` behind the content view, or takes it away.
+pub(crate) fn set_window_material(
+    handle: NativeWindowHandle,
+    material: WindowMaterial,
+    dark: bool,
+) -> Result<(), String> {
+    let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+    let window = window_of(handle).ok_or("handle without a window")?;
+    let content = window.contentView().ok_or("window without content")?;
+    // SAFETY: read on the main thread and kept alive by the returned value.
+    let frame = unsafe { content.superview() }.ok_or("content without a frame")?;
+    let held = frame
+        .subviews()
+        .iter()
+        .find_map(|view| view.downcast::<NSVisualEffectView>().ok());
+    let kind = match material {
+        WindowMaterial::Solid => {
+            if let Some(view) = held {
+                view.removeFromSuperview();
+            }
+            return Ok(());
+        }
+        WindowMaterial::Wallpaper => NSVisualEffectMaterial::UnderWindowBackground,
+        WindowMaterial::WallpaperStrong => NSVisualEffectMaterial::Sidebar,
+        WindowMaterial::Blurred => NSVisualEffectMaterial::HUDWindow,
+        _ => return Err("unknown window material".into()),
+    };
+    let view = held.unwrap_or_else(|| {
+        let view = NSVisualEffectView::new(mtm);
+        view.setFrame(content.frame());
+        view.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+        view.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+        view.setState(NSVisualEffectState::FollowsWindowActiveState);
+        frame.addSubview_positioned_relativeTo(
+            &view,
+            NSWindowOrderingMode::Below,
+            Some(&content),
+        );
+        view
+    });
+    view.setMaterial(kind);
+    // SAFETY: AppKit's own constant strings.
+    let name = unsafe {
+        if dark {
+            NSAppearanceNameDarkAqua
+        } else {
+            NSAppearanceNameAqua
+        }
+    };
+    view.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
+    Ok(())
 }
 
 /// Removes (`true`) or returns the window from screen captures and recordings.

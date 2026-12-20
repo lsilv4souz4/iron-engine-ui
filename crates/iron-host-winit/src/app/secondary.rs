@@ -1,5 +1,6 @@
 //! Secondary native windows: creation, own frame, re-docking and content recovery.
 
+use super::window_material::WindowBackdrop;
 use super::*;
 /// Error from spawning a window: the widget that was not mounted and the underlying error.
 pub type SpawnWindowError = (Box<dyn Widget>, Box<dyn std::error::Error>);
@@ -148,6 +149,9 @@ impl SecondaryNativeWindow {
         FrameScene<'a>,
         &'a mut super::acquire_gate::AcquireGate,
     ) {
+        let background = self
+            .backdrop
+            .color(&self.window, &self.surface, theme_manager);
         (
             WindowFrame {
                 gpu,
@@ -160,7 +164,7 @@ impl SecondaryNativeWindow {
             },
             FrameScene {
                 scale: self.scale_factor,
-                background: theme_manager.scheme().surface.to_linear_f32_rgba(),
+                background,
                 commands: &self.scene_commands,
                 instances: &self.instances_buf,
                 text: &self.text_commands_buf,
@@ -330,8 +334,11 @@ impl SecondaryNativeWindow {
             d.scene_built(host_id(self.id));
         }
 
-        self.scene_split =
-            super::window_frame::compose_scene(&mut self.scene_commands, &mut self.scene_overlays);
+        self.scene_split = super::window_frame::compose_scene(
+            &mut self.scene_commands,
+            Vec::new(),
+            &mut self.scene_overlays,
+        );
         self.interaction_manager.paint_transformed_focus_indicator(
             self.root_widget.as_ref(),
             &self.hit_boxes,
@@ -588,6 +595,7 @@ impl WinitApp {
             .with_inner_size(winit::dpi::LogicalSize::new(width, height))
             .with_resizable(true)
             .with_visible(false);
+        let attributes = WindowBackdrop::attributes(self.window_material, attributes);
         self.try_spawn_secondary_window_with_attributes(
             event_loop,
             title,
@@ -614,11 +622,18 @@ impl WinitApp {
             return Err((root_widget, "the GPU is not ready yet".into()));
         };
 
+        // Popups draw their own surface and are not created for a material.
+        let material = if attributes.transparent {
+            self.window_material
+        } else {
+            Default::default()
+        };
         let win = match event_loop.create_window(attributes) {
             Ok(w) => w,
             Err(e) => return Err((root_widget, e.into())),
         };
         win.set_ime_allowed(false);
+        let backdrop = WindowBackdrop::attach(material, &win, self.theme_manager.is_dark());
         let win_id = win.id();
         let scale_factor = super::window_input::system_scale(win.scale_factor());
         let win = Arc::new(win);
@@ -637,6 +652,7 @@ impl WinitApp {
         let request = SurfaceRequest {
             size: [phys_width, phys_height],
             extended_range: self.extended_dynamic_range,
+            see_through: backdrop.is_see_through(),
             copy_frames: self.frame_capture.enabled,
             frames_in_flight: self.gpu_governor.policy().max_frames_in_flight,
             configure: true,
@@ -665,6 +681,7 @@ impl WinitApp {
                 id: win_id,
                 window: win,
                 surface,
+                backdrop,
                 width: phys_width,
                 height: phys_height,
                 scale_factor,
@@ -705,7 +722,7 @@ impl WinitApp {
                 semantics: Default::default(),
                 acquire_gate: Default::default(),
                 ordered_all_scenes: self.ordered_all_scenes,
-                scene_split: (0, 0),
+                scene_split: Default::default(),
                 intermediate_precision: self.intermediate_precision,
                 hidden_since: None,
             },

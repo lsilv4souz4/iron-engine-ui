@@ -144,5 +144,49 @@ impl TextShadow {
     }
 }
 
+/// An outline around the letters, drawn under them so they keep their weight.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextStroke {
+    /// How far the outline reaches past the letters, in dp.
+    pub width: f32,
+    /// Linear RGBA color (straight alpha).
+    pub color: [f32; 4],
+}
+
+impl TextStroke {
+    /// An outline that reaches `width` dp past the letters, in `color`.
+    pub fn new(width: f32, color: [f32; 4]) -> Self {
+        let width = if width.is_finite() { width } else { 0.0 };
+        Self {
+            width: width.clamp(0.0, MAX_STROKE_WIDTH),
+            color,
+        }
+    }
+}
+
+/// Widest outline a text keeps, in dp.
+pub const MAX_STROKE_WIDTH: f32 = 32.0;
+
+/// How the letters are painted, beyond one color: an outline and a gradient.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TextInk {
+    /// Outline under the letters.
+    pub stroke: Option<TextStroke>,
+    /// Gradient of the letters and of the decoration lines without a color
+    /// of their own; the text color only gives it its opacity.
+    pub gradient: Option<std::sync::Arc<crate::scene::box_style::Gradient>>,
+    /// The box the gradient fills, relative to the start of the run and its
+    /// baseline: `[x, y, width, height]` in dp. A text in several lines gives
+    /// each line the same box, so the gradient crosses the whole text.
+    pub area: [f32; 4],
+}
+
+impl TextInk {
+    /// True when it changes nothing.
+    pub fn is_none(&self) -> bool {
+        self.stroke.is_none_or(|s| s.width <= 0.0) && self.gradient.is_none()
+    }
+}
+
 /// Largest blur radius a shadow keeps, in dp.
 pub const MAX_SHADOW_BLUR: f32 = 64.0;

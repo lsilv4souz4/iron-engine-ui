@@ -36,6 +36,7 @@ pub mod metrics;
 pub mod presets;
 pub mod shape;
 pub mod theme;
+pub mod theme_fade;
 pub mod theme_override;
 
 pub use app_style::{
@@ -62,6 +63,7 @@ pub use shape::{
     CornerGeometry, CornerSides, ShapeFamily, ShapeScale, ShapeScalePatch, ShapeTokens,
 };
 pub use theme::{SystemUiPreferences, TextDirection, ThemeManager};
+pub use theme_fade::{DerivedFade, ThemeFade};
 pub use theme_override::ThemeOverride;
 pub use tokens::{
     sane_dp, CornerRole, ElevationConfig, ElevationLevel, InteractionEffects, PressEffect,

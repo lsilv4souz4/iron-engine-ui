@@ -45,3 +45,27 @@ fn a_scene_built_meanwhile_answers_the_paced_frame() {
     assert!(!app.paced_frame_pending());
     assert_eq!(app.paced_frame_deadline(crate::HostInstant::now()), None);
 }
+
+/// Frames are paced by real time, so a frozen clock does not hold them: on
+/// the web the host used to pace them by the portable clock, which automation
+/// freezes, and the frame a `clock advance` waits for never came. Only here,
+/// where tests run one at a time: the freeze is of the whole process (native
+/// hosts pace by `std::time::Instant`, which nothing freezes).
+#[cfg(target_arch = "wasm32")]
+#[test]
+fn a_frozen_clock_does_not_hold_the_next_frame() {
+    use iron_engine_runtime::conductor::{freeze_time, resume_time};
+    let mut app = WinitApp::new("Frozen", 400, 300).with_root(FlexContainer::col());
+    freeze_time();
+    assert!(app.build_main_scene(400, 300));
+    app.request_paced_frame();
+    let started = web_time::Instant::now();
+    let mut came = false;
+    while !came && started.elapsed() < std::time::Duration::from_secs(1) {
+        came = app
+            .paced_frame_deadline(crate::HostInstant::now())
+            .is_none();
+    }
+    resume_time();
+    assert!(came, "the frame never came with the clock frozen");
+}

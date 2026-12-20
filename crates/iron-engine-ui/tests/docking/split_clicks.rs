@@ -9,8 +9,7 @@
 //! workspace went to the divider, which ignored it: dead click.
 use crate::support::widgets::center;
 use iron_engine_core::docking::{DockCommand, DockZone, PanelId, WorkspaceModel};
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 use iron_engine_ui::{
     core::telemetry::{EvidenceKind, TelemetryRecorder},
     docking::{
@@ -20,8 +19,6 @@ use iron_engine_ui::{
     layout::LayoutRect,
     prelude::*,
 };
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 const WIDTH: u32 = 1000;

@@ -161,6 +161,35 @@ pub trait MainContext: Any {
     fn set_interaction_effects(&mut self, _effects: md3_design::InteractionEffects) -> bool {
         false
     }
+    /// How much glass the app shows, 0 (opaque) to 1 (the preset):
+    /// `ThemeManager::set_glass_intensity`. Redraws every window if it
+    /// changed. The default implementation ignores the request and returns
+    /// `false`.
+    fn set_glass_intensity(&mut self, _intensity: f32) -> bool {
+        false
+    }
+    /// Depth of the band at the edges of every scrolling area, in dp, 0 for
+    /// none: `ThemeManager::set_scroll_edges`. Redraws every window if it
+    /// changed. The default implementation ignores the request and returns
+    /// `false`.
+    fn set_scroll_edges(&mut self, _depth: f32) -> bool {
+        false
+    }
+    /// The light on glass surfaces follows how the device is held, from its
+    /// motion sensors. `true` when it changed; `false` too on a device
+    /// without them. The default implementation ignores the request and
+    /// returns `false`.
+    fn set_light_from_motion(&mut self, _enabled: bool) -> bool {
+        false
+    }
+    /// The app's content goes to the edges of the main window, blurred and
+    /// faded under the system bars, or stays clear of them. Widgets that
+    /// must not go there use `env(safe-area-inset-*)`. Lays out and redraws
+    /// once if it changed. The default implementation ignores the request
+    /// and returns `false`.
+    fn set_content_under_system_bars(&mut self, _under: bool) -> bool {
+        false
+    }
     /// Text and layout direction of the interface (right-to-left mirrors
     /// rows, arrows and anchored positions). Every window is laid out and
     /// redrawn once if it changed; nothing runs while it stays the same.
@@ -681,6 +710,20 @@ impl MainContext for HeadlessHost {
         }
         self.redraw_all = true;
         true
+    }
+    fn set_scroll_edges(&mut self, depth: f32) -> bool {
+        let before = self.theme.revision();
+        self.theme.set_scroll_edges(depth);
+        let changed = self.theme.revision() != before;
+        self.redraw_all |= changed;
+        changed
+    }
+    fn set_glass_intensity(&mut self, intensity: f32) -> bool {
+        let before = self.theme.revision();
+        self.theme.set_glass_intensity(intensity);
+        let changed = self.theme.revision() != before;
+        self.redraw_all |= changed;
+        changed
     }
     fn main_handle(&self) -> MainHandle {
         self.handle.clone()

@@ -9,8 +9,8 @@ host uses it on Windows unless the app declares something only wgpu does, and
 renderer is loaded: `d3d11.dll` is opened by `Gpu::new`, not linked.
 
 What it does not draw: 3D, textures that live in a wgpu device, vector scenes
-with canvas layers (charts are rasterized on the CPU instead) and extended
-dynamic range. On other systems `Gpu::new` returns `Error::Unsupported`.
+with canvas layers (charts are rasterized on the CPU instead) and WGSL effects
+written by the app. On other systems `Gpu::new` returns `Error::Unsupported`.
 
 The shaders are the WGSL of `iron-gpu-wgpu`, translated by naga and compiled to
 the bytecode in `shaders/`. After changing that WGSL:

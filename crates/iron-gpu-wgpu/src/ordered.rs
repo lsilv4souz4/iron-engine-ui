@@ -174,7 +174,8 @@ pub struct OrderedFrame<'a> {
     pub size: [u32; 2],
     /// Scale factor applied to paint coordinates.
     pub scale: f32,
-    /// Color used to clear the output before drawing.
+    /// Color used to clear the output before drawing, not premultiplied: an
+    /// alpha below 1 lets the desktop through a see-through window.
     pub clear: wgpu::Color,
     /// Paint commands, drawn in order.
     pub commands: &'a [PaintCommand],
@@ -651,7 +652,18 @@ impl OrderedRenderer {
         self.stats.gpu_memory = self.memory.snapshot();
         result
     }
-    fn render_scoped(&mut self, frame: OrderedFrame<'_>) -> Result<(), RenderError> {
+    fn render_scoped(&mut self, mut frame: OrderedFrame<'_>) -> Result<(), RenderError> {
+        frame.clear = if self.composer.is_none() {
+            super::flat::window_clear(frame.clear)
+        } else {
+            let wgpu::Color { r, g, b, a } = frame.clear;
+            wgpu::Color {
+                r: r * a,
+                g: g * a,
+                b: b * a,
+                a,
+            }
+        };
         let Some(profiler) = self.profiler.take() else {
             return self.render_inner(frame);
         };
@@ -759,7 +771,13 @@ impl OrderedRenderer {
                     max_depth = max_depth.max(depth);
                 }
                 OrderedOp::EndOpacity | OrderedOp::EndEffects => depth = depth.saturating_sub(1),
-                OrderedOp::Draw(PaintCommand::Material { rect, clip, style }, _, _) => {
+                OrderedOp::Draw(
+                    PaintCommand::Material {
+                        rect, clip, style, ..
+                    },
+                    _,
+                    _,
+                ) => {
                     materials = true;
                     valid_materials &= style.valid()
                         && rect
@@ -831,14 +849,7 @@ impl OrderedRenderer {
             // The previous frame's digest was computed when it was planned;
             // it is neither re-flattened nor re-bounded here.
             if let Some(old) = previous.as_ref().filter(|p| p.key == key) {
-                region = super::damage::plan(
-                    &old.ops,
-                    &digests,
-                    &old.bounds,
-                    &bounds,
-                    viewport,
-                    frame.scale,
-                );
+                region = super::damage::plan(&old.ops, &digests, &old.bounds, &bounds, viewport);
                 if self.tiled_damage {
                     tiles = super::damage::plan_tiles(
                         &old.ops,
@@ -966,7 +977,13 @@ impl OrderedRenderer {
                 if !bounds[index].intersect(region).is_empty() {
                     glyph_vertices.extend_from_slice(&glyph_batches[index]);
                 }
-            } else if let OrderedOp::Draw(PaintCommand::Material { rect, clip, style }, ..) = op {
+            } else if let OrderedOp::Draw(
+                PaintCommand::Material {
+                    rect, clip, style, ..
+                },
+                ..,
+            ) = op
+            {
                 // A material's opaque surface, drawn if the material
                 // cannot be applied, rides in this frame's upload like any
                 // draw. Each fallback wrote the persistent instance buffer
@@ -1336,7 +1353,12 @@ impl OrderedRenderer {
                 // Transform and effect scopes are flattened before this pass;
                 // nothing to draw.
                 PaintCommand::Transform { .. } | PaintCommand::Effects { .. } => {}
-                PaintCommand::Material { rect, clip, style } => {
+                PaintCommand::Material {
+                    rect,
+                    clip,
+                    style,
+                    union,
+                } => {
                     let physical = |r: &iron_engine_core::layout::LayoutRect| {
                         r.to_array().map(|v| v * frame.scale)
                     };
@@ -1348,7 +1370,7 @@ impl OrderedRenderer {
                                 physical(rect),
                                 physical(clip),
                                 frame.scale,
-                                *style,
+                                (*style, union.as_deref()),
                                 matrix,
                                 &clips,
                             )
@@ -1630,7 +1652,7 @@ enum StackGroup<'a> {
 /// Blur halo of a group in physical pixels (3σ of every blur, the
 /// matrix's scale included), rounded up; the whole viewport when absurd.
 pub(super) fn group_halo_px(group: &EffectGroup<'_>, scale: f32) -> f32 {
-    let halo = group.effects.blur_extent() * scale * group.matrix.max_scale();
+    let halo = group.effects.extent() * scale * group.matrix.max_scale();
     if halo.is_finite() {
         halo.ceil().min(4096.0)
     } else {
@@ -1701,10 +1723,7 @@ pub(super) fn flatten<'a>(
             commands,
         } = command
         {
-            let opacity = effects.clamped_opacity();
-            if opacity == 0.0
-                && effects.blend.code() == iron_engine_core::scene::BlendMode::SrcOver.code()
-            {
+            if effects.is_hidden() {
                 continue;
             }
             if effects.is_identity() {

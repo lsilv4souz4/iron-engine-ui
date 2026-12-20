@@ -239,7 +239,7 @@ impl AccessibilityTreeBuild for AccessibilityTree {
                     (
                         h.id,
                         if g.matrix.inverse().is_some() && g.clips.len() <= 32 {
-                            (h.rect, g.matrix)
+                            (h.rect, g.matrix.affine_near(h.rect))
                         } else {
                             (
                                 LayoutRect::default(),

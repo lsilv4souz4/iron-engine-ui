@@ -4,13 +4,10 @@
 //! counters, without reading the engine.
 #![allow(clippy::expect_used)]
 use iron_engine_ui::core::paint_cache::RepaintReasons;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 use iron_engine_ui::{core::diagnostics::UiDiagnostics, prelude::*, render::TextureHandle};
 use std::sync::Arc;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 const W: u32 = 640;
 const H: u32 = 480;

@@ -766,6 +766,9 @@ impl Widget for Md3Inspector {
     fn paint_transform(&self, rect: LayoutRect) -> iron_engine_core::scene::Affine2 {
         self.inner.paint_transform(rect)
     }
+    fn paint_projection(&self, rect: LayoutRect) -> Option<iron_engine_core::scene::Projective2> {
+        self.inner.paint_projection(rect)
+    }
     fn paint_opacity(&self) -> f32 {
         self.inner.paint_opacity()
     }

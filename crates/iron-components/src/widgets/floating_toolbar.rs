@@ -31,6 +31,7 @@ use iron_engine_core::core::accessibility::{
 };
 use iron_engine_core::core::dirty::{Dirty, Retained};
 use iron_engine_core::core::metrics::UiMetrics;
+use iron_engine_core::core::scroll_controller::{ScrollMinimize, ScrollState};
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
 use iron_engine_core::css::flexbox::FlexDivStyle;
@@ -128,6 +129,8 @@ pub struct Md3FloatingToolbar {
     orientation: ToolbarOrientation,
     variant: ToolbarVariant,
     expanded: bool,
+    /// Follows the scroll of the content, when the toolbar makes room for it.
+    minimize: Option<ScrollMinimize>,
     expand: ExpressiveSpring,
     disabled: bool,
     focus: usize,
@@ -181,6 +184,7 @@ impl Md3FloatingToolbar {
             orientation: ToolbarOrientation::Horizontal,
             variant: ToolbarVariant::Standard,
             expanded: true,
+            minimize: None,
             expand: ExpressiveSpring::new(1.0, SpringPreset::DefaultSpatial, 0.002),
             disabled: false,
             focus,
@@ -309,6 +313,21 @@ impl Md3FloatingToolbar {
         });
         self.retained.mark(Dirty::ALL);
         self
+    }
+
+    /// Makes room while the content of `scroll` goes down (builder): the
+    /// actions leave, as with `with_expanded(false)`, and return on the way up
+    /// and at the top.
+    #[must_use]
+    pub fn with_minimize_on_scroll(mut self, scroll: &ScrollState) -> Self {
+        self.minimize = Some(ScrollMinimize::new(scroll, self.retained.flags()));
+        self
+    }
+
+    /// Expanded, and no scroll asks for the room.
+    fn shows_actions(&self) -> bool {
+        let minimized = self.minimize.as_ref().is_some_and(|m| m.is_minimized());
+        self.expanded && !minimized
     }
 
     /// Sets whether the toolbar is expanded.
@@ -982,13 +1001,13 @@ impl Widget for Md3FloatingToolbar {
         self.fade.set_reduced_motion(reduced);
         self.fab_fade.set_reduced_motion(reduced);
         self.expand
-            .set_target(if self.expanded { 1.0 } else { 0.0 });
+            .set_target(if self.shows_actions() { 1.0 } else { 0.0 });
         self.retained.mark(Dirty::ALL);
     }
 
     fn tick(&mut self, dt: f32) -> bool {
         self.expand
-            .set_target(if self.expanded { 1.0 } else { 0.0 });
+            .set_target(if self.shows_actions() { 1.0 } else { 0.0 });
         let before = self.expand.value();
         let animating = self.expand.tick(dt);
         // The size follows the spring: each step that moves it asks for a new layout.

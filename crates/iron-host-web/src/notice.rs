@@ -11,6 +11,12 @@
 //! receives a [`Notice`] with the localized texts and draws its own; the
 //! default banner is then not shown. A notice is shown once per kind.
 //!
+//! The page itself can take it over too, with no Rust: each notice without a
+//! handler is first a cancelable `iron:notice` event on `window`, whose
+//! `detail` is `{kind, message, reloadLabel, detail}`. `preventDefault()`
+//! keeps the default banner away. A page that shows its own loading screen
+//! uses it to end the wait at once when the GPU fails.
+//!
 //! Nothing here runs at rest: it only runs when a failure is reported.
 use iron_engine_core::locale::{Locale, UiStrings};
 use std::cell::{Cell, RefCell};
@@ -30,6 +36,18 @@ pub enum NoticeKind {
     GpuFailed,
     /// A panic stopped the app.
     Panic,
+}
+
+impl NoticeKind {
+    /// The name in the `iron:notice` event: `no-webgpu`, `gpu-failed` or
+    /// `panic`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::NoWebGpu => "no-webgpu",
+            Self::GpuFailed => "gpu-failed",
+            Self::Panic => "panic",
+        }
+    }
 }
 
 /// A notice for the page, with the texts in the page's language.
@@ -85,8 +103,32 @@ pub fn show_notice(kind: NoticeKind, detail: &str) {
     let handler = HANDLER.with(|slot| slot.try_borrow().ok().and_then(|slot| slot.clone()));
     match handler {
         Some(handler) => handler(&notice),
+        None if page_takes(&notice) => {}
         None => default_banner(&notice),
     }
+}
+
+/// Offers the notice to the page as a cancelable `iron:notice` event on
+/// `window`. `true` when a listener called `preventDefault()`.
+fn page_takes(notice: &Notice) -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let detail = js_sys::Object::new();
+    for (key, value) in [
+        ("kind", notice.kind.name()),
+        ("message", &notice.message),
+        ("reloadLabel", &notice.reload_label),
+        ("detail", &notice.detail),
+    ] {
+        let _ = js_sys::Reflect::set(&detail, &key.into(), &value.into());
+    }
+    let init = web_sys::CustomEventInit::new();
+    init.set_cancelable(true);
+    init.set_detail(&detail);
+    web_sys::CustomEvent::new_with_event_init_dict("iron:notice", &init)
+        .and_then(|event| window.dispatch_event(&event))
+        .is_ok_and(|shown| !shown)
 }
 
 /// The page lacks WebGPU: say so before the app even tries (the host would

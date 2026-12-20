@@ -8,14 +8,11 @@
 
 use iron_engine_ui::prelude::motion::*;
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
 use iron_engine_ui::widgets::{
     CellValue, Column, ListSelection, Md3DataGrid, Md3ScrollView, VecRowProvider,
 };
+use iron_engine_ui::window::HostInstant as Instant;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 const W: u32 = 900;
 const H: u32 = 600;

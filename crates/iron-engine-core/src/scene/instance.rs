@@ -80,6 +80,9 @@ impl GpuPrimitiveInstance {
     /// rounded box (CSS `box-shadow: inset`); `ripple_data` as in
     /// [`MODE_SHADOW`](Self::MODE_SHADOW).
     pub const MODE_INSET_SHADOW: u32 = 5;
+    /// Style flag of [`MODE_SHADOW`](Self::MODE_SHADOW): the shadow is light,
+    /// added to what is below it.
+    pub const SHADOW_GLOW: u32 = 1;
     /// Style flag (low bits): a dashed border, dashes three widths long with
     /// gaps of three widths, fitted to the perimeter.
     pub const BORDER_DASHED: u32 = 1;

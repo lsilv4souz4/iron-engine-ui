@@ -65,6 +65,9 @@ pub mod motion {
     pub use crate::widgets::gesture::{
         Draggable, GestureInfo, GestureObserver, GestureSource, Md3GestureArea,
     };
+    pub use crate::widgets::icon_motion::{IconEffect, Md3IconMotion};
+    pub use crate::widgets::number_motion::Md3NumberMotion;
+    pub use crate::widgets::phase_motion::{Md3PhaseMotion, Phase};
     pub use crate::widgets::scroll_timeline::{
         Md3ScrollMarkers, Md3ScrollPin, ScrollAction, ScrollActions, ScrollBatch, ScrollDriven,
         ScrollEdge, ScrollMarker, ScrollScrub, ScrollSnap, ScrollTimeline, ViewEdge, ViewRange,
@@ -207,22 +210,32 @@ pub use crate::css::{
 pub use crate::render::CornerGeometry;
 #[cfg(feature = "wgpu")]
 pub use crate::render::MaterialComposer;
-pub use crate::widgets::Md3Material;
 pub use crate::widgets::Pagination;
 pub use crate::widgets::StateObserver;
 pub use crate::widgets::{
-    AdaptiveBox, FileDropTarget, Md3FileDropZone, Md3ScrollView, ScrollState,
+    AdaptiveBox, FileDropTarget, Md3FileDropZone, Md3ScrollView, ScrollEdgeEffect, ScrollEdgeStyle,
+    ScrollState,
 };
 #[cfg(feature = "components-media")]
 pub use crate::widgets::{CarouselController, CarouselPageProvider, Md3Carousel};
-pub use iron_engine_core::scene::{Affine2, TransformClip};
+pub use crate::widgets::{
+    Md3FlipCard, Md3GlassGroup, Md3HoverTilt, Md3Material, Md3MeshGradient, Md3Particles,
+    Md3ShaderEffect, Md3VectorAnimation, PanelEntrance, VectorAnimation,
+};
+pub use iron_engine_core::scene::particles::{ParticleShape, ParticleStyle};
+pub use iron_engine_core::scene::{
+    material::{MaterialEdge, MaterialRamp},
+    GlassOptics, GlassTuning, GlassVariant, MaterialStyle,
+};
+pub use iron_engine_core::scene::{
+    Affine2, EffectShader, MeshGradient, MeshPoint, Projective2, ShaderEffect, Tilt, TransformClip,
+};
 /// Style any box (backgrounds, gradients, borders, shadows, filters,
 /// blend modes, masks).
 pub use iron_engine_core::scene::{
     Background, BlendMode, Border, BorderStyle, BoxFilter, BoxMask, BoxShadow, BoxStyle, ColorStop,
-    Gradient,
+    Gradient, GroupEffects,
 };
-pub use iron_engine_core::scene::{GlassOptics, GlassTuning, GlassVariant, MaterialStyle};
 
 pub use crate::widgets::{DynamicView, KeyedList, Md3SelectableTile};
 pub use crate::widgets::{FullscreenController, FullscreenView, Md3Modal, ModalController};
@@ -309,6 +322,7 @@ pub use crate::widgets::{DiffMode, Md3DiffView};
 pub use crate::widgets::Md3InlineAlert;
 pub use crate::widgets::Severity;
 // In-place editing, back to top and deferred mounting.
+pub use crate::widgets::pull_to_refresh::Md3PullToRefresh;
 pub use crate::widgets::Md3Deferred;
 pub use crate::widgets::Md3FailureBoundary;
 pub use crate::widgets::Md3Inplace;

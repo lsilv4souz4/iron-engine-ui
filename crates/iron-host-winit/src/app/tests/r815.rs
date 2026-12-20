@@ -1,11 +1,8 @@
 use super::*;
+use crate::HostInstant as Instant;
 use iron_components::widgets::{Md3MotionView, Md3Text, MotionController, MotionKind};
 use iron_engine_core::core::graph::Signal;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_core::time::Instant;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 fn animated() -> (Md3MotionView, MotionController) {
     let motion = MotionController::default();

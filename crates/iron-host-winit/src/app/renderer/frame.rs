@@ -210,7 +210,7 @@ impl WindowSurface {
         scene: &FrameScene<'_>,
         profiling: bool,
     ) -> (FrameCommands, RenderPath, CompositionStats) {
-        match (self, gpu, image) {
+        let recorded = match (self, gpu, image) {
             (Self::Wgpu(surface), RenderDevice::Wgpu(gpu), image) => {
                 surface.record(gpu, memory, image, scene, profiling)
             }
@@ -220,7 +220,11 @@ impl WindowSurface {
             }
             // The window's surface and image always come from the device.
             _ => (FrameCommands::Done, RenderPath::Flat, Default::default()),
+        };
+        for why in iron_engine_core::scene::shader_effect::take_refused_shaders() {
+            log_warn!("[iron-engine-ui] {why}");
         }
+        recorded
     }
 }
 

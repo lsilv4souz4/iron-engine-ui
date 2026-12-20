@@ -451,3 +451,47 @@ fn a_plain_material_takes_a_border_too() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn the_intensity_of_the_theme_scales_every_glass_and_ends_opaque() -> Result<(), String> {
+    let at = |intensity: f32| -> Result<MaterialStyle, String> {
+        let mut theme = theme(false, ContrastLevel::Standard);
+        theme.set_glass_intensity(intensity);
+        let surface = Md3Material::glass(GlassVariant::Regular, Md3Text::new("Bar"))
+            .with_glass_tuning(GlassTuning::NONE.with_lens(16.0));
+        style_of(&paint(&surface, &theme)).ok_or_else(|| "no material".to_owned())
+    };
+    let (full, half, none) = (at(1.0)?, at(0.5)?, at(0.0)?);
+    assert_eq!(half.radius, full.radius * 0.5);
+    assert_eq!((full.glass.lens, half.glass.lens), (16.0, 8.0));
+    assert_eq!(half.glass.specular, full.glass.specular * 0.5);
+    assert!((1.0 - half.tint[3] - (1.0 - full.tint[3]) * 0.5).abs() < 1e-6);
+    assert!(half.saturation < full.saturation && half.saturation > 1.0);
+    assert_eq!(half.glass.luminance_range, full.glass.luminance_range);
+    assert!(none.reduced_transparency && !half.reduced_transparency);
+    assert!(!none.glass.is_active());
+    Ok(())
+}
+
+#[test]
+fn text_and_icons_with_a_vibrant_role_blend_with_what_is_behind() {
+    use md3_design::ColorRole;
+    let blend = |role| {
+        let text = Md3Text::new("Title").with_color_role(role);
+        let icon = Md3Icon::from_path("M4 4h16v16H4z").with_color_role(role);
+        let of = |w: &dyn Widget| w.paint_effects().map(|e| e.blend);
+        assert_eq!(of(&text), of(&icon));
+        of(&text)
+    };
+    for role in [
+        ColorRole::VibrantPrimary,
+        ColorRole::VibrantSecondary,
+        ColorRole::VibrantTertiary,
+    ] {
+        assert_eq!(
+            blend(role),
+            Some(iron_engine_core::scene::BlendMode::Vibrant)
+        );
+    }
+    assert_eq!(blend(ColorRole::OnSurface), None);
+}

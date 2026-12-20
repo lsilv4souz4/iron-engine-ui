@@ -49,6 +49,20 @@ impl ProcessMetrics for LinuxPlatform {
         let status = std::fs::read_to_string("/proc/self/status").ok()?;
         iron_platform::resident_bytes_from_proc_status(&status)
     }
+    fn sample(&self) -> iron_platform::ProcessSample {
+        let mut sample = iron_platform::ProcessSample::default();
+        if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
+            sample.read_proc_status(&status);
+        }
+        if let (Ok(stat), Some(ticks)) = (std::fs::read_to_string("/proc/self/stat"), clock_ticks()) {
+            sample.read_proc_stat(&stat, ticks);
+        }
+        // One entry per open file; the folder being read is one of them.
+        sample.file_descriptors = std::fs::read_dir("/proc/self/fd")
+            .ok()
+            .and_then(|files| u32::try_from(files.count().saturating_sub(1)).ok());
+        sample
+    }
 }
 
 #[cfg(test)]

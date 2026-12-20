@@ -130,6 +130,7 @@ macro_rules! __delegate_widget {
     (@unless [child_paint_offset $($r:ident)*] child_paint_offset $c:tt) => {};
     (@unless [clips_children $($r:ident)*] clips_children $c:tt) => {};
     (@unless [paint_transform $($r:ident)*] paint_transform $c:tt) => {};
+    (@unless [paint_projection $($r:ident)*] paint_projection $c:tt) => {};
     (@unless [paint_opacity $($r:ident)*] paint_opacity $c:tt) => {};
     (@unless [paint_effects $($r:ident)*] paint_effects $c:tt) => {};
     (@unless [ordered_paint $($r:ident)*] ordered_paint $c:tt) => {};
@@ -177,6 +178,7 @@ macro_rules! __delegate_widget {
     (@unless [render_overlay $($r:ident)*] render_overlay $c:tt) => {};
     (@unless [render_overlay_text $($r:ident)*] render_overlay_text $c:tt) => {};
     (@unless [is_stacking_context $($r:ident)*] is_stacking_context $c:tt) => {};
+    (@unless [raised_materials $($r:ident)*] raised_materials $c:tt) => {};
     (@unless [render_raised $($r:ident)*] render_raised $c:tt) => {};
     (@unless [render_raised_text $($r:ident)*] render_raised_text $c:tt) => {};
     (@unless [on_child_event_handled $($r:ident)*] on_child_event_handled $c:tt) => {};
@@ -311,6 +313,14 @@ macro_rules! __delegate_widget {
                 rect: $crate::layout::engine::LayoutRect,
             ) -> $crate::scene::Affine2 {
                 self.$f.paint_transform(rect)
+            }
+        });
+        $crate::__delegate_widget!(@unless $w paint_projection {
+            fn paint_projection(
+                &self,
+                rect: $crate::layout::engine::LayoutRect,
+            ) -> Option<$crate::scene::Projective2> {
+                self.$f.paint_projection(rect)
             }
         });
         $crate::__delegate_widget!(@unless $w paint_opacity {
@@ -650,6 +660,17 @@ macro_rules! __delegate_widget {
         $crate::__delegate_widget!(@unless $w is_stacking_context {
             fn is_stacking_context(&self) -> bool {
                 self.$f.is_stacking_context()
+            }
+        });
+        $crate::__delegate_widget!(@unless $w raised_materials {
+            fn raised_materials(
+                &self,
+                rect: $crate::layout::engine::LayoutRect,
+                clip: $crate::layout::engine::LayoutRect,
+                theme: &$crate::core::theme::ThemeManager,
+                out: &mut Vec<$crate::scene::PaintCommand>,
+            ) {
+                self.$f.raised_materials(rect, clip, theme, out)
             }
         });
         $crate::__delegate_widget!(@unless $w render_raised {

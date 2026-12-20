@@ -7,6 +7,122 @@ public API).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-20
+
+### Added
+
+- Web: a page can take over the notices of the library (no WebGPU, a GPU that
+  does not start, a panic) with the cancelable `iron:notice` event, no Rust
+  needed.
+- The web gallery shows its outline and the progress of the download while it
+  opens, says when the connection is slow, and says at once why it could not
+  start, with a way to try again.
+- The web builds run `wasm-opt` in a way that also makes the download smaller,
+  not only the file.
+- MCP: `read_metrics` gives everything the app knows about itself with
+  OpenTelemetry names and units (also as OTLP/JSON, and as the resource
+  `iron://ui/metrics`); `diagnose` lists each problem with its evidence, where
+  to look in the source and the call that proves the fix; `compare_metrics`
+  tells whether a change made the app better beyond the noise.
+- `assert_perf` budgets for private memory, GPU memory and share of the
+  process, caches and allocations per frame.
+- `ProcessMetrics::sample`, `gpu_usage` and `watch_low_memory`: what the system
+  counts for the process, asked from inside it.
+- `guardian::Cache` and `register_cache`: one inventory of what the caches
+  hold, their limits and hits.
+- `Observer::metrics`, `Observer::duration` and `MetricSet`: metrics in the
+  model of OpenTelemetry.
+- `iron_platform_detect::alloc::CountingAllocator`: counts heap allocations in
+  programs that declare it.
+- `MainContext::set_light_from_motion` and `set_content_under_system_bars`
+  change both while the app runs. `MaterialRamp` is in the prelude.
+- Windows apps free their caches when the system runs out of memory.
+- Effects the app writes: `EffectShader` (WGSL) and `Md3ShaderEffect`, which
+  draws any content through one. Needs the wgpu renderer; with Direct3D 11 the
+  content is drawn without the effect and the log says so.
+- `Md3Particles`: bursts and streams (`ParticleStyle::confetti`, `snow` and
+  your own) in two draw calls. None with reduced motion.
+- `Md3VectorAnimation` plays vector animation files in JSON: shapes, strokes,
+  gradients, trims, masks and precompositions. What a file uses outside of
+  that is listed by `VectorAnimation::unsupported`.
+- Dialogs and sheets can come out of the element that opened them, or fade in
+  place: `with_entrance(PanelEntrance::From(shared_element))`.
+- Bars that shrink as the content scrolls:
+  `with_minimize_on_scroll(&scroll_state)` on `Md3NavigationBar` and
+  `Md3FloatingToolbar`.
+- `Md3Material::with_extended_backdrop`: the glass of a side bar goes on with
+  the picture beside it, mirrored.
+- `WinitApp::with_light_from_motion`: the light on the glass follows the tilt
+  of the device (Android and iOS). Off by default.
+- `with_scroll_edges` in `DesignConfig` and `ThemeOverride`, and
+  `MainContext::set_scroll_edges`: every scrolling area blurs and fades its
+  content at the edges, without asking one by one.
+- Over the glass of the library's bars, menus and sheets, text and icons in
+  the surface inks take their light from what is behind them.
+- Components in perspective: `Md3FlipCard` turns over, `Md3HoverTilt` leans
+  towards the pointer, and any widget can with `Widget::paint_projection` and
+  `Tilt`. Touch, focus and assistive technology follow the picture.
+- Mesh gradients: `MeshGradient` and the backdrop `Md3MeshGradient`, which
+  glides from one to the next and can drift.
+- `BoxStyle::glow`: light around a component.
+- `GlassTuning::with_grain`: fine noise on the glass of the whole theme.
+- Direct3D 11 draws in extended range on HDR displays, as wgpu does.
+- Glass shapes that join as they come close (`Md3GlassGroup`), progressive
+  blur (`MaterialStyle::ramp`) and scroll edges that blur
+  (`ScrollEdgeEffect`).
+- `Md3IconMotion`: nine effects for icons, among them one that draws its
+  outline. Font axes can be animated from a signal.
+- Screen transitions in `RouterView` (`ScreenTransition`): slide, fade, sheet
+  and zoom from an element, all following the back gesture.
+- `Md3PhaseMotion`, a sequence of poses; `Md3NumberMotion`, digits that roll;
+  `Md3PullToRefresh`; outlines and gradients in `Md3Text`.
+- Vibrant inks over glass (`ColorRole::VibrantPrimary` and the two others).
+- The theme changes with a fade, the focus ring glides, and
+  `with_glass_intensity` sets how strong the glass is, down to opaque.
+- `WinitApp::with_window_material`: the window background shows the system
+  material behind it (Windows 11, macOS). Solid where the system has none and
+  with reduced transparency.
+- `WinitApp::with_content_under_system_bars`: the app's content goes to the
+  edges of the screen, blurred and faded under the system bars. Widgets keep
+  clear of them with `env(safe-area-inset-*)`.
+
+### Changed
+
+- `window::HostInstant` names the clock `WinitApp::step_frame_with_now` takes:
+  `std::time::Instant` on native systems. On the web it is no longer
+  `iron_engine_ui::time::Instant`, which stops when automation freezes the
+  clock.
+- A container with `Overflow::Auto` (the default) clips only while its
+  content does not fit. Shadows and glows at its edges used to be cut.
+- `PlatformServices` has a new field, `motion`. Use
+  `iron_platform::UnsupportedMotion` in a bundle of your own.
+- `HitGeometry::matrix` is a `Projective2`, for components in
+  perspective. `matrix.affine()` gives the `Affine2` of a flat one.
+
+### Fixed
+
+- Web: an app whose clock was frozen by automation (MCP `clock`) stopped
+  drawing, and `clock advance` never answered. Frames are now paced by real
+  time on the web too, as on the other systems.
+- `iron test --web` no longer opens Chrome with `--enable-unsafe-webgpu`,
+  which made it show a security warning and was not needed.
+- A memory warning now empties the text, font and decoded image caches. It
+  only freed GPU scratch memory before.
+- A font database created where an older one had been could receive a font of
+  the old one.
+- A component that moved, grew or turned lost its shadow meanwhile, and could
+  bring up the scrollbars of the container around it.
+- While a dialog shrinks with the back gesture, touch and the focus ring
+  follow it.
+- A change of a system preference that arrived while a frame was being built
+  could go unnoticed until the next one.
+- `iron-gpu-d3d11` builds with its `wgpu` feature on its own.
+- With Direct3D 12, a curve of thousands of short segments could show holes: two
+  neighbors rounded the same distance differently and neither painted the pixel.
+- On Android 11 or later the clock and icons of the system bars follow the
+  theme: they were white over a light app.
+- Straight corners of a box were drawn at three quarters of their strength.
+
 ## [0.4.0] - 2026-12-19
 
 On Windows apps now draw with Direct3D 11 by default and take far less memory:

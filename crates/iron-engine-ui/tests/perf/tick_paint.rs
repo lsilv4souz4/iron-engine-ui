@@ -3,10 +3,7 @@
 //! widgets or evaluate a `DynamicView` key on every tick.
 use iron_engine_ui::core::diagnostics::{UiDiagnostics, WorkCounters};
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 const FRAME: f32 = 1.0 / 60.0;

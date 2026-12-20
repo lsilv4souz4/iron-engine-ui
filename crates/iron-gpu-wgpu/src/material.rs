@@ -6,7 +6,8 @@
 //! Rgba8Unorm by default for custom hosts); not an OS acrylic/desktop capture.
 use super::memory::TrackedBuffer;
 use super::{GpuMemoryKind, GpuMemoryTracker, RenderError};
-pub use iron_engine_core::scene::material::MaterialStyle;
+use iron_engine_core::scene::material::DETAIL_ROWS;
+pub use iron_engine_core::scene::material::{MaterialStyle, MaterialUnion};
 use std::cell::{Cell, OnceCell, RefCell};
 
 /// Formats accepted for the linear scene/blur/opacity intermediates.
@@ -232,6 +233,8 @@ struct Params {
     glass_c: [f32; 4],
     /// Border: linear RGBA (its width in pixels is `extra.y`).
     border: [f32; 4],
+    /// `MaterialStyle::detail_uniforms`: ramp, grain, mirror, joined shapes.
+    detail: [[f32; 4]; DETAIL_ROWS],
     inverse_x: [f32; 4],
     inverse_y: [f32; 4],
     local_clip: [f32; 4],
@@ -874,7 +877,9 @@ impl MaterialComposer {
             );
             self.record_work(|stats| stats.texture_copy_bytes += bytes);
         };
-        let run = |encoder: &mut wgpu::CommandEncoder, params: &EffectParams| {
+        let run = |encoder: &mut wgpu::CommandEncoder,
+                   params: &EffectParams,
+                   shader: Option<&wgpu::RenderPipeline>| {
             let (uniform, bind_groups) = compositor.pass(
                 device,
                 encoder,
@@ -883,6 +888,7 @@ impl MaterialComposer {
                 &layer.before.view,
                 &self.scene.view,
                 params,
+                shader,
             );
             self.record_work(|stats| {
                 stats.uniform_bytes += uniform;
@@ -893,14 +899,14 @@ impl MaterialComposer {
         let px = scale * group.matrix.max_scale();
         for filter in &group.effects.filters {
             if let Some(matrix) = filter.color_matrix() {
-                run(encoder, &EffectParams::color(region, &matrix));
+                run(encoder, &EffectParams::color(region, &matrix), None);
                 copy_out(encoder);
                 continue;
             }
             let sigma = filter.blur_sigma() * px;
             if sigma.is_finite() && sigma >= 0.1 {
                 for vertical in [false, true] {
-                    run(encoder, &EffectParams::blur(region, sigma, vertical));
+                    run(encoder, &EffectParams::blur(region, sigma, vertical), None);
                     copy_out(encoder);
                 }
             }
@@ -909,14 +915,17 @@ impl MaterialComposer {
         let to_box = iron_engine_core::scene::Affine2::translation(group.rect.x, group.rect.y)
             .then(group.matrix)
             .then(iron_engine_core::scene::Affine2::scale(scale, scale));
+        let size = [group.rect.width, group.rect.height];
+        if let (Some(effect), Some(inverse)) = (&group.effects.shader, to_box.inverse()) {
+            if let Some(shader) = compositor.shader(device, effect) {
+                let params = EffectParams::shader(region, effect, size, inverse, to_box);
+                run(encoder, &params, Some(&shader));
+                copy_out(encoder);
+            }
+        }
         let mask = group.effects.mask.as_ref().and_then(|mask| {
             let inverse = to_box.inverse()?;
-            Some((
-                mask,
-                [group.rect.width, group.rect.height],
-                inverse,
-                1.0 / px.max(1e-3),
-            ))
+            Some((mask, size, inverse, 1.0 / px.max(1e-3)))
         });
         run(
             encoder,
@@ -925,7 +934,9 @@ impl MaterialComposer {
                 group.effects.blend,
                 group.effects.clamped_opacity(),
                 mask,
-            ),
+            )
+            .projected(group.effects.pixel_projection(group.matrix, scale)),
+            None,
         );
     }
     fn opacity_bytes(&self) -> u64 {
@@ -1036,6 +1047,7 @@ impl MaterialComposer {
                 glass_b: [0.0; 4],
                 glass_c: [0.0; 4],
                 border: [0.0; 4],
+                detail: [[0.0; 4]; DETAIL_ROWS],
                 inverse_x: [1.0, 0.0, 0.0, 0.0],
                 inverse_y: [0.0, 1.0, 0.0, 0.0],
                 local_clip: [0.0; 4],
@@ -1301,7 +1313,7 @@ impl MaterialComposer {
             rect,
             clip,
             scale,
-            style,
+            (style, None),
             super::Affine2::IDENTITY,
             &[],
         )
@@ -1316,7 +1328,7 @@ impl MaterialComposer {
         rect: [f32; 4],
         clip: [f32; 4],
         scale: f32,
-        style: MaterialStyle,
+        (style, union): (MaterialStyle, Option<&MaterialUnion>),
         matrix: super::Affine2,
         clips: &[super::TransformClip],
     ) -> Result<(), RenderError> {
@@ -1370,7 +1382,7 @@ impl MaterialComposer {
             ((radius + 1.0).log2().ceil() as usize).clamp(1, 6)
         };
         // Generous filter support includes up/down footprint and refraction.
-        let pad = style.filter_padding(scale);
+        let pad = style.backdrop_padding(matrix.bounds(to_rect(rect)), scale);
         let origin = [left.saturating_sub(pad), top.saturating_sub(pad)];
         let size = [
             right.saturating_add(pad).min(width) - origin[0],
@@ -1455,6 +1467,7 @@ impl MaterialComposer {
                 0.0,
             ],
             border: style.border_color,
+            detail: style.detail_uniforms(to_rect(rect), scale, union),
             glass_a: [
                 (style.glass.lens * scale).min(96.0),
                 style.glass.specular,
@@ -1548,6 +1561,7 @@ impl MaterialComposer {
                 glass_b: [0.0; 4],
                 glass_c: [0.0; 4],
                 border: [0.0; 4],
+                detail: [[0.0; 4]; DETAIL_ROWS],
                 inverse_x: [1.0, 0.0, 0.0, 0.0],
                 inverse_y: [0.0, 1.0, 0.0, 0.0],
                 local_clip: [0.0; 4],
@@ -1564,6 +1578,9 @@ impl MaterialComposer {
 /// Present: the scene pixel under each output pixel, clamped to the scene
 /// edge (as the filtered sample at pixel centres was). Same bindings as the
 /// material pass; only the source is read.
+///
+/// The system blends a see-through window over the desktop in sRGB, so its
+/// pixels leave the linear premultiplication of the scene for one in sRGB.
 const PRESENT_SHADER: &str = r#"
 @group(0) @binding(0) var source:texture_2d<f32>;
 @vertex fn vs(@builtin(vertex_index) index:u32)->@builtin(position) vec4<f32> {
@@ -1573,7 +1590,11 @@ const PRESENT_SHADER: &str = r#"
 @fragment fn fs(@builtin(position) position:vec4<f32>)->@location(0) vec4<f32> {
     let last=vec2<i32>(textureDimensions(source))-vec2<i32>(1);
     let at=clamp(vec2<i32>(position.xy),vec2<i32>(0),last);
-    return textureLoad(source,at,0);
+    let pixel=textureLoad(source,at,0);
+    if pixel.a>=0.999 { return pixel; }
+    let color=max(pixel.rgb,vec3<f32>(0.0))/max(pixel.a,1e-6);
+    let shown=pixel.a*select(1.055*pow(color,vec3<f32>(1.0/2.4))-0.055,color*12.92,color<=vec3<f32>(0.0031308));
+    return vec4<f32>(select(pow((shown+0.055)/1.055,vec3<f32>(2.4)),shown/12.92,shown<=vec3<f32>(0.04045)),pixel.a);
 }
 "#;
 
@@ -1589,6 +1610,7 @@ const SHADER: &str = r#"
 struct SceneClip { inverse_x:vec4<f32>, inverse_y:vec4<f32>, rect:vec4<f32> }
 struct Params { bounds:vec4<f32>,crop:vec4<f32>,tint:vec4<f32>,settings:vec4<f32>,extra:vec4<f32>,
 glass_a:vec4<f32>,glass_b:vec4<f32>,glass_c:vec4<f32>,border:vec4<f32>,
+ramp:vec4<f32>,detail:vec4<f32>,mirror:vec4<f32>,shapes:array<vec4<f32>,8>,radii:array<vec4<f32>,2>,
 inverse_x:vec4<f32>,inverse_y:vec4<f32>,local_clip:vec4<f32>,clip_info:vec4<f32>,clips:array<SceneClip,32> }
 @group(0) @binding(0) var source:texture_2d<f32>;
 @group(0) @binding(1) var original:texture_2d<f32>;
@@ -1601,10 +1623,10 @@ struct Vertex { @builtin(position) position:vec4<f32>, @location(0) uv:vec2<f32>
     vertex.position=vec4<f32>(xy*vec2<f32>(2.0,-2.0)+vec2<f32>(-1.0,1.0),0.0,1.0);vertex.uv=xy;return vertex;
 }
 fn sample_at(uv:vec2<f32>)->vec4<f32> {return textureSampleLevel(source,linear_sampler,clamp(uv,vec2<f32>(0.0),vec2<f32>(1.0)),0.0);}
-fn shape_distance(point:vec2<f32>)->f32 {
-    let half_size=u.bounds.zw*0.5;
-    let r=clamp(u.settings.y,0.0,min(half_size.x,half_size.y));
-    let q=abs(point-u.bounds.xy-half_size)-half_size+vec2<f32>(r);
+fn corner_distance(point:vec2<f32>,rect:vec4<f32>,corner:f32)->f32 {
+    let half_size=rect.zw*0.5;
+    let r=clamp(corner,0.0,min(half_size.x,half_size.y));
+    let q=abs(point-rect.xy-half_size)-half_size+vec2<f32>(r);
     let v=max(q,vec2<f32>(0.0));
     if (u.settings.z<0.5) {return min(max(q.x,q.y),0.0)+length(v)-r;}
     let scale=max(v.x,v.y);
@@ -1612,6 +1634,53 @@ fn shape_distance(point:vec2<f32>)->f32 {
     let n=v/scale;let n2=n*n;let norm=sqrt(sqrt(dot(n2,n2)));
     return (scale*norm-r)/max(length(n2*n)/(norm*norm*norm),1e-6);
 }
+// Joined shapes: a smooth minimum makes the neck between close ones, and the
+// box around them all keeps the sum from swelling past their own sides.
+fn shape_distance(point:vec2<f32>)->f32 {
+    let box=corner_distance(point,u.bounds,u.settings.y);
+    let count=u32(u.detail.z);
+    if (count==0u) {return box;}
+    var joined=corner_distance(point,u.shapes[0],u.radii[0].x);
+    for (var i=1u;i<count;i=i+1u) {
+        let next=corner_distance(point,u.shapes[i],u.radii[i/4u][i%4u]);
+        let h=max(u.detail.w-abs(joined-next),0.0)/u.detail.w;
+        joined=min(joined,next)-h*h*u.detail.w*0.25;
+    }
+    return max(joined,box);
+}
+// Strength of a progressive material at a point: 1 where it starts, 0 where
+// it ends.
+fn ramp_at(point:vec2<f32>)->f32 {
+    if (u.detail.x<=0.0) {return 1.0;}
+    let along=u.ramp.zw-u.ramp.xy;
+    return 1.0-smoothstep(0.0,1.0,dot(point-u.ramp.xy,along)/max(dot(along,along),1e-6));
+}
+// The backdrop under a partial strength: a small disc blur read from the
+// sharp copy, which then gives way to the full blur. A plain mix of sharp
+// and blurred would show both at once.
+fn progressive(uv:vec2<f32>,strength:f32)->vec4<f32> {
+    let reach=u.detail.x*min(strength*2.0,1.0)/u.crop.zw;
+    var sum=vec4<f32>(0.0);
+    for (var i=0u;i<16u;i=i+1u) {
+        let angle=f32(i)*2.3999632;
+        let at=uv+vec2<f32>(cos(angle),sin(angle))*sqrt((f32(i)+0.5)/16.0)*reach;
+        sum=sum+textureSampleLevel(original,linear_sampler,clamp(at,vec2<f32>(0.0),vec2<f32>(1.0)),0.0);
+    }
+    return mix(sum/16.0,sample_at(uv),clamp(strength*2.0-1.0,0.0,1.0));
+}
+// Width of one pixel across the edge of a box `b` at `p` (from its center),
+// with `d` the distance there. Along a straight side it comes from the
+// position: at a sharp corner the two sides meet inside one block of four
+// pixels, where the derivative of the distance doubles on some drivers and
+// the corner loses a quarter of its coverage.
+fn edge_width(p: vec2<f32>, b: vec2<f32>, d: f32) -> f32 {
+    let smooth_width = fwidth(d);
+    let w = fwidth(p);
+    let e = abs(p) - b;
+    let straight = select(w.y, w.x, e.x > e.y);
+    return max(select(smooth_width, straight, d <= max(e.x, e.y) + 1e-3), 1e-4);
+}
+
 @fragment fn fs(vertex:Vertex)->@location(0) vec4<f32> {
     let mode=u.settings.x;
     let pixel=1.0/vec2<f32>(textureDimensions(source));
@@ -1636,7 +1705,9 @@ fn shape_distance(point:vec2<f32>)->f32 {
     let local_uv=(position-u.crop.xy)/u.crop.zw;
     let distance=shape_distance(local);
     let gradient=vec2<f32>(dpdx(distance),dpdy(distance));
-    let coverage=clamp(0.5-distance/max(fwidth(distance),1e-4),0.0,1.0);
+    let half_box=u.bounds.zw*0.5;
+    let edge=edge_width(local-u.bounds.xy-half_box,half_box,distance);
+    let coverage=clamp(0.5-distance/edge,0.0,1.0);
     let normal=gradient/max(length(gradient),1e-4);
     var offset=normal*u.extra.x*exp(-abs(distance)/max(u.settings.y,1.0))/u.crop.zw;
     // Glass lens: inside a rim band twice the lens depth, the backdrop is read
@@ -1647,12 +1718,20 @@ fn shape_distance(point:vec2<f32>)->f32 {
         let bend=1.0-sqrt(max(1.0-(1.0-t)*(1.0-t),0.0));
         offset=offset-normal*u.glass_a.x*bend/u.crop.zw;
     }
-    let blurred=sample_at(local_uv+offset);
+    let strength=ramp_at(local);
+    var tint=vec4<f32>(u.tint.rgb,u.tint.a*strength);
+    offset=offset*strength;
+    let grown=2.0/max(length(u.inverse_x.xy),1e-6);
+    if (u.mirror.x>1.5) {offset.y=offset.y+grown*(u.mirror.y-local.y)/u.crop.w;}
+    else if (u.mirror.x>0.5) {offset.x=offset.x+grown*(u.mirror.y-local.x)/u.crop.z;}
+    var blurred:vec4<f32>;
+    if (u.detail.x>0.0 && strength<1.0) {blurred=progressive(local_uv+offset,strength);}
+    else {blurred=sample_at(local_uv+offset);}
     let rgb=blurred.rgb/max(blurred.a,1e-6);
     let gray=dot(rgb,vec3<f32>(0.2126,0.7152,0.0722));
-    let vibrant=clamp(mix(vec3<f32>(gray),rgb,u.settings.w),vec3<f32>(0.0),vec3<f32>(1.0));
-    let alpha=u.tint.a+blurred.a*(1.0-u.tint.a);
-    var result=vec4<f32>(u.tint.rgb*u.tint.a+vibrant*blurred.a*(1.0-u.tint.a),alpha);
+    let vibrant=clamp(mix(vec3<f32>(gray),rgb,mix(1.0,u.settings.w,strength)),vec3<f32>(0.0),vec3<f32>(1.0));
+    let alpha=tint.a+blurred.a*(1.0-tint.a);
+    var result=vec4<f32>(tint.rgb*tint.a+vibrant*blurred.a*(1.0-tint.a),alpha);
     if (u.glass_a.y>0.0 || u.glass_a.w>0.0 || u.glass_b.x>0.0 || u.glass_b.y>0.0 || (u.extra.y>0.0 && u.border.a>0.0)) {
         var color=result.rgb/max(result.a,1e-6);
         // Adaptation: keep the luminance inside the theme range (legible text).
@@ -1661,13 +1740,13 @@ fn shape_distance(point:vec2<f32>)->f32 {
             let wanted=clamp(y,u.glass_c.y,u.glass_c.z);
             var adapted=vec3<f32>(wanted);
             if (y>1e-4) {adapted=clamp(color*(wanted/y),vec3<f32>(0.0),vec3<f32>(1.0));}
-            color=mix(color,adapted,u.glass_a.w);
+            color=mix(color,adapted,u.glass_a.w*strength);
         }
-        color=color*(1.0-u.glass_b.x);
+        color=color*(1.0-u.glass_b.x*strength);
         // Own border: a thin line inside the shape, under the edge light and
         // the interaction light so both reach it.
         if (u.extra.y>0.0 && u.border.a>0.0) {
-            let line=u.border.a*clamp(0.5+(distance+u.extra.y)/max(fwidth(distance),1e-4),0.0,1.0);
+            let line=u.border.a*clamp(0.5+(distance+u.extra.y)/edge,0.0,1.0);
             color=mix(color,u.border.rgb,line);
             result.a=result.a+line*(1.0-result.a);
         }
@@ -1688,6 +1767,12 @@ fn shape_distance(point:vec2<f32>)->f32 {
             color=color+(vec3<f32>(1.0)-color)*g;
         }
         result=vec4<f32>(color*result.a,result.a);
+    }
+    if (u.detail.y>0.0) {
+        let cell=fract(floor(position)*vec2<f32>(0.1031,0.1030));
+        let mixed=cell+vec2<f32>(dot(cell,cell.yx+vec2<f32>(33.33)));
+        let noise=fract((mixed.x+mixed.y)*mixed.x)-0.5;
+        result=vec4<f32>(clamp(result.rgb+vec3<f32>(noise*u.detail.y*0.12*strength*result.a),vec3<f32>(0.0),vec3<f32>(result.a)),result.a);
     }
     let before=textureSampleLevel(original,linear_sampler,local_uv,0.0);
     return mix(before,result,coverage);

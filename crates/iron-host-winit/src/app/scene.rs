@@ -229,6 +229,7 @@ impl WinitApp {
         // Close notices announced while handling the last events climb to
         // their ancestors before the tree is laid out again.
         self.deliver_close_notices();
+        self.sync_system_bars();
         let Some(root) = &mut self.root_widget else {
             return true;
         };
@@ -246,6 +247,15 @@ impl WinitApp {
         let logical_height = height_px as f32 / self.scale_factor;
         let ctx =
             CssContext::new(logical_width, logical_height).with_scale_factor(self.scale_factor);
+        let bars = if self.layout_engine.covers_safe_area() {
+            iron_engine_core::core::scroll_controller::system_bar_bands(
+                self.layout_engine.safe_area(),
+                [logical_width, logical_height],
+                &self.theme_manager,
+            )
+        } else {
+            Vec::new()
+        };
         let started = iron_engine_runtime::observe::now_ms();
         // One frame path for every window (see `window_frame`).
         let root_node = super::window_frame::traverse_window(
@@ -258,7 +268,8 @@ impl WinitApp {
                 height: logical_height,
             },
             super::window_frame::WindowBuffers {
-                ordered_all_scenes: self.ordered_all_scenes,
+                // The bands read what was drawn under them.
+                ordered_all_scenes: self.ordered_all_scenes || !bars.is_empty(),
                 scene: &mut self.scene_commands,
                 overlays: &mut self.scene_overlays,
                 split: self.scene_split,
@@ -370,8 +381,11 @@ impl WinitApp {
                 &mut self.overlay_text,
             );
         }
-        self.scene_split =
-            super::window_frame::compose_scene(&mut self.scene_commands, &mut self.scene_overlays);
+        self.scene_split = super::window_frame::compose_scene(
+            &mut self.scene_commands,
+            bars,
+            &mut self.scene_overlays,
+        );
         self.interaction_manager.paint_transformed_focus_indicator(
             root.as_ref(),
             &self.hit_boxes,
@@ -667,6 +681,15 @@ impl WinitApp {
         if self.main_tick_pending && !self.was_animating {
             let _ = self.step_frame_with_now(now);
         }
+        self.hold_theme_colors();
+    }
+
+    /// A theme that changed since the last step paints the colors it had:
+    /// the passage to the new ones starts at the next step.
+    pub(super) fn hold_theme_colors(&mut self) {
+        if self.theme_fade.is_behind(&self.theme_manager) {
+            self.theme_fade.advance(&mut self.theme_manager, 0.0);
+        }
     }
 
     /// Advances one temporal cycle of the host with a controllable clock (`now`).
@@ -737,6 +760,39 @@ impl WinitApp {
 
         let mut animating = false;
         let mut deferred = false;
+        if self.theme_fade.advance(&mut self.theme_manager, dt) {
+            animating = true;
+            self.redraw_invalidated = true;
+            if let Some(t) = &self.telemetry {
+                t.note_cause(iron_engine_core::core::telemetry::FrameCause::Animation);
+            }
+            for window in self
+                .window
+                .iter()
+                .chain(self.secondary_windows.values().map(|s| &s.window))
+                .filter(|window| self.painting != Some(window.id()))
+            {
+                request_redraw(window, &self.diagnostics);
+            }
+        }
+        // A focus ring on its way moves in every window that has one.
+        let main = self
+            .window
+            .as_ref()
+            .map(|window| (&mut self.interaction_manager, window));
+        let secondary = self
+            .secondary_windows
+            .values_mut()
+            .map(|s| (&mut s.interaction_manager, &s.window));
+        for (manager, window) in main.into_iter().chain(secondary) {
+            if manager.tick_focus_ring(dt) {
+                animating = true;
+                self.redraw_invalidated = true;
+                if self.painting != Some(window.id()) {
+                    request_redraw(window, &self.diagnostics);
+                }
+            }
+        }
         let reduced = self.theme_manager.reduced_motion();
         // The behavior under reduced motion (short fade or jump) goes
         // with the flag; a change in either makes every widget look again.

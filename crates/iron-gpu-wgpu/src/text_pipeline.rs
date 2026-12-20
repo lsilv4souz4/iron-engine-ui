@@ -593,6 +593,7 @@ impl TextRenderer {
             &mut self.atlas,
             &mut self.glyph_instances,
             symbol,
+            iron_engine_core::text::opentype::FontVariations::NONE,
             x,
             y,
             size,

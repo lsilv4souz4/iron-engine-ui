@@ -2,12 +2,9 @@
 //! keeps the others (and their state), applies in one frame and lets a
 //! static screen skip the frame. Everything is counted, never timed.
 #![allow(clippy::expect_used, clippy::panic)]
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 use iron_engine_ui::{core::diagnostics::UiDiagnostics, prelude::*};
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 fn card(title: &str) -> Box<dyn Widget> {
     let mut card = Md3Card::new(CardVariant::Outlined);

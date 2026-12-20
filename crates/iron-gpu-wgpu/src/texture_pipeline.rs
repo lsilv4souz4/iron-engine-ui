@@ -110,6 +110,19 @@ fn sd_rounded(p: vec2<f32>, b: vec2<f32>, r: vec4<f32>) -> f32 {
     return min(max(q.x, q.y), 0.0) + length(max(q, vec2<f32>(0.0, 0.0))) - radius;
 }
 
+// Width of one pixel across the edge of a box `b` at `p` (from its center),
+// with `d` the distance there. Along a straight side it comes from the
+// position: at a sharp corner the two sides meet inside one block of four
+// pixels, where the derivative of the distance doubles on some drivers and
+// the corner loses a quarter of its coverage.
+fn edge_width(p: vec2<f32>, b: vec2<f32>, d: f32) -> f32 {
+    let smooth_width = fwidth(d);
+    let w = fwidth(p);
+    let e = abs(p) - b;
+    let straight = select(w.y, w.x, e.x > e.y);
+    return max(select(smooth_width, straight, d <= max(e.x, e.y) + 1e-3), 1e-4);
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let world = vec3<f32>(in.clip_position.xy / u.scale_factor, 1.0);
@@ -119,8 +132,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         if (c.rect.z <= 0.0 || c.rect.w <= 0.0 || any(p < c.rect.xy) || any(p >= c.rect.xy + c.rect.zw)) { discard; }
     }
     let half = u.shape.zw * 0.5;
-    let d = sd_rounded(in.local - (u.shape.xy + half), half, u.radii);
-    let fw = max(fwidth(d), 1e-4);
+    let p = in.local - (u.shape.xy + half);
+    let d = sd_rounded(p, half, u.radii);
+    let fw = edge_width(p, half, d);
     // Hard edges of the quad (rect ∩ clip) and the soft rounded shape.
     let inside = all(in.local >= u.quad.xy) && all(in.local < u.quad.xy + u.quad.zw);
     let coverage = select(0.0, clamp(0.5 - d / fw, 0.0, 1.0), inside);

@@ -25,6 +25,9 @@ impl McpServer {
     ) -> Option<Result<String, String>> {
         Some(match name {
             "assert_perf" => self.assert_perf(args),
+            "read_metrics" => self.read_metrics(host, args),
+            "diagnose" => self.diagnose(host, args),
+            "compare_metrics" => self.compare_metrics(host, args),
             "clock" => {
                 // What this client froze, the end of its session thaws.
                 let was_frozen = iron_engine_runtime::conductor::time_frozen();
@@ -422,7 +425,7 @@ fn dialog_answer(args: &Json) -> Result<String, String> {
 }
 
 /// The limits `assert_perf` takes, in the order it reports them.
-const BUDGETS: [&str; 11] = [
+const BUDGETS: [&str; 16] = [
     "max_frame_ms_p95",
     "max_frame_ms_max",
     "max_jank",
@@ -432,7 +435,12 @@ const BUDGETS: [&str; 11] = [
     "max_cpu_percent",
     "max_threads",
     "max_gpu_busy_percent",
+    "max_private_mib",
+    "max_gpu_dedicated_mib",
+    "max_gpu_utilization_percent",
+    "max_cache_mib",
     "max_rss_growth_mib",
+    "max_allocs_per_frame",
     "max_frames_since_mark",
 ];
 
@@ -444,6 +452,8 @@ pub(super) struct PerfMark {
     rss_bytes: Option<u64>,
     /// Frames the observer had recorded then.
     frames: u64,
+    /// Heap allocations made by then, where the app counts them.
+    allocations: Option<u64>,
 }
 
 const MIB: f64 = 1024.0 * 1024.0;
@@ -471,6 +481,13 @@ impl McpServer {
             let rss = iron_platform_detect::shared().process.resident_bytes();
             observer.sample_process(iron_engine_runtime::observe::now_ms(), None, rss, None);
         }
+        let wants = |keys: &[&str]| keys.iter().any(|k| args.get(k).is_some());
+        let process = &iron_platform_detect::shared().process;
+        // Read only when asked: each costs a question to the system.
+        let sample = wants(&["max_private_mib", "max_threads"]).then(|| process.sample());
+        let gpu = wants(&["max_gpu_dedicated_mib", "max_gpu_utilization_percent"])
+            .then(|| process.gpu_usage())
+            .flatten();
         let s = observer.snapshot();
         let mib = |b: Option<u64>| b.map(|b| b as f64 / MIB);
         let mut checked = Vec::new();
@@ -514,7 +531,59 @@ impl McpServer {
                     1,
                     "percent of one core".to_owned(),
                 ),
-                "max_threads" => (s.threads.map(f64::from), "threads", 0, String::new()),
+                "max_threads" => (
+                    s.threads
+                        .or_else(|| sample.as_ref()?.threads)
+                        .map(f64::from),
+                    "threads",
+                    0,
+                    String::new(),
+                ),
+                "max_private_mib" => (
+                    mib(sample.as_ref().and_then(|p| p.private_resident_bytes)),
+                    "private memory",
+                    1,
+                    String::new(),
+                ),
+                "max_gpu_dedicated_mib" => (
+                    mib(gpu.as_ref().and_then(|g| g.dedicated_bytes)),
+                    "gpu memory of the process",
+                    1,
+                    String::new(),
+                ),
+                "max_gpu_utilization_percent" => (
+                    gpu.as_ref().and_then(|g| g.utilization).map(|u| u * 100.0),
+                    "gpu share (the first reading gives none)",
+                    1,
+                    "since the previous reading".to_owned(),
+                ),
+                "max_cache_mib" => (
+                    mib(Some(
+                        iron_engine_runtime::guardian::caches()
+                            .iter()
+                            .map(|c| c.usage.bytes)
+                            .sum(),
+                    )),
+                    "cache",
+                    1,
+                    String::new(),
+                ),
+                "max_allocs_per_frame" => {
+                    let now = iron_platform_detect::alloc::stats().map(|a| a.allocations);
+                    let before = self.state.perf_mark;
+                    let frames = before.map_or(0, |m| s.frames.saturating_sub(m.frames));
+                    let made = before
+                        .and_then(|m| m.allocations)
+                        .zip(now)
+                        .filter(|_| frames > 0)
+                        .map(|(then, now)| now.saturating_sub(then) as f64 / frames as f64);
+                    (
+                        made,
+                        "allocation (it needs a mark, frames since it and CountingAllocator)",
+                        1,
+                        format!("over {frames} frame(s) since the mark"),
+                    )
+                }
                 "max_gpu_busy_percent" => (s.gpu_busy_percent, "gpu busy", 1, String::new()),
                 "max_rss_growth_mib" => {
                     let Some(mark) = self.state.perf_mark else {
@@ -563,6 +632,7 @@ impl McpServer {
             self.state.perf_mark = Some(PerfMark {
                 rss_bytes: s.rss_bytes,
                 frames: s.frames,
+                allocations: iron_platform_detect::alloc::stats().map(|a| a.allocations),
             });
             format!(
                 "marked at {} frame(s) recorded, memory {}",

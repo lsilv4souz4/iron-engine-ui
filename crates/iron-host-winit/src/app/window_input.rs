@@ -240,6 +240,29 @@ impl super::WinitApp {
         }
     }
 
+    /// After the same events, an app in extended range looks at the display
+    /// the window is on: whether it has that range, and how bright white is.
+    pub(super) fn follow_display_range(&mut self, id: WindowId, event: &WindowEvent) {
+        let moved = match event {
+            WindowEvent::Moved(_) => true,
+            WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Focused(true) => false,
+            _ => return,
+        };
+        if !self.extended_dynamic_range {
+            return;
+        }
+        let (window, surface) = match self.secondary_windows.get_mut(&id) {
+            Some(sec) => (&sec.window, &mut sec.surface),
+            None => match &self.window {
+                Some(window) => (window, &mut self.surface),
+                None => return,
+            },
+        };
+        if surface.follow_display(window, moved) {
+            request_redraw(window, &self.diagnostics);
+        }
+    }
+
     /// Test access to the main window's cached refresh rate.
     #[cfg(test)]
     pub(super) fn main_refresh_cache(&mut self) -> &mut Option<Option<u32>> {

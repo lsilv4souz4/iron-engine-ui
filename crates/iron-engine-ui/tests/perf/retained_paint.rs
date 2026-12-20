@@ -3,16 +3,13 @@
 //! events and produce, frame by frame, exactly the same commands.
 // Test/example code: an out-of-range index fails the test, it is not a user-facing crash.
 #![allow(clippy::indexing_slicing)]
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 use iron_engine_ui::{
     core::diagnostics::{UiDiagnostics, WorkCounters},
     prelude::*,
     widgets::{Md3IconButton, Md3RadioButton, Md3Text, RadioGroupController},
 };
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 const WIDTH: u32 = 640;
 const HEIGHT: u32 = 480;

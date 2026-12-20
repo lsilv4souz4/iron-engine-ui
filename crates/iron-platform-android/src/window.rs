@@ -78,6 +78,11 @@ impl NativeWindowQueries for AndroidPlatform {
         read_keyboard_inset()
     }
 
+    /// `WindowInsetsController` (API 30+): dark icons over a light app.
+    fn set_system_bars_over(&self, _window: NativeWindowHandle, dark: bool) -> PlatformResult<()> {
+        set_bars_appearance(!dark)
+    }
+
     /// The activity's requested orientation (the window cannot be
     /// resized on Android; the screen turns).
     fn request_screen_orientation(
@@ -177,6 +182,47 @@ fn set_requested_orientation(orientation: iron_platform::ScreenOrientation) -> P
             "(I)V",
             &[JValue::Int(value)],
         )?;
+        Ok(())
+    })
+}
+
+#[cfg(not(target_os = "android"))]
+fn set_bars_appearance(_light: bool) -> PlatformResult<()> {
+    Err(crate::off_android("set_system_bars_over"))
+}
+
+#[cfg(target_os = "android")]
+fn set_bars_appearance(light: bool) -> PlatformResult<()> {
+    use jni::objects::JValue;
+    /// `APPEARANCE_LIGHT_STATUS_BARS | APPEARANCE_LIGHT_NAVIGATION_BARS`.
+    const LIGHT: i32 = 8 | 16;
+    crate::native::with_window_activity("set_system_bars_over", |env, activity| {
+        if crate::native::sdk_int(env)? < 30 {
+            return Ok(());
+        }
+        let window = env
+            .call_method(activity, "getWindow", "()Landroid/view/Window;", &[])?
+            .l()?;
+        let controller = env
+            .call_method(
+                &window,
+                "getInsetsController",
+                "()Landroid/view/WindowInsetsController;",
+                &[],
+            )?
+            .l()?;
+        // Null until the window is attached to the screen.
+        if !controller.is_null() {
+            env.call_method(
+                &controller,
+                "setSystemBarsAppearance",
+                "(II)V",
+                &[
+                    JValue::Int(if light { LIGHT } else { 0 }),
+                    JValue::Int(LIGHT),
+                ],
+            )?;
+        }
         Ok(())
     })
 }

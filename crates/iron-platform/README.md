@@ -21,7 +21,8 @@ no dependencies (no `wgpu`, `winit`, `accesskit`), contains no
 | `uri` | URL in five parts (RFC 3986), `%` encoding per component, `application/x-www-form-urlencoded` query; pure code | same | same | same | same |
 | `StorageProvider` + `KeyValueStorage` | bytes per key and per application, atomic write | `FileStorage` in `%LOCALAPPDATA%` | in memory | `DataDirStorage` in the user data directory (other families: `Unsupported`) | `localStorage`, keys `iron:<app>:<key>` |
 | `NativeWindowQueries` | global pointer position, window under a point, mouse capture, pointer metrics, `capabilities()` | Win32 | configurable | empty `capabilities()` | empty `capabilities()` |
-| `ProcessMetrics` | process CPU time | `GetProcessTimes` | configurable | `None` | `None` |
+| `MotionSensor` | where gravity pulls, in the axes of the screen; on only while something watches. Implemented on Android and iOS | `Unsupported` | `MockPlatform::tilt` | `Unsupported` | `Unsupported` |
+| `ProcessMetrics` | `sample()`: CPU time by mode and cycles, resident, private, peak and committed memory, threads, handles, page faults, context switches; `gpu_usage()`: GPU share and memory of the process; `watch_low_memory()`: a call when the system runs out of memory. What a platform does not tell is `None` | all of it (`PDH` for the GPU, loaded on the first reading) | CPU time and the notice | macOS: CPU time and resident memory; Linux and Android: `/proc` | `None` |
 
 All methods return `Result<_, PlatformError>`; `PlatformError::Unsupported`
 is the honest answer of the stubs, never a false success. The methods are

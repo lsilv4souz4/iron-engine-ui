@@ -3,14 +3,11 @@
 //! semantics in the following frames, also with the cursor resting over them.
 use iron_engine_ui::core::diagnostics::{UiDiagnostics, WorkCounters};
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
 use iron_engine_ui::widgets::{
     CellValue, Column, ColumnWidth, Md3DataGrid, RowHeight, RowProvider,
 };
+use iron_engine_ui::window::HostInstant as Instant;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 const W: u32 = 800;
 const H: u32 = 600;

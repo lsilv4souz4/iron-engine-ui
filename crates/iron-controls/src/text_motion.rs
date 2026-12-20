@@ -82,7 +82,7 @@ fn is_cjk(ch: char) -> bool {
 /// The glyphs of a shaped line indexed by cluster, so the glyphs
 /// of a byte range are one slice found by binary search (the split was
 /// O(glyphs x atoms): every atom filtered every glyph of its line).
-struct LineGlyphs<'a> {
+pub(crate) struct LineGlyphs<'a> {
     layout: &'a TextLayout,
     /// Glyph indices (visual order) sorted by cluster, then index.
     by_cluster: Vec<usize>,
@@ -91,7 +91,7 @@ struct LineGlyphs<'a> {
 }
 
 impl<'a> LineGlyphs<'a> {
-    fn new(layout: &'a TextLayout) -> Self {
+    pub(crate) fn new(layout: &'a TextLayout) -> Self {
         let cluster = |i: &usize| layout.glyphs.get(*i).map_or(0, |g| g.cluster as usize);
         let mut by_cluster: Vec<usize> = (0..layout.glyphs.len()).collect();
         by_cluster.sort_by_key(|i| (cluster(i), *i));
@@ -142,7 +142,7 @@ impl<'a> LineGlyphs<'a> {
 
     /// Left edge (the pen before its first glyph in visual order) and
     /// advance of `range`.
-    fn extent(&self, range: &Range<usize>) -> (Option<f32>, f32) {
+    pub(crate) fn extent(&self, range: &Range<usize>) -> (Option<f32>, f32) {
         // Visual order, as the pen moves: the same sum as before, bit for bit.
         let mut glyphs = self.of(range).to_vec();
         glyphs.sort_unstable();

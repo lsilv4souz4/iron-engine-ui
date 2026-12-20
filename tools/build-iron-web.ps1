@@ -22,9 +22,9 @@ try {
     & wasm-bindgen $wasm --out-name iron_web --out-dir $pkg --target web --no-typescript --remove-name-section --remove-producers-section
     if ($LASTEXITCODE -ne 0) { throw 'wasm-bindgen failed.' }
     $bg = Join-Path $pkg 'iron_web_bg.wasm'
-    if (-not $NoOpt -and (Get-Command wasm-opt -ErrorAction SilentlyContinue)) {
-        & wasm-opt -Oz --enable-bulk-memory --enable-reference-types --enable-sign-ext --enable-mutable-globals --enable-nontrapping-float-to-int --enable-multivalue -o "$bg.opt" $bg
-        if ($LASTEXITCODE -eq 0) { Move-Item -Force "$bg.opt" $bg }
+    if (-not $NoOpt -and (Get-Command node -ErrorAction SilentlyContinue)) {
+        & node (Join-Path $PSScriptRoot 'optimize-wasm.mjs') $bg
+        if ($LASTEXITCODE -ne 0) { throw 'optimize-wasm failed.' }
     }
     Write-Host "iron-web: $pkg ($((Get-Item $bg).Length) bytes of .wasm)"
 } finally {

@@ -6,7 +6,10 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "Model Context Protocol server for Iron Engine UI apps: own JSON-RPC, stdio and loopback HTTP, accessibility tree, tools and prompts, gated by the security profile"
+description = "Model Context Protocol server inside an Iron Engine UI app: AI agents and end-to-end tests read the live accessibility tree, act like a user, and diagnose performance with OpenTelemetry-style metrics. Off by default, token and scope protected"
+homepage.workspace = true
+keywords = ["mcp", "ai-agents", "testing", "accessibility", "gui"]
+categories = ["gui", "development-tools::testing", "accessibility"]
 
 [features]
 # The server on a `WinitApp` (`install`). Without it the server runs on any
@@ -20,15 +23,15 @@ wgpu = ["iron-host-winit?/wgpu"]
 workspace = true
 
 [dependencies]
-iron-thread-store = { version = "0.4.0", path = "../iron-thread-store" }
-iron-engine-runtime = { version = "0.4.0", path = "../iron-engine-runtime" }
-iron-engine-core = { version = "0.4.0", path = "../iron-engine-core", features = ["image-png", "inspector"] }
-md3-design = { version = "0.4.0", path = "../md3-design" }
-iron-components = { version = "0.4.0", path = "../iron-components", default-features = false, features = ["security"] }
+iron-thread-store = { version = "0.5.0", path = "../iron-thread-store" }
+iron-engine-runtime = { version = "0.5.0", path = "../iron-engine-runtime" }
+iron-engine-core = { version = "0.5.0", path = "../iron-engine-core", features = ["image-png", "inspector"] }
+md3-design = { version = "0.5.0", path = "../md3-design" }
+iron-components = { version = "0.5.0", path = "../iron-components", default-features = false, features = ["security"] }
 # Only for `install` on a `WinitApp` (feature `winit`).
-iron-host-winit = { version = "0.4.0", path = "../iron-host-winit", default-features = false, features = ["inspector"], optional = true }
-iron-platform-detect = { version = "0.4.0", path = "../iron-platform-detect" }
-iron-platform = { version = "0.4.0", path = "../iron-platform" }
+iron-host-winit = { version = "0.5.0", path = "../iron-host-winit", default-features = false, features = ["inspector"], optional = true }
+iron-platform-detect = { version = "0.5.0", path = "../iron-platform-detect" }
+iron-platform = { version = "0.5.0", path = "../iron-platform" }
 
 [dev-dependencies]
 # The symbol catalog, and the Rounded font a test registers as an app's own.

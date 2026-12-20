@@ -125,6 +125,26 @@ fn hash_effects(e: &crate::core::widget::TextEffects, h: &mut SceneHasher) {
         h.floats(&[s.dx, s.dy, s.blur]);
         h.floats(&s.color);
     }
+    if let Some(ink) = &e.ink {
+        if let Some(stroke) = &ink.stroke {
+            h.write_u8(1);
+            h.floats(&[stroke.width]);
+            h.floats(&stroke.color);
+        }
+        if let Some(gradient) = &ink.gradient {
+            h.write_u8(2);
+            h.floats(&ink.area);
+            let [_, _, width, height] = ink.area;
+            if let Some((mode, geometry)) = gradient.geometry(width, height) {
+                h.write_u32(mode);
+                h.floats(&geometry);
+            }
+            for stop in gradient.stops() {
+                h.floats(&[stop.offset]);
+                h.write_u32(stop.color.0);
+            }
+        }
+    }
 }
 /// Everything that changes the pixels of a text run.
 pub fn hash_text(t: &TextDrawCommand) -> u64 {

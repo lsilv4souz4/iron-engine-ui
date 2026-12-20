@@ -210,10 +210,11 @@ impl McpServer {
     }
 
     /// The content hash of `uri` now (`None`: nothing to compare yet, or the
-    /// capture, which changes with every drawn frame).
+    /// capture and the metrics, which change all the time).
     fn current_digest(&mut self, host: &mut dyn McpHost, uri: &str) -> Option<u64> {
         match uri {
-            URI_CAPTURE => None,
+            // The metrics carry the time they were read.
+            URI_CAPTURE | super::URI_METRICS => None,
             URI_TREE => self.tree.as_ref().map(|t| digest(&tree_json(t).to_text())),
             _ => {
                 let read = self.read_resource(host, uri).ok()?;

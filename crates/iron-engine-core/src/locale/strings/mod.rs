@@ -396,6 +396,8 @@ pub struct UiStrings {
     pub image_enter_hint: &'static str,
     /// Used in image.rs:1236 (accessibility).
     pub image_unavailable_template: &'static str,
+    /// A vector animation that could not be read; `{0}` is the reason.
+    pub animation_unavailable_template: &'static str,
     /// Used in image.rs:1246 (accessibility).
     pub image_preview_template: &'static str,
     /// Used in image.rs:1247 (accessibility).
@@ -1664,6 +1666,7 @@ impl UiStrings {
             decrease,
             image_enter_hint,
             image_unavailable_template,
+            animation_unavailable_template,
             image_preview_template,
             image_preview_default,
             image_keys_help,
@@ -2324,6 +2327,10 @@ impl UiStrings {
             ("decrease", decrease),
             ("image_enter_hint", image_enter_hint),
             ("image_unavailable_template", image_unavailable_template),
+            (
+                "animation_unavailable_template",
+                animation_unavailable_template,
+            ),
             ("image_preview_template", image_preview_template),
             ("image_preview_default", image_preview_default),
             ("image_keys_help", image_keys_help),

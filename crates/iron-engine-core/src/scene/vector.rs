@@ -433,6 +433,17 @@ pub struct PointInstance {
     pub color: CanvasColor,
 }
 
+/// Corner of a triangle of a [`VectorItem::Mesh`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MeshVertex {
+    /// X coordinate, in local space.
+    pub x: f32,
+    /// Y coordinate, in local space.
+    pub y: f32,
+    /// Color there; sRGB between the corners.
+    pub color: CanvasColor,
+}
+
 /// Instanced rectangle (local, scales with the transform) with a local
 /// corner radius.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -557,6 +568,12 @@ pub enum VectorItem {
         /// Segments to draw.
         segments: Vec<SegmentInstance>,
     },
+    /// Triangles with a color at each corner, three vertices each, without
+    /// anti-aliasing at the edges (see [`super::MeshGradient`]).
+    Mesh {
+        /// The vertices, three per triangle.
+        vertices: Vec<MeshVertex>,
+    },
     /// CanvasGPU: opens a layer with effects (until the [`VectorItem::PopLayer`]).
     /// The command's rectangular clip applies to the composition.
     PushLayer(Box<LayerEffects>),
@@ -604,6 +621,7 @@ impl VectorItem {
             Self::Points { points, .. } => points.len(),
             Self::Rects { rects } => rects.len(),
             Self::Segments { segments, .. } => segments.len(),
+            Self::Mesh { vertices } => vertices.len(),
             Self::FillPattern { path, .. } | Self::StrokePattern { path, .. } => path.len(),
             Self::Image(_) => 1,
             Self::PushLayer(_) | Self::PopLayer | Self::PushClip { .. } | Self::PopClip => 0,

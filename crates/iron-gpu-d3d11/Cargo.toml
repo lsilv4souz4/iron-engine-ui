@@ -6,22 +6,25 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "Direct3D 11 renderer of Iron Engine UI for Windows: draws the paint commands of iron-engine-core with less memory than the wgpu one"
+description = "Direct3D 11 renderer of Iron Engine UI for Windows: the automatic choice there, drawing the same scene as the wgpu one with a fraction of its memory"
+homepage.workspace = true
+keywords = ["direct3d11", "renderer", "windows", "gui", "gpu"]
+categories = ["rendering", "gui"]
 readme = "README.md"
 
 [lints]
 workspace = true
 
 [dependencies]
-iron-engine-core = { version = "0.4.0", path = "../iron-engine-core", features = ["gpu-pod"] }
+iron-engine-core = { version = "0.5.0", path = "../iron-engine-core", features = ["gpu-pod"] }
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"], optional = true }
 
 [features]
 # `wgpu_frame_signal`: the frame signal of a wgpu surface on Direct3D 12.
-wgpu = ["dep:wgpu"]
+wgpu = ["dep:wgpu", "wgpu/dx12"]
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_LibraryLoader", "Win32_System_Threading"] }
+windows = { version = "0.62.2", features = ["Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Threading"] }
 
 # Tests compare the pixels with the wgpu renderer; `examples/build_shaders.rs`
 # makes the bytecode in `shaders/` from its WGSL.

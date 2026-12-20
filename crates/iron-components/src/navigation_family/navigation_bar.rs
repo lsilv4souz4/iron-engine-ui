@@ -19,6 +19,7 @@ use iron_engine_core::layout::NodeId;
 use iron_engine_core::core::accessibility::AccessibleNode;
 use iron_engine_core::core::dirty::{Dirty, Retained};
 use iron_engine_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
+use iron_engine_core::core::scroll_controller::{ScrollMinimize, ScrollState};
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
 use iron_engine_core::css::flexbox::FlexDivStyle;
@@ -60,6 +61,8 @@ pub struct Md3NavigationBar {
     rtl: bool,
     /// Glass on the navigation layer, read from the layout context.
     glass: bool,
+    /// Follows the scroll of the content, when the bar makes room for it.
+    minimize: Option<ScrollMinimize>,
 }
 
 impl std::fmt::Debug for Md3NavigationBar {
@@ -86,6 +89,7 @@ impl Md3NavigationBar {
             reduced_seen: None,
             rtl: false,
             glass: false,
+            minimize: None,
         }
     }
 
@@ -130,6 +134,20 @@ impl Md3NavigationBar {
     pub fn with_tall(mut self, tall: bool) -> Self {
         self.tall = tall;
         self
+    }
+
+    /// Makes room while the content of `scroll` goes down (builder): the
+    /// labels leave and the bar shrinks to the touch target of the theme. It
+    /// returns on the way up and at the top.
+    #[must_use]
+    pub fn with_minimize_on_scroll(mut self, scroll: &ScrollState) -> Self {
+        self.minimize = Some(ScrollMinimize::new(scroll, self.retained.flags()));
+        self
+    }
+
+    /// How small the bar is: 0 full, 1 minimized.
+    pub fn minimized(&self) -> f32 {
+        self.minimize.as_ref().map_or(0.0, ScrollMinimize::value)
     }
 
     with_disabled_builder!(
@@ -216,7 +234,13 @@ impl Md3NavigationBar {
             }
             NavigationBarStyle::IconStart => self.sizes().bar_horizontal_indicator_height,
         };
-        token.max(content + 2.0 * self.metrics.padding(6.0))
+        let full = token.max(content + 2.0 * self.metrics.padding(6.0));
+        let item = match self.style {
+            NavigationBarStyle::IconTop => self.sizes().bar_indicator_height,
+            NavigationBarStyle::IconStart => self.sizes().bar_horizontal_indicator_height,
+        };
+        let small = self.metrics.components().touch_target.max(item);
+        full + (small.min(full) - full) * self.minimized()
     }
 
     fn label_style(&self) -> TypeStyle {
@@ -234,8 +258,8 @@ impl Md3NavigationBar {
         match self.style {
             NavigationBarStyle::IconTop => {
                 let w = rect.width / n as f32;
-                let total =
-                    sizes.bar_indicator_height + sizes.bar_icon_label_space + self.label_line();
+                let label = sizes.bar_icon_label_space + self.label_line();
+                let total = sizes.bar_indicator_height + label * (1.0 - self.minimized());
                 let top = rect.y + (rect.height - total) * 0.5;
                 (0..n)
                     .filter_map(|i| {
@@ -405,6 +429,9 @@ impl Widget for Md3NavigationBar {
                 self.set_reduced_motion(reduced);
             }
         }
+        if let Some(minimize) = &mut self.minimize {
+            minimize.set_motion(&ctx.motion);
+        }
         let height = self.bar_height();
         let mut style = FlexDivStyle::row()
             .with_width(CssValue::Percent(100.0))
@@ -498,11 +525,24 @@ impl Widget for Md3NavigationBar {
 
     fn set_reduced_motion(&mut self, reduced: bool) {
         self.core.set_reduced_motion(reduced);
+        if let Some(minimize) = &mut self.minimize {
+            minimize.set_reduced_motion(reduced);
+        }
         self.retained.mark(Dirty::ALL);
     }
 
     fn tick(&mut self, dt: f32) -> bool {
-        let active = self.core.tick(dt);
+        let mut active = self.core.tick(dt);
+        if let Some(minimize) = &mut self.minimize {
+            if minimize.tick(dt) {
+                active = true;
+                if self.style == NavigationBarStyle::IconTop {
+                    // The labels are gone half way, before the icons get there.
+                    self.core.label_opacity = (1.0 - 2.0 * minimize.value()).max(0.0);
+                }
+                self.retained.mark(Dirty::ALL);
+            }
+        }
         if self.core.fading {
             self.retained.mark(Dirty::PAINT);
         }

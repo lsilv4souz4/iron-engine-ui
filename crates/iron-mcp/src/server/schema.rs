@@ -342,6 +342,33 @@ pub(super) fn tool_schema(name: &str) -> Json {
             ));
             required.push("action");
         }
+        "read_metrics" => {
+            props.push(("format", prop("string", "\"summary\" (default) or \"otlp\"")));
+            props.push((
+                "filter",
+                prop("string", "Only metrics whose name contains this, such as \"process.\""),
+            ));
+        }
+        "diagnose" => {
+            props.push(("include_info", prop("boolean", "Also the informative notes")));
+        }
+        "compare_metrics" => {
+            props.push((
+                "action",
+                prop("string", "\"start\", \"save\", \"compare\" or \"delete\""),
+            ));
+            props.push(("name", prop("string", "save, delete: the set of runs")));
+            props.push(("baseline", prop("string", "compare: the runs before")));
+            props.push((
+                "candidate",
+                prop("string", "compare: the runs after (default: the run being measured)"),
+            ));
+            props.push((
+                "fail_on_regression",
+                prop("boolean", "compare: fail when something got worse"),
+            ));
+            required.push("action");
+        }
         "assert_perf" => {
             for (key, what) in [
                 ("max_frame_ms_p95", "Frame time, 95th percentile (ms)"),
@@ -362,6 +389,20 @@ pub(super) fn tool_schema(name: &str) -> Json {
                 (
                     "max_rss_growth_mib",
                     "Memory growth since the mark (MiB); needs mark: true before",
+                ),
+                ("max_private_mib", "Memory only this process uses (MiB)"),
+                (
+                    "max_gpu_dedicated_mib",
+                    "Memory of the graphics card the process uses (MiB)",
+                ),
+                (
+                    "max_gpu_utilization_percent",
+                    "GPU time of the process since the previous reading, as the system counts it",
+                ),
+                ("max_cache_mib", "All the caches of the inventory together (MiB)"),
+                (
+                    "max_allocs_per_frame",
+                    "Heap allocations per frame since the mark (the app declares CountingAllocator)",
                 ),
                 (
                     "max_frames_since_mark",

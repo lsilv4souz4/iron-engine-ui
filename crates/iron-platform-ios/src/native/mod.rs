@@ -1,4 +1,4 @@
-//! UIKit and Foundation via `objc2`: the only module of the crate with `unsafe`.
+//! UIKit, Core Motion and Foundation via `objc2`: the only module of the crate with `unsafe`.
 //!
 //! Safety conventions of each `unsafe` block below:
 //! * Views and the application are only touched on the main thread, proven by
@@ -9,4 +9,5 @@
 //! * UIKit return values live for the duration of the call; the `objc2` wrappers
 //!   take care of the reference counts.
 
+pub(crate) mod motion;
 pub(crate) mod uikit;

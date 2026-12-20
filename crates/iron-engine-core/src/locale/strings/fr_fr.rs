@@ -145,6 +145,7 @@ pub(super) static FR_FR: UiStrings = UiStrings {
     decrease: "Diminuer",
     image_enter_hint: "Entrée ouvre l'aperçu",
     image_unavailable_template: "Image indisponible : {0}",
+    animation_unavailable_template: "Animation indisponible : {0}",
     image_preview_template: "Aperçu : {0}",
     image_preview_default: "Aperçu de l'image",
     image_keys_help: "+ et - zooment, les flèches déplacent, 0 ajuste, 1 affiche 1:1, Échap ferme",

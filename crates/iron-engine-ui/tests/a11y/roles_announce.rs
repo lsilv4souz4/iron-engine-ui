@@ -242,12 +242,9 @@ fn accesskit_receives_the_new_roles_and_fields() -> Result<(), String> {
 #[test]
 fn a_click_action_on_a_list_item_calls_on_click_with_its_index() {
     use iron_engine_ui::core::accessibility::SemanticAction;
-    #[cfg(target_arch = "wasm32")]
-    use iron_engine_ui::time::Instant;
     use iron_engine_ui::widgets::{ListItem, Md3List};
+    use iron_engine_ui::window::HostInstant as Instant;
     use std::time::Duration;
-    #[cfg(not(target_arch = "wasm32"))]
-    use std::time::Instant;
     let clicked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let log = clicked.clone();
     let list = Md3List::new(
@@ -278,12 +275,9 @@ fn a_click_action_on_a_list_item_calls_on_click_with_its_index() {
 #[test]
 fn a_second_click_on_an_open_select_closes_it_without_choosing() {
     use iron_engine_ui::core::accessibility::SemanticAction;
-    #[cfg(target_arch = "wasm32")]
-    use iron_engine_ui::time::Instant;
     use iron_engine_ui::widgets::Md3Select;
+    use iron_engine_ui::window::HostInstant as Instant;
     use std::time::Duration;
-    #[cfg(not(target_arch = "wasm32"))]
-    use std::time::Instant;
     let changes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let log = changes.clone();
     let select = Md3Select::new("Animation", ["None", "Fade", "Slide", "Zoom", "Typewriter"])

@@ -124,6 +124,7 @@ fn damage_fixture() -> Vec<iron_engine_ui::render::PaintCommand> {
                 tint: [0.0; 4],
                 ..Default::default()
             },
+            union: None,
         },
         PaintCommand::Paint {
             primitives: vec![GpuPrimitiveInstance {
@@ -389,6 +390,7 @@ fn ordered_scene_presents_linear_material_to_native_bgra_srgb(
             tint: [0.25, 0.0, 0.0, 1.0],
             ..Default::default()
         },
+        union: None,
     }];
     let mut renderer = OrderedRenderer::new(&device, format, [64, 64], 1_048_576)?;
     let mut encoder = device.create_command_encoder(&Default::default());
@@ -426,6 +428,7 @@ fn ordered_scene_presents_linear_material_to_native_bgra_srgb(
                 fallback: [0.0, 0.0, 1.0],
                 ..Default::default()
             },
+            union: None,
         }],
     }];
     let mut encoder = device.create_command_encoder(&Default::default());
@@ -593,6 +596,7 @@ fn automatic_ordered_scene_preserves_multiple_batches_and_material_foreground(
             tint: [1.0, 0.0, 0.0, 1.0],
             ..Default::default()
         },
+        union: None,
     });
     let mut renderer = OrderedRenderer::new(
         &device,
@@ -781,6 +785,7 @@ fn affine_material_and_nested_group_opacity_share_exact_gpu_clipping(
                         tint: [0.0, 1.0, 0.0, 1.0],
                         ..Default::default()
                     },
+                    union: None,
                 },
                 PaintCommand::Transform {
                     matrix: Affine2::IDENTITY,
@@ -1264,6 +1269,7 @@ fn alternating_blur_scene(color: [f32; 4]) -> Vec<iron_engine_ui::render::PaintC
                 tint: [0.4, 0.2, 0.8, 0.3],
                 ..Default::default()
             },
+            union: None,
         },
         PaintCommand::Material {
             rect: LayoutRect::new(100.0, 50.0, 52.0, 38.0),
@@ -1273,6 +1279,7 @@ fn alternating_blur_scene(color: [f32; 4]) -> Vec<iron_engine_ui::render::PaintC
                 tint: [0.1, 0.7, 0.5, 0.2],
                 ..Default::default()
             },
+            union: None,
         },
     ]
 }
@@ -2648,6 +2655,7 @@ fn every_material_fallback_of_a_frame_draws_its_own_surface(
             fallback,
             ..Default::default()
         },
+        union: None,
     };
     let scene = vec![panel(4.0, [1.0, 0.0, 0.0]), panel(40.0, [0.0, 0.0, 1.0])];
     let mut direct = OrderedRenderer::new_direct(&device, format);
@@ -2706,6 +2714,7 @@ fn a_card_entering_at_the_front_repaints_only_its_place() -> Result<(), Box<dyn 
             tint: [0.0, 0.0, 0.0, 0.3],
             ..Default::default()
         },
+        union: None,
     };
     let mut scene: Vec<PaintCommand> = (0..5)
         .flat_map(|row| (0..5).map(move |col| (row, col)))
@@ -2776,6 +2785,7 @@ fn animating_parameters_cost() -> Result<(), Box<dyn std::error::Error>> {
                     tint: [1.0, 1.0, 1.0, 0.2],
                     ..Default::default()
                 },
+                union: None,
             },
         ]
     };
@@ -2871,6 +2881,7 @@ fn e12_ordered_damage_overdraw_and_material_targets_are_measured(
                     corner_radius: 8.0,
                     ..Default::default()
                 },
+                union: None,
             });
         }
         out

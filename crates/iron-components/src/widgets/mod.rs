@@ -13,7 +13,11 @@ pub use iron_controls::actions;
 pub use iron_controls::animate;
 pub use iron_controls::drag_drop;
 pub use iron_controls::gesture;
+pub use iron_controls::icon_motion;
 pub use iron_controls::interaction;
+pub use iron_controls::number_motion;
+pub use iron_controls::phase_motion;
+pub use iron_controls::pull_to_refresh;
 pub use iron_controls::scroll_timeline;
 pub use iron_controls::text_motion;
 pub use iron_controls::widget_kit::interaction_events;
@@ -47,6 +51,7 @@ pub use file_drop_target::FileDropTarget;
 pub use iron_controls::inputs;
 /// Per-instance style override (`StyleOverride`): the explicit setter that wins over the theme and `ThemeScope`.
 pub use iron_controls::widget_kit::style;
+pub mod glass_group;
 pub mod material_surface;
 pub use iron_controls::menus;
 pub use menus::{menu, menu_button, menu_cascade, menubar, native_menu, tiered_menu};
@@ -57,11 +62,23 @@ pub mod modal;
 pub use chips_field::Md3ChipsField;
 pub use fullscreen_view::{FullscreenController, FullscreenView};
 pub use iron_controls::number_field;
+pub use iron_controls::widget_kit::entrance::PanelEntrance;
 pub(crate) use iron_controls::widget_kit::overlay_core;
+pub mod mesh_gradient;
+pub mod particles;
+pub mod shader_effect;
+pub mod tilt;
 pub mod transform_view;
+pub mod vector_animation;
+pub use glass_group::Md3GlassGroup;
 pub use material_surface::Md3Material;
+pub use mesh_gradient::Md3MeshGradient;
 pub use modal::{InitialFocus, Md3Modal, ModalController, ModalDismissReason};
+pub use particles::Md3Particles;
+pub use shader_effect::Md3ShaderEffect;
+pub use tilt::{Md3FlipCard, Md3HoverTilt};
 pub use transform_view::{Md3Transform, TransformPose};
+pub use vector_animation::{Md3VectorAnimation, VectorAnimation, VectorAnimationError};
 pub mod motion;
 pub use crate::navigation_family::breadcrumb;
 pub use breadcrumb::{BreadcrumbItem, Md3Breadcrumb};
@@ -160,7 +177,9 @@ pub use iron_controls::selection;
 pub use iron_controls::text;
 pub use keyed_list::KeyedList;
 pub use observer::StateObserver;
-pub use scroll::{Axes, Md3ScrollView, ScrollItem, ScrollState, StickyEdge};
+pub use scroll::{
+    Axes, Md3ScrollView, ScrollEdgeEffect, ScrollEdgeStyle, ScrollItem, ScrollState, StickyEdge,
+};
 pub use selectable_tile::Md3SelectableTile;
 pub use text::{
     DecorationLines, DecorationStyle, FontFeatures, FontVariations, HyphenationLanguage, Hyphens,

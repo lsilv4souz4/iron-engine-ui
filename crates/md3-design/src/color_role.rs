@@ -86,6 +86,14 @@ pub enum ColorRole {
     /// Derived: the content color over [`Self::WarningContainer`], tone 10 in
     /// light and 90 in dark.
     OnWarningContainer,
+    /// Derived: the main ink over glass. Text and icons drawn with a vibrant
+    /// role take some of the color behind them and keep 4.5:1 against it.
+    VibrantPrimary,
+    /// Derived: supporting ink over glass, quieter than
+    /// [`Self::VibrantPrimary`].
+    VibrantSecondary,
+    /// Derived: the quietest ink over glass.
+    VibrantTertiary,
 }
 
 impl ColorRole {
@@ -128,7 +136,18 @@ impl ColorRole {
             Self::SurfaceContainerHighest => scheme.surface_container_highest,
             Self::WarningContainer => warning_tones(scheme).0,
             Self::OnWarningContainer => warning_tones(scheme).1,
+            Self::VibrantPrimary => scheme.on_surface,
+            Self::VibrantSecondary => scheme.on_surface_variant,
+            Self::VibrantTertiary => scheme.outline,
         }
+    }
+
+    /// Whether what is drawn with this role blends with what is behind it.
+    pub const fn is_vibrant(self) -> bool {
+        matches!(
+            self,
+            Self::VibrantPrimary | Self::VibrantSecondary | Self::VibrantTertiary
+        )
     }
 }
 
@@ -152,7 +171,7 @@ fn warning_tones(scheme: &DynamicScheme) -> (Argb, Argb) {
 
 impl ColorRole {
     /// Every role, in declaration order.
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 39] = [
         Self::Primary,
         Self::OnPrimary,
         Self::PrimaryContainer,
@@ -189,15 +208,19 @@ impl ColorRole {
         Self::SurfaceContainerHighest,
         Self::WarningContainer,
         Self::OnWarningContainer,
+        Self::VibrantPrimary,
+        Self::VibrantSecondary,
+        Self::VibrantTertiary,
     ];
 
-    /// Whether the role is a field of the scheme. The warning pair is derived
-    /// from other roles at paint time, so it is not.
+    /// Whether the role is a field of the scheme. The warning pair and
+    /// the vibrant inks are derived from other roles at paint time, so they
+    /// are not.
     pub fn is_scheme_field(self) -> bool {
-        !matches!(self, Self::WarningContainer | Self::OnWarningContainer)
+        !self.is_vibrant() && !matches!(self, Self::WarningContainer | Self::OnWarningContainer)
     }
 
-    /// The scheme field of this role; `None` for the derived warning pair.
+    /// The scheme field of this role; `None` for a derived role.
     fn field(self, scheme: &mut DynamicScheme) -> Option<&mut Argb> {
         Some(match self {
             Self::Primary => &mut scheme.primary,
@@ -234,7 +257,11 @@ impl ColorRole {
             Self::SurfaceContainer => &mut scheme.surface_container,
             Self::SurfaceContainerHigh => &mut scheme.surface_container_high,
             Self::SurfaceContainerHighest => &mut scheme.surface_container_highest,
-            Self::WarningContainer | Self::OnWarningContainer => return None,
+            Self::WarningContainer
+            | Self::OnWarningContainer
+            | Self::VibrantPrimary
+            | Self::VibrantSecondary
+            | Self::VibrantTertiary => return None,
         })
     }
 }
@@ -293,7 +320,7 @@ pub struct ColorOverrides {
     pinned: u64,
     /// Pinned colors; an entry that is not pinned stays transparent, so two
     /// values with the same pins compare equal.
-    colors: [Argb; 36],
+    colors: [Argb; 39],
 }
 
 impl Default for ColorOverrides {
@@ -308,7 +335,7 @@ impl ColorOverrides {
     /// No role pinned.
     pub const NONE: Self = Self {
         pinned: 0,
-        colors: [Argb::TRANSPARENT; 36],
+        colors: [Argb::TRANSPARENT; 39],
     };
 
     /// Same pins with `role` pinned to `color`.

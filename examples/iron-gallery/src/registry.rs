@@ -67,7 +67,10 @@ pub const PAGES: &[Page] = &[
     crate::demos::animation::scroll_motion::PAGE,
     crate::demos::animation::drag_motion::PAGE,
     crate::demos::animation::vector_motion::PAGE,
+    crate::demos::animation::icon_effects::PAGE,
     crate::demos::animation::text_motion::PAGE,
+    crate::demos::animation::depth_light::PAGE,
+    crate::demos::animation::making_room::PAGE,
     crate::demos::navigation::bars::PAGE,
     crate::demos::navigation::modal_drawer::PAGE,
     crate::demos::navigation::search::PAGE,
@@ -99,6 +102,8 @@ pub const PAGES: &[Page] = &[
     crate::demos::inputs::dictation::PAGE,
     crate::demos::media::scene3d::PAGE,
     crate::demos::inputs::date_limits::PAGE,
+    crate::demos::platforms::system_effects::PAGE,
+    crate::demos::foundations::app_metrics::PAGE,
 ];
 
 #[cfg(test)]
@@ -171,7 +176,10 @@ mod tests {
                 "anim_scroll",
                 "anim_drag",
                 "anim_vector",
+                "anim_icons",
                 "anim_text",
+                "depth_light",
+                "making_room",
                 "navigation_components",
                 "navigation_modal",
                 "search",
@@ -203,6 +211,8 @@ mod tests {
                 "dictation",
                 "scene3d",
                 "date_limits",
+                "system_effects",
+                "app_metrics",
             ]
         );
         let with_notes = super::PAGES.iter().filter(|p| p.a11y.is_some()).count();

@@ -644,6 +644,68 @@ impl Canvas2D {
         }
     }
 
+    /// Triangles with a color at each corner (three vertices each).
+    pub fn fill_mesh(&mut self, vertices: &[MeshVertex]) {
+        if let Some(rec) = self.rec.as_deref_mut() {
+            if !vertices.is_empty() {
+                rec.push(VectorItem::Mesh {
+                    vertices: vertices.to_vec(),
+                });
+                self.stats.fills += 1;
+            }
+            return;
+        }
+        let s = self.scale;
+        for &[a, b, c] in vertices.as_chunks::<3>().0 {
+            let at = |v: MeshVertex| [v.x * s, v.y * s];
+            // Twice the area on the side of `p` of the edge from `a` to `b`.
+            let side = |a: [f32; 2], b: [f32; 2], p: [f32; 2]| {
+                (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+            };
+            let (b, c) = if side(at(a), at(b), at(c)) < 0.0 {
+                (c, b)
+            } else {
+                (b, c)
+            };
+            let [pa, pb, pc] = [a, b, c].map(at);
+            let area = side(pa, pb, pc);
+            if !area.is_finite() || area <= 0.0 {
+                continue;
+            }
+            // A pixel on an edge two triangles share belongs to one of them.
+            let inside = |v: f32, a: [f32; 2], b: [f32; 2]| {
+                v > 0.0 || (v == 0.0 && (a[1] > b[1] || (a[1] == b[1] && a[0] < b[0])))
+            };
+            let low = |i: usize| pa[i].min(pb[i]).min(pc[i]).floor().max(-1.0e6) as i32;
+            let high = |i: usize| pa[i].max(pb[i]).max(pc[i]).ceil().min(1.0e6) as i32;
+            let area_px = PxRect {
+                x0: low(0),
+                y0: low(1),
+                x1: high(0),
+                y1: high(1),
+            }
+            .intersect(self.clip)
+            .intersect(self.full());
+            let colors =
+                [a, b, c].map(|v| [v.color.r, v.color.g, v.color.b, v.color.a].map(f32::from));
+            for y in area_px.y0..area_px.y1 {
+                for x in area_px.x0..area_px.x1 {
+                    let p = [x as f32 + 0.5, y as f32 + 0.5];
+                    let w = [side(pb, pc, p), side(pc, pa, p), side(pa, pb, p)];
+                    if inside(w[0], pb, pc) && inside(w[1], pc, pa) && inside(w[2], pa, pb) {
+                        let mix = |i: usize| {
+                            (colors[0][i] * w[0] + colors[1][i] * w[1] + colors[2][i] * w[2]) / area
+                        };
+                        let alpha = mix(3);
+                        let src = [0, 1, 2].map(|i| mix(i) * alpha / 255.0);
+                        self.blend_at(x, y, [src[0], src[1], src[2], alpha], 1.0);
+                    }
+                }
+            }
+        }
+        self.stats.fills += 1;
+    }
+
     /// Independent segments of `width` dp with cap `cap`.
     pub fn stroke_segments(&mut self, width: f32, cap: LineCap, segments: &[SegmentInstance]) {
         if !(width.is_finite() && width > 0.0) {

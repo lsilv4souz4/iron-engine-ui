@@ -299,7 +299,7 @@ mod taxonomy_tests {
         expected.sort_unstable();
         assert_eq!(listed, expected);
         // Every page keeps its id: links, probes and telemetry stay valid.
-        assert_eq!(catalog.len(), 92);
+        assert_eq!(catalog.len(), 97);
     }
 
     /// One sentence that fits the home tiles and the page header.

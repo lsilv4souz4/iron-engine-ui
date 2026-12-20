@@ -97,9 +97,10 @@ fn rect_key(r: &LayoutRect) -> String {
 fn fingerprint(frame: &Frame) -> u64 {
     let mut s = String::new();
     s.push_str(&format!("{:?}", frame.instances));
-    s.push_str(&format!("{:?}", frame.text));
+    // An effect added later and left empty draws nothing.
+    s.push_str(&format!("{:?}", frame.text).replace(", ink: None", ""));
     s.push_str(&format!("{:?}", frame.overlay_instances));
-    s.push_str(&format!("{:?}", frame.overlay_text));
+    s.push_str(&format!("{:?}", frame.overlay_text).replace(", ink: None", ""));
     for hit in &frame.hits {
         s.push_str(&format!(
             "{}{}{}{}",
@@ -393,7 +394,8 @@ const LTR_GOLDEN: &[(&str, u64)] = &[
     ("timeline_horizontal", 0xf7d0dc03434c9911),
     // The chips and the text now sit in their own boxes in the body.
     ("chips", 0x27c8f21f654594e6),
-    ("fab_menu", 0xe2fc5e86eb8a578d),
+    // A container whose content fits no longer cuts the shadows at its edge.
+    ("fab_menu", 0x37744e9dfa48a5f9),
     ("toast_top_start", 0xe34828d4943b7484),
     ("toast_top_end", 0x5dc0d3c034ff012f),
     ("toast_bottom_start", 0xf6e2604a34eddd27),

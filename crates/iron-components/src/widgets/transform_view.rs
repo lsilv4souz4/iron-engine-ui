@@ -14,6 +14,8 @@ pub struct Md3Transform {
     pub transform: iron_engine_core::scene::transform::Affine2,
     /// Content opacity, from 0.0 (invisible) to 1.0 (opaque).
     pub opacity: f32,
+    /// Turn in space around the pivot, seen in perspective.
+    pub tilt: Tilt,
     /// Fractional layout pivot; [0.5, 0.5] follows the center on resize.
     pub pivot: [f32; 2],
     animation: Option<TransformAnimation>,
@@ -36,6 +38,7 @@ impl Md3Transform {
             container: FlexContainer::col().with_child(content),
             transform,
             opacity: 1.0,
+            tilt: Tilt::NONE,
             pivot: [0.0; 2],
             animation: None,
             rect: Cell::new(LayoutRect::default()),
@@ -56,6 +59,13 @@ impl Md3Transform {
         self.retained.mark(Dirty::PAINT);
         self
     }
+    /// Turns the content in space, seen in perspective (builder). Touch goes
+    /// to where each part is seen; edge-on there is nothing to see or touch.
+    pub fn with_tilt(mut self, tilt: Tilt) -> Self {
+        self.tilt = tilt;
+        self.retained.mark(Dirty::PAINT);
+        self
+    }
     /// Sets the fractional pivot of the transform, relative to the layout rectangle (builder).
     pub fn with_pivot(mut self, pivot: [f32; 2]) -> Self {
         self.pivot = pivot;
@@ -68,6 +78,13 @@ impl Md3Transform {
             rect.y + rect.height * self.pivot[1],
         )
     }
+    /// Where a point of the content is seen, perspective included.
+    fn place_at(&self, rect: LayoutRect) -> Projective2 {
+        self.tilt
+            .projection(rect, self.pivot)
+            .unwrap_or_default()
+            .then(self.matrix_at(rect))
+    }
     /// Interpolate decomposed poses with the existing interruptible spring player.
     pub fn with_motion(
         mut self,
@@ -77,6 +94,7 @@ impl Md3Transform {
     ) -> Self {
         self.transform = from.matrix();
         self.opacity = from.opacity;
+        self.tilt = from.tilt;
         self.retained.mark(Dirty::PAINT);
         self.animation = Some(TransformAnimation {
             player: MotionPlayer::new(MotionKind::Spring, controller),
@@ -96,6 +114,7 @@ impl Md3Transform {
             .interpolate(animation.to, animation.player.value());
         self.transform = pose.matrix();
         self.opacity = pose.opacity;
+        self.tilt = pose.tilt;
         active
     }
 }
@@ -135,6 +154,7 @@ impl Widget for Md3Transform {
         self.pivot.iter().any(|v| !v.is_finite())
             || self.transform != Affine2::IDENTITY
             || self.opacity != 1.0
+            || !self.tilt.is_flat()
             || self.container.requires_ordered_paint()
     }
     fn id(&self) -> WidgetId {
@@ -163,9 +183,10 @@ impl Widget for Md3Transform {
             self.set_reduced_motion(reduced);
         }
         if engine.reduced_motion == Some(true) {
-            let before = (self.transform, self.opacity.to_bits());
+            let pose = |s: &Self| (s.transform, s.opacity.to_bits(), s.tilt);
+            let before = pose(self);
             let _ = self.advance_pose(0.0);
-            if before != (self.transform, self.opacity.to_bits()) {
+            if before != pose(self) {
                 self.retained.mark(Dirty::PAINT);
             }
         }
@@ -182,6 +203,11 @@ impl Widget for Md3Transform {
     fn is_hit_testable(&self) -> bool {
         false
     }
+    /// The content keeps its shadow and its glow, unless the layout style
+    /// asks for a clip.
+    fn clips_children(&self) -> bool {
+        self.container.clips_children()
+    }
     fn render(
         &self,
         _: LayoutRect,
@@ -193,6 +219,9 @@ impl Widget for Md3Transform {
     fn paint_transform(&self, rect: LayoutRect) -> iron_engine_core::scene::transform::Affine2 {
         self.rect.set(rect);
         self.matrix_at(rect)
+    }
+    fn paint_projection(&self, rect: LayoutRect) -> Option<Projective2> {
+        self.tilt.projection(rect, self.pivot)
     }
     fn paint_opacity(&self) -> f32 {
         self.opacity
@@ -243,25 +272,17 @@ impl Widget for Md3Transform {
         event: &iron_engine_core::js::events::DomEvent,
         rect: LayoutRect,
     ) -> EventResponse {
-        use iron_engine_core::js::events::DomEventKind;
         // Only events with coordinates need the inverse.
         // Keyboard, focus, blur, cancel and accessible actions go to the
         // content even with a singular matrix (scale 0 in a pop-in), otherwise the
         // focused child never gets Blur and the keyboard is lost.
-        let positional = matches!(
-            event.kind,
-            DomEventKind::PointerDown { .. }
-                | DomEventKind::PointerUp { .. }
-                | DomEventKind::PointerMove { .. }
-                | DomEventKind::Pinch { .. }
-                | DomEventKind::Wheel { .. }
-                | DomEventKind::Click
-                | DomEventKind::DoubleClick
-                | DomEventKind::PointerEnter
-        );
+        let positional = event.has_position();
         // Events arrive after a paint: the painted box is where the content is.
-        let inverse = self.matrix_at(self.rect.get()).inverse();
-        let Some(inverse) = inverse.filter(|_| !positional || self.opacity > 0.0) else {
+        let inverse = self.place_at(self.rect.get()).inverse();
+        let local = inverse
+            .filter(|_| !positional || self.opacity > 0.0)
+            .and_then(|inverse| event.through(inverse));
+        let Some(local) = local else {
             if positional {
                 // Singular matrix or invisible content: not interactive to the pointer.
                 return EventResponse::Ignored;
@@ -271,27 +292,6 @@ impl Widget for Md3Transform {
                 .at_paint(self.id(), target, self.rect.get(), rect);
             return self.container.dispatch_event_to_target(target, event, rect);
         };
-        let mut local = event.clone();
-        let [x, y] = inverse.point(event.client_x, event.client_y);
-        local.client_x = x;
-        local.client_y = y;
-        match &mut local.kind {
-            DomEventKind::PointerDown { x: ex, y: ey, .. }
-            | DomEventKind::PointerUp { x: ex, y: ey, .. }
-            | DomEventKind::PointerMove { x: ex, y: ey }
-            | DomEventKind::Pinch { x: ex, y: ey, .. } => {
-                *ex = x;
-                *ey = y;
-            }
-            DomEventKind::Wheel { delta_x, delta_y } => {
-                let [a, b, c, d, _, _] = inverse.0;
-                let dx = *delta_x;
-                let dy = *delta_y;
-                *delta_x = a * dx + c * dy;
-                *delta_y = b * dx + d * dy;
-            }
-            _ => {}
-        }
         let rect = self
             .layout_boxes
             .at_paint(self.id(), target, self.rect.get(), rect);
@@ -317,6 +317,8 @@ pub struct TransformPose {
     pub rotation: f32,
     /// Opacity of this pose, from 0.0 to 1.0.
     pub opacity: f32,
+    /// Turn in space, seen in perspective.
+    pub tilt: Tilt,
 }
 impl Default for TransformPose {
     fn default() -> Self {
@@ -325,6 +327,7 @@ impl Default for TransformPose {
             scale: [1.0; 2],
             rotation: 0.0,
             opacity: 1.0,
+            tilt: Tilt::NONE,
         }
     }
 }
@@ -356,6 +359,11 @@ impl TransformPose {
             ],
             rotation: lerp(self.rotation, to.rotation),
             opacity: lerp(self.opacity, to.opacity).clamp(0.0, 1.0),
+            tilt: Tilt {
+                x: lerp(self.tilt.x, to.tilt.x),
+                y: lerp(self.tilt.y, to.tilt.y),
+                distance: lerp(self.tilt.distance, to.tilt.distance),
+            },
         }
     }
 }

@@ -9,6 +9,7 @@
 //! iron-router (`crate::routes`). The router's view shows one screen per entry
 //! ([`PageSlot`]), keeps the hidden ones alive with their demos, and animates
 //! them in by cause; the gallery only fills the screen shown.
+use crate::demos::platforms::system_effects::content_under_bars;
 use crate::i18n::{is_pt, tr};
 use crate::{
     catalog::{
@@ -520,6 +521,8 @@ pub struct GalleryApp {
     narrow: bool,
     /// The viewport is narrower than [`COMPACT_VIEWPORT_DP`]: a phone.
     compact: bool,
+    /// The gallery fills the screen, under the system bars.
+    under_bars: bool,
     /// Dark mode of the theme last painted (the host decides it: system
     /// preference, F2), so the app bar toggle starts and stays in sync.
     host_dark: std::cell::Cell<Option<bool>>,
@@ -594,6 +597,7 @@ impl GalleryApp {
             scroll: HashMap::new(),
             narrow: false,
             compact: false,
+            under_bars: false,
             host_dark: std::cell::Cell::new(None),
             wake: None,
             saved_navigation: None,
@@ -1060,6 +1064,22 @@ impl GalleryApp {
         if let Some(bar) = bottom_bar {
             shell.add_child_box(bar);
         }
+        if self.under_bars {
+            let mut gestures = FlexDivStyle::col()
+                .with_width(CssValue::Percent(100.0))
+                .with_height(env_value("env(safe-area-inset-bottom)"));
+            gestures.flex_shrink = 0.0;
+            shell.add_child(
+                Md3Card::new(CardVariant::Filled)
+                    .with_color_role(iron_engine_ui::design::ColorRole::SurfaceContainer)
+                    .with_style(
+                        iron_engine_ui::design::app_style::StyleOverride::NONE
+                            .radii(iron_engine_ui::design::tokens::CornerRadius4::all(0.0)),
+                    )
+                    .with_hover_lift(false)
+                    .with_layout_style(gestures),
+            );
+        }
         if let Some(base) = self
             .root
             .children_mut()
@@ -1150,6 +1170,11 @@ impl GalleryApp {
             .with_padding(8.0, if self.compact { 4.0 } else { 16.0 }, 8.0, 4.0)
             .with_gap(if self.compact { 4.0 } else { 12.0 })
             .with_align_items(iron_engine_ui::layout::AlignItems::Center);
+        // To the edges of the screen: the colors of the bars go under the
+        // clock and the gesture area, their buttons do not.
+        if self.under_bars {
+            style.padding_top = env_value("calc(8px + env(safe-area-inset-top))");
+        }
         style.min_height = CssValue::Dp(64.0);
         style.flex_shrink = 0.0;
         let mut bar = Md3Card::new(CardVariant::Filled)
@@ -2457,6 +2482,7 @@ impl Widget for GalleryApp {
             .get()
             .is_some_and(|dark| untrack(|| self.nav.prefs.dark.try_get()) != Some(dark));
         !theme_waits
+            && self.under_bars == content_under_bars()
             && !self.watch.is_pending()
             && !self.router.has_work()
             && self.root.layout_clean()
@@ -2483,7 +2509,14 @@ impl Widget for GalleryApp {
                 theme_changed = true;
             }
         }
-        if self.watch.take() || narrow != self.narrow || compact != self.compact || theme_changed {
+        let under_bars = content_under_bars();
+        if self.watch.take()
+            || narrow != self.narrow
+            || compact != self.compact
+            || under_bars != self.under_bars
+            || theme_changed
+        {
+            self.under_bars = under_bars;
             self.narrow = narrow;
             self.compact = compact;
             self.rebuild();
@@ -2604,6 +2637,10 @@ fn mount_demo(id: &'static str) -> Box<dyn Widget> {
             .with_label(id)
             .with_reload(move || build_demo(id)),
     )
+}
+
+fn env_value(css: &str) -> CssValue {
+    CssValue::parse(css).unwrap_or(CssValue::Dp(0.0))
 }
 
 pub fn build_demo(id: &str) -> Box<dyn Widget> {

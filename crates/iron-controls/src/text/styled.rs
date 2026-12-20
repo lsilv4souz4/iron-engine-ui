@@ -10,7 +10,8 @@
 
 use super::*;
 use iron_engine_core::core::widget::TextEffects;
-use iron_engine_core::text::effects::{TextDecoration, TextShadow};
+use iron_engine_core::scene::box_style::Gradient;
+use iron_engine_core::text::effects::{TextDecoration, TextInk, TextShadow, TextStroke};
 use iron_engine_core::text::hyphenation::Hyphens;
 use iron_engine_core::text::layout::{
     display_line, ellipsize_end, is_word_separator, paragraph_is_rtl, wrap_lines_with, WrapOptions,
@@ -29,6 +30,8 @@ pub(super) struct TextOptions {
     pub(super) variations: FontVariations,
     pub(super) decoration: Option<TextDecoration>,
     pub(super) shadows: Option<Arc<[TextShadow]>>,
+    pub(super) stroke: Option<TextStroke>,
+    pub(super) gradient: Option<Arc<Gradient>>,
 }
 
 impl TextOptions {
@@ -42,6 +45,10 @@ impl TextOptions {
             || !self.variations.is_empty()
             || self.decoration.is_some()
             || self.shadows.is_some()
+            || self.has_ink()
+    }
+    fn has_ink(&self) -> bool {
+        self.stroke.is_some() || self.gradient.is_some()
     }
     pub(super) fn wrap_options(&self) -> WrapOptions {
         WrapOptions {
@@ -68,6 +75,7 @@ impl TextOptions {
             word_spacing: spacing,
             decoration: self.decoration,
             shadows: self.shadows.clone(),
+            ink: None,
         }
     }
     /// How far the ink may reach past the text box (shadows, italic overhang).
@@ -79,7 +87,8 @@ impl TextOptions {
             .map(TextShadow::reach)
             .fold(0.0f32, f32::max);
         let slant = if self.italic { size as f32 * 0.3 } else { 0.0 };
-        (shadows + slant).ceil()
+        let stroke = self.stroke.map_or(0.0, |s| s.width);
+        (shadows.max(stroke) + slant).ceil()
     }
 }
 
@@ -328,20 +337,51 @@ impl Md3Text {
             .to_linear_f32_rgba();
         let clip = self.styled_clip(r, clip);
         self.with_drawn_lines(text, r.width, |lines| {
+            // The gradient crosses the letters of all the lines, not the box,
+            // which may be much wider than they are.
+            let (left, right) = if self.options.gradient.is_some() {
+                let (size, weight, font) = (style.size, style.weight, self.options.font());
+                lines
+                    .iter()
+                    .fold((f32::MAX, 0.0f32), |(left, right), line| {
+                        let width = TextLayout::shape_with(&line.text, size, weight, &font).width;
+                        let gaps = line.text.chars().filter(|c| is_word_separator(*c)).count();
+                        let end = line.x + width + line.spacing * gaps as f32;
+                        (left.min(line.x), right.max(end))
+                    })
+            } else {
+                (0.0, 0.0)
+            };
+            let height = lines.len() as f32 * self.resolved_line_height();
+            let ink = |line: &DrawnLine, baseline: f32| TextInk {
+                stroke: self.options.stroke,
+                gradient: self.options.gradient.clone(),
+                area: [
+                    left - line.x,
+                    r.y - baseline,
+                    (right - left).max(0.0),
+                    height,
+                ],
+            };
             for (i, line) in lines.iter().enumerate() {
                 if line.text.is_empty() {
                     continue;
+                }
+                let baseline = self.baseline(r, i);
+                let mut effects = self.options.effects(line.spacing);
+                if self.options.has_ink() {
+                    effects.ink = Some(Arc::new(ink(line, baseline)));
                 }
                 out.push(
                     TextDrawCommand::styled(
                         &line.text,
                         r.x + line.x,
-                        self.baseline(r, i),
+                        baseline,
                         &style,
                         color,
                         clip,
                     )
-                    .with_effects(self.options.effects(line.spacing)),
+                    .with_effects(effects),
                 );
             }
         });

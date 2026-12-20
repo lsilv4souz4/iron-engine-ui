@@ -40,6 +40,7 @@ impl ApplicationHandler for WinitApp {
             );
         }
         self.suspend_native_windows();
+        self.light_motion.stop();
         // Mobile suspend / web page hide: release everything that can be rebuilt.
         self.note_phase(iron_engine_runtime::guardian::AppPhase::Suspending);
         // Correlate with the native app and scene states.
@@ -48,21 +49,13 @@ impl ApplicationHandler for WinitApp {
 
     fn memory_warning(&mut self, _event_loop: &ActiveEventLoop) {
         // iOS didReceiveMemoryWarning, Android onTrimMemory.
-        iron_engine_runtime::guardian::memory_pressure(
-            iron_engine_runtime::guardian::Pressure::Critical,
-        );
-        self.release_gpu_scratch(true);
+        self.release_for_low_memory();
     }
     fn user_event(&mut self, event_loop: &ActiveEventLoop, _event: ()) {
         self.modal_loop = event_loop.in_modal_loop();
         self.service_gpu_recovery();
         self.service_title_bar_hover();
-        if self
-            .preferences_dirty
-            .swap(false, std::sync::atomic::Ordering::AcqRel)
-        {
-            self.refresh_system_preferences();
-        }
+        self.service_notices(crate::platform::shared());
         // The app's own insets listener called notify_insets_changed
         // (the bars or the keyboard moved): look at both again. The host's
         // own notices leave no mark, so rereading the areas cannot loop.
@@ -138,6 +131,8 @@ impl ApplicationHandler for WinitApp {
         };
         // The app draws the title bar.
         let attributes = self.title_bar_attributes(attributes);
+        let attributes =
+            super::window_material::WindowBackdrop::attributes(self.window_material, attributes);
         // On iOS the window is the screen. winit applies a requested
         // size to the UIWindow frame (1280x800 pt left it larger than the
         // screen), so neither size, position nor minimum is passed there.
@@ -192,6 +187,13 @@ impl ApplicationHandler for WinitApp {
             let size = super::gpu::surface_size(&win);
             t.set_window(size.width, size.height, self.scale_factor);
         }
+        if first {
+            self.backdrop = super::window_material::WindowBackdrop::attach(
+                self.window_material,
+                &win,
+                self.theme_manager.is_dark(),
+            );
+        }
         self.window = Some(win.clone());
         self.main_window_id = Some(win.id());
         self.init_window_chrome();
@@ -220,7 +222,9 @@ impl ApplicationHandler for WinitApp {
                 }
             }
         }
+        self.watch_low_memory(crate::platform::shared());
         self.refresh_system_preferences();
+        self.follow_light(crate::platform::shared());
         // The activity (re)started: its system areas may be new.
         self.safe_area_stale = true;
         #[cfg(native_adapter)]
@@ -286,6 +290,7 @@ impl ApplicationHandler for WinitApp {
             self.service_gpu_recovery();
         }
         self.forget_refresh_rate(id, &event);
+        self.follow_display_range(id, &event);
         if matches!(
             event,
             WindowEvent::Focused(true) | WindowEvent::ThemeChanged(_)
@@ -653,6 +658,7 @@ impl ApplicationHandler for WinitApp {
                         let _ = self.step_frame_with_now(crate::HostInstant::now());
                         self.painting = None;
                     }
+                    self.hold_theme_colors();
                     let submits = self.telemetry_counters().map(|c| c.submits);
                     self.telemetry_frame_begin();
                     let mut waits = super::telemetry::FrameWaits::default();
@@ -936,7 +942,12 @@ impl ApplicationHandler for WinitApp {
                 let tiled = self
                     .render_diagnostics
                     .is_some_and(|d| d.tiled_damage.get_untracked());
-                let background = self.theme_manager.scheme().surface.to_linear_f32_rgba();
+                let background = match &self.window {
+                    Some(window) => self
+                        .backdrop
+                        .color(window, &self.surface, &self.theme_manager),
+                    None => return,
+                };
                 let Some(gpu) = &mut self.gpu else {
                     return;
                 };
@@ -1062,6 +1073,7 @@ impl ApplicationHandler for WinitApp {
             self.resync_lifecycle(super::lifecycle_sync::native_activity());
         }
         self.service_gpu_recovery();
+        self.service_notices(crate::platform::shared());
         // The error screen, when the GPU cannot be recovered.
         self.watch_failure_screen(crate::platform::shared().window.as_ref());
         self.service_safe_area();
@@ -1127,7 +1139,7 @@ impl ApplicationHandler for WinitApp {
             // new frame and does nothing), even with timers pending.
             self.release_gpu_scratch(false);
         }
-        // Recovery speaks the portable clock; winit's `WaitUntil` wants std time.
+        // Recovery speaks the portable clock; the loop waits in host time.
         let recovery_deadline = if self.lifecycle.is_suspended() {
             None
         } else {
@@ -1161,7 +1173,7 @@ impl ApplicationHandler for WinitApp {
             .chain(keyboard_deadline)
             .min()
         {
-            event_loop.set_control_flow(ControlFlow::WaitUntil(winit_deadline(deadline)));
+            event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
         } else {
             event_loop.set_control_flow(ControlFlow::Wait);
         }

@@ -216,6 +216,7 @@ fn opacity_and_material_barriers_still_split_draw_runs() -> Result<(), Box<dyn s
                 radius: 4.0,
                 ..Default::default()
             },
+            union: None,
         },
         cell(2, 0.2),
         PaintCommand::Transform {
@@ -344,6 +345,7 @@ fn repeated_material_frames_reuse_pass_bindings() -> Result<(), Box<dyn std::err
                 radius: 6.0,
                 ..Default::default()
             },
+            union: None,
         },
     ];
     let first = gpu.draw(&mut renderer, &scene)?;

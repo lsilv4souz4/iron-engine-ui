@@ -271,6 +271,7 @@ impl GlyphRuns {
                     atlas,
                     out,
                     symbol,
+                    cmd.effects.variations,
                     cmd.x,
                     cmd.baseline_y,
                     cmd.size_pt,
@@ -318,6 +319,7 @@ impl GlyphRuns {
         atlas: &mut GlyphAtlas,
         out: &mut Vec<GpuGlyphInstance>,
         symbol: (char, md3_icons::MaterialSymbolStyle),
+        axes: crate::text::opentype::FontVariations,
         x: f32,
         y: f32,
         size: u32,
@@ -329,7 +331,8 @@ impl GlyphRuns {
             return;
         }
         let scale = self.raster_scale;
-        if let Some(glyph) = atlas.get_or_rasterize_symbol_px(codepoint, style, size as f32 * scale)
+        if let Some(glyph) =
+            atlas.get_or_rasterize_symbol_with(codepoint, style, axes, size as f32 * scale)
         {
             out.push(GpuGlyphInstance {
                 bounds: [

@@ -21,14 +21,16 @@ pub(crate) enum DeviceSeed {
 impl DeviceSeed {
     /// Must run on the event-loop thread. `None` while `api` needs a window
     /// and there is none: wgpu chooses the adapter by what it can show.
+    /// `see_through`: windows may have a system material behind them.
     pub(crate) fn new(
         window: Option<Arc<Window>>,
         api: GraphicsApi,
+        see_through: bool,
     ) -> Option<Result<Self, String>> {
         match direct3d11::usable(api) {
             GraphicsApi::Direct3d11 => Some(Ok(Self::Direct3d11)),
             GraphicsApi::Wgpu => {
-                Some(WgpuSeed::new(window?).map(|seed| Self::Wgpu(Box::new(seed))))
+                Some(WgpuSeed::new(window?, see_through).map(|seed| Self::Wgpu(Box::new(seed))))
             }
         }
     }
@@ -295,7 +297,26 @@ impl WindowSurface {
     pub(crate) fn bytes_per_pixel(&self) -> u32 {
         match self {
             Self::Wgpu(surface) => surface.bytes_per_pixel(),
-            Self::Direct3d11 { .. } => 4,
+            Self::Direct3d11 { surface, .. } => surface.bytes_per_pixel(),
+        }
+    }
+
+    /// The window may be on another display, or its range may have changed;
+    /// `true` when it has to be drawn again. A wgpu surface keeps the range it
+    /// was made with. After a `moved` window that stayed on its display there
+    /// is nothing to look at.
+    pub(crate) fn follow_display(&mut self, window: &Window, moved: bool) -> bool {
+        match self {
+            Self::Wgpu(_) => false,
+            Self::Direct3d11 { surface, .. } => surface.follow_display(window, moved),
+        }
+    }
+
+    /// The system shows what is behind the window where a frame's alpha says.
+    pub(crate) fn is_see_through(&self) -> bool {
+        match self {
+            Self::Wgpu(surface) => surface.is_see_through(),
+            Self::Direct3d11 { surface, .. } => surface.is_see_through(),
         }
     }
 
@@ -668,7 +689,7 @@ mod tests {
     fn every_choice_is_direct3d_11_without_wgpu() {
         for api in [GraphicsApi::Wgpu, GraphicsApi::Direct3d11] {
             assert!(matches!(
-                DeviceSeed::new(None, api),
+                DeviceSeed::new(None, api, false),
                 Some(Ok(DeviceSeed::Direct3d11))
             ));
         }

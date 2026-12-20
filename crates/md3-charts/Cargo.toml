@@ -8,6 +8,9 @@ repository.workspace = true
 authors.workspace = true
 readme = "README.md"
 description = "Material Design 3 charts for Iron Engine UI (line, area, bar, scatter, pie, donut, histogram, box plot, heatmap, radar, candlestick, funnel, treemap, sankey, gantt and more) drawn on the 2D canvas; no third-party dependencies of its own"
+homepage.workspace = true
+keywords = ["charts", "plot", "material-design", "gui", "dataviz"]
+categories = ["visualization", "gui"]
 
 [lints]
 workspace = true
@@ -17,9 +20,9 @@ workspace = true
 image-png = ["iron-engine-core/image-png"]
 
 [dependencies]
-iron-thread-store = { version = "0.4.0", path = "../iron-thread-store" }
-iron-engine-core = { version = "0.4.0", path = "../iron-engine-core" }
-md3-design = { version = "0.4.0", path = "../md3-design" }
+iron-thread-store = { version = "0.5.0", path = "../iron-thread-store" }
+iron-engine-core = { version = "0.5.0", path = "../iron-engine-core" }
+md3-design = { version = "0.5.0", path = "../md3-design" }
 # Already in the workspace (layout engine of iron-engine-core); only `NodeId` is used.
 
 [dev-dependencies]

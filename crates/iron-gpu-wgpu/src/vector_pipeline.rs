@@ -386,6 +386,18 @@ fn vs_stroke(
     return out;
 }
 
+/// Whether the pixel belongs to the segment after vertex `v1`, not to the one
+/// before it; `s` are the lengths along the stroke at the three points.
+fn to_next(p: vec2<f32>, v0: vec2<f32>, v1: vec2<f32>, v2: vec2<f32>, s: vec3<f32>) -> bool {
+    var before = seg_sdf(p, v0, v1, s.x, s.y, false, false);
+    // It also paints the round join at its start. (Its other joins need one
+    // more vertex, and stay inside their own wedge.)
+    if (u32(u.stroke.z) == 1u && dash_on(s.x)) { before = min(before, length(p - v0) - u.stroke.x); }
+    var after = seg_sdf(p, v1, v2, s.y, s.z, false, false);
+    if (dash_on(s.y)) { after = min(after, join_sdf(p, v0, v1, v2)); }
+    return after <= before;
+}
+
 @fragment
 fn fs_stroke(in: StrokeOut) -> @location(0) vec4<f32> {
     let p = in.pos.xy;
@@ -394,19 +406,16 @@ fn fs_stroke(in: StrokeOut) -> @location(0) vec4<f32> {
     let end_cap = degenerate(in.b, in.n);
     var d = seg_sdf(p, in.a, in.b, in.s.y, in.s.z, start_cap, end_cap);
     if (!start_cap && dash_on(in.s.y)) { d = min(d, join_sdf(p, in.z, in.a, in.b)); }
-    // Pixel owner: only the nearest segment among the neighbors paints
-    // (union without double blending at the joins).
-    if (!start_cap) {
-        var dp = seg_sdf(p, in.z, in.a, in.s.x, in.s.y, false, false);
-        // The previous segment also paints the round join at its start. (Its
-        // other joins need one more vertex, and stay inside their own wedge.)
-        if (u32(u.stroke.z) == 1u && dash_on(in.s.x)) { dp = min(dp, length(p - in.z) - u.stroke.x); }
-        if (dp < d) { discard; }
-    }
-    if (!end_cap) {
-        var dn = seg_sdf(p, in.b, in.n, in.s.z, in.s.w, false, false);
-        if (dash_on(in.s.z)) { dn = min(dn, join_sdf(p, in.a, in.b, in.n)); }
-        if (dn <= d) { discard; }
+    // Pixel owner: a vertex gives each pixel to one of its two segments, so a
+    // pixel of the stroke is painted once. Both segments ask `to_next` with the
+    // same values, in the same loop: two formulas that only agree on paper
+    // round apart, and then neither paints.
+    var at = array<vec2<f32>, 4>(in.z, in.a, in.b, in.n);
+    var along = array<f32, 4>(in.s.x, in.s.y, in.s.z, in.s.w);
+    for (var k = 0u; k < 2u; k = k + 1u) {
+        if (select(end_cap, start_cap, k == 0u)) { continue; }
+        let next = to_next(p, at[k], at[k + 1u], at[k + 2u], vec3<f32>(along[k], along[k + 1u], along[k + 2u]));
+        if (next == (k == 1u)) { discard; }
     }
     let cov = coverage(d);
     if (cov <= 0.0) { discard; }
@@ -555,6 +564,27 @@ fn fs_rects(in: RectOut) -> @location(0) vec4<f32> {
     return shade(in.color, cov);
 }
 
+// ------------------------------------------------- triangles with colors
+
+struct MeshOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) color: vec4<f32>,
+};
+
+@vertex
+fn vs_mesh(@location(0) at: vec2<f32>, @location(1) color: vec4<f32>) -> MeshOut {
+    var out: MeshOut;
+    out.pos = ndc(to_device(at));
+    out.color = color;
+    return out;
+}
+
+@fragment
+fn fs_mesh(in: MeshOut) -> @location(0) vec4<f32> {
+    if (clipped(in.pos.xy)) { discard; }
+    return shade(in.color, 1.0);
+}
+
 // ----------------------------------------------------------- segmentos
 
 struct SegOut {
@@ -603,6 +633,7 @@ enum Kind {
     Points,
     Rects,
     Segments,
+    Mesh,
 }
 
 /// An item of the scene in the buffer: ranges `(start byte, number of instances or
@@ -645,6 +676,9 @@ pub struct VectorRenderer {
     /// CanvasGPU: the same pipelines for the effect layers
     /// (`Rgba8Unorm`, sRGB bytes), created on first use.
     byte_pipelines: Option<[wgpu::RenderPipeline; 5]>,
+    /// Triangles with colors, for the target and for the effect layers; made
+    /// by the first scene that has some.
+    mesh_pipelines: [Option<wgpu::RenderPipeline>; 2],
     target_format: wgpu::TextureFormat,
     shader: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
@@ -711,6 +745,7 @@ impl VectorRenderer {
             pipelines,
             target_format: format,
             byte_pipelines: None,
+            mesh_pipelines: [None, None],
             shader,
             layout,
             effects: None,
@@ -729,6 +764,58 @@ impl VectorRenderer {
     }
 }
 
+/// The pipeline for triangles with colors.
+fn mesh_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Unorm8x4];
+    let buffers = [Some(wgpu::VertexBufferLayout {
+        array_stride: 12,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &attributes,
+    })];
+    let entries = ["Vector Mesh", "vs_mesh", "fs_mesh"];
+    vector_pipeline(device, shader, layout, format, entries, &buffers)
+}
+
+fn vector_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+    [label, vs, fs]: [&str; 3],
+    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vs),
+            compilation_options: Default::default(),
+            buffers,
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(fs),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: crate::pipeline_cache(device).as_ref(),
+    })
+}
+
 /// The five vector pipelines for `format`.
 fn build_pipelines(
     device: &wgpu::Device,
@@ -739,31 +826,7 @@ fn build_pipelines(
     {
         let make =
             |label: &str, vs: &str, fs: &str, buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(layout),
-                    vertex: wgpu::VertexState {
-                        module: shader,
-                        entry_point: Some(vs),
-                        compilation_options: Default::default(),
-                        buffers,
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: shader,
-                        entry_point: Some(fs),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format,
-                            blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    primitive: wgpu::PrimitiveState::default(),
-                    depth_stencil: None,
-                    multisample: wgpu::MultisampleState::default(),
-                    multiview_mask: None,
-                    cache: crate::pipeline_cache(device).as_ref(),
-                })
+                vector_pipeline(device, shader, layout, format, [label, vs, fs], buffers)
             };
         let instance = wgpu::VertexStepMode::Instance;
         // The same buffer in four slots offset by one vertex: instance
@@ -993,6 +1056,14 @@ impl VectorRenderer {
                     }
                     ranges.push((at, segments.len() as u32));
                     Kind::Segments
+                }
+                VectorItem::Mesh { vertices } => {
+                    let at = start(&data);
+                    for v in vertices {
+                        data.extend_from_slice(&[f(v.x), f(v.y), pack_color(v.color)]);
+                    }
+                    ranges.push((at, (vertices.len() / 3 * 3) as u32));
+                    Kind::Mesh
                 }
                 // CanvasGPU: white coverage of the clip with AA and of the pattern
                 // (the effects path draws into a separate mask).
@@ -1247,6 +1318,17 @@ impl VectorRenderer {
         let Some(gpu) = self.scenes.get(&scene_id) else {
             return false;
         };
+        let mut drawn = indices.iter().filter_map(|i| gpu.draws.get(*i));
+        let [on_screen, in_layer] = &mut self.mesh_pipelines;
+        let mesh = if bytes { in_layer } else { on_screen };
+        if mesh.is_none() && drawn.any(|d| d.kind == Kind::Mesh) {
+            let format = if bytes {
+                wgpu::TextureFormat::Rgba8Unorm
+            } else {
+                self.target_format
+            };
+            *mesh = Some(mesh_pipeline(device, &self.shader, &self.layout, format));
+        }
         let Some(vbuf) = &gpu.buffer else {
             return false;
         };
@@ -1326,13 +1408,15 @@ impl VectorRenderer {
             };
             if bound != Some(d.kind) {
                 let p = match d.kind {
-                    Kind::Fill => 0,
-                    Kind::Stroke => 1,
-                    Kind::Points => 2,
-                    Kind::Rects => 3,
-                    Kind::Segments => 4,
+                    Kind::Fill => pipelines.first(),
+                    Kind::Stroke => pipelines.get(1),
+                    Kind::Points => pipelines.get(2),
+                    Kind::Rects => pipelines.get(3),
+                    Kind::Segments => pipelines.get(4),
+                    Kind::Mesh => mesh.as_ref(),
                 };
-                pass.set_pipeline(&pipelines[p]);
+                let Some(p) = p else { continue };
+                pass.set_pipeline(p);
                 bound = Some(d.kind);
             }
             pass.set_bind_group(0, ubind, &[offset as u32]);
@@ -1345,7 +1429,7 @@ impl VectorRenderer {
                     pass.set_vertex_buffer(0, vbuf.slice(at..));
                 }
                 match d.kind {
-                    Kind::Fill => pass.draw(0..count, 0..1),
+                    Kind::Fill | Kind::Mesh => pass.draw(0..count, 0..1),
                     _ => pass.draw(0..6, 0..count),
                 }
                 self.work.instances += u64::from(count);

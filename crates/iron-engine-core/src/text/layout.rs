@@ -8,6 +8,7 @@
 pub use super::font_system::FontLoadError;
 use super::opentype::{FontFeatures, FontOptions, FontVariations};
 use super::{atlas::ShapedGlyph, GlyphAtlas};
+use iron_engine_runtime::guardian::{Cache, CacheUsage, Pressure};
 use std::{cell::RefCell, collections::HashMap, ops::Range, sync::Arc};
 
 pub use iron_semantics::caret::CaretAffinity;
@@ -262,14 +263,63 @@ iron_thread_store::thread_store! {
         frame: 0,
         revision: 0,
         embedded_generation: super::font_system::embedded_generation(),
-        shaper: GlyphAtlas::new(1),
+        shaper: {
+            iron_engine_runtime::guardian::register_cache(&TEXT_CACHE);
+            GlyphAtlas::new(1)
+        },
         settings: md3_design::FontSettings::default().fingerprint(),
         cache: HashMap::new(),
         wraps: HashMap::new(),
         pieces: PieceCache::default(),
     });
 }
+/// Share of the budget the caches keep when memory is asked back while the
+/// screen stays: the most recent texts, which are the ones on it.
+const MODERATE_DIVISOR: usize = 4;
+
+/// The text caches of the asking thread in the guardian's inventory.
+static TEXT_CACHE: Cache = Cache::new(
+    "text.layout",
+    || {
+        SERVICE.with(|s| {
+            let Ok(s) = s.try_borrow() else {
+                return CacheUsage::default();
+            };
+            let t = &s.stats;
+            CacheUsage {
+                bytes: (t.retained_bytes + s.pieces.bytes) as u64,
+                budget_bytes: Some((t.budget_bytes + PIECE_BUDGET) as u64),
+                entries: (t.entries
+                    + t.wrap_entries
+                    + s.pieces.runs.values().map(HashMap::len).sum::<usize>())
+                    as u64,
+                hits: Some(t.hits + t.wrap_hits),
+                misses: Some(t.misses + t.wrap_misses),
+                evictions: Some(t.evictions),
+            }
+        })
+    },
+    |level| SERVICE.with(|s| s.try_borrow_mut().map_or(0, |mut s| s.purge(level))),
+);
+
 impl LayoutService {
+    /// Gives memory back; returns the bytes freed. Text on screen keeps its
+    /// glyphs: the widgets hold them.
+    fn purge(&mut self, level: Pressure) -> usize {
+        let before = self.stats.retained_bytes + self.pieces.bytes;
+        if level == Pressure::Moderate {
+            let budget = self.stats.budget_bytes;
+            // As if the budget were a share of it, for this one pass.
+            self.evict_for_bytes(budget - budget / MODERATE_DIVISOR);
+            self.pieces = PieceCache::default();
+        } else {
+            self.clear();
+            // `clear` keeps the tables.
+            self.cache = HashMap::new();
+            self.wraps = HashMap::new();
+        }
+        before.saturating_sub(self.stats.retained_bytes)
+    }
     /// Fonts registered process-wide after this thread started shaping.
     fn sync_embedded_fonts(&mut self) {
         let generation = super::font_system::embedded_generation();

@@ -145,6 +145,7 @@ pub(super) static JA_JP: UiStrings = UiStrings {
     decrease: "減らす",
     image_enter_hint: "Enter でプレビューを開く",
     image_unavailable_template: "画像を利用できません: {0}",
+    animation_unavailable_template: "アニメーションを表示できません: {0}",
     image_preview_template: "プレビュー: {0}",
     image_preview_default: "画像のプレビュー",
     image_keys_help: "+ と - で拡大縮小、矢印で移動、0 で合わせる、1 で 1:1 表示、Esc で閉じる",

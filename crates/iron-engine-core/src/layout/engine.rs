@@ -77,6 +77,8 @@ pub struct LayoutEngine {
     /// System areas (status bar, gesture bar, cutout) the root keeps
     /// clear, in dp: top, right, bottom, left.
     safe_area: [f32; 4],
+    /// The root is laid out under the safe areas too.
+    covers_safe_area: bool,
     /// Height of the on-screen keyboard over the window bottom, in dp.
     keyboard_inset: f32,
     /// Tallest keyboard since the viewport last changed size, and
@@ -503,6 +505,7 @@ impl LayoutEngine {
             last_computed: None,
             layout_dirty: true,
             safe_area: [0.0; 4],
+            covers_safe_area: false,
             keyboard_inset: 0.0,
             keyboard_peak: (0.0, (0, 0)),
             env_marks: std::cell::RefCell::new(Vec::new()),
@@ -604,6 +607,21 @@ impl LayoutEngine {
             self.safe_area = insets;
             self.layout_dirty = true;
         }
+    }
+
+    /// Lays the root out over the whole window, under the system areas: its
+    /// widgets keep clear of them by themselves, with
+    /// `env(safe-area-inset-*)`. A change relays out.
+    pub fn set_covers_safe_area(&mut self, covers: bool) {
+        if covers != self.covers_safe_area {
+            self.covers_safe_area = covers;
+            self.layout_dirty = true;
+        }
+    }
+
+    /// See [`set_covers_safe_area`](Self::set_covers_safe_area).
+    pub fn covers_safe_area(&self) -> bool {
+        self.covers_safe_area
     }
 
     /// The areas set by [`set_safe_area`](Self::set_safe_area).

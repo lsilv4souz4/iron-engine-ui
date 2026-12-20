@@ -158,12 +158,10 @@ impl WinitApp {
     }
 
     /// The system asks the app to free memory (Android `onTrimMemory`,
-    /// iOS memory warning), as the event loop's `memory_warning` does.
+    /// iOS memory warning, the low memory notice of Windows): the same path
+    /// as the real notice.
     pub fn simulate_memory_warning(&mut self) {
-        iron_engine_runtime::guardian::memory_pressure(
-            iron_engine_runtime::guardian::Pressure::Critical,
-        );
-        self.release_gpu_scratch(true);
+        self.release_for_low_memory();
     }
 
     /// A validation fault that comes back on every generation, through

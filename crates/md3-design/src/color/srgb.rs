@@ -196,6 +196,17 @@ impl Argb {
         ]
     }
 
+    /// The color of a linear RGBA array: the inverse of
+    /// [`to_linear_f32_rgba`](Self::to_linear_f32_rgba).
+    pub fn from_linear_f32_rgba([r, g, b, a]: [f32; 4]) -> Self {
+        let component = |v: f32| {
+            let v = Self::delinearized(f64::from(v.clamp(0.0, 1.0)) * 100.0);
+            v.round().clamp(0.0, 255.0) as u8
+        };
+        let alpha = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
+        Self::from_rgb(component(r), component(g), component(b)).with_alpha(alpha)
+    }
+
     /// Converts to a linearized RGBA array (0.0..=1.0) for wgpu rendering pipelines.
     #[inline]
     pub fn to_linear_f32_rgba(self) -> [f32; 4] {

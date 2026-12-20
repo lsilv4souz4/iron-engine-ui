@@ -194,7 +194,9 @@ impl SubtreeLayout {
             .get_layout_rect(node, origin)
             .unwrap_or_default();
         let matrix = w.paint_transform(r);
-        let existing = (matrix != crate::scene::Affine2::IDENTITY).then(|| {
+        let moved = matrix != crate::scene::Affine2::IDENTITY;
+        let projection = w.paint_projection(r);
+        let existing = (moved || projection.is_some()).then(|| {
             boxes
                 .keys()
                 .copied()
@@ -229,13 +231,7 @@ impl SubtreeLayout {
                     x: r.x + shift_x,
                     y: r.y + shift_y,
                 },
-                if matrix != crate::scene::Affine2::IDENTITY {
-                    r
-                } else if w.clips_children() {
-                    clip.intersect(r)
-                } else {
-                    clip
-                },
+                crate::core::widget::child_clip(w, matrix, r, clip),
                 viewport,
                 hits,
                 boxes,
@@ -253,7 +249,7 @@ impl SubtreeLayout {
         check.finish(w, hits.get(overlay_start..).unwrap_or_default());
         if let Some(existing) = existing {
             crate::core::widget::transform_geometry(
-                matrix,
+                projection.unwrap_or_default().then(matrix),
                 clip,
                 hits.get_mut(hit_start..).unwrap_or_default(),
                 boxes,

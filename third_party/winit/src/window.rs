@@ -375,6 +375,23 @@ impl WindowAttributes {
         }
     }
 
+    /// Iron Engine patch (R85-24): a window that will show a material of the
+    /// system behind its content: transparent and, on Windows, without the
+    /// opaque picture the system keeps of it, which would hide the material.
+    #[inline]
+    pub fn with_system_material(self) -> Self {
+        #[cfg(windows_platform)]
+        {
+            let mut attributes = self.with_transparent(true);
+            attributes.platform_specific.no_redirection_bitmap = true;
+            attributes
+        }
+        #[cfg(not(windows_platform))]
+        {
+            self.with_transparent(true)
+        }
+    }
+
     /// Iron Engine patch (R34-13): a popup window: no decorations and, on
     /// Windows, no taskbar button and the system drop shadow. Pair it with
     /// `with_window_level(AlwaysOnTop)`, `with_active(false)` and a position.

@@ -280,17 +280,14 @@ fn empty_floating_windows_with_same_title_and_allocator_exhaustion() {
 
 #[test]
 fn host_drains_task_queue_and_resets_clock_after_idle() -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(target_arch = "wasm32")]
-    use iron_engine_ui::time::Instant;
     use iron_engine_ui::window::app::host_job;
+    use iron_engine_ui::window::HostInstant as Instant;
     use iron_engine_ui::window::WinitApp;
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
     };
     use std::time::Duration;
-    #[cfg(not(target_arch = "wasm32"))]
-    use std::time::Instant;
 
     let mut app = WinitApp::new("Test Host", 800, 600);
     app.max_tasks_per_cycle = 2;

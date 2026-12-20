@@ -80,6 +80,7 @@ fn sheet_title<'a>(side: bool, title: &'a Option<String>, s: &'static UiStrings)
     }
 }
 
+use super::PanelEntrance;
 use iron_controls::widget_kit::state_fade::{ItemFade, StateFade, StateMix};
 use iron_controls::widget_kit::style::StyleOverride;
 use md3_design::app_style::{InteractionState, StyleSlot};
@@ -212,6 +213,10 @@ struct SheetCore {
     wake_binding: WidgetWakeBinding,
     /// Bottom: height in dp. Side: progress 0 to 1.
     progress: ExpressiveSpring,
+    entrance: PanelEntrance,
+    /// How far an entrance in place is, 0 to 1; the sheet then has its full
+    /// height from the start.
+    emerge: InteractiveTransition,
     /// The first layout with a real viewport ran: a sheet created open has
     /// settled on its height, and later openings animate.
     measured: bool,

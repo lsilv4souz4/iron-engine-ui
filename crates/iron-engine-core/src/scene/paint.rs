@@ -1,7 +1,7 @@
 //! Ordered paint commands shared by native roots and embedded viewports.
 use super::{
     instance::GpuPrimitiveInstance,
-    material::MaterialStyle,
+    material::{MaterialStyle, MaterialUnion},
     texture::TextureHandle,
     transform::{Affine2, TransformClip},
 };
@@ -61,6 +61,9 @@ pub enum PaintCommand {
         clip: LayoutRect,
         /// Material settings used to draw the backdrop.
         style: MaterialStyle,
+        /// Shapes drawn as one piece; `None` draws `rect` itself. `rect` is
+        /// then the union's bounds.
+        union: Option<std::sync::Arc<MaterialUnion>>,
     },
     /// Draws an external texture ([`TextureHandle`]) into `rect`,
     /// sampling the normalized source rectangle `uv` (`[u, v, w, h]`),

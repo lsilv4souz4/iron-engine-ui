@@ -11,11 +11,8 @@ use support::*;
 use iron_engine_ui::core::graph::ListPatch;
 use iron_engine_ui::css::values::CssValue;
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
 use iron_engine_ui::widgets::{ItemExtent, VirtualItemProvider, VirtualList};
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 
 const W: f32 = 360.0;
 const H: f32 = 400.0;

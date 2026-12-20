@@ -26,6 +26,23 @@ fn late_registration_is_not_ignored_in_silence() {
     let mut early = GlyphAtlas::new(1024);
     early.get_or_rasterize_symbol(home, style, 24).unwrap();
 
+    // The fill axis changes the drawing, and each value is a raster of its own.
+    let mut ink = [0.0, 1.0].map(|fill| {
+        let axes = iron_engine_core::text::opentype::FontVariations::new().set(b"FILL", fill);
+        let glyph = early
+            .get_or_rasterize_symbol_with(home, style, axes, 48.0)
+            .unwrap();
+        let (w, h) = (early.width as f32, early.height as f32);
+        let [u0, v0, ..] = glyph.uv_bounds;
+        let (x0, y0) = ((u0 * w).round() as usize, (v0 * h).round() as usize);
+        (0..glyph.height as usize)
+            .flat_map(|y| (0..glyph.width as usize).map(move |x| (x, y)))
+            .map(|(x, y)| u64::from(early.pixels[(y0 + y) * early.width as usize + x0 + x]))
+            .sum::<u64>()
+    });
+    ink[0] += ink[0] / 4;
+    assert!(ink[1] > ink[0], "the filled symbol has more ink: {ink:?}");
+
     // A subset without `home`, registered late.
     let subset = md3_icons::subset::subset_font(full, &[add]).unwrap();
     let leaked: &'static [u8] = Box::leak(subset.font.into_boxed_slice());

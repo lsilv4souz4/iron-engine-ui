@@ -110,15 +110,14 @@ pub(crate) fn walk_len() -> usize {
 
 /// Maps the watches registered since `start` through a paint transform
 /// (their bounds in window coordinates).
-pub(crate) fn transform_since(start: usize, matrix: crate::scene::Affine2) {
+pub(crate) fn transform_since(start: usize, place: crate::scene::Projective2) {
     REGISTRY.with(|r| {
         if let Some((_, watches)) = r.borrow_mut().building.last_mut() {
             for watch in watches.iter_mut().skip(start) {
-                watch.area = if matrix.inverse().is_some() {
-                    matrix.bounds(watch.area)
-                } else {
-                    LayoutRect::default()
-                };
+                watch.area = place
+                    .inverse()
+                    .and_then(|_| place.bounds(watch.area))
+                    .unwrap_or_default();
             }
         }
     });

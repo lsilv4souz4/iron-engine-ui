@@ -84,4 +84,9 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Archive access", "Acesso ao arquivo"),
     ("Router", "Roteador"),
     ("Routes declared with routes!: tabs with their own stack, a URL parameter, a guard and a modal. The screens get the mailbox (store!) by context, and the message loads its body with a Resource.", "Rotas declaradas com routes!: abas com pilha própria, parâmetro na URL, guarda e modal. As telas recebem a caixa (store!) por contexto, e a mensagem carrega o corpo com um Resource."),
+    ("Screen transition", "Troca de tela"),
+    ("Slide", "Deslizar"),
+    ("Fade", "Esmaecer"),
+    ("Sheet", "Folha"),
+    ("Zoom", "Zoom"),
 ];

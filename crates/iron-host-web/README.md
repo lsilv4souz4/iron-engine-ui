@@ -43,6 +43,19 @@ warns in the console. `iron_probe_json()` returns `{"running":false}` before an
 app runs, which is not idle; afterwards it carries `"running":true`, the
 engine counters and `timer_wakeups` (app timer wake-ups).
 
+When the app cannot go on (no WebGPU, a GPU that does not start or recover, a
+panic) the page shows a banner with a "Reload" button. Rust code replaces it
+with `set_notice_handler`; the page alone can do it with the `iron:notice`
+event, which is also how a loading screen knows at once that no frame will come:
+
+```js
+window.addEventListener('iron:notice', (event) => {
+  const { kind, message, reloadLabel, detail } = event.detail; // kind: no-webgpu | gpu-failed | panic
+  event.preventDefault(); // keeps the default banner away
+  showMyOwnMessage(message);
+});
+```
+
 Third-party dependencies (`wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`,
 `web-sys`) belong only to this crate and to `iron-platform-web`, with exact
 versions. The text fonts (Geist Sans and Roboto) come from the `font-geist`/`font-roboto`

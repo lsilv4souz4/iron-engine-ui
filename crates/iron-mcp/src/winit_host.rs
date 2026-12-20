@@ -53,7 +53,8 @@ impl McpHost for WinitApp {
     }
     fn theme_json(&self) -> Json {
         let theme = self.theme_manager();
-        let roles = md3_design::scheme_color_roles(theme.scheme())
+        // Where a change of colors is going, not each step of it.
+        let roles = md3_design::scheme_color_roles(theme.target_scheme())
             .iter()
             .map(|(name, color)| ((*name).to_owned(), Json::String(color.to_hex())))
             .collect();
@@ -86,6 +87,9 @@ impl McpHost for WinitApp {
     }
     fn telemetry_json(&self) -> Option<String> {
         self.telemetry().map(|t| t.to_json_compact(None))
+    }
+    fn telemetry_recorder(&self) -> Option<&iron_engine_core::core::telemetry::TelemetryRecorder> {
+        self.telemetry()
     }
     fn rest_owners(&self) -> Option<Vec<(&'static str, u64, u64)>> {
         self.telemetry()

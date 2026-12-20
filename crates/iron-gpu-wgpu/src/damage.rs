@@ -10,10 +10,10 @@
 //! and nothing is cloned for the cache. Two different payloads that collide
 //! in 64 bits would be treated as unchanged; that is the accepted trade-off.
 use super::{
-    Affine2, GpuPrimitiveInstance, MaterialStyle, PaintCommand, TransformClip, ordered::OrderedOp,
+    ordered::OrderedOp, Affine2, GpuPrimitiveInstance, MaterialStyle, PaintCommand, TransformClip,
 };
-use iron_engine_core::scene::digest::{SceneHasher, hash_text_into};
 pub(super) use iron_engine_core::scene::digest::{hash_primitive, hash_text};
+use iron_engine_core::scene::digest::{hash_text_into, SceneHasher};
 use iron_engine_core::{core::widget::TextDrawCommand, layout::LayoutRect};
 use std::hash::Hasher;
 
@@ -72,8 +72,17 @@ pub(super) fn hash_group_effects(e: &iron_engine_core::scene::GroupEffects, h: &
             }
         }
     }
+    h.write_u64(e.shader.as_ref().map_or(0, |s| s.shader.id()));
+    if let Some(effect) = &e.shader {
+        h.floats(&effect.values);
+        h.floats(&[effect.safe_reach()]);
+    }
     h.write_u32(e.blend.code());
     h.floats(&[e.opacity]);
+    h.write_u8(u8::from(e.projection.is_some()));
+    for row in e.projection.iter().flat_map(|p| p.0) {
+        h.floats(&row);
+    }
     match &e.mask {
         None => h.write_u8(0),
         Some(BoxMask::RoundedRect(r)) => {
@@ -146,11 +155,19 @@ fn hash_command(command: &PaintCommand, h: &mut SceneHasher) {
                 hash_text_into(t, h);
             }
         }
-        PaintCommand::Material { rect, clip, style } => {
+        PaintCommand::Material {
+            rect,
+            clip,
+            style,
+            union,
+        } => {
             h.write_u8(4);
             h.floats(&rect.to_array());
             h.floats(&clip.to_array());
             hash_style(style, h);
+            // The same values the shader reads, so nothing drawn is missed.
+            let detail = style.detail_uniforms(*rect, 1.0, union.as_deref());
+            h.floats(detail.as_flattened());
         }
         PaintCommand::ExternalTexture {
             texture,
@@ -212,7 +229,9 @@ pub(super) enum OpDigest {
     },
     Material {
         hash: u64,
-        style: MaterialStyle,
+        /// How far around its pixels it reads the backdrop, in pixels; `None`
+        /// when the style cannot be drawn.
+        reach: Option<f32>,
     },
     /// An external texture draw (payload includes its generation).
     Texture(u64),
@@ -316,13 +335,17 @@ pub(super) fn digest(
                             text,
                         });
                     }
-                    PaintCommand::Material { style, .. } => {
+                    PaintCommand::Material { rect, style, .. } => {
                         bounds[index] = material_bounds(c, *m, clips, viewport, scale);
                         hash_command(c, &mut payload);
                         payload.write_u64(state.finish());
                         digests.push(OpDigest::Material {
                             hash: payload.finish(),
-                            style: *style,
+                            reach: style.valid().then(|| {
+                                let [x, y, w, h] = m.bounds(*rect).to_array().map(|v| v * scale);
+                                let area = LayoutRect::new(x, y, w, h);
+                                style.backdrop_padding(area, scale) as f32
+                            }),
                         });
                     }
                     PaintCommand::ExternalTexture { .. } => {
@@ -365,7 +388,9 @@ pub(super) fn digest(
                 let limits = group_limits(group, viewport, scale);
                 digests.push(OpDigest::BeginEffects {
                     hash: h.finish(),
-                    whole: limits.halo > 0.0,
+                    whole: limits.halo > 0.0
+                        || limits.projection.is_some()
+                        || group.effects.shader.is_some(),
                 });
                 groups.push((index, LayoutRect::default(), Some(limits)));
             }
@@ -383,6 +408,14 @@ pub(super) fn digest(
                             expand(bound, limits.halo).intersect(limits.area),
                             viewport,
                         );
+                        // In perspective the group is drawn flat and then
+                        // where it is seen: it needs both places.
+                        if let Some(projection) = limits.projection.filter(|_| !bound.is_empty()) {
+                            let seen = projection
+                                .bounds(bound)
+                                .map_or(limits.clip, |r| expand(r, 2.0).intersect(limits.clip));
+                            bound = integer_rect(union(bound, seen), viewport);
+                        }
                     }
                     bounds[start] = bound;
                     bounds[index] = bound;
@@ -402,6 +435,10 @@ struct GroupLimits {
     halo: f32,
     /// What the clip stack and the mask let the group write.
     area: LayoutRect,
+    /// What the clip stack alone lets it write.
+    clip: LayoutRect,
+    /// Perspective of the finished group, between pixels.
+    projection: Option<iron_engine_core::scene::Projective2>,
 }
 fn group_limits(
     group: &super::ordered::EffectGroup<'_>,
@@ -410,7 +447,8 @@ fn group_limits(
 ) -> GroupLimits {
     let halo = super::ordered::group_halo_px(group, scale);
     let logical = LayoutRect::new(0.0, 0.0, viewport.width / scale, viewport.height / scale);
-    let mut area = transformed(logical, Affine2::IDENTITY, &group.clips, viewport, scale);
+    let clip = transformed(logical, Affine2::IDENTITY, &group.clips, viewport, scale);
+    let mut area = clip;
     if let Some(mask) = &group.effects.mask {
         let local = match mask {
             iron_engine_core::scene::BoxMask::Path(poly) => {
@@ -440,7 +478,12 @@ fn group_limits(
             scale,
         ));
     }
-    GroupLimits { halo, area }
+    GroupLimits {
+        halo,
+        area,
+        clip,
+        projection: group.effects.pixel_projection(group.matrix, scale),
+    }
 }
 /// Approximate retained size of a digest, reported as the scene cache size.
 pub(super) fn digest_bytes(digests: &[OpDigest]) -> usize {
@@ -652,7 +695,6 @@ pub(super) fn plan(
     old_bounds: &[LayoutRect],
     new_bounds: &[LayoutRect],
     viewport: LayoutRect,
-    scale: f32,
 ) -> LayoutRect {
     let mut damage = changed_ops(old, new, old_bounds, new_bounds);
     // Reconstruct the BACKDROP as it was before each material. Replaying only
@@ -666,14 +708,12 @@ pub(super) fn plan(
             if let OpDigest::BeginEffects { whole: true, .. } = op {
                 dependencies.push((bounds[i], bounds[i]));
             }
-            if let OpDigest::Material { style, .. } = op {
-                if !style.valid() {
+            if let OpDigest::Material { reach, .. } = op {
+                let Some(reach) = reach else {
                     return viewport;
-                }
-                let read = integer_rect(
-                    expand(bounds[i], style.filter_padding(scale) as f32 + 2.0).intersect(viewport),
-                    viewport,
-                );
+                };
+                let read =
+                    integer_rect(expand(bounds[i], reach + 2.0).intersect(viewport), viewport);
                 dependencies.push((bounds[i], read));
             }
         }
@@ -1012,7 +1052,7 @@ pub(super) fn metadata_bytes(commands: &[PaintCommand], budget: usize) -> Option
 mod tests {
     //! Pure CPU tests of the damage planner; no adapter required.
     use super::*;
-    use crate::{MaterialStyle, ordered::flatten};
+    use crate::{ordered::flatten, MaterialStyle};
 
     const VIEWPORT: LayoutRect = LayoutRect::new(0.0, 0.0, 200.0, 200.0);
 
@@ -1040,6 +1080,7 @@ mod tests {
                 radius: 4.0, // filter_padding(1.0) = 4 * 4 + 4 = 20
                 ..Default::default()
             },
+            union: None,
         }
     }
     fn group(opacity: f32, commands: Vec<PaintCommand>) -> PaintCommand {
@@ -1056,7 +1097,7 @@ mod tests {
         flatten(new, Affine2::IDENTITY, &[], &mut b);
         let (ad, ab) = digest(&a, VIEWPORT, 1.0);
         let (bd, bb) = digest(&b, VIEWPORT, 1.0);
-        plan(&ad, &bd, &ab, &bb, VIEWPORT, 1.0)
+        plan(&ad, &bd, &ab, &bb, VIEWPORT)
     }
     fn tiles(old: &[PaintCommand], new: &[PaintCommand]) -> Option<Vec<LayoutRect>> {
         let (mut a, mut b) = (Vec::new(), Vec::new());
@@ -1064,7 +1105,7 @@ mod tests {
         flatten(new, Affine2::IDENTITY, &[], &mut b);
         let (ad, ab) = digest(&a, VIEWPORT, 1.0);
         let (bd, bb) = digest(&b, VIEWPORT, 1.0);
-        let single = plan(&ad, &bd, &ab, &bb, VIEWPORT, 1.0);
+        let single = plan(&ad, &bd, &ab, &bb, VIEWPORT);
         plan_tiles(&ad, &bd, &ab, &bb, VIEWPORT, single)
     }
     #[test]

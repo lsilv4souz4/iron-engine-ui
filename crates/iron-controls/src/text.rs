@@ -28,8 +28,9 @@ use std::sync::Arc;
 use std::{cell::Cell, rc::Rc};
 
 mod styled;
+use iron_engine_core::scene::box_style::Gradient;
 pub use iron_engine_core::text::effects::{
-    DecorationLines, DecorationStyle, TextDecoration, TextShadow,
+    DecorationLines, DecorationStyle, TextDecoration, TextShadow, TextStroke,
 };
 pub use iron_engine_core::text::hyphenation::{HyphenationLanguage, Hyphens};
 pub use iron_engine_core::text::opentype::{FontFeatures, FontVariations};
@@ -103,6 +104,7 @@ pub struct Md3Text {
     /// Reactive source of the text when it was given as a graph signal,
     /// computed or closure. Changes land in `content` on `tick`/`layout`.
     text_bind: Option<Bind<String>>,
+    axes_bind: Option<Bind<FontVariations>>,
     /// True while `sync_props` writes the private store (mutes its legacy wake).
     applying: Arc<AtomicBool>,
     /// This text is a retained-layout node; its store and binds mark it.
@@ -168,6 +170,9 @@ impl Md3Text {
     /// The legacy wake of the private store is muted meanwhile: the host is
     /// already ticking this widget, a second wake would only cost a frame.
     fn sync_props(&mut self) -> bool {
+        if let Some(axes) = self.axes_bind.as_ref().and_then(Bind::take) {
+            self.options.variations = axes;
+        }
         let Some(text) = self.text_bind.as_ref().and_then(Bind::take) else {
             return false;
         };
@@ -210,6 +215,7 @@ impl Md3Text {
             paint_hidden: false,
             highlight: SearchHighlight::default(),
             text_bind: None,
+            axes_bind: None,
             applying: Arc::new(AtomicBool::new(false)),
             flags,
             memo: None,
@@ -600,9 +606,18 @@ impl Md3Text {
     /// Variation axes of the text (CSS `font-variation-settings`): any axis
     /// of a variable font (`GRAD`, `slnt`, `XTRA`, custom tags), clamped to
     /// the font's range; they override the weight, width and optical size the
-    /// theme sets. Replaces earlier variations.
-    pub fn with_font_variations(mut self, variations: FontVariations) -> Self {
+    /// theme sets. Replaces earlier variations. Give it a signal and animate
+    /// the signal (`Tween`, `MotionValue`) to change the weight or the width
+    /// over time.
+    pub fn with_font_variations(mut self, variations: impl Into<Prop<FontVariations>>) -> Self {
+        let (variations, bind) = variations.into().into_parts();
         self.options.variations = variations;
+        self.axes_bind = bind.map(|bind| {
+            bind.marking(
+                self.flags.clone(),
+                Dirty::LAYOUT | Dirty::TEXT | Dirty::PAINT,
+            )
+        });
         self
     }
     /// Decoration lines (underline, overline, line-through) in a style,
@@ -617,6 +632,18 @@ impl Md3Text {
         let mut all: Vec<TextShadow> = self.options.shadows.as_deref().unwrap_or(&[]).to_vec();
         all.push(shadow);
         self.options.shadows = Some(all.into());
+        self
+    }
+    /// An outline around the letters, drawn under them, so they keep their
+    /// weight. With a transparent text color only the line shows.
+    pub fn with_stroke(mut self, stroke: TextStroke) -> Self {
+        self.options.stroke = (stroke.width > 0.0).then_some(stroke);
+        self
+    }
+    /// Fills the letters with a gradient that crosses the whole text, in all
+    /// its lines, instead of one color.
+    pub fn with_gradient(mut self, gradient: Gradient) -> Self {
+        self.options.gradient = Some(Arc::new(gradient));
         self
     }
     /// Replaces the text shadows (CSS `text-shadow` list, first on top).
@@ -691,6 +718,9 @@ impl Md3Text {
     }
 }
 impl Widget for Md3Text {
+    fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
+        iron_engine_core::scene::GroupEffects::for_role(self.color_role)
+    }
     fn dirty_flags(&self) -> Option<&DirtyFlags> {
         Some(&self.flags)
     }
@@ -707,6 +737,9 @@ impl Widget for Md3Text {
     }
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
         if let Some(bind) = &self.text_bind {
+            bind.set_wake(wake.clone());
+        }
+        if let Some(bind) = &self.axes_bind {
             bind.set_wake(wake.clone());
         }
         let applying = self.applying.clone();

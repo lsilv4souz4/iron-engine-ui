@@ -9,10 +9,7 @@ use support::*;
 
 use iron_engine_ui::charts::{Md3Chart, Series};
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 
 fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0

@@ -8,18 +8,21 @@ repository.workspace = true
 authors.workspace = true
 readme = "README.md"
 description = "Material Design 3 document components of Iron Engine UI: document editor, code editor, diff view, rich text and Markdown widgets, and text area"
+homepage.workspace = true
+keywords = ["code-editor", "rich-text", "markdown", "widgets", "gui"]
+categories = ["gui", "text-editors"]
 
 [lints]
 workspace = true
 
 [dependencies]
-iron-thread-store = { version = "0.4.0", path = "../iron-thread-store" }
-iron-controls = { version = "0.4.0", path = "../iron-controls", default-features = false }
-iron-text = { version = "0.4.0", path = "../iron-text" }
-iron-engine-core = { version = "0.4.0", path = "../iron-engine-core" }
-iron-engine-runtime = { version = "0.4.0", path = "../iron-engine-runtime" }
-md3-design = { version = "0.4.0", path = "../md3-design" }
-md3-icons = { version = "0.4.0", path = "../md3-icons", default-features = false }
+iron-thread-store = { version = "0.5.0", path = "../iron-thread-store" }
+iron-controls = { version = "0.5.0", path = "../iron-controls", default-features = false }
+iron-text = { version = "0.5.0", path = "../iron-text" }
+iron-engine-core = { version = "0.5.0", path = "../iron-engine-core" }
+iron-engine-runtime = { version = "0.5.0", path = "../iron-engine-runtime" }
+md3-design = { version = "0.5.0", path = "../md3-design" }
+md3-icons = { version = "0.5.0", path = "../md3-icons", default-features = false }
 
 [dev-dependencies]
 # The font-backed benches (tests/r67_with_font.rs) register Roboto.

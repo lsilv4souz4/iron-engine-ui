@@ -17,6 +17,10 @@ use std::rc::Rc;
 mod automation;
 #[path = "dev.rs"]
 mod dev;
+#[path = "diagnose.rs"]
+mod diagnose;
+#[path = "metrics.rs"]
+mod metrics;
 #[path = "tester.rs"]
 mod tester;
 pub use tester::SYSTEM_BACK_COMMAND;
@@ -931,7 +935,7 @@ impl McpServer {
     }
 
     fn instructions(&self) -> String {
-        format!("Iron Engine UI app. Read iron://ui/accessibility-tree to find nodes (stable ids for this run, and a label path), then use the tools by id or label. Prefer wait_for over fixed delays, assert to check, run_script for a whole flow, capture_screenshot/capture_compare for visuals. Passwords are always masked. Granted scopes: {}.", self.config.scopes.names().join(", "))
+        format!("Iron Engine UI app. Read iron://ui/accessibility-tree to find nodes (stable ids for this run, and a label path), then use the tools by id or label. Prefer wait_for over fixed delays, assert to check, run_script for a whole flow, capture_screenshot/capture_compare for visuals, diagnose for what is wrong and compare_metrics to prove a change made it better. Passwords are always masked. Granted scopes: {}.", self.config.scopes.names().join(", "))
     }
 
     fn tools_list(&self) -> Json {
@@ -973,6 +977,11 @@ impl McpServer {
             (
                 URI_OBSERVE,
                 "Observability (iron-observe)",
+                "application/json",
+            ),
+            (
+                URI_METRICS,
+                "Metrics (OpenTelemetry, OTLP/JSON)",
                 "application/json",
             ),
             (URI_COMMANDS, "Commands of the app", "application/json"),
@@ -1040,6 +1049,10 @@ impl McpServer {
             URI_OBSERVE => Ok(text(
                 "application/json",
                 iron_engine_runtime::observe::global().to_json(),
+            )),
+            URI_METRICS => Ok(text(
+                "application/json",
+                self.collect_metrics(host).to_otlp_json(),
             )),
             URI_COMMANDS => {
                 let mut items = Vec::new();
@@ -1771,6 +1784,31 @@ pub const URI_CAPTURE: &str = "iron://ui/capture.png";
 pub const URI_OBSERVE: &str = "iron://ui/observe";
 
 /// Observer JSON plus the guardian report, as one JSON object.
+/// Every metric as the payload of OTLP/JSON.
+pub const URI_METRICS: &str = "iron://ui/metrics";
+
+/// The inventory of caches: what each holds, its limit and its hits.
+fn caches_json(caches: &[iron_engine_runtime::guardian::CacheReport]) -> Json {
+    let opt = |v: Option<u64>| v.map_or(Json::Null, |v| Json::Number(v as f64));
+    Json::Array(
+        caches
+            .iter()
+            .map(|c| {
+                Json::object([
+                    ("name", Json::str(c.name)),
+                    ("bytes", Json::Number(c.usage.bytes as f64)),
+                    ("budget_bytes", opt(c.usage.budget_bytes)),
+                    ("entries", Json::Number(c.usage.entries as f64)),
+                    ("hits", opt(c.usage.hits)),
+                    ("misses", opt(c.usage.misses)),
+                    ("evictions", opt(c.usage.evictions)),
+                    ("reclaimed_bytes", Json::Number(c.reclaimed_bytes as f64)),
+                ])
+            })
+            .collect(),
+    )
+}
+
 fn observe_snapshot_json() -> String {
     let report = iron_engine_runtime::guardian::report();
     let held = report
@@ -1801,6 +1839,7 @@ fn observe_snapshot_json() -> String {
             "purged_bytes_total",
             Json::Number(report.purged_bytes_total as f64),
         ),
+        ("caches", caches_json(&report.caches)),
     ]);
     let observer = iron_engine_runtime::observe::global().to_json();
     let observer = Json::parse(&observer).unwrap_or_else(|_| Json::str(observer));

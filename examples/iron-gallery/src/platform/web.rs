@@ -140,17 +140,16 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
     iron_host_web::run(app)
 }
 
-/// Runs once, at module instantiation.
+/// Runs once, at module instantiation. An error rejects the page's `init()`,
+/// so the loading screen can say it instead of waiting for a frame.
 #[wasm_bindgen(start)]
-pub fn start() {
+pub fn start() -> Result<(), JsValue> {
     // Without the full fonts, the bar icons come from the subset.
     #[cfg(not(feature = "symbol-fonts"))]
     crate::icon_subset::register_icon_fonts();
-    if let Err(error) = launch() {
-        web_sys::console::error_1(&JsValue::from_str(&format!(
-            "[Iron Gallery] could not start: {error}"
-        )));
-    }
+    launch().map_err(|error| {
+        js_sys::Error::new(&format!("[Iron Gallery] could not start: {error}")).into()
+    })
 }
 
 /// The run so far as a compact `iron-telemetry/1` document (`""` before

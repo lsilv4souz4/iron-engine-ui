@@ -34,6 +34,9 @@ pub struct GlassTuning {
     pub specular: Option<f32>,
     /// Direction the light comes from, degrees; wrapped into `0..360`.
     pub light_angle: Option<f32>,
+    /// Fine noise over the glass, `0..=1`, which hides the color bands of a
+    /// wide blur. The presets have none.
+    pub grain: Option<f32>,
 }
 
 fn limit(value: Option<f32>, min: f32, max: f32) -> Option<f32> {
@@ -50,6 +53,7 @@ impl GlassTuning {
         lens: None,
         specular: None,
         light_angle: None,
+        grain: None,
     };
 
     /// Sets the blur radius in dp.
@@ -87,6 +91,12 @@ impl GlassTuning {
         self.light_angle = Some(degrees);
         self
     }
+    /// Sets the fine noise over the glass; 0.02 to 0.06 is enough to hide
+    /// color bands.
+    pub fn with_grain(mut self, grain: f32) -> Self {
+        self.grain = Some(grain);
+        self
+    }
 
     /// `true` when nothing is tuned.
     pub fn is_none(&self) -> bool {
@@ -107,6 +117,7 @@ impl GlassTuning {
                 .light_angle
                 .filter(|v| v.is_finite())
                 .map(|v| v.rem_euclid(360.0)),
+            grain: limit(self.grain, 0.0, 1.0),
         }
     }
 
@@ -121,7 +132,17 @@ impl GlassTuning {
             lens: self.lens.or(base.lens),
             specular: self.specular.or(base.specular),
             light_angle: self.light_angle.or(base.light_angle),
+            grain: self.grain.or(base.grain),
         }
+    }
+}
+
+/// A glass intensity inside 0..=1; a value that is not a number is 1.
+pub(crate) fn sanitize_intensity(intensity: f32) -> f32 {
+    if intensity.is_nan() {
+        1.0
+    } else {
+        intensity.clamp(0.0, 1.0)
     }
 }
 

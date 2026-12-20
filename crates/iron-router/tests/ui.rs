@@ -463,11 +463,8 @@ fn shown_again(motion: bool) {
     use std::collections::HashMap;
     // The host's clock: `std` natively, the engine's own on the web (where
     // `std::time::Instant` is not available).
-    #[cfg(target_arch = "wasm32")]
-    use iron_engine_ui::time::Instant;
+    use iron_engine_ui::window::HostInstant as Instant;
     use std::time::Duration;
-    #[cfg(not(target_arch = "wasm32"))]
-    use std::time::Instant;
 
     type Ids = Rc<RefCell<HashMap<String, Vec<WidgetId>>>>;
     let ids: Ids = Rc::default();

@@ -1,13 +1,10 @@
 //! `on_idle` fires once after the configured time without input or
 //! animation, `on_wake` on the next input; no hook costs no deadline.
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 #[test]
 fn on_idle_fires_once_after_the_quiet_time_and_on_wake_on_the_next_input() {

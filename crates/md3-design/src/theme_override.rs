@@ -106,6 +106,11 @@ pub struct ThemeOverride {
     /// What the subtree changes in the press ripple (off, color, opacity,
     /// durations), over the inherited one.
     pub ripple: Option<crate::tokens::RipplePatch>,
+    /// How much glass the subtree shows, 0 (opaque) to 1 (the preset).
+    pub glass_intensity: Option<f32>,
+    /// Depth of the band at the edges of the scrolling areas of the subtree,
+    /// in dp; 0 draws none.
+    pub scroll_edges: Option<f32>,
 }
 
 impl ThemeOverride {
@@ -154,6 +159,16 @@ impl ThemeOverride {
     /// Central state-layer opacities.
     pub fn with_state_layers(mut self, state_layers: StateLayerOpacity) -> Self {
         self.state_layers = Some(state_layers);
+        self
+    }
+    /// How much glass the subtree shows, 0 (opaque) to 1 (the preset).
+    pub fn with_glass_intensity(mut self, intensity: f32) -> Self {
+        self.glass_intensity = Some(crate::glass::sanitize_intensity(intensity));
+        self
+    }
+    /// The band at the edges of the scrolling areas of the subtree, in dp.
+    pub fn with_scroll_edges(mut self, depth: f32) -> Self {
+        self.scroll_edges = Some(crate::config::sanitize_scroll_edges(depth));
         self
     }
     /// Turns the state layer on or off.
@@ -369,6 +384,12 @@ impl ThemeManager {
         }
         if let Some(factor) = changes.text_scale.filter(|f| f.is_finite() && *f > 0.0) {
             config.text_scale = (config.text_scale * factor).clamp(0.5, 3.0);
+        }
+        if let Some(intensity) = changes.glass_intensity {
+            config.glass_intensity = crate::glass::sanitize_intensity(intensity);
+        }
+        if let Some(depth) = changes.scroll_edges {
+            config.scroll_edges = crate::config::sanitize_scroll_edges(depth);
         }
         if let Some(state_layers) = changes.state_layers {
             config.state_layers = state_layers.sanitized();

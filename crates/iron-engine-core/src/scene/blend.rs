@@ -54,11 +54,23 @@ pub enum BlendMode {
     Difference,
     /// Exclusion (`exclusion`).
     Exclusion,
+    /// Ink over glass (`vibrant`, not a CSS mode): the source takes part of
+    /// the destination's color and then gets lighter or darker until it has
+    /// [`VIBRANT_CONTRAST`] against it. It keeps its side (light or dark ink)
+    /// unless that side cannot reach the contrast.
+    Vibrant,
 }
+
+/// Contrast ratio [`BlendMode::Vibrant`] keeps against the destination.
+pub const VIBRANT_CONTRAST: f32 = 4.5;
+/// What `Vibrant` aims at, so that rounding to 8 bits stays above the ratio.
+const VIBRANT_TARGET: f32 = 4.65;
+/// How much of the destination's color `Vibrant` takes.
+const VIBRANT_TINT: f32 = 0.5;
 
 impl BlendMode {
     /// All modes, in the order of `code()`.
-    pub const ALL: [BlendMode; 24] = [
+    pub const ALL: [BlendMode; 25] = [
         BlendMode::Clear,
         BlendMode::Src,
         BlendMode::Dst,
@@ -83,6 +95,7 @@ impl BlendMode {
         BlendMode::SoftLight,
         BlendMode::Difference,
         BlendMode::Exclusion,
+        BlendMode::Vibrant,
     ];
 
     /// CSS-style name (`globalCompositeOperation`) of the mode.
@@ -112,6 +125,7 @@ impl BlendMode {
             BlendMode::SoftLight => "soft-light",
             BlendMode::Difference => "difference",
             BlendMode::Exclusion => "exclusion",
+            BlendMode::Vibrant => "vibrant",
         }
     }
 
@@ -156,7 +170,7 @@ fn porter_duff_factors(mode: BlendMode, sa: f32, da: f32) -> Option<(f32, f32)> 
         DstAtop => (1.0 - da, sa),
         Xor => (1.0 - da, 1.0 - sa),
         Plus | Multiply | Screen | Overlay | Darken | Lighten | ColorDodge | ColorBurn
-        | HardLight | SoftLight | Difference | Exclusion => return None,
+        | HardLight | SoftLight | Difference | Exclusion | Vibrant => return None,
     })
 }
 
@@ -220,6 +234,73 @@ fn separable(mode: BlendMode, cb: f32, cs: f32) -> f32 {
     }
 }
 
+fn to_linear(v: f32) -> f32 {
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn to_srgb(v: f32) -> f32 {
+    if v <= 0.003_130_8 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// The clear color of a see-through window: `[r, g, b]` is linear and not
+/// premultiplied. The system blends windows over the desktop in sRGB, so the
+/// premultiplication is done there; an opaque color is returned as it is.
+///
+/// Frames composed apart keep the usual linear premultiplication
+/// ([`scene_clear`]); their last pass does this to every pixel.
+pub fn window_clear([r, g, b, a]: [f32; 4]) -> [f32; 4] {
+    if a >= 1.0 {
+        return [r, g, b, a];
+    }
+    let a = a.max(0.0);
+    let [r, g, b] = [r, g, b].map(|v| to_linear(to_srgb(v) * a));
+    [r, g, b, a]
+}
+
+/// The clear color of a scene composed apart: `[r, g, b]` premultiplied.
+pub fn scene_clear([r, g, b, a]: [f32; 4]) -> [f32; 4] {
+    [r * a, g * a, b * a, a]
+}
+
+fn weigh([r, g, b]: [f32; 3]) -> f32 {
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/// The ink of [`BlendMode::Vibrant`] for the destination `cb` and the source
+/// `cs`, both sRGB and not premultiplied.
+fn vibrant(cb: [f32; 3], cs: [f32; 3]) -> [f32; 3] {
+    let below = weigh(cb.map(to_linear));
+    let light = (below + 0.05) * VIBRANT_TARGET - 0.05;
+    let dark = (below + 0.05) / VIBRANT_TARGET - 0.05;
+    let up = if weigh(cs.map(to_linear)) >= below {
+        light <= 1.0
+    } else {
+        dark < 0.0
+    };
+    let gray = weigh(cb);
+    let ink = map3(cs, cb, |s, b| {
+        to_linear(unit(s + VIBRANT_TINT * (b - gray)))
+    });
+    let has = weigh(ink);
+    ink.map(|c| {
+        to_srgb(if up && has < light {
+            c + (1.0 - c) * ((light - has) / (1.0 - has)).min(1.0)
+        } else if !up && has > dark {
+            c * (dark / has).max(0.0)
+        } else {
+            c
+        })
+    })
+}
+
 /// Applies a per-channel function over the RGB colors.
 fn map3(s: [f32; 3], d: [f32; 3], f: impl Fn(f32, f32) -> f32) -> [f32; 3] {
     let [sr, sg, sb] = s;
@@ -263,6 +344,12 @@ pub fn blend(src: [f32; 4], dst: [f32; 4], mode: BlendMode) -> [f32; 4] {
     }
 
     let ao = sa + da - sa * da;
+    if mode == BlendMode::Vibrant {
+        let over = |c: f32, a: f32| if a > 0.0 { unit(c / a) } else { 0.0 };
+        let ink = vibrant(d.map(|c| over(c, da)), s.map(|c| over(c, sa)));
+        let plain = map3(s, d, |cs, cb| cs * (1.0 - da) + cb * (1.0 - sa));
+        return finish(map3(plain, ink, |p, i| p + sa * da * i), ao);
+    }
     let co = map3(s, d, |cs, cb| {
         let cs_u = if sa > 0.0 { unit(cs / sa) } else { 0.0 };
         let cb_u = if da > 0.0 { unit(cb / da) } else { 0.0 };
@@ -359,6 +446,51 @@ mod tests {
         [0.5, 0.1, 0.4, 1.0],         // Difference
         [0.58, 0.38, 0.5, 1.0],       // Exclusion
     ];
+
+    #[test]
+    fn vibrant_ink_keeps_the_contrast_over_every_color_and_takes_some_of_it() {
+        let lum = |c: [u8; 4]| {
+            let [r, g, b, _] = c.map(|v| to_linear(f32::from(v) / 255.0));
+            weigh([r, g, b])
+        };
+        let steps = [0u8, 40, 90, 118, 128, 170, 215, 255];
+        for ink in [
+            [28, 27, 31],
+            [121, 116, 126],
+            [230, 224, 233],
+            [202, 196, 208],
+        ] {
+            for r in steps {
+                for g in steps {
+                    for b in steps {
+                        let below = [r, g, b, 255];
+                        let [x, y, z] = ink;
+                        let out = blend_u8([x, y, z, 255], below, BlendMode::Vibrant, 1.0);
+                        let (a, c) = (lum(out), lum(below));
+                        let ratio = (a.max(c) + 0.05) / (a.min(c) + 0.05);
+                        assert!(
+                            ratio >= VIBRANT_CONTRAST,
+                            "{ink:?} {below:?} {out:?} {ratio}"
+                        );
+                    }
+                }
+            }
+        }
+        let [r, _, b, _] = blend_u8(
+            [230, 230, 230, 255],
+            [20, 20, 120, 255],
+            BlendMode::Vibrant,
+            1.0,
+        );
+        assert!(b > r, "the ink takes the blue behind it: {r} {b}");
+        let over_gray = blend_u8(
+            [28, 28, 28, 255],
+            [240, 240, 240, 255],
+            BlendMode::Vibrant,
+            1.0,
+        );
+        assert_eq!(over_gray, [28, 28, 28, 255]);
+    }
 
     /// Valid premultiplied RGBA8 pixels (color <= alpha).
     const PIXELS: [[u8; 4]; 6] = [

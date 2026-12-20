@@ -58,6 +58,8 @@ pub struct FlexContainer {
     cursor: Option<crate::core::cursor::CursorIcon>,
     /// Present while the content exceeds the box on some axis.
     scroller: Option<Box<AutoScroll>>,
+    /// A child starts before the box, where nothing scrolls to.
+    starts_outside: bool,
     /// Host wake, for the scrollbar fade and the scroll springs.
     wake: Option<ScrollWake>,
     /// The node this container publishes (a named group, a table
@@ -91,6 +93,7 @@ impl FlexContainer {
             box_style: None,
             cursor: None,
             scroller: None,
+            starts_outside: false,
             wake: None,
             semantics: None,
         }
@@ -182,7 +185,7 @@ impl FlexContainer {
         matches!(self.style.overflow, Overflow::Auto | Overflow::Scroll)
     }
 
-    /// After a layout, compares the children's boxes with the
+    /// In a layout, compares the children's boxes with the
     /// container's. Content outside the box on an axis turns scrolling on for
     /// that axis; content that fits again drops the state. Boxes already carry
     /// the current paint shift, so the shift is added back before measuring.
@@ -195,11 +198,16 @@ impl FlexContainer {
             .as_ref()
             .map_or((0.0, 0.0), |s| s.scroll.visual_offset());
         let (mut right, mut bottom) = (0.0_f32, 0.0_f32);
+        let mut outside = false;
         for child in &self.children {
             if let Some(r) = boxes.get(&child.id()) {
+                outside |= r.x - own.x + shift_x < -0.5 || r.y - own.y + shift_y < -0.5;
                 right = right.max(r.x + r.width - own.x + shift_x);
                 bottom = bottom.max(r.y + r.height - own.y + shift_y);
             }
+        }
+        if std::mem::replace(&mut self.starts_outside, outside) != outside {
+            self.flags.mark(Dirty::PAINT);
         }
         let horizontal = right > own.width + 0.5;
         let vertical = bottom > own.height + 0.5;
@@ -441,7 +449,13 @@ impl Widget for FlexContainer {
     }
 
     fn clips_children(&self) -> bool {
-        self.style.overflow != Overflow::Visible
+        match self.style.overflow {
+            Overflow::Visible => false,
+            Overflow::Hidden | Overflow::Scroll => true,
+            // While the children fit there is nothing to cut, and a shadow
+            // or a glow at the edge keeps its whole reach.
+            Overflow::Auto => self.scroller.is_some() || self.starts_outside,
+        }
     }
 
     fn child_paint_offset(&self) -> (f32, f32) {
@@ -454,11 +468,25 @@ impl Widget for FlexContainer {
         for child in &mut self.children {
             child.update_layout_boxes(boxes);
         }
+        if let (Some(s), Some(own)) = (&mut self.scroller, boxes.get(&self.id)) {
+            s.bounds = *own;
+        }
+    }
+
+    /// The overflow is measured here, on the boxes of the layout: those of a
+    /// paint went through the transforms, and a card that turns or grows
+    /// for a moment is not content to scroll to.
+    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+        let mut again = false;
+        for child in &mut self.children {
+            again |= child.prepare_layout(boxes);
+        }
         if self.scrolls() {
             self.measure_overflow(boxes);
         } else if self.scroller.take().is_some() {
             self.flags.mark(Dirty::PAINT);
         }
+        again
     }
 
     fn set_wakeup_notifier(&mut self, wakeup: ScrollWake) {

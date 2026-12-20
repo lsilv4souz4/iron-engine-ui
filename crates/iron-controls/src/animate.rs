@@ -665,6 +665,12 @@ impl SharedElement {
         self.change(|inner| inner.window = seconds.max(0.0))
     }
 
+    /// Where the element was last laid out, in the window; `None` before it
+    /// is on screen.
+    pub fn place(&self) -> Option<LayoutRect> {
+        self.0.last.get().map(|(rect, _)| rect)
+    }
+
     /// The place to fly from, if another element left one recently enough.
     fn source_for(&self, me: u64) -> Option<LayoutRect> {
         let (rect, owner) = self.0.last.get()?;

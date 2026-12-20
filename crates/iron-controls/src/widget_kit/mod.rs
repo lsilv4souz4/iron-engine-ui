@@ -34,6 +34,7 @@ pub mod field_notch;
 // Error, required and supporting text, one model for every input.
 pub mod field_status;
 // The app's validators of a text field, synchronous and asynchronous, one runner.
+pub mod entrance;
 pub mod field_validation;
 pub mod glass_chrome;
 pub mod overlay_core;

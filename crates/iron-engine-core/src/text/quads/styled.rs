@@ -10,7 +10,7 @@
 use super::{GpuGlyphInstance, COLOR_GLYPH_U_OFFSET};
 use crate::core::widget::TextDrawCommand;
 use crate::text::atlas::GlyphAtlas;
-use crate::text::effects::{DecorationLines, TextDecoration, TextShadow};
+use crate::text::effects::{DecorationLines, TextDecoration, TextInk, TextShadow};
 use crate::text::layout::{is_word_separator, TextLayout};
 use crate::text::CachedGlyph;
 use std::collections::HashMap;
@@ -49,6 +49,73 @@ pub(super) struct StyledRun {
     metrics: DecorationMetrics,
     /// Shadow rasters by blur key (1/16 px), one per glyph.
     shadows: Vec<(u32, Box<[Option<CachedGlyph>]>)>,
+    /// Outline rasters by width key (1/16 px), one per glyph.
+    strokes: Vec<(u32, Box<[Option<CachedGlyph>]>)>,
+}
+
+/// Steps a gradient is drawn in: enough for the eye not to find them.
+const GRADIENT_STEPS: f32 = 96.0;
+
+/// Cuts the mask quads of `out` from `start` on into cells of whole physical
+/// pixels, each in its color of the gradient. The cells share their edges and
+/// their atlas texels with the quad they come from, so the letters are the
+/// same; a gradient along one axis is cut along that axis only.
+fn fill_with_gradient(
+    out: &mut Vec<GpuGlyphInstance>,
+    start: usize,
+    ink: &TextInk,
+    (x, baseline): (f32, f32),
+    scale: f32,
+    text_color: [f32; 4],
+) {
+    let [ax, ay, width, height] = ink.area;
+    let Some(sampler) = ink.gradient.as_ref().and_then(|g| g.sampler(width, height)) else {
+        return;
+    };
+    let (left, top) = (x + ax, baseline + ay);
+    let side = (sampler.extent() * scale / GRADIENT_STEPS).round().max(2.0);
+    let axes = sampler.axes();
+    let quads = out.split_off(start.min(out.len()));
+    for quad in quads {
+        // Emoji and lines with a color of their own keep it.
+        if quad.uv_bounds[0] >= COLOR_GLYPH_U_OFFSET || quad.color != text_color {
+            out.push(quad);
+            continue;
+        }
+        let [qx, qy, qw, qh] = quad.bounds;
+        // Cuts on a grid of the text, so neighbours agree on the color.
+        let cuts = |from: f32, size: f32, cut: bool| {
+            let mut cuts = vec![0.0];
+            if cut {
+                let first = (from * scale).round();
+                let mut at = ((first / side).floor() + 1.0) * side;
+                while at < first + size * scale {
+                    cuts.push((at - first) / scale);
+                    at += side;
+                }
+            }
+            cuts.push(size);
+            cuts
+        };
+        let (columns, rows) = (cuts(qx, qw, axes[0]), cuts(qy, qh, axes[1]));
+        let [u0, v0, u1, v1] = quad.uv_bounds;
+        for row in rows.windows(2) {
+            for column in columns.windows(2) {
+                let (x0, x1, y0, y1) = (column[0], column[1], row[0], row[1]);
+                let u = |x: f32| u0 + (u1 - u0) * x / qw;
+                let v = |y: f32| v0 + (v1 - v0) * y / qh;
+                let mut color =
+                    sampler.color_at(qx + (x0 + x1) * 0.5 - left, qy + (y0 + y1) * 0.5 - top);
+                color[3] *= text_color[3];
+                out.push(GpuGlyphInstance {
+                    bounds: [qx + x0, qy + y0, x1 - x0, y1 - y0],
+                    uv_bounds: [u(x0), v(y0), u(x1), v(y1)],
+                    color,
+                    clip_bounds: quad.clip_bounds,
+                });
+            }
+        }
+    }
 }
 
 /// Styled runs by (size, weight, font options, raster px bits) and text.
@@ -127,6 +194,7 @@ fn shape_run(atlas: &mut GlyphAtlas, cmd: &TextDrawCommand, px: f32) -> StyledRu
         separators,
         metrics,
         shadows: Vec::new(),
+        strokes: Vec::new(),
     }
 }
 
@@ -341,6 +409,34 @@ pub(super) fn queue_styled(
             true,
         );
     }
+    let ink = effects.ink.as_deref();
+    if let Some(stroke) = ink.and_then(|i| i.stroke).filter(|s| s.width > 0.0) {
+        let reach = stroke.width * scale;
+        let bits = blur_bits(reach);
+        if !run.strokes.iter().any(|(b, _)| *b == bits) {
+            let rasters = run
+                .layout
+                .glyphs
+                .iter()
+                .map(|g| atlas.get_or_rasterize_stroke_px(g, px, reach))
+                .collect();
+            run.strokes.push((bits, rasters));
+        }
+        let rasters = run.strokes.iter().find(|(b, _)| *b == bits);
+        emit_glyphs(
+            out,
+            run,
+            rasters.map(|(_, r)| &r[..]),
+            x,
+            baseline,
+            spacing,
+            scale,
+            stroke.color,
+            clip,
+            true,
+        );
+    }
+    let painted = out.len();
     let line_color = |d: &TextDecoration| d.color.unwrap_or(cmd.color);
     if let Some(decoration) = decoration {
         emit_decoration(
@@ -373,6 +469,9 @@ pub(super) fn queue_styled(
             clip,
         );
     }
+    if let Some(ink) = ink.filter(|ink| ink.gradient.is_some()) {
+        fill_with_gradient(out, painted, ink, (x, baseline), scale, cmd.color);
+    }
     // A run that hit a full atlas is shaped again next time.
     if atlas.stats().overflow_events != overflows {
         if let Some(runs) = cache.get_mut(&key) {
@@ -385,7 +484,7 @@ pub(super) fn queue_styled(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text::effects::{DecorationStyle, TextDecoration};
+    use crate::text::effects::{DecorationStyle, TextDecoration, TextStroke};
     use crate::text::FontSourceConfig;
 
     fn atlas() -> GlyphAtlas {
@@ -475,5 +574,79 @@ mod tests {
         let moved = quads(&mut atlas, &text.with_decoration(thick));
         assert!((moved[0].bounds[1] - 46.0).abs() < 0.01);
         assert!((moved[0].bounds[3] - 3.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn an_outline_goes_under_the_letters_and_past_them() {
+        let mut atlas = atlas();
+        let text = plain("Bo");
+        let letters = quads(&mut atlas, &text);
+        let red = [1.0, 0.0, 0.0, 1.0];
+        let inked = quads(
+            &mut atlas,
+            &text.with_ink(TextInk {
+                stroke: Some(TextStroke::new(2.0, red)),
+                ..TextInk::default()
+            }),
+        );
+        assert_eq!(inked.len(), letters.len() * 2);
+        for (line, letter) in inked.iter().zip(&letters) {
+            assert_eq!(line.color, red);
+            for axis in [0, 1] {
+                let before = letter.bounds[axis] - line.bounds[axis];
+                let after = line.bounds[axis] + line.bounds[axis + 2]
+                    - letter.bounds[axis]
+                    - letter.bounds[axis + 2];
+                assert!((1.0..=3.0).contains(&before), "{before}");
+                assert!((1.0..=3.0).contains(&after), "{after}");
+            }
+        }
+        for (seen, letter) in inked[letters.len()..].iter().zip(&letters) {
+            assert_eq!(seen.bounds, letter.bounds, "the letters are the same");
+            assert_eq!(seen.uv_bounds, letter.uv_bounds);
+        }
+    }
+
+    #[test]
+    fn a_gradient_cuts_the_letters_without_changing_their_pixels() {
+        use crate::scene::box_style::Gradient;
+        use md3_design::color::Argb;
+        let mut atlas = atlas();
+        let mut text = plain("Gradient");
+        text.color[3] = 0.5;
+        let letters = quads(&mut atlas, &text);
+        let (red, blue) = (Argb::from_rgb(255, 0, 0), Argb::from_rgb(0, 0, 255));
+        for (angle, sideways) in [(90.0, true), (180.0, false), (45.0, true)] {
+            let cells = quads(
+                &mut atlas,
+                &text.clone().with_ink(TextInk {
+                    gradient: Some(Arc::new(Gradient::linear(angle, [(0.0, red), (1.0, blue)]))),
+                    area: [0.0, -15.0, 80.0, 15.0],
+                    ..TextInk::default()
+                }),
+            );
+            let area = |list: &[GpuGlyphInstance]| -> f32 {
+                list.iter().map(|q| q.bounds[2] * q.bounds[3]).sum()
+            };
+            assert!((area(&cells) - area(&letters)).abs() < 0.5, "{angle}");
+            for cell in &cells {
+                assert!((cell.color[3] - 0.5).abs() < 1e-3);
+                // Whole pixels, and as many texels as pixels.
+                for (axis, value) in cell.bounds.iter().enumerate() {
+                    assert!((value - value.round()).abs() < 1e-3, "{axis} {value}");
+                }
+                let texels = (cell.uv_bounds[2] - cell.uv_bounds[0]) * 512.0;
+                assert!((texels - cell.bounds[2]).abs() < 0.01, "{texels}");
+            }
+            let end = |pick: fn(f32, f32) -> f32, channel: usize| {
+                cells.iter().map(|c| c.color[channel]).fold(0.5, pick)
+            };
+            assert!(end(f32::max, 0) > 0.6 && end(f32::max, 2) > 0.6, "{angle}");
+            let first = &cells[0];
+            let uncut = if sideways { 3 } else { 2 };
+            if angle != 45.0 {
+                assert_eq!(first.bounds[uncut], letters[0].bounds[uncut]);
+            }
+        }
     }
 }

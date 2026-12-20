@@ -104,6 +104,10 @@ pub struct DesignConfig {
     /// it through the theme; a tween or `MotionProps` with its own
     /// `with_reduced_motion_policy` keeps that choice.
     pub reduced_motion_policy: ReducedMotion,
+    /// Whether a change of colors (light and dark, seed, palette) passes from
+    /// one to the other instead of switching. On by default; reduced motion
+    /// and high contrast always switch.
+    pub color_transition: bool,
     /// Application request to avoid translucent materials.
     pub reduced_transparency: bool,
     /// Component sizes at standard density.
@@ -120,6 +124,23 @@ pub struct DesignConfig {
     /// Adjustments of the glass presets, one per variant. Every glass
     /// surface of the variant follows them; a surface can still tune itself.
     pub glass: crate::glass::GlassTunings,
+    /// How much glass the app shows, 0 to 1: blur, lens, light and
+    /// transparency of every glass surface together. 1 is the preset; 0 is the
+    /// opaque surface of reduced transparency.
+    pub glass_intensity: f32,
+    /// Depth, in dp, of the band in which every scrolling area blurs and
+    /// fades its content at an edge with more content beyond it. 0 (the
+    /// default) draws none.
+    pub scroll_edges: f32,
+}
+
+/// A finite depth from 0 to 200 dp; anything else is 0.
+pub(crate) fn sanitize_scroll_edges(depth: f32) -> f32 {
+    if depth.is_finite() {
+        depth.clamp(0.0, 200.0)
+    } else {
+        0.0
+    }
 }
 
 impl Default for DesignConfig {
@@ -143,12 +164,15 @@ impl Default for DesignConfig {
             reduced_motion: false,
             motion_policy: MotionPolicy::FollowSystem,
             reduced_motion_policy: ReducedMotion::ShortFade,
+            color_transition: true,
             reduced_transparency: false,
             components: ComponentMetrics::MATERIAL3,
             font: FontSettings::default(),
             state_layers: StateLayerOpacity::default(),
             interaction: InteractionEffects::DEFAULT,
             glass: crate::glass::GlassTunings::default(),
+            glass_intensity: 1.0,
+            scroll_edges: 0.0,
         }
     }
 }
@@ -359,6 +383,12 @@ impl DesignConfig {
         self.motion_policy = policy;
         self
     }
+    /// Whether a change of colors passes from one to the other (on by default).
+    #[must_use]
+    pub fn with_color_transition(mut self, enabled: bool) -> Self {
+        self.color_transition = enabled;
+        self
+    }
     /// What an animation does while motion is reduced (a short fade
     /// by default; `JumpToEnd` lands at once).
     pub fn with_reduced_motion_policy(mut self, policy: ReducedMotion) -> Self {
@@ -423,6 +453,19 @@ impl DesignConfig {
         tuning: crate::glass::GlassTuning,
     ) -> Self {
         self.glass.set(variant, tuning);
+        self
+    }
+    /// How much glass the app shows (0 to 1, see [`Self::glass_intensity`]).
+    #[must_use]
+    pub fn with_glass_intensity(mut self, intensity: f32) -> Self {
+        self.glass_intensity = crate::glass::sanitize_intensity(intensity);
+        self
+    }
+    /// The band at the edges of every scrolling area, in dp (see
+    /// [`Self::scroll_edges`]). An area with an edge effect of its own keeps it.
+    #[must_use]
+    pub fn with_scroll_edges(mut self, depth: f32) -> Self {
+        self.scroll_edges = sanitize_scroll_edges(depth);
         self
     }
     /// Replaces every font setting at once.

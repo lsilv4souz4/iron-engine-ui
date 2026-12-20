@@ -34,13 +34,9 @@ TARGET="${CARGO_TARGET_DIR:-$ROOT/target}"
 wasm-bindgen "$TARGET/wasm32-unknown-unknown/release-wasm/iron_gallery_lib.wasm" --out-name iron_gallery \
   --out-dir "$PKG" --target web --no-typescript --remove-name-section --remove-producers-section
 WASM="$PKG/iron_gallery_bg.wasm"
-if [ "$OPT" = 1 ] && command -v wasm-opt >/dev/null 2>&1; then
-  wasm-opt -Oz --enable-bulk-memory --enable-reference-types --enable-sign-ext \
-    --enable-mutable-globals --enable-nontrapping-float-to-int --enable-multivalue \
-    -o "$WASM.opt" "$WASM"
-  mv -f "$WASM.opt" "$WASM"
-elif [ "$OPT" = 1 ]; then
-  echo "wasm-opt not found: skipping (optional)."
+if [ "$OPT" = 1 ]; then
+  if command -v node >/dev/null 2>&1; then node "$ROOT/tools/optimize-wasm.mjs" "$WASM"
+  else echo "node not found: wasm-opt skipped (optional)."; fi
 fi
 if command -v node >/dev/null 2>&1; then
   node -e "const z=require('zlib'),fs=require('fs');const f=process.argv[1];const b=fs.readFileSync(f);const gz=z.gzipSync(b,{level:9});const br=z.brotliCompressSync(b,{params:{[z.constants.BROTLI_PARAM_QUALITY]:11,[z.constants.BROTLI_PARAM_SIZE_HINT]:b.length}});fs.writeFileSync(f+'.gz',gz);fs.writeFileSync(f+'.br',br);console.log('raw '+b.length+'  gzip '+gz.length+'  brotli '+br.length);" "$WASM"

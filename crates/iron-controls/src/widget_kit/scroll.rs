@@ -47,8 +47,9 @@ use std::rc::Rc;
 pub use iron_engine_core::core::scroll_controller::ScrollState;
 /// The scrolling vocabulary, re-exported for scroll view users.
 pub use iron_engine_core::core::scroll_controller::{
-    OverscrollEffect, ScrollAlign, ScrollAxis, ScrollBehavior, ScrollController, ScrollbarMode,
-    ScrollbarStyle, SnapAlign, SnapAxis, SnapList, SnapStrictness, SnapType,
+    OverscrollEffect, ScrollAlign, ScrollAxis, ScrollBehavior, ScrollController, ScrollEdgeEffect,
+    ScrollEdgeStyle, ScrollbarMode, ScrollbarStyle, SnapAlign, SnapAxis, SnapList, SnapStrictness,
+    SnapType,
 };
 
 /// The axes a [`Md3ScrollView`] scrolls on.
@@ -381,6 +382,9 @@ pub struct Md3ScrollView {
     snaps: SnapList,
     stickies: Vec<Sticky>,
     scrollbar: ScrollbarStyle,
+    edges: Option<ScrollEdgeEffect>,
+    /// The edge band the theme asks for, dp.
+    theme_edges: f32,
     bar: ScrollbarInteraction,
     focus_behavior: ScrollBehavior,
     wake: Option<ScrollWake>,
@@ -549,6 +553,15 @@ impl Md3ScrollView {
         self.scrollbar = style;
         self
     }
+    /// Blurs and fades the content as it goes under an edge, where a bar
+    /// lies over it. Give it the height of the bar.
+    pub fn with_edge_effect(mut self, effect: ScrollEdgeEffect) -> Self {
+        self.edges = Some(effect);
+        self
+    }
+    fn edge_effect(&self) -> Option<ScrollEdgeEffect> {
+        ScrollEdgeEffect::resolve(self.edges, self.theme_edges)
+    }
     /// How a keyboard focus move scrolls a hidden child into view
     /// (instant by default, like browsers).
     pub fn with_focus_scroll(mut self, behavior: ScrollBehavior) -> Self {
@@ -588,6 +601,8 @@ impl Md3ScrollView {
             snaps: SnapList::new(),
             stickies: Vec::new(),
             scrollbar: ScrollbarStyle::default(),
+            edges: None,
+            theme_edges: 0.0,
             bar: ScrollbarInteraction::default(),
             focus_behavior: ScrollBehavior::Instant,
             wake: None,
@@ -1015,6 +1030,7 @@ impl Widget for Md3ScrollView {
         // The offset is a paint shift of the children's origin
         // (`child_paint_offset`), not a negative margin: scrolling relays out nothing.
         self.rtl = ctx.is_rtl();
+        self.theme_edges = ctx.scroll_edges;
         self.strings = ctx.strings();
         // A horizontal view keeps its content at the left edge
         // (scroll offsets count from there), and the content mirrors inside
@@ -1196,6 +1212,20 @@ impl Widget for Md3ScrollView {
     /// then every text, the content's text still draws over the bar.
     fn is_stacking_context(&self) -> bool {
         true
+    }
+    fn requires_ordered_paint(&self) -> bool {
+        self.edge_effect().is_some() || self.content.iter().any(|c| c.requires_ordered_paint())
+    }
+    fn raised_materials(
+        &self,
+        r: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<iron_engine_core::scene::PaintCommand>,
+    ) {
+        if let Some(edges) = self.edge_effect() {
+            edges.paint(&self.scroll, r, clip, theme, out);
+        }
     }
     /// The scrollbar, after the content and the stuck headers.
     fn render_raised(

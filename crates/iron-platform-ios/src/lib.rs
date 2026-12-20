@@ -1,6 +1,6 @@
 //! iOS (and iPadOS) implementation of the `iron-platform` contracts.
 //!
-//! **Depends on:** `iron-platform` (the contracts it implements) and `iron-platform-unix` (process CPU time, on iOS).
+//! **Depends on:** `iron-platform` (the contracts it implements), `iron-engine-runtime` (the thread that reads the motion sensor) and `iron-platform-unix` (process CPU time, on iOS).
 //!
 //! Everything goes through UIKit in the Objective-C runtime, without Swift code in the app:
 //! preferences (`UITraitCollection` and the accessibility options), safe
@@ -29,6 +29,7 @@
 pub mod a11y;
 mod clipboard;
 mod feedback;
+mod motion;
 #[cfg(target_os = "ios")]
 #[allow(unsafe_code)]
 mod native;
@@ -64,7 +65,8 @@ pub fn services() -> PlatformServices {
         window: ios.clone(),
         process: ios.clone(),
         menu: rest,
-        feedback: ios,
+        feedback: ios.clone(),
+        motion: ios,
     }
 }
 

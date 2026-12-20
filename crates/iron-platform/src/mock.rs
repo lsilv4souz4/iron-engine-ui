@@ -97,6 +97,8 @@ impl GpuMemoryMonitor for MockMonitor {
 struct State {
     preferences: SystemPreferences,
     subscribers: Vec<(Arc<AtomicBool>, WakeFn)>,
+    motion_watchers: Vec<(Arc<AtomicBool>, WakeFn)>,
+    low_memory_notice: Option<WakeFn>,
     clipboard: String,
     clipboard_fails: bool,
     file_responses: VecDeque<PlatformResult<Option<PathBuf>>>,
@@ -160,6 +162,7 @@ pub struct FeedbackCall {
 pub struct MockPlatform {
     state: Mutex<State>,
     video_sample: Arc<Mutex<Option<OsVideoMemorySample>>>,
+    gravity: Arc<Mutex<Option<[f32; 3]>>>,
 }
 
 impl std::fmt::Debug for MockPlatform {
@@ -180,6 +183,7 @@ impl MockPlatform {
         Self {
             state: Mutex::new(State::default()),
             video_sample: Arc::new(Mutex::new(None)),
+            gravity: Arc::default(),
         }
     }
 
@@ -198,6 +202,7 @@ impl MockPlatform {
             process: mock.clone(),
             menu: mock.clone(),
             feedback: mock.clone(),
+            motion: mock.clone(),
         };
         (services, mock)
     }
@@ -205,6 +210,31 @@ impl MockPlatform {
     /// Sets the system preferences returned by `read`.
     pub fn set_preferences(&self, preferences: SystemPreferences) {
         lock(&self.state).preferences = preferences;
+    }
+
+    /// The system runs out of memory: calls whoever asked to be told.
+    /// `false` when nobody did.
+    pub fn run_out_of_memory(&self) -> bool {
+        let notice = lock(&self.state).low_memory_notice.clone();
+        notice.inspect(|notice| notice()).is_some()
+    }
+
+    /// Turns the device: its sensor now reads `gravity`, in the axes of the
+    /// screen. Returns how many were watching.
+    pub fn tilt(&self, gravity: [f32; 3]) -> usize {
+        let wakes: Vec<WakeFn> = {
+            *lock(&self.gravity) = Some(gravity);
+            let mut state = lock(&self.state);
+            state
+                .motion_watchers
+                .retain(|(active, _)| active.load(Ordering::Acquire));
+            let watchers = state.motion_watchers.iter();
+            watchers.map(|(_, wake)| wake.clone()).collect()
+        };
+        for wake in &wakes {
+            wake();
+        }
+        wakes.len()
     }
 
     /// Wakes the live subscribers, as the OS would on a theme change.
@@ -547,6 +577,10 @@ impl ProcessMetrics for MockPlatform {
     fn cpu_time(&self) -> Option<Duration> {
         lock(&self.state).cpu_time
     }
+    fn watch_low_memory(&self, notice: WakeFn) -> PlatformResult<()> {
+        lock(&self.state).low_memory_notice = Some(notice);
+        Ok(())
+    }
 }
 
 impl NativeMenuBar for MockPlatform {
@@ -572,6 +606,37 @@ impl NativeMenuBar for MockPlatform {
         state.menus = None;
         state.menu_action = None;
         Ok(())
+    }
+}
+
+/// The sensor of the mock, on while this lives.
+#[derive(Debug)]
+struct MockMotion {
+    active: Arc<AtomicBool>,
+    gravity: Arc<Mutex<Option<[f32; 3]>>>,
+}
+
+impl Drop for MockMotion {
+    fn drop(&mut self) {
+        self.active.store(false, Ordering::Release);
+    }
+}
+
+impl crate::MotionReadings for MockMotion {
+    fn gravity(&self) -> Option<[f32; 3]> {
+        *lock(&self.gravity)
+    }
+}
+
+impl crate::MotionSensor for MockPlatform {
+    fn watch_gravity(&self, wake: WakeFn) -> PlatformResult<Box<dyn crate::MotionReadings>> {
+        let active = Arc::new(AtomicBool::new(true));
+        let watcher = (active.clone(), wake);
+        lock(&self.state).motion_watchers.push(watcher);
+        Ok(Box::new(MockMotion {
+            active,
+            gravity: self.gravity.clone(),
+        }))
     }
 }
 

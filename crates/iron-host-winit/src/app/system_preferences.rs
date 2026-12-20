@@ -238,6 +238,37 @@ impl WinitApp {
         }
     }
 
+    /// Keeps the clock and icons of the system bars readable over the theme.
+    /// Only where the system draws over the window, once it is on screen
+    /// (that is when the safe areas are known).
+    pub(super) fn sync_system_bars(&mut self) {
+        let dark = self.theme_manager.is_dark();
+        if self.system_bars_over == Some(dark) || self.layout_engine.safe_area() == [0.0; 4] {
+            return;
+        }
+        self.system_bars_over = Some(dark);
+        let window = crate::platform::main_window().unwrap_or_default();
+        match crate::platform::shared()
+            .window
+            .set_system_bars_over(window, dark)
+        {
+            Ok(()) | Err(iron_platform::PlatformError::Unsupported { .. }) => {}
+            Err(error) => crate::log::log_warn!("[iron-engine-ui] system bars: {error}"),
+        }
+    }
+
+    /// Lets the app's content go to the edges of the main window, under the
+    /// system bars (status bar, gesture bar, camera cutout), where it blurs
+    /// and fades so the clock and the icons stay readable. Widgets that must
+    /// not go there take their distance from the environment, as
+    /// `env(safe-area-inset-top)`: the first and last rows of a scroll view,
+    /// a bar at an edge. Off by default: the root is laid out clear of the
+    /// bars. No effect where the system draws over nothing (desktops).
+    pub fn with_content_under_system_bars(mut self, under: bool) -> Self {
+        self.layout_engine.set_covers_safe_area(under);
+        self
+    }
+
     /// Height in dp of the on-screen keyboard over the bottom of the
     /// window (0 when hidden). Widgets that must stay above it (the bottom
     /// sheet) read it at every layout and move without a rebuild. The host

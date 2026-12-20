@@ -380,6 +380,19 @@ fn sd_rounded_box(p: vec2<f32>, b: vec2<f32>, r: vec4<f32>, continuous: bool) ->
     return min(max(q.x, q.y), 0.0) + length(max(q, vec2<f32>(0.0, 0.0))) - radius;
 }
 
+// Width of one pixel across the edge of a box `b` at `p` (from its center),
+// with `d` the distance there. Along a straight side it comes from the
+// position: at a sharp corner the two sides meet inside one block of four
+// pixels, where the derivative of the distance doubles on some drivers and
+// the corner loses a quarter of its coverage.
+fn edge_width(p: vec2<f32>, b: vec2<f32>, d: f32) -> f32 {
+    let smooth_width = fwidth(d);
+    let w = fwidth(p);
+    let e = abs(p) - b;
+    let straight = select(w.y, w.x, e.x > e.y);
+    return max(select(smooth_width, straight, d <= max(e.x, e.y) + 1e-3), 1e-4);
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let world=vec3<f32>(in.clip_position.xy/u.scale_factor,1.0);
@@ -405,7 +418,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let flags = code & 15u;
     let continuous = in.notch_data.w - 4.0 * f32(code) > 0.5;
     let dist = sd_rounded_box(p, half_size, in.corner_radii, continuous);
-    let fw = fwidth(dist);
+    let fw = edge_width(p, half_size, dist);
 
     // Alpha of the main shape with anti-aliasing
     let surface_alpha = clamp(0.5 - dist / max(fw, 1e-4), 0.0, 1.0);
@@ -420,7 +433,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let blurred = blurred_box(p - s.xy, half_size, in.corner_radii, s.z, select(-s.w, s.w, outer), fw);
         var a = select((1.0 - blurred) * surface_alpha, blurred * (1.0 - surface_alpha), outer);
         a = a * color.a;
-        return vec4<f32>(color.rgb * a, a);
+        // A glow only adds light.
+        return vec4<f32>(color.rgb * a, select(a, 0.0, outer && flags == 1u));
     }
 
     // Shadow: key OVER ambient, both black (premultiplied alpha).

@@ -3,12 +3,9 @@
 //! closed again, the observer is off and the host settles.
 
 use super::*;
+use crate::HostInstant as Instant;
 use iron_components::widgets::{ButtonVariant, Md3Button};
-#[cfg(target_arch = "wasm32")]
-use iron_engine_core::time::Instant;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 fn overlay_texts(app: &WinitApp) -> Vec<String> {
     let (_, _, _, text) = app.frame_commands();

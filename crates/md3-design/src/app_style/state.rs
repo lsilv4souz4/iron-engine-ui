@@ -429,9 +429,9 @@ impl StateStyles {
             return StatePatch::NONE;
         }
         let mut out = StatePatch::NONE;
-        for i in 0..KIND_COUNT {
+        for (i, patch) in self.patches.iter().enumerate() {
             if hit & (1 << i) != 0 {
-                out = self.patches[i].over(out);
+                out = patch.over(out);
             }
         }
         out

@@ -1,15 +1,19 @@
 //! [`RouterView`]: the widget that shows the router's screens.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
 use iron_engine_ui::core::accessibility::{announce, AccessibilityRole, AccessibleLive};
+use iron_engine_ui::core::animation::InteractiveTransition;
 use iron_engine_ui::core::dirty::{Dirty, DirtyFlags};
 use iron_engine_ui::core::graph::Owner;
 use iron_engine_ui::core::interaction::{focused_widget_now, request_focus_after_layout};
 use iron_engine_ui::core::keyboard::{KeyChord, KeyCode};
 use iron_engine_ui::core::theme::{TextDirection, ThemeManager};
-use iron_engine_ui::core::widget::{keyed, EventResponse, FlexContainer, Widget, WidgetId};
+use iron_engine_ui::core::widget::{
+    keyed, tick_child, EventResponse, FlexContainer, Widget, WidgetId,
+};
 use iron_engine_ui::css::flexbox::{FlexDivStyle, LayoutPosition};
 use iron_engine_ui::css::values::{CssContext, CssValue};
 use iron_engine_ui::js::events::{DomEvent, DomEventKind};
@@ -21,8 +25,9 @@ use iron_engine_ui::prelude::{
     Affine2, ButtonVariant, Md3Button, Md3Text, Md3Transform, TransformPose, TypeRole,
 };
 
+use super::transition::{settle, Running, ScreenFrame, ScreenTransition};
 use super::{Router, Wake};
-use crate::navigator::{NavCause, NavOutcome};
+use crate::navigator::{BackGesture, NavCause, NavOutcome};
 use crate::route::Routable;
 use crate::state::{Entry, EntryId};
 
@@ -30,18 +35,23 @@ use crate::state::{Entry, EntryId};
 const SLIDE_DP: f32 = 40.0;
 /// Scale a screen starts from when it fades in.
 const FADE_SCALE: f32 = 0.98;
+/// How far a back gesture that a guard may refuse opens the screen below.
+const GUARDED_REACH: f32 = 0.15;
 /// First opacity of an entering screen: nearly invisible, yet above zero,
 /// because a fully transparent transform ignores the pointer.
 const ENTRY_OPACITY: f32 = 0.02;
 
 type ScreenFn<R> = Box<dyn Fn(&R) -> Box<dyn Widget>>;
 type UpdateFn<R> = Box<dyn Fn(&R, &mut dyn Widget)>;
+type TransitionFn<R> = Box<dyn Fn(&R) -> ScreenTransition>;
 type TitleFn<R> = Box<dyn Fn(&R) -> String>;
 type NotFoundFn = Box<dyn Fn(&str) -> Box<dyn Widget>>;
 
 /// One mounted entry.
 struct Mounted {
     entry: EntryId,
+    /// How it arrives and leaves ([`RouterView::with_transition`]).
+    transition: ScreenTransition,
     /// The widget while the entry is hidden (off the tree, alive); `None`
     /// while it is in the stage.
     parked: Option<Box<dyn Widget>>,
@@ -116,6 +126,17 @@ pub struct RouterView<R: Routable, Ctx: 'static = ()> {
     mounted: Vec<Mounted>,
     key: u64,
     motion: bool,
+    /// How the screens of each route arrive; none by default.
+    transition: Option<TransitionFn<R>>,
+    /// The transition between two screens, while it lasts or is held by the
+    /// back gesture.
+    running: Option<Running>,
+    /// The screen that leaves although the state no longer has its entry.
+    leaving: Option<Mounted>,
+    /// Where the stage was last painted.
+    stage_rect: Cell<LayoutRect>,
+    /// How far the back gesture can open the transition.
+    gesture_reach: f32,
     reduced: bool,
     rtl: bool,
     keep_hidden: usize,
@@ -304,6 +325,11 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
             mounted: Vec::new(),
             key: 0,
             motion: false,
+            transition: None,
+            running: None,
+            leaving: None,
+            stage_rect: Cell::new(LayoutRect::default()),
+            gesture_reach: 1.0,
             reduced: false,
             rtl: false,
             keep_hidden: Self::DEFAULT_HIDDEN_LIMIT,
@@ -358,9 +384,34 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
         self
     }
 
-    /// [`RouterView::with_motion`] on a mounted view.
+    /// [`RouterView::with_motion`] on a mounted view; `false` also turns the
+    /// transitions of [`RouterView::with_transition`] off.
     pub fn set_motion(&mut self, motion: bool) {
         self.motion = motion;
+    }
+
+    /// Screens change with `transition`, which draws the one that leaves
+    /// together with the one that arrives, and the system back gesture moves
+    /// it by hand. Takes the place of [`RouterView::with_motion`], which
+    /// moves the arriving screen only.
+    pub fn with_transition(self, transition: ScreenTransition) -> Self {
+        self.with_transition_for(move |_| transition.clone())
+    }
+
+    /// [`RouterView::with_transition`] by route: the transition of the screen
+    /// on top, asked when its entry is mounted.
+    pub fn with_transition_for(
+        mut self,
+        transition: impl Fn(&R) -> ScreenTransition + 'static,
+    ) -> Self {
+        self.transition = Some(Box::new(transition));
+        self.motion = true;
+        self
+    }
+
+    /// Whether two screens are on their way, by themselves or by a gesture.
+    pub fn is_in_transition(&self) -> bool {
+        self.running.is_some()
     }
 
     /// How many hidden screens stay alive ([`RouterView::DEFAULT_HIDDEN_LIMIT`]
@@ -417,12 +468,26 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
 
     /// The screen of a mounted entry, in the tree or hidden.
     pub fn screen_mut(&mut self, entry: EntryId) -> Option<&mut (dyn Widget + 'static)> {
+        let below = self.ghost_below();
+        if self
+            .running
+            .as_ref()
+            .is_some_and(|r| r.ghost == Some(entry))
+        {
+            let frame = if below {
+                self.stage.children.first_mut()
+            } else {
+                self.stage.children.last_mut()
+            };
+            return screen_in(frame?, true).map(|screen| screen.as_mut());
+        }
         let mounted = self.mounted.iter_mut().find(|m| m.entry == entry)?;
         let wrapped = mounted.wrapped;
         let frame = match mounted.parked.as_mut() {
             Some(frame) => frame,
             None => {
                 let index = self.visible.iter().position(|id| *id == entry)?;
+                let index = index + usize::from(below);
                 let frames = if self.not_found_shown.is_some() {
                     &mut self.suspended
                 } else {
@@ -472,8 +537,13 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
         if self.reduced {
             widget.set_reduced_motion(true);
         }
+        let transition = self
+            .transition
+            .as_ref()
+            .map_or(ScreenTransition::None, |of| of(entry.route()));
         self.mounted.push(Mounted {
             entry: entry.id(),
+            transition,
             screen_id: widget.id(),
             parked: Some(widget),
             wrapped: false,
@@ -484,14 +554,239 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
         });
     }
 
-    fn unmount(&mut self, entry: EntryId) {
+    /// Drops an entry. The screen named by `keep` waits in `leaving`, for the
+    /// transition that shows it go.
+    fn unmount(&mut self, entry: EntryId, keep: Option<EntryId>) {
+        let mut frame = None;
         if let Some(index) = self.visible.iter().position(|id| *id == entry) {
             self.visible.remove(index);
             if index < self.stage.children.len() {
-                self.stage.children.remove(index);
+                frame = Some(self.stage.children.remove(index));
             }
         }
-        self.mounted.retain(|m| m.entry != entry);
+        let Some(index) = self.mounted.iter().position(|m| m.entry == entry) else {
+            return;
+        };
+        let mut gone = self.mounted.remove(index);
+        if keep == Some(entry) {
+            gone.parked = gone.parked.take().or(frame);
+            self.leaving = Some(gone);
+        }
+    }
+
+    /// Whether the stage starts with a screen the state does not show.
+    fn ghost_below(&self) -> bool {
+        self.running
+            .as_ref()
+            .is_some_and(|r| r.ghost.is_some() && r.ghost == r.under)
+    }
+
+    /// The frame of a screen in the stage, the leaving one included.
+    fn frame_mut(&mut self, entry: EntryId) -> Option<&mut ScreenFrame> {
+        let ghost = self.running.as_ref().and_then(|r| r.ghost);
+        let below = self.ghost_below();
+        let frame = if ghost == Some(entry) {
+            if below {
+                self.stage.children.first_mut()
+            } else {
+                self.stage.children.last_mut()
+            }
+        } else {
+            let index = self.visible.iter().position(|id| *id == entry)?;
+            self.stage.children.get_mut(index + usize::from(below))
+        };
+        frame?.as_any_mut().downcast_mut()
+    }
+
+    /// Draws the screens where the transition is now.
+    fn pose_screens(&mut self) {
+        let Some(running) = self.running.take() else {
+            return;
+        };
+        // The frames are found by the ghost of `running`: it goes back first.
+        let (stage, rtl, reduced) = (self.stage_rect.get(), self.rtl, self.reduced);
+        let mut poses = Vec::with_capacity(2);
+        running.apply(stage, rtl, reduced, &mut poses);
+        self.running = Some(running);
+        for pose in poses {
+            if let Some(frame) = self.frame_mut(pose.entry) {
+                frame.set(pose, stage.width);
+            }
+        }
+        self.stage.mark_dirty(Dirty::PAINT | Dirty::TICK);
+    }
+
+    /// Puts the screen `entry`, hidden or removed, in the stage for the time
+    /// of the transition that `running` holds.
+    fn add_ghost(&mut self, entry: EntryId, below: bool) -> bool {
+        let leaving = self.leaving.as_mut().filter(|m| m.entry == entry);
+        let mounted = match leaving {
+            Some(mounted) => mounted,
+            None => match self.mounted.iter_mut().find(|m| m.entry == entry) {
+                Some(mounted) => mounted,
+                None => return false,
+            },
+        };
+        let Some(frame) = mounted.parked.take() else {
+            return false;
+        };
+        let wrapped = std::mem::replace(&mut mounted.wrapped, true);
+        let screen = if wrapped { unwrap_frame(frame) } else { frame };
+        let frame = Box::new(ScreenFrame::new(screen, frame_style(true)));
+        if below {
+            self.stage.children.insert(0, frame);
+        } else {
+            self.stage.children.push(frame);
+        }
+        true
+    }
+
+    /// Ends the transition: the screen that left goes back to the hidden
+    /// ones, or is dropped, and the others rest. Returns the screen that was
+    /// on top and where the transition was.
+    fn end_transition(&mut self) -> Option<(EntryId, InteractiveTransition)> {
+        let running = self.running.as_ref()?;
+        let (ghost, below) = (running.ghost, self.ghost_below());
+        let (over, under) = (running.over, running.under);
+        for entry in [Some(over), under].into_iter().flatten() {
+            if let Some(frame) = self.frame_mut(entry) {
+                settle(frame);
+            }
+        }
+        if let Some(entry) = ghost {
+            let frame = if below {
+                (!self.stage.children.is_empty()).then(|| self.stage.children.remove(0))
+            } else {
+                self.stage.children.pop()
+            };
+            if let Some(mounted) = self.mounted.iter_mut().find(|m| m.entry == entry) {
+                mounted.parked = frame.map(unwrap_frame);
+                mounted.wrapped = false;
+            }
+        }
+        self.leaving = None;
+        self.stage.mark_dirty(Dirty::ALL);
+        self.running.take().map(|r| (r.over, r.reveal))
+    }
+
+    /// Starts the transition from the screen `old` to the screen `new`, the
+    /// top of the state now.
+    fn start_transition(
+        &mut self,
+        old: EntryId,
+        new: EntryId,
+        (cause, back): (NavCause, bool),
+        before: Option<(EntryId, InteractiveTransition)>,
+        modal: bool,
+    ) {
+        let (closes, lateral) = match cause {
+            NavCause::Update => return,
+            NavCause::Push | NavCause::Present => (false, false),
+            NavCause::Pop | NavCause::Dismiss => (true, false),
+            NavCause::Traverse => (back, false),
+            NavCause::SwitchTab | NavCause::Replace | NavCause::Reset | NavCause::Restore => {
+                (false, true)
+            }
+        };
+        let (over, under) = if closes { (old, new) } else { (new, old) };
+        let Some(mut style) = self
+            .mounted
+            .iter()
+            .chain(self.leaving.as_ref())
+            .find(|m| m.entry == over)
+            .map(|m| m.transition.clone())
+        else {
+            return;
+        };
+        if style == ScreenTransition::None {
+            return;
+        }
+        if modal && style == ScreenTransition::Slide {
+            style = ScreenTransition::Sheet;
+        }
+        let ghost = (!self.visible.contains(&old)).then_some(old);
+        if ghost.is_some() && !self.add_ghost(old, old == under) {
+            return;
+        }
+        // The same screen on its way in or out turns around where it is.
+        let mut reveal = match before {
+            Some((screen, reveal)) if screen == over => reveal,
+            _ => Running::spring(if closes { 1.0 } else { 0.0 }),
+        };
+        reveal.set_reduced_motion(self.reduced);
+        reveal.set_target(if closes { 0.0 } else { 1.0 });
+        self.running = Some(Running::new(
+            style,
+            over,
+            Some(under),
+            ghost,
+            reveal,
+            (lateral, modal),
+        ));
+        self.pose_screens();
+    }
+
+    /// The back gesture takes the screens by hand, from `progress` 0 to 1.
+    fn hold_back(&mut self, progress: f32) {
+        if let Some(running) = &mut self.running {
+            let mut reveal = Running::spring(1.0 - progress.clamp(0.0, 1.0) * self.gesture_reach);
+            reveal.set_reduced_motion(self.reduced);
+            running.reveal = reveal;
+            self.pose_screens();
+        }
+    }
+
+    /// Prepares the screens for a gesture that would close `from` and show
+    /// `to`.
+    fn begin_hold(&mut self, gesture: &BackGesture<R>) {
+        if self.transition.is_none() || !self.motion {
+            return;
+        }
+        self.end_transition();
+        let Some(to) = &gesture.to else {
+            return;
+        };
+        let (over, under) = (gesture.from.id(), to.id());
+        if self.screen_id(under).is_none() {
+            self.mount(to);
+        }
+        let Some(style) = self
+            .mounted
+            .iter()
+            .find(|m| m.entry == over)
+            .map(|m| m.transition.clone())
+        else {
+            return;
+        };
+        let modal = self.visible.len() > 1;
+        let style = match style {
+            ScreenTransition::None => return,
+            ScreenTransition::Slide if modal => ScreenTransition::Sheet,
+            style => style,
+        };
+        let ghost = (!self.visible.contains(&under)).then_some(under);
+        if ghost.is_some() && !self.add_ghost(under, true) {
+            return;
+        }
+        // A guard may refuse this back: the screen gives way only a little.
+        self.gesture_reach = if gesture.guarded { GUARDED_REACH } else { 1.0 };
+        self.running = Some(Running::new(
+            style,
+            over,
+            Some(under),
+            ghost,
+            Running::spring(1.0),
+            (false, modal),
+        ));
+        self.stage.mark_dirty(Dirty::ALL);
+    }
+
+    /// Lets go of the screens without a back: the one on top returns.
+    fn release_hold(&mut self) {
+        if let Some(running) = &mut self.running {
+            running.reveal.set_target(1.0);
+            self.stage.mark_dirty(Dirty::TICK);
+        }
     }
 
     fn clear(&mut self) {
@@ -554,6 +849,16 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
         fade: bool,
         modal: bool,
     ) -> (Box<dyn Widget>, Option<Owner>) {
+        if self.transition.is_some() {
+            let mut frame = ScreenFrame::new(screen, frame_style(modal));
+            if let Some(wake) = &self.wake {
+                frame.set_wakeup_notifier(wake.clone());
+            }
+            if self.reduced {
+                frame.set_reduced_motion(true);
+            }
+            return (Box::new(frame), None);
+        }
         let mut frame = Md3Transform::new(Affine2::IDENTITY, FlexContainer::col())
             .with_layout_style(frame_style(modal));
         if let Some(slot) = frame.children_mut().first_mut() {
@@ -590,13 +895,18 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
             self.sync_not_found();
             return;
         }
-        // The screens go back to the stage before they change.
+        // The screens go back to the stage before they change, and a
+        // transition still running ends where it is.
         self.end_not_found();
+        let before_transition = self.end_transition();
         // Where focus is, before the change hides or drops it.
         let was_started = self.started;
         let old_top = self.visible.last().copied();
+        let old_modal = self.visible.len() > 1;
         self.remember_focus(old_top);
-        let animate = self.motion && self.started;
+        let in_transition = self.transition.is_some() && self.motion && self.started;
+        let keep = old_top.filter(|_| in_transition);
+        let animate = self.motion && self.started && !in_transition;
         if rebuild {
             self.clear();
         }
@@ -608,7 +918,7 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
                 fresh.clear();
             }
             for entry in &change.diff.removed {
-                self.unmount(entry.id());
+                self.unmount(entry.id(), keep);
             }
             for entry in &change.diff.created {
                 if self.screen_id(entry.id()).is_none() {
@@ -640,7 +950,7 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
             .filter(|id| !live.contains(id))
             .collect();
         for id in gone {
-            self.unmount(id);
+            self.unmount(id, keep);
         }
         // The stage goes back to the mounted list, then is laid out again in
         // the order of the state.
@@ -684,7 +994,7 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
             };
             let frame = if newly || (modal && !wrapped) {
                 let screen = if wrapped { unwrap_frame(frame) } else { frame };
-                if pose.is_some() || modal {
+                if pose.is_some() || modal || self.transition.is_some() {
                     let (frame, owner) = self.wrap(screen, pose, fade, modal);
                     if let Some(mounted) = self.mounted.get_mut(index) {
                         mounted.wrapped = true;
@@ -722,11 +1032,22 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
                 }
             }
         }
+        let new_top = self.visible.last().copied();
+        match (old_top, new_top, transition) {
+            (Some(old), Some(new), Some(change)) if in_transition && old != new => {
+                let top = if modals.contains(&new) {
+                    true
+                } else {
+                    old_modal && matches!(change.0, NavCause::Dismiss)
+                };
+                self.start_transition(old, new, change, before_transition, top);
+            }
+            _ => self.leaving = None,
+        }
         self.evict();
         // A screen that comes up gets the focus and its title is
         // read. The first screen of the view does neither: a launch does
         // not steal the focus.
-        let new_top = self.visible.last().copied();
         if was_started && new_top != old_top {
             if let (Some(entry), Some(top)) = (new_top, visible.last()) {
                 self.arrive(entry, top.route());
@@ -747,6 +1068,8 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
         if shown.map(|(address, locale)| (address, *locale)) == wanted {
             return;
         }
+        // The page takes the place of every frame, a leaving one included.
+        self.end_transition();
         self.end_not_found();
         let Some(address) = missing else {
             return;
@@ -838,7 +1161,7 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
         hidden.sort_unstable();
         let extra = hidden.len() - self.keep_hidden;
         for (_, entry) in hidden.into_iter().take(extra) {
-            self.unmount(entry);
+            self.unmount(entry, None);
         }
     }
 
@@ -866,7 +1189,27 @@ impl<R: Routable, Ctx: 'static> Widget for RouterView<R, Ctx> {
         self.stage.layout_clean() && !self.router.has_work()
     }
     fn tick_idle(&self) -> bool {
-        self.stage.tick_idle()
+        self.running.as_ref().is_none_or(|r| !r.reveal.is_active()) && self.stage.tick_idle()
+    }
+    fn tick(&mut self, dt: f32) -> bool {
+        let active = tick_child(&mut self.stage, dt);
+        let Some(running) = &mut self.running else {
+            return active;
+        };
+        if !running.reveal.is_active() {
+            // Held by a gesture.
+            return active;
+        }
+        if running.reveal.tick(dt) {
+            self.pose_screens();
+        } else {
+            self.end_transition();
+        }
+        true
+    }
+    /// A screen on its way starts and ends outside the stage.
+    fn clips_children(&self) -> bool {
+        self.running.is_some() || self.stage.clips_children()
     }
     fn id(&self) -> WidgetId {
         self.stage.id()
@@ -874,10 +1217,19 @@ impl<R: Routable, Ctx: 'static> Widget for RouterView<R, Ctx> {
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.rtl = ctx.direction == TextDirection::Rtl;
         self.locale = ctx.locale;
+        if self.stage_rect.get().width <= 0.0 {
+            // Not painted yet: the window stands in for the stage.
+            let (width, height) = (ctx.viewport_width, ctx.viewport_height);
+            self.stage_rect
+                .set(LayoutRect::new(0.0, 0.0, width, height));
+        }
         if let Some(reduced) = engine.reduced_motion {
             self.reduced = reduced;
         }
         self.sync();
+        if let Some(running) = &mut self.running {
+            running.reveal.set_motion(&ctx.motion);
+        }
         self.stage.layout(engine, ctx)
     }
     fn render(
@@ -887,6 +1239,7 @@ impl<R: Routable, Ctx: 'static> Widget for RouterView<R, Ctx> {
         theme: &ThemeManager,
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
+        self.stage_rect.set(rect);
         self.stage.render(rect, clip, theme, out);
     }
     fn children(&self) -> &[Box<dyn Widget>] {
@@ -928,14 +1281,23 @@ impl<R: Routable, Ctx: 'static> Widget for RouterView<R, Ctx> {
             return true;
         }
         match progress {
-            Some(_) if self.gesture => true,
-            Some(_) => {
-                self.gesture = self.router.begin_back().is_some();
+            Some(progress) if self.gesture => {
+                self.hold_back(progress);
+                true
+            }
+            Some(progress) => {
+                let gesture = self.router.begin_back();
+                self.gesture = gesture.is_some();
+                if let Some(gesture) = &gesture {
+                    self.begin_hold(gesture);
+                    self.hold_back(progress);
+                }
                 self.gesture
             }
             None if self.gesture => {
                 self.gesture = false;
                 self.router.cancel();
+                self.release_hold();
                 true
             }
             None => false,
@@ -952,11 +1314,16 @@ impl<R: Routable, Ctx: 'static> Widget for RouterView<R, Ctx> {
         if self.router.page_back() {
             if std::mem::take(&mut self.gesture) {
                 self.router.cancel();
+                self.release_hold();
             }
             return true;
         }
         let outcome = if std::mem::take(&mut self.gesture) {
-            self.router.commit()
+            let outcome = self.router.commit();
+            if !matches!(outcome, NavOutcome::Changed(_)) {
+                self.release_hold();
+            }
+            outcome
         } else {
             self.router.back()
         };

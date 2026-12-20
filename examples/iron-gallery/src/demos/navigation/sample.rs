@@ -7,8 +7,9 @@
 use std::rc::Rc;
 
 use iron_engine_ui::core::conductor::{current_main_handle, Traits};
+use iron_engine_ui::prelude::motion::{Md3Animated, MotionProps, SharedElement};
 use iron_engine_ui::prelude::*;
-use iron_router::ui::{Router, RouterView};
+use iron_router::ui::{Router, RouterView, ScreenTransition};
 use iron_router::{Decision, NavEventKind, Navigator, Transition};
 
 use crate::catalog::GallerySection;
@@ -128,8 +129,51 @@ fn message_body(id: u32) -> Md3Text {
     }))
 }
 
+/// The messages of the sample's inbox.
+const MESSAGES: [u32; 2] = [7, 42];
+
+/// How the sample changes screens: the choice on the page, and the button of
+/// each message, which the zoom grows out of.
+#[derive(Clone)]
+pub struct Motion {
+    choice: Signal<usize>,
+    openers: [SharedElement; 2],
+}
+
+impl Motion {
+    fn new() -> Self {
+        Self {
+            choice: Signal::new(0),
+            openers: [SharedElement::new(), SharedElement::new()],
+        }
+    }
+
+    fn opener(&self, id: u32) -> Option<&SharedElement> {
+        let mut pairs = MESSAGES.iter().zip(&self.openers);
+        pairs.find_map(|(message, from)| (*message == id).then_some(from))
+    }
+
+    /// Asked when a screen opens.
+    fn of(&self, route: &MailRoute) -> ScreenTransition {
+        match (untrack(|| self.choice.get()), route) {
+            (1, _) => ScreenTransition::Fade,
+            (2, _) => ScreenTransition::Sheet,
+            (3, MailRoute::Message { id }) => {
+                self.opener(*id).map_or(ScreenTransition::Fade, |from| {
+                    ScreenTransition::Zoom(from.clone())
+                })
+            }
+            _ => ScreenTransition::Slide,
+        }
+    }
+}
+
 /// The screen of each route. The mailbox comes by context from the view.
-fn mail_screen(router: &Router<MailRoute, MailCtx>, route: &MailRoute) -> Box<dyn Widget> {
+fn mail_screen(
+    router: &Router<MailRoute, MailCtx>,
+    motion: &Motion,
+    route: &MailRoute,
+) -> Box<dyn Widget> {
     let mut col = screen_box();
     let mailbox = use_context::<MailboxStore>();
     match route {
@@ -146,21 +190,20 @@ fn mail_screen(router: &Router<MailRoute, MailCtx>, route: &MailRoute) -> Box<dy
                 })));
             }
             let mut row = wrap_row(8.0);
-            for id in [7u32, 42] {
+            for (id, from) in MESSAGES.into_iter().zip(&motion.openers) {
                 let r = router.clone();
-                row.add_child(
-                    Md3Button::new(
-                        if is_pt() {
-                            format!("Abrir mensagem {id}")
-                        } else {
-                            format!("Open message {id}")
-                        },
-                        ButtonVariant::Tonal,
-                    )
-                    .with_on_click(move || {
-                        let _ = r.push(MailRoute::Message { id });
-                    }),
-                );
+                let open = Md3Button::new(
+                    if is_pt() {
+                        format!("Abrir mensagem {id}")
+                    } else {
+                        format!("Open message {id}")
+                    },
+                    ButtonVariant::Tonal,
+                )
+                .with_on_click(move || {
+                    let _ = r.push(MailRoute::Message { id });
+                });
+                row.add_child(Md3Animated::new(MotionProps::new(), open).with_shared_element(from));
             }
             col.add_child(row);
         }
@@ -259,11 +302,13 @@ fn attach_status(router: &Router<MailRoute, MailCtx>, status: &Label) {
 fn mail_view(
     router: Router<MailRoute, MailCtx>,
     mailbox: MailboxStore,
+    motion: Motion,
 ) -> RouterView<MailRoute, MailCtx> {
     let screens = router.clone();
-    RouterView::new(router, move |route| mail_screen(&screens, route))
+    let shown = motion.clone();
+    RouterView::new(router, move |route| mail_screen(&screens, &shown, route))
         .with_key("gallery-navigation-sample")
-        .with_motion(true)
+        .with_transition_for(move |route| motion.of(route))
         .with_context(mailbox)
 }
 
@@ -305,7 +350,16 @@ fn build_router_sample() -> FlexContainer {
         let _ = r.update_ctx(move |ctx| ctx.archive_open = on);
     });
 
-    let view = mail_view(router, MailboxStore::sample());
+    let motion = Motion::new();
+    let choice = motion.choice;
+    let transitions = Md3SegmentedButton::new(
+        tr("Screen transition"),
+        [tr("Slide"), tr("Fade"), tr("Sheet"), tr("Zoom")]
+            .map(SegmentedButtonSegment::new)
+            .into(),
+        SegmentedButtonMode::Single,
+    );
+    let view = mail_view(router, MailboxStore::sample(), motion);
     let mut frame = FlexContainer::new(
         FlexDivStyle::col()
             .with_width(CssValue::Percent(100.0))
@@ -316,6 +370,17 @@ fn build_router_sample() -> FlexContainer {
     frame.add_child(Md3Card::new(CardVariant::Outlined).with_child(view));
 
     let mut app = column(12.0);
+    if let Ok(transitions) = transitions {
+        app.add_child(
+            transitions
+                .with_selected_indices(vec![0])
+                .with_on_change(move |picked| {
+                    if let Some(index) = picked.first() {
+                        choice.set(*index);
+                    }
+                }),
+        );
+    }
     app.add_child(controls);
     app.add_child(access);
     app.add_child(status);
@@ -335,7 +400,7 @@ pub fn build_navigation_demo() -> Box<dyn Widget> {
     Box::new(root)
 }
 
-pub const PAGE: Page = Page::new("navigation", build_navigation_demo, GallerySection::Components,"Navigation","Router and scaffold","Typed routes with a parameter, a guard and a modal through iron-router, and the adaptive scaffold.","iron_router::routes! {\n    #[tabs(MailTab)]\n    pub enum MailRoute {\n        #[shell(MailTab::Inbox)] #[route(\"/caixa\")] Inbox,\n        #[shell(MailTab::Inbox)] #[nest(MailRoute::Inbox)]\n        #[route(\"/mensagem/:id\")] Message { id: u32 },\n        #[shell(MailTab::Archive)] #[route(\"/arquivo\")] Archive,\n        #[present] #[route(\"/filtro\")] Filter,\n    }\n}\nlet router = Router::new(\n    Navigator::builder(MailRoute::Inbox, MailCtx::default())\n        .guard_named(\"archive_needs_access\", archive_needs_access)\n        .build(),\n);\nlet view = RouterView::new(router.clone(), |route| screen(route));\nrouter.push(MailRoute::Message { id: 7 });").with_a11y(keys::NAVIGATION);
+pub const PAGE: Page = Page::new("navigation", build_navigation_demo, GallerySection::Components,"Navigation","Router and scaffold","Typed routes with a parameter, a guard and a modal through iron-router, and the adaptive scaffold.","iron_router::routes! {\n    #[tabs(MailTab)]\n    pub enum MailRoute {\n        #[shell(MailTab::Inbox)] #[route(\"/caixa\")] Inbox,\n        #[shell(MailTab::Inbox)] #[nest(MailRoute::Inbox)]\n        #[route(\"/mensagem/:id\")] Message { id: u32 },\n        #[shell(MailTab::Archive)] #[route(\"/arquivo\")] Archive,\n        #[present] #[route(\"/filtro\")] Filter,\n    }\n}\nlet router = Router::new(\n    Navigator::builder(MailRoute::Inbox, MailCtx::default())\n        .guard_named(\"archive_needs_access\", archive_needs_access)\n        .build(),\n);\nlet view = RouterView::new(router.clone(), |route| screen(route))\n    .with_transition_for(move |route| match route {\n        MailRoute::Message { .. } => ScreenTransition::Zoom(button.clone()),\n        _ => ScreenTransition::Slide, // or Fade, Sheet, None\n    });\nrouter.push(MailRoute::Message { id: 7 });").with_a11y(keys::NAVIGATION);
 
 #[cfg(test)]
 mod tests {
@@ -354,7 +419,7 @@ mod tests {
         install_current_main_handle(host.handle());
         let router = mail_router();
         let mailbox = MailboxStore::sample();
-        let mut view = mail_view(router.clone(), mailbox);
+        let mut view = mail_view(router.clone(), mailbox, Motion::new());
         // Without the entry motion, whose owner would count as a new node.
         view.set_motion(false);
         let mut engine = LayoutEngine::new();
@@ -397,6 +462,25 @@ mod tests {
             base,
             "the message screen's state went with its entry"
         );
+    }
+
+    /// The choice on the page decides how the next screen arrives, and a zoom
+    /// starts from the button of its message.
+    #[test]
+    fn the_choice_picks_the_transition_and_zoom_knows_its_button() {
+        let motion = Motion::new();
+        let message = MailRoute::Message { id: 42 };
+        assert_eq!(motion.of(&message), ScreenTransition::Slide);
+        motion.choice.set(1);
+        assert_eq!(motion.of(&message), ScreenTransition::Fade);
+        motion.choice.set(2);
+        assert_eq!(motion.of(&message), ScreenTransition::Sheet);
+        motion.choice.set(3);
+        assert_eq!(
+            motion.of(&message),
+            ScreenTransition::Zoom(motion.openers[1].clone())
+        );
+        assert_eq!(motion.of(&MailRoute::Archive), ScreenTransition::Slide);
     }
 
     /// The status line shows where the router is and which guard blocked;

@@ -252,17 +252,52 @@ fn header_has_the_abi_version_and_event_struct() {
     ));
 }
 
-/// Directory holding the cdylib built for this test run (`iron_ffi.dll` +
-/// `iron_ffi.dll.lib`, `libiron_ffi.so` or `libiron_ffi.dylib`). Cargo
-/// compiles the lib target with every crate type, so it sits next to the
-/// test binary in `target/<profile>/deps`.
+/// The files Cargo made for the library of `package` and its dependencies, one
+/// list per crate, the library last. Asked of Cargo (its JSON messages): where
+/// it keeps them inside `target/` is its own business and changed in 1.100.
+fn cargo_artifacts(package: &str) -> Vec<Vec<PathBuf>> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut command = Command::new(cargo);
+    command.args(["build", "--lib", "--message-format=json", "-p", package]);
+    // A relative `CARGO_TARGET_DIR` is relative to the workspace, not to the
+    // folder of the crate, where Cargo runs its tests.
+    command.current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    if !cfg!(debug_assertions) {
+        command.arg("--release");
+    }
+    let output = command.output();
+    assert!(output.is_ok(), "could not run cargo: {output:?}");
+    let Ok(output) = output else {
+        return Vec::new();
+    };
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter(|line| line.contains("\"reason\":\"compiler-artifact\""))
+        .filter_map(|line| line.split_once("\"filenames\":[")?.1.split_once(']'))
+        .map(|(files, _)| {
+            files
+                .split(',')
+                .map(|file| PathBuf::from(file.trim_matches('"').replace("\\\\", "\\")))
+                .collect()
+        })
+        .collect()
+}
+
+/// Directory holding the cdylib (`iron_ffi.dll` + `iron_ffi.dll.lib`,
+/// `libiron_ffi.so` or `libiron_ffi.dylib`).
 fn library_dir() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let deps = exe.parent()?.to_path_buf();
     let names = ["iron_ffi.dll.lib", "libiron_ffi.so", "libiron_ffi.dylib"];
-    [deps.clone(), deps.parent()?.to_path_buf()]
-        .into_iter()
-        .find(|dir| names.iter().any(|n| dir.join(n).is_file()))
+    cargo_artifacts("iron-ffi")
+        .pop()?
+        .iter()
+        .find(|file| names.iter().any(|name| file.ends_with(name)))?
+        .parent()
+        .map(Path::to_path_buf)
 }
 
 /// `vcvars64.bat` of a Visual Studio installation (Build Tools or IDE), for
@@ -315,10 +350,9 @@ fn hello_example_runs_headless() {
     let include = dir.join("include");
     let source = dir.join("examples").join("hello.c");
     assert!(source.is_file(), "examples/hello.c is missing");
-    let Some(lib_dir) = library_dir() else {
-        println!("iron_ffi cdylib not found next to the test binary: skipped");
-        return;
-    };
+    let lib_dir = library_dir();
+    assert!(lib_dir.is_some(), "cargo built no iron_ffi cdylib");
+    let Some(lib_dir) = lib_dir else { return };
 
     let out_dir = std::env::temp_dir().join(format!("iron_ffi_hello_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out_dir);

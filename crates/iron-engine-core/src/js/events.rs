@@ -219,6 +219,64 @@ pub struct DomEvent {
 }
 
 impl DomEvent {
+    /// Whether the event happens at a point, so a transform moves it.
+    pub fn has_position(&self) -> bool {
+        matches!(
+            self.kind,
+            DomEventKind::PointerDown { .. }
+                | DomEventKind::PointerUp { .. }
+                | DomEventKind::PointerMove { .. }
+                | DomEventKind::Pinch { .. }
+                | DomEventKind::Wheel { .. }
+                | DomEventKind::Click
+                | DomEventKind::DoubleClick
+                | DomEventKind::PointerEnter
+        )
+    }
+
+    /// The event in the space of content seen through a transform whose
+    /// inverse is `inverse`. `None` for an event [with a
+    /// position](Self::has_position) that falls behind the viewer.
+    #[must_use]
+    pub fn through(&self, inverse: crate::scene::Projective2) -> Option<Self> {
+        let here = [self.client_x, self.client_y];
+        let at = inverse.point(self.client_x, self.client_y);
+        let [x, y] = at.or((!self.has_position()).then_some(here))?;
+        let mut local = self.clone();
+        local.client_x = x;
+        local.client_y = y;
+        match &mut local.kind {
+            DomEventKind::PointerDown { x: ex, y: ey, .. }
+            | DomEventKind::PointerUp { x: ex, y: ey, .. }
+            | DomEventKind::PointerMove { x: ex, y: ey }
+            | DomEventKind::Pinch { x: ex, y: ey, .. } => {
+                *ex = x;
+                *ey = y;
+            }
+            DomEventKind::Wheel { delta_x, delta_y } => {
+                let here = crate::layout::LayoutRect::new(self.client_x, self.client_y, 0.0, 0.0);
+                let [a, b, c, d, _, _] = inverse.affine_near(here).0;
+                let (dx, dy) = (*delta_x, *delta_y);
+                *delta_x = a * dx + c * dy;
+                *delta_y = b * dx + d * dy;
+            }
+            _ => {}
+        }
+        Some(local)
+    }
+
+    /// The event for a panel painted through `matrix`, in the place the
+    /// layout gave the panel. The event itself while the panel is there.
+    pub fn placed(&self, matrix: crate::scene::Affine2) -> std::borrow::Cow<'_, Self> {
+        if matrix == crate::scene::Affine2::IDENTITY {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        crate::scene::Projective2::from(matrix)
+            .inverse()
+            .and_then(|inverse| self.through(inverse))
+            .map_or(std::borrow::Cow::Borrowed(self), std::borrow::Cow::Owned)
+    }
+
     /// Creates an event of the given kind with zero coordinates.
     pub fn new(kind: DomEventKind) -> Self {
         let (cx, cy) = match &kind {

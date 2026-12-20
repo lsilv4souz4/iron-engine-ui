@@ -76,6 +76,14 @@ impl Md3BottomSheet {
         self.core.set_style(style);
     }
 
+    /// How the sheet comes in and leaves (builder): its own way, in place or out
+    /// of an element of the page (see [`PanelEntrance`]).
+    #[must_use]
+    pub fn with_entrance(mut self, entrance: PanelEntrance) -> Self {
+        self.core.entrance = entrance;
+        self
+    }
+
     /// Accessible name of the panel.
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.core.title = Some(title.into());

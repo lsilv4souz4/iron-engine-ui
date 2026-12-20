@@ -378,6 +378,28 @@ impl FontVariations {
     }
 }
 
+/// Steps of an animated axis: each distinct value is a new raster of every
+/// glyph it shows, so an animation stops at this many places and no more.
+pub const ANIMATED_AXIS_STEPS: f32 = 16.0;
+
+/// Blends axis by axis, in [`ANIMATED_AXIS_STEPS`] steps, so an animation of
+/// any length fills the glyph atlas with a known number of rasters. An axis
+/// set on one side only has no value to blend with: it changes at the middle.
+impl md3_design::motion::Interpolate for FontVariations {
+    fn interpolate(&self, to: &Self, t: f32) -> Self {
+        let t = (t * ANIMATED_AXIS_STEPS).round() / ANIMATED_AXIS_STEPS;
+        let near = if t < 0.5 { self } else { to };
+        let mut out = *near;
+        for (item, (tag, _)) in out.items.iter_mut().zip(near.iter()) {
+            let on = |side: &Self| side.iter().find(|(other, _)| *other == tag).map(|(_, v)| v);
+            if let (Some(a), Some(b)) = (on(self), on(to)) {
+                item.1 = (a + (b - a) * t + 0.0).to_bits();
+            }
+        }
+        out
+    }
+}
+
 impl std::fmt::Debug for FontVariations {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_map()

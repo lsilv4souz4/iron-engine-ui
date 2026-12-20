@@ -182,7 +182,7 @@ pub struct TextDrawCommand {
     pub weight: u16,
     /// Italic, OpenType features, variation axes, word spacing, decoration
     /// and shadows of a text run ([`TextEffects::NONE`] for plain text).
-    /// Ignored by icons and symbols.
+    /// Ignored by icons; a symbol uses the variation axes only.
     pub effects: TextEffects,
 }
 
@@ -207,6 +207,8 @@ pub struct TextEffects {
     /// Shadows drawn under the run, the first one on top (CSS order).
     /// Shared: a widget keeps the `Arc` and every frame clones a count.
     pub shadows: Option<std::sync::Arc<[crate::text::effects::TextShadow]>>,
+    /// Outline and gradient of the letters.
+    pub ink: Option<std::sync::Arc<crate::text::effects::TextInk>>,
 }
 
 impl TextEffects {
@@ -226,6 +228,7 @@ impl TextEffects {
         word_spacing: 0.0,
         decoration: None,
         shadows: None,
+        ink: None,
     };
     /// True when nothing is set (the renderer then takes the plain path).
     pub fn is_none(&self) -> bool {
@@ -235,6 +238,7 @@ impl TextEffects {
             && self.word_spacing == 0.0
             && self.decoration.is_none_or(|d| d.is_none())
             && self.shadows.as_ref().is_none_or(|s| s.is_empty())
+            && self.ink.as_ref().is_none_or(|ink| ink.is_none())
     }
 }
 
@@ -369,6 +373,11 @@ impl TextDrawCommand {
     /// Same command with decoration lines.
     pub fn with_decoration(mut self, decoration: crate::text::effects::TextDecoration) -> Self {
         self.effects.decoration = (!decoration.is_none()).then_some(decoration);
+        self
+    }
+    /// Same command with an outline and a gradient (see [`TextEffects::ink`]).
+    pub fn with_ink(mut self, ink: crate::text::effects::TextInk) -> Self {
+        self.effects.ink = (!ink.is_none()).then(|| std::sync::Arc::new(ink));
         self
     }
     /// Same command with shadows (shared, see [`TextEffects::shadows`]).

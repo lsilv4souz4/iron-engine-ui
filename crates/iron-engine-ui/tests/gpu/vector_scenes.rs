@@ -388,11 +388,22 @@ fn clips_scene() -> VectorScene {
 /// The cut between two segments of a stroke is not an edge: no lighter dot at
 /// the vertices of a sampled curve, and no darker one where two segments meet.
 #[test]
+#[cfg_attr(
+    target_arch = "wasm32",
+    ignore = "needs a GPU device; these tests cannot open one on wasm32"
+)]
 fn a_sampled_curve_is_solid_along_its_vertices() -> Res {
     let _guard = gpu_lock();
     let gpu = gpu([W, H])?;
     for join in [LineJoin::Miter, LineJoin::Round, LineJoin::Bevel] {
-        for (n, width) in [(24usize, 3.0f32), (90, 3.0), (300, 4.0), (2000, 14.0)] {
+        for (n, width) in [
+            (24usize, 3.0f32),
+            (90, 3.0),
+            (300, 4.0),
+            (700, 9.0),
+            (2000, 14.0),
+            (5000, 20.0),
+        ] {
             let (cx, cy, radius) = (80.0f32, 60.0f32, 45.0f32);
             let mut path = Path2D::new();
             path.move_to(cx + radius, cy);

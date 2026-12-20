@@ -6,7 +6,7 @@ use super::shown_frame::ShownFrame;
 use super::*;
 use crate::app::acquire_gate::{AcquireGate, AcquireOutcome};
 use iron_engine_core::core::telemetry::{Milestone, RenderPath, TelemetryGpu, TelemetrySurface};
-use iron_gpu_d3d11::{Adapter, Content, Frame, Gpu, Layer, Target};
+use iron_gpu_d3d11::{extended_white, Adapter, Content, Frame, Gpu, Layer, Target};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -176,12 +176,11 @@ impl DirectDevice {
                 },
             ])
         };
-        let [r, g, b, _] = scene.background;
         let drawn = self.gpu.draw(
             target,
             &Frame {
                 content,
-                clear: [r, g, b, 1.0],
+                clear: scene.background,
                 scale: scene.scale,
                 composed: false,
             },
@@ -215,6 +214,12 @@ pub(crate) struct DirectSurface {
     /// Pixels of the swapchain, kept while there is none.
     size: Option<[u32; 2]>,
     latency: u32,
+    /// Frames carry alpha; `false` too when the system refused it.
+    see_through: bool,
+    /// The app asked for extended range, for displays that show it.
+    extended: bool,
+    /// The display last looked at for it.
+    display: Option<winit::monitor::MonitorHandle>,
     pub(super) turn: FrameTurn,
     /// The frame in the swapchain.
     pub(super) shown: ShownFrame,
@@ -230,19 +235,18 @@ fn native_handle(window: &Window) -> Result<isize, String> {
 }
 
 impl DirectSurface {
-    /// The window's first swapchain. Extended range is not offered.
+    /// The window's first swapchain.
     pub(super) fn open(
         &mut self,
         device: &DirectDevice,
         window: &Window,
         request: &SurfaceRequest,
     ) -> Result<(), String> {
-        if request.extended_range {
-            log_info!("[iron-engine-ui] EDR requested; Direct3D 11 draws in standard range");
-        }
         self.close();
         self.size = Some(request.size.map(|v| v.max(1)));
         self.latency = request.frames_in_flight.clamp(1, 2);
+        self.see_through = request.see_through;
+        self.extended = request.extended_range;
         if request.configure {
             self.make(device, window)?;
         }
@@ -251,13 +255,67 @@ impl DirectSurface {
 
     fn make(&mut self, device: &DirectDevice, window: &Window) -> Result<(), String> {
         let size = self.size.unwrap_or([1, 1]);
-        let made = device
-            .gpu
-            .target(native_handle(window)?, size, self.latency)
-            .map_err(|e| e.to_string())?;
+        let handle = native_handle(window)?;
+        let white = self.extended.then(|| extended_white(handle)).flatten();
+        let target = |see_through| match (white, see_through) {
+            (Some(white), _) => {
+                let gpu = &device.gpu;
+                gpu.extended_target(handle, size, self.latency, see_through, white)
+            }
+            (None, true) => device.gpu.see_through_target(handle, size, self.latency),
+            (None, false) => device.gpu.target(handle, size, self.latency),
+        };
+        if self.see_through {
+            match target(true) {
+                Ok(target) => {
+                    self.target = Some(target);
+                    self.shown.forget();
+                    return Ok(());
+                }
+                Err(error) => {
+                    log_warn!("[iron-engine-ui] Window drawn solid: {error}");
+                    self.see_through = false;
+                }
+            }
+        }
+        let made = target(false).map_err(|e| e.to_string())?;
         self.target = Some(made);
         self.shown.forget();
         Ok(())
+    }
+
+    /// Follows the range and the white of the display the window is on now;
+    /// `true` when the window has to be drawn again.
+    pub(super) fn follow_display(&mut self, window: &Window, moved: bool) -> bool {
+        let Some(target) = self.target.as_mut().filter(|_| self.extended) else {
+            return false;
+        };
+        let display = window.current_monitor();
+        if moved && display == self.display {
+            return false;
+        }
+        self.display = display;
+        let white = native_handle(window).ok().and_then(extended_white);
+        if white == target.white() {
+            return false;
+        }
+        match (white, target.white()) {
+            (Some(white), Some(_)) => {
+                target.set_white(white);
+                self.shown.forget();
+            }
+            // The next frame makes it again, with the same size.
+            _ => self.close(),
+        }
+        true
+    }
+
+    /// Half float takes twice the memory.
+    pub(super) fn bytes_per_pixel(&self) -> u32 {
+        match &self.target {
+            Some(target) if target.white().is_some() => 8,
+            _ => 4,
+        }
     }
 
     pub(super) fn reopen(
@@ -294,6 +352,10 @@ impl DirectSurface {
 
     pub(super) fn size(&self) -> Option<[u32; 2]> {
         self.size
+    }
+
+    pub(super) fn is_see_through(&self) -> bool {
+        self.see_through
     }
 
     pub(super) fn holds_image(&self) -> bool {
@@ -352,11 +414,18 @@ impl DirectSurface {
     }
 
     pub(super) fn describe(&self, max_frames_in_flight: u32) -> Option<TelemetrySurface> {
-        self.target.as_ref()?;
+        let target = self.target.as_ref()?;
         Some(TelemetrySurface {
-            format: "Bgra8UnormSrgb".into(),
+            format: match target.white() {
+                Some(_) => "Rgba16Float".into(),
+                None => "Bgra8UnormSrgb".into(),
+            },
             present_mode: "Fifo".into(),
-            alpha_mode: "Opaque".into(),
+            alpha_mode: if self.see_through {
+                "PreMultiplied".into()
+            } else {
+                "Opaque".into()
+            },
             desired_maximum_frame_latency: self.latency,
             max_frames_in_flight,
             present_modes_available: vec!["Fifo".into()],

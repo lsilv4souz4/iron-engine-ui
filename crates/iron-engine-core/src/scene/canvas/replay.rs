@@ -56,6 +56,7 @@ impl Canvas2D {
                 VectorItem::Stroke { path, style, paint } => self.stroke_path(path, style, paint),
                 VectorItem::Points { shape, points } => self.fill_points(*shape, points),
                 VectorItem::Rects { rects } => self.fill_rects(rects),
+                VectorItem::Mesh { vertices } => self.fill_mesh(vertices),
                 VectorItem::Segments {
                     width,
                     cap,

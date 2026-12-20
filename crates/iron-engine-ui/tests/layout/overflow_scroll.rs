@@ -15,11 +15,8 @@ use support::*;
 
 use iron_engine_ui::css::Overflow;
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 /// A fixed box that does not shrink, like text or any widget with a
 /// minimum content size.

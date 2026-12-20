@@ -81,8 +81,8 @@ impl WgpuSeed {
     /// Instance and surface for a window. Must run on the event-loop thread: on
     /// Windows winit refuses the window handle anywhere else ("the underlying
     /// handle is not available"), which left the native window empty.
-    pub(crate) fn new(window: Arc<Window>) -> Result<Self, String> {
-        let instance = host_instance();
+    pub(crate) fn new(window: Arc<Window>, see_through: bool) -> Result<Self, String> {
+        let instance = host_instance(see_through);
         crate::app::shared_gpu::note_host_instance();
         let surface = instance.create_surface(window).map_err(|e| e.to_string())?;
         Ok(Self { instance, surface })
@@ -152,10 +152,15 @@ pub(super) fn device_limits(adapter: &wgpu::Limits, bindings: u32) -> wgpu::Limi
 static DX12_WITHOUT_ADAPTER: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-fn host_instance() -> wgpu::Instance {
+/// `see_through`: on Windows the frames go through DirectComposition, the only
+/// way their alpha is taken.
+fn host_instance(see_through: bool) -> wgpu::Instance {
     let instance_for = |backends| {
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
         desc.backends = backends;
+        if see_through {
+            desc.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+        }
         // The event loop waits for the display (`frame_turn.rs`), not the
         // frame.
         let wait = &mut desc.backend_options.dx12.latency_waitable_object;

@@ -22,6 +22,12 @@
 //!   frame, no fixed delays), `assert`, `run_script` (one step per frame),
 //!   `set_environment` (theme, locale, direction, motion), `resize_window`,
 //!   `read_logs`, `guardian_report`, `hover` and `drag`.
+//! * **Measuring and improving:** `read_metrics` (everything the app knows
+//!   about itself, with OpenTelemetry names; the resource
+//!   `iron://ui/metrics` is the OTLP/JSON payload), `diagnose` (each problem
+//!   with its evidence, where to look in the source and how to prove the fix)
+//!   and `compare_metrics` (runs before and after a change, and whether it
+//!   got better beyond the noise).
 //! * **Security:** off unless the [`SecurityProfile`] has `mcp_allowed`;
 //!   per-session token (HTTP/web); an internal lock in the server, so every
 //!   transport passes it: each tool belongs to a [`Scope`] (read, interact,

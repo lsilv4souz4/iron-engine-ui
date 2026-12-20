@@ -14,10 +14,7 @@ use iron_engine_ui::charts::{
 use iron_engine_ui::core::theme::ThemeManager;
 use iron_engine_ui::js::events::{DomEvent, DomEventKind};
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 
 fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0

@@ -10,21 +10,18 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 use iron_engine_ui::core::dirty::{marks, tick_counters};
 use iron_engine_ui::core::graph::Signal;
 use iron_engine_ui::prelude::gpu::*;
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
 use iron_engine_ui::widgets::Command;
 use iron_engine_ui::widgets::{
     Md3BlockUi, Md3Deferred, Md3Inplace, Md3Material, Md3ScrollToTop, Md3SegmentedButton,
     Md3Slider, Md3SplitPane, Md3ToastHost, Md3TooltipBox, Md3Transform, NotificationController,
     ScrollState, SegmentedButtonMode, SegmentedButtonSegment, SplitPaneAxis, TooltipContent,
 };
+use iron_engine_ui::window::HostInstant as Instant;
 
 const W: u32 = 600;
 const H: u32 = 400;

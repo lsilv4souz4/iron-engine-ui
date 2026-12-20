@@ -13,10 +13,7 @@ use iron_engine_ui::{
     prelude::*,
 };
 
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 const WIDTH: u32 = 800;

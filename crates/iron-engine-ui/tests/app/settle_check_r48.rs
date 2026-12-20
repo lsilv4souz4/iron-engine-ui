@@ -7,13 +7,10 @@ use iron_engine_ui::core::widget::TextDrawCommand;
 use iron_engine_ui::layout::engine::LayoutRect;
 use iron_engine_ui::prelude::gpu::*;
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 /// A text that takes a new position one frame late: it draws where it was
 /// told the frame before, as a widget does that places its content by what

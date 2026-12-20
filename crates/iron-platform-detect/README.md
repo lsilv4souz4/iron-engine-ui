@@ -17,3 +17,13 @@ Windows uses `iron-platform-windows`; macOS uses `iron-platform-macos`; `wasm32`
 `iron-platform-web`; Linux uses `iron-platform-linux`; other systems use `iron_platform::stubs`
 (`Unsupported` answers, with file storage in the user data directory). `shared()` returns a single
 per-process bundle for code that does not receive injection.
+
+## Counting allocations
+
+`alloc::CountingAllocator` is a global allocator that counts, for tests and tuning builds. It is off unless the program declares it; `alloc::stats()` then gives allocations, bytes, live and peak, and the MCP server reports them:
+
+```rust
+#[global_allocator]
+static ALLOCATOR: iron_platform_detect::alloc::CountingAllocator =
+    iron_platform_detect::alloc::CountingAllocator;
+```

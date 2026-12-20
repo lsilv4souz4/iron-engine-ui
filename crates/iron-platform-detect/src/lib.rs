@@ -32,6 +32,7 @@ extern crate iron_wasm_test;
 
 #[cfg(feature = "accessibility")]
 pub mod a11y;
+pub mod alloc;
 
 use iron_platform::{OsFamily, PlatformServices};
 use std::sync::{Mutex, OnceLock};

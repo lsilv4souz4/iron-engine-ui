@@ -114,9 +114,10 @@ fn rect_key(r: &LayoutRect) -> String {
 fn fingerprint(root: &dyn Widget, frame: &Frame) -> u64 {
     let mut s = String::new();
     s.push_str(&format!("{:?}", frame.instances));
-    s.push_str(&format!("{:?}", frame.text));
+    // An effect added later and left empty draws nothing.
+    s.push_str(&format!("{:?}", frame.text).replace(", ink: None", ""));
     s.push_str(&format!("{:?}", frame.overlay_instances));
-    s.push_str(&format!("{:?}", frame.overlay_text));
+    s.push_str(&format!("{:?}", frame.overlay_text).replace(", ink: None", ""));
     for hit in &frame.hits {
         s.push_str(&format!(
             "{}{}{}{}",

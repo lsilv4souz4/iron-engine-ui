@@ -20,7 +20,7 @@
 pub use iron_host_winit::{
     app, gestures, lifecycle, pacing, post_cursor_move, recovery, web_bridge, FrameCaptureError,
     FrameImage, GpuCacheStorage, GpuFault, GpuRecovery, GpuRecoveryPolicy, GpuRecoveryPolicyError,
-    GpuRecoverySnapshot, GpuRecoveryStatus, GraphicsApi, HostError, InputRecorder,
+    GpuRecoverySnapshot, GpuRecoveryStatus, GraphicsApi, HostError, HostInstant, InputRecorder,
     PanelDockingError, PresentedFrameReadError, PresentedFrameReader, TouchGestureRouter,
     UserInput, UserTouch, WindowIconError, WinitApp,
 };

@@ -10,13 +10,10 @@ use crate::support::grid::grid_mut;
 use crate::support::grid::grid_of;
 use support::*;
 
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 use iron_engine_ui::core::diagnostics::{UiDiagnostics, WorkCounters};
 use iron_engine_ui::prelude::*;

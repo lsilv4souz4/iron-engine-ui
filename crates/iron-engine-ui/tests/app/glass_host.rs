@@ -2,12 +2,9 @@
 //! the light fades to rest with no user input, then no more frames
 //! (stage 3 of the glass plan).
 use iron_engine_ui::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use iron_engine_ui::time::Instant;
+use iron_engine_ui::window::HostInstant as Instant;
 use iron_engine_ui::window::WinitApp;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
 
 #[test]
 fn a_press_on_glass_fades_back_to_rest_in_the_host() {

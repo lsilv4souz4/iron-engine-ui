@@ -2,7 +2,7 @@
 
 **Depends on:** `iron-thread-store` (per-thread values), `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (widget tree, layout, scene), `iron-components` (component library), `iron-host-winit` (native window host), `iron-gpu-wgpu` (GPU renderer), `iron-platform` (platform contracts), `iron-platform-detect` (current platform services), `iron-video` (Android video frames), `md3-icons` (Material Symbols), `md3-charts` (charts, optional: feature `charts`), `iron-scene3d` (3D scenes, optional: feature `scene3d`), `iron-webview` (web views, optional: feature `webview`), `iron-mcp` (MCP server, optional: feature `mcp`).
 
-Rust library for native interfaces with Flex/Grid layout, Material Design 3 components, motion and docking. The gallery is a consumer; it is not a dependency of the library. See it running in the browser: [live gallery](https://lsilv4souz4.github.io/iron-engine-ui/) (needs WebGPU: a recent Chrome or Edge).
+Native, GPU-rendered Material Design 3 interfaces in pure Rust: more than 140 components, one theme for the whole app, adaptive glass and motion effects, docking, native accessibility, and an optional MCP server (feature `mcp`) so AI agents and tests drive the real app. Tested on Windows and Android; runs in Chrome and Edge through WebAssembly and WebGPU. See it running in the browser: [live gallery](https://lsilv4souz4.github.io/iron-engine-ui/) (needs WebGPU: a recent Chrome or Edge).
 
 ```rust,no_run
 use iron_engine_ui::prelude::*;
@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Retained layout
 
-The Taffy tree is no longer rebuilt every frame. Nothing changes for the application: hover, focus, color and visual state do not resolve layout; changing a text rebuilds only its branch; scrolling rebuilds nothing.
+The layout tree is not rebuilt every frame. Nothing changes for the application: hover, focus, color and visual state do not resolve layout; changing a text rebuilds only its branch; scrolling rebuilds nothing.
 
 ```rust
 use iron_engine_ui::prelude::*;
@@ -35,7 +35,7 @@ for (i, valor) in linhas.iter().enumerate() {
     );
 }
 // linhas[57].set("other text".into()): the Bind marks only that Md3Text; the form
-// rebuilds its node and Taffy recomputes the leaf, row and column, not the 301 nodes.
+// rebuilds its node and the layout engine recomputes the leaf, row and column, not the 301 nodes.
 # drop(form);
 ```
 
@@ -51,7 +51,7 @@ Your widget keeps compiling and working without changes: every `layout` is calle
 4. **Retained layout (optional)**: keep a `DirtyFlags` in the widget, return it from `dirty_flags()`, return `true` from `retained_layout()`, implement `layout_clean()` (marks `LAYOUT` clean and children clean) and, in `layout`, try `LayoutMemo::recall(&self.memo, engine, ctx, &self.style, key)` before creating nodes and `LayoutMemo::record(..)` afterwards (see `Md3Text` and `FlexContainer`). Every mutation that affects layout (setter, `Bind`, signal subscription, event) must call `self.flags.mark(Dirty::LAYOUT)`; for a `Bind`, `bind.marking(flags.clone(), Dirty::LAYOUT | Dirty::TEXT)`. Visual-only changes mark `Dirty::PAINT`. The contract is what allows a subtree to be skipped: if a mark is missing, the widget keeps the old layout.
 5. Mutations from outside, after mounting, must go through `downcast_mut::<T>()` (which marks the widget) or call `widget.mark_dirty(Dirty::LAYOUT)`.
 
-These honor the contract: `FlexContainer`, `Md3Text`, `Md3Button`, `Md3IconButton`, `Md3Switch`, `Md3Checkbox`, `Md3RadioButton`, `Md3Icon`, `Md3Badge` and `Md3Card`. The others are not migrated yet (they are rebuilt on every pass, but with retained Taffy): among them text fields, chips, tabs, lists, menus, navigation, scrolling, sliders and `Md3Divider` (which is `Copy` and cannot store marks). A container with a descendant outside the contract is not skipped, and Taffy still re-evaluates only the dirty nodes.
+These honor the contract: `FlexContainer`, `Md3Text`, `Md3Button`, `Md3IconButton`, `Md3Switch`, `Md3Checkbox`, `Md3RadioButton`, `Md3Icon`, `Md3Badge` and `Md3Card`. The others are not migrated yet (they are rebuilt on every pass, but their nodes are retained): among them text fields, chips, tabs, lists, menus, navigation, scrolling, sliders and `Md3Divider` (which is `Copy` and cannot store marks). A container with a descendant outside the contract is not skipped, and the layout engine still re-evaluates only the dirty nodes.
 
 ## Zero work on a static screen and retained paint
 
@@ -186,7 +186,7 @@ Default: `native-host`, `native-accessibility`, both text families, `image-png`,
 - `window-host` without `wgpu`, on Windows only: the windows are drawn with Direct3D 11 alone, and a small app goes from 15.3 to 9.5 MB on disk. It has no 3D, no GPU code of the app's own, no zero-copy video and no extended dynamic range. Every other system needs `wgpu`:
 
   ```toml
-  iron-engine-ui = { version = "0.4", default-features = false, features = ["window-host", "native-accessibility", "font-geist", "font-roboto", "image-png"] }
+  iron-engine-ui = { version = "0.5", default-features = false, features = ["window-host", "native-accessibility", "font-geist", "font-roboto", "image-png"] }
   ```
 - `vulkan`: Vulkan on Windows next to Direct3D 12, chosen with the environment variable `WGPU_BACKEND=vulkan`. Off by default (1.4 MB of executable); Linux and Android always have it.
 - `native-accessibility`: AccessKit adapters for the winit host. It does not replace testing with screen readers.
@@ -200,7 +200,7 @@ The three fonts are not on by default. To get all of them:
 
 ```toml
 [dependencies]
-iron-engine-ui = { version = "0.4", features = ["symbols-outlined", "symbols-rounded", "symbols-sharp"] }
+iron-engine-ui = { version = "0.5", features = ["symbols-outlined", "symbols-rounded", "symbols-sharp"] }
 ```
 
 If the app also depends on `md3-icons` directly, its features follow the same rule.
@@ -637,7 +637,7 @@ The waits/readbacks of this CLI are offline. They were not added to the interfac
 
 The example `native_timing` records host CPU milestones and exports CSV after the window closes. With `native_timing -- target/native.csv --material`, it mounts `Md3Material` and also exports the completed GPU intervals, correlated by tag; unavailable/pending fields stay empty. `present_called` is the return of the present call, not a physical measurement of the monitor. Text uses runs with direction/script and grapheme selection; bidi affinities, per-character accessible positions and sessions with screen readers still need checking on Windows.
 
-Version 0.4, with an evolving API. Constructors/builders are preferred over struct literals. Local Windows tests and offscreen GPU tests do not prove operational macOS/Linux support. CI and manual scripts are part of each platform's acceptance. Suspension, screen readers, monitor change and presentation need their own native validation. This version is not declared production-ready just because it compiles. Licenses of dependencies and of the embedded assets must accompany the distribution; Material Symbols keeps its license/provenance in `md3-icons/assets/material-symbols`.
+Version 0.5, with an evolving API. Constructors/builders are preferred over struct literals. Local Windows tests and offscreen GPU tests do not prove operational macOS/Linux support. CI and manual scripts are part of each platform's acceptance. Suspension, screen readers, monitor change and presentation need their own native validation. This version is not declared production-ready just because it compiles. Licenses of dependencies and of the embedded assets must accompany the distribution; Material Symbols keeps its license/provenance in `md3-icons/assets/material-symbols`.
 
 
 ### Global frame admission and memory pressure

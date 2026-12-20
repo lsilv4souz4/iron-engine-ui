@@ -4,6 +4,7 @@
 //! `iron_engine_core::text::atlas` path.
 
 use super::*;
+use crate::text::opentype::FontVariations;
 
 impl Drop for GlyphAtlas {
     fn drop(&mut self) {
@@ -74,10 +75,22 @@ impl GlyphAtlas {
         style: md3_icons::MaterialSymbolStyle,
         px: f32,
     ) -> Option<CachedGlyph> {
+        self.get_or_rasterize_symbol_with(codepoint, style, FontVariations::NONE, px)
+    }
+    /// Material Symbol with the axes of its font set (`FILL`, `wght`, `GRAD`,
+    /// `opsz`). Each distinct set is a raster of its own: an animated axis
+    /// goes in steps (see `FontVariations`' interpolation).
+    pub fn get_or_rasterize_symbol_with(
+        &mut self,
+        codepoint: char,
+        style: md3_icons::MaterialSymbolStyle,
+        axes: FontVariations,
+        px: f32,
+    ) -> Option<CachedGlyph> {
         if !px.is_finite() || px <= 0.0 || px > 512.0 {
             return None;
         }
-        let key = (style, codepoint, size_key(px));
+        let key = (style, codepoint, size_key(px), axes);
         let frame = self.frame;
         if let Some(slot) = self.symbols.get_mut(&key) {
             return Some(slot.touch(frame));
@@ -113,7 +126,16 @@ impl GlyphAtlas {
                 }
             }
         }
-        let mut scaler = self.scale_context.builder(font).size(px).hint(true).build();
+        let mut scaler = self
+            .scale_context
+            .builder(font)
+            .size(px)
+            .hint(true)
+            .variations(
+                axes.iter()
+                    .map(|(tag, value)| swash::Setting { tag, value }),
+            )
+            .build();
         let image = Render::new(&[Source::Outline])
             .format(Format::Alpha)
             .render(&mut scaler, glyph_id)?;

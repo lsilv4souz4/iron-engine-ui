@@ -21,8 +21,8 @@ use iron_engine_ui::design::color::{Argb, ContrastLevel, DynamicScheme, Variant}
 use iron_engine_ui::design::presets::ThemePreset;
 use iron_engine_ui::prelude::{untrack, Owner, Signal, TypeRole};
 use iron_engine_ui::widgets::{
-    ButtonVariant, DynamicView, Md3Button, Md3SegmentedButton, Md3Select, Md3Switch, Md3TextField,
-    SegmentedButtonMode, SegmentedButtonSegment, StateObserver,
+    ButtonVariant, DynamicView, Md3Button, Md3SegmentedButton, Md3Select, Md3Slider, Md3Switch,
+    Md3TextField, SegmentedButtonMode, SegmentedButtonSegment, StateObserver,
 };
 
 /// Seed of the Material theme (`0x6750A4`), without alpha.
@@ -276,6 +276,28 @@ pub fn build_theme_editor_page() -> Box<dyn Widget> {
         ),
     ));
     page.add_child(section(tr("Apply"), "", apply_button(editor)));
+    page.add_child(section(
+        tr("Glass intensity"),
+        tr("Blur, lens, light and transparency of every glass surface of the gallery at once. At zero the surfaces are opaque."),
+        Md3Slider::new(tr("Glass intensity"), 0.0, 1.0, 1.0).with_on_change(|intensity| {
+            if let Some(handle) = current_main_handle() {
+                let _ = handle.post(move |ctx| {
+                    ctx.set_glass_intensity(intensity);
+                });
+            }
+        }),
+    ));
+    page.add_child(section(
+        tr("Scroll edges"),
+        tr("Every list and scrolling area of the gallery blurs and fades its content at an edge with more beyond it. At zero, none does."),
+        Md3Slider::new(tr("Scroll edges"), 0.0, 64.0, 0.0).with_on_change(|depth| {
+            if let Some(handle) = current_main_handle() {
+                let _ = handle.post(move |ctx| {
+                    ctx.set_scroll_edges(depth);
+                });
+            }
+        }),
+    ));
     if let Ok(group) = Md3SegmentedButton::new(
         tr("Export format"),
         FORMATS

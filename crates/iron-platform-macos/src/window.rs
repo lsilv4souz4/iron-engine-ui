@@ -57,6 +57,27 @@ impl NativeWindowQueries for MacPlatform {
         }
     }
 
+    fn set_window_material(
+        &self,
+        window: NativeWindowHandle,
+        material: iron_platform::WindowMaterial,
+        dark: bool,
+    ) -> PlatformResult<()> {
+        #[cfg(target_os = "macos")]
+        {
+            crate::native::window::set_window_material(window, material, dark)
+                .map_err(|why| iron_platform::PlatformError::Failed(why.to_owned()))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (window, material, dark);
+            Err(iron_platform::PlatformError::unsupported(
+                "window_material",
+                "macos",
+            ))
+        }
+    }
+
     fn set_capture_protection(
         &self,
         window: NativeWindowHandle,

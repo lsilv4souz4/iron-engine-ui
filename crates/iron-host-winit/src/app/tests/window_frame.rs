@@ -16,7 +16,8 @@ const H: f32 = 300.0;
 struct Buffers {
     scene: Vec<iron_gpu_wgpu::PaintCommand>,
     overlays: Vec<iron_gpu_wgpu::PaintCommand>,
-    split: (usize, usize),
+    split: super::window_frame::SceneSplit,
+    bars: Vec<iron_gpu_wgpu::PaintCommand>,
     instances: Vec<GpuPrimitiveInstance>,
     text: Vec<iron_engine_core::core::widget::TextDrawCommand>,
     overlay_instances: Vec<GpuPrimitiveInstance>,
@@ -78,7 +79,7 @@ impl Window {
                 paint_cache: &mut b.cache,
             },
         );
-        b.split = compose_scene(&mut b.scene, &mut b.overlays);
+        b.split = compose_scene(&mut b.scene, b.bars.clone(), &mut b.overlays);
     }
 
     /// What the window presents: flat instances and text, or the ordered scene.
@@ -136,6 +137,48 @@ fn an_ordered_frame_with_no_change_is_presented_as_the_last_one() {
         before,
         "and presents what the last one drew"
     );
+}
+
+/// The bands under the system bars go between the scene and the overlays, and
+/// do not stay in the scene the next frame reuses.
+#[test]
+fn bands_under_the_system_bars_are_added_once_to_every_frame() {
+    let mut window = settled(true);
+    let plain = window.drawn().2;
+    window.buffers.bars = iron_engine_core::core::scroll_controller::system_bar_bands(
+        [24.0, 0.0, 48.0, 0.0],
+        [W, H],
+        &window.theme,
+    );
+    let skipped = window.buffers.cache.stats().frames_skipped;
+    for _ in 0..3 {
+        window.frame();
+        assert_eq!(window.drawn().2, plain + 2);
+    }
+    assert_eq!(window.buffers.cache.stats().frames_skipped, skipped + 3);
+}
+
+/// With the option the root starts at the window's edge and the host adds a
+/// band per bar; without it the root is laid out clear of the bars.
+#[test]
+fn content_goes_under_the_system_bars_only_when_asked() {
+    for under in [false, true] {
+        let button = Md3Button::new("Save", ButtonVariant::Filled);
+        let id = button.id();
+        let mut app = WinitApp::new("bars", 400, 300)
+            .with_content_under_system_bars(under)
+            .with_root(FlexContainer::col().with_child(button));
+        app.set_safe_area([24.0, 0.0, 48.0, 0.0]);
+        assert!(app.build_main_scene(400, 300));
+        let top = app.box_map.get(&id).map(|r| r.y);
+        assert_eq!(top, Some(if under { 0.0 } else { 24.0 }));
+        let bands = app
+            .scene_commands
+            .iter()
+            .filter(|c| matches!(c, iron_gpu_wgpu::PaintCommand::Material { .. }))
+            .count();
+        assert_eq!(bands, if under { 2 } else { 0 });
+    }
 }
 
 #[test]
