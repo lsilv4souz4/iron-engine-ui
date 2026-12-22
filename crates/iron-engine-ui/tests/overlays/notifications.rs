@@ -61,7 +61,7 @@ fn frame(h: &mut Md3ToastHost) -> Vec<WidgetHitBox> {
     h.render_overlay(AREA, AREA, &ThemeManager::default(), &mut prims);
     h.render_overlay_text(AREA, AREA, &ThemeManager::default(), &mut text);
     let mut hits = Vec::new();
-    let mut boxes = std::collections::HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     h.collect_overlay_hit_boxes(AREA, AREA, &mut hits, &mut boxes);
     hits
 }
@@ -343,7 +343,7 @@ fn a11y_live_regions_roles_and_focus_is_never_stolen() -> Result<(), String> {
         .any(|a| a.text.contains("×2") && a.live == AccessibleLive::Assertive));
     // F6 (global, unmodified) moves focus into the stack: the newest toast.
     let newest = h.toast_ids().last().map(|t| t.1).ok_or("toast")?;
-    let boxes = std::collections::HashMap::new();
+    let boxes = LayoutBoxes::default();
     assert_eq!(
         h.handle_global_shortcut(&key(117), &boxes),
         EventResponse::Consumed

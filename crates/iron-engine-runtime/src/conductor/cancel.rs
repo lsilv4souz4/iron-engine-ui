@@ -5,6 +5,90 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::task::{Context, Poll, Waker};
+use std::time::Duration;
+
+/// Kinds of job kept in [`CancellationStats::slowest`].
+const LATE_ORIGINS: usize = 16;
+
+/// A kind of job that went on running after its token was cancelled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LateCancel {
+    /// The job's closure type, which names the function that started it.
+    pub origin: &'static str,
+    /// How many of its runs ended after their token was cancelled.
+    pub jobs: u64,
+    /// The longest time one of them ran past the cancel.
+    pub longest: Duration,
+}
+
+/// Jobs that were already running when their token was cancelled, since the
+/// process started ([`cancellation_stats`]). A job cancelled before it starts
+/// is skipped and never counts here (see `ExecutorStats::cancelled`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CancellationStats {
+    /// Runs that ended after their token was cancelled.
+    pub late_jobs: u64,
+    /// Time those runs went on past their cancel, added up: work whose result
+    /// nobody wanted.
+    pub late_total: Duration,
+    /// The kinds of job behind it, the one that ran longest past its cancel
+    /// first (at most 16 kinds are kept).
+    pub slowest: Vec<LateCancel>,
+}
+
+static LATE: Mutex<CancellationStats> = Mutex::new(CancellationStats {
+    late_jobs: 0,
+    late_total: Duration::ZERO,
+    slowest: Vec::new(),
+});
+
+/// A job of kind `origin` ended `past` after its token was cancelled.
+pub(crate) fn note_late_cancel(origin: &'static str, past: Duration) {
+    let mut late = lock(&LATE);
+    late.late_jobs += 1;
+    late.late_total = late.late_total.saturating_add(past);
+    if let Some(kind) = late.slowest.iter_mut().find(|k| k.origin == origin) {
+        kind.jobs += 1;
+        kind.longest = kind.longest.max(past);
+        return;
+    }
+    let new = LateCancel {
+        origin,
+        jobs: 1,
+        longest: past,
+    };
+    if late.slowest.len() < LATE_ORIGINS {
+        late.slowest.push(new);
+    } else if let Some(least) = late.slowest.iter_mut().min_by_key(|k| k.longest) {
+        if least.longest < past {
+            *least = new;
+        }
+    }
+}
+
+/// How well running jobs answer a cancel: the runs that ended after their
+/// token was cancelled, how long they went on, and which kinds of job did.
+/// A job that checks its token between steps shows a short time here; one
+/// that never checks shows its whole remaining run.
+/// ```
+/// use iron_engine_runtime::conductor::{cancellation_stats, spawn_with_token, CancellationToken, Traits};
+/// use std::time::Duration;
+///
+/// let before = cancellation_stats().late_jobs;
+/// let token = CancellationToken::new();
+/// let inside = token.clone();
+/// let reply = spawn_with_token(Traits::io(), token, move || inside.cancel(), || {})?;
+/// assert_eq!(reply.recv_timeout(Duration::from_secs(5)), Ok(()));
+/// assert!(cancellation_stats().late_jobs > before);
+/// # Ok::<(), iron_engine_runtime::conductor::SpawnError>(())
+/// ```
+pub fn cancellation_stats() -> CancellationStats {
+    let mut stats = lock(&LATE).clone();
+    stats
+        .slowest
+        .sort_by_key(|late| std::cmp::Reverse(late.longest));
+    stats
+}
 
 /// Child list with amortized pruning: dead entries are swept only when the list
 /// doubled since the last sweep, so `child()` is O(1) amortized and the list
@@ -20,6 +104,9 @@ const PRUNE_FLOOR: usize = 16;
 #[derive(Debug, Default)]
 struct Inner {
     cancelled: AtomicBool,
+    /// When it was cancelled: nanoseconds of the process clock plus one
+    /// (zero while not cancelled), for [`cancellation_stats`].
+    cancelled_at: AtomicU64,
     /// Weak, so a long-lived parent does not keep every finished child alive.
     children: Mutex<Children>,
     /// Keeps the parent node alive while this one is, so a dropped middle token
@@ -172,6 +259,11 @@ impl CancellationToken {
         if self.inner.cancelled.swap(true, Ordering::AcqRel) {
             return;
         }
+        let now = crate::conductor::system_now().as_nanos();
+        self.inner.cancelled_at.store(
+            u64::try_from(now).unwrap_or(u64::MAX - 1).saturating_add(1),
+            Ordering::Release,
+        );
         let wakers = std::mem::take(&mut *lock(&self.inner.wakers));
         for (_, waker) in wakers {
             waker.wake();
@@ -193,6 +285,15 @@ impl CancellationToken {
     #[cfg(test)]
     fn registered_children(&self) -> usize {
         lock(&self.inner.children).list.len()
+    }
+    /// How long ago the token was cancelled (`None` while it is not).
+    pub(crate) fn cancelled_for(&self) -> Option<Duration> {
+        let at = self
+            .inner
+            .cancelled_at
+            .load(Ordering::Acquire)
+            .checked_sub(1)?;
+        Some(crate::conductor::system_now().saturating_sub(Duration::from_nanos(at)))
     }
     /// True once this token or one of its ancestors was cancelled.
     pub fn is_cancelled(&self) -> bool {

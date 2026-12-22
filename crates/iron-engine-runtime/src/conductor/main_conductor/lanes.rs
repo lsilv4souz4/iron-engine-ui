@@ -25,7 +25,10 @@ pub const CLOCK_CHECK_INTERVAL: usize = 8;
 ///
 /// Each drain round runs every queued `Urgent` job before the due timers,
 /// the woken listeners and the `Normal` jobs, so input never waits behind a
-/// flood of progress or telemetry jobs. Within a lane jobs keep FIFO order.
+/// flood of progress or telemetry jobs. The other way round is bounded too:
+/// a drain whose budget ends on urgent work still runs one timer, one
+/// listener and one `Normal` job ([`DrainReport::past_budget`]). Within a
+/// lane jobs keep FIFO order.
 /// The lanes have separate capacities (see [`MainConductor::new`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Priority {
@@ -43,6 +46,10 @@ pub(super) struct Envelope<C: ?Sized> {
     /// Where the job was posted, kept only while job origins are
     /// tracked ([`set_job_origin_tracking`]).
     pub(super) origin: Option<&'static std::panic::Location<'static>>,
+    /// The operation current where the job was posted
+    /// ([`operation::current`](crate::conductor::operation::current)); it
+    /// is current again while the job runs. 0: none.
+    pub(super) operation: u64,
 }
 
 /// On while some telemetry wants to know which posted job woke a

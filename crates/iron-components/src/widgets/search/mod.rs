@@ -26,7 +26,6 @@
 //! (Compose tokens `SearchBarTokens` and `SearchViewTokens`).
 
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;

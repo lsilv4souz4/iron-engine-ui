@@ -253,6 +253,7 @@ mod tests {
     use super::*;
     use iron_engine_core::docking::{DockZone, TabGroupModel};
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn workspace() -> DockWorkspaceView {
         let mut model = WorkspaceModel::new();
         model.root = Some(DockNode::Tabs(TabGroupModel::new(

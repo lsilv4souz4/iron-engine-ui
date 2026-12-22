@@ -23,6 +23,7 @@
 //!   visible even when it still receives paint.
 
 use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_engine_core::core::metrics::UiMetrics;
 use iron_engine_core::core::visibility::PaintVisibility;
 use iron_engine_core::locale::{Locale, UiStrings};
 
@@ -40,17 +41,14 @@ use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use crate::widget_kit::expressive_support::{centered, shape};
 use md3_design::app_style::StyleSlot;
 
-/// Height of one text line of the skeleton (dp).
+/// Height of one text line of the skeleton (dp) in the built-in look. The
+/// component itself uses the theme's `skeleton` group.
 pub const SKELETON_LINE_DP: f32 = 16.0;
-/// Spacing between text lines (dp).
+/// Spacing between text lines (dp) in the built-in look.
 pub const SKELETON_LINE_GAP_DP: f32 = 8.0;
 /// Duration of one shimmer pass (s).
 pub const SKELETON_SHIMMER_SECONDS: f32 = 1.5;
 
-const LIST_ITEM_HEIGHT_DP: f32 = 56.0;
-const LIST_AVATAR_DP: f32 = 40.0;
-const LIST_LEADING_DP: f32 = 16.0;
-const LIST_TEXT_GAP_DP: f32 = 16.0;
 const SHIMMER_BAND: f32 = 0.4;
 
 /// Shape of the skeleton.
@@ -97,9 +95,13 @@ pub struct Md3Skeleton {
     /// border, material, elevation).
     style: crate::widget_kit::style::StyleOverride,
     strings: &'static UiStrings,
+    /// Metrics of the last layout; the sizes of the lines and the list item
+    /// come from the theme.
+    metrics: UiMetrics,
 }
 
 impl Md3Skeleton {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn new(shape: SkeletonShape) -> Self {
         Self {
             id: WidgetId::next(),
@@ -113,6 +115,7 @@ impl Md3Skeleton {
             retained: Retained::new(),
             style: crate::widget_kit::style::StyleOverride::NONE,
             strings: UiStrings::of(Locale::default()),
+            metrics: UiMetrics::default(),
         }
     }
 
@@ -121,6 +124,7 @@ impl Md3Skeleton {
     crate::style_override_builders!();
 
     /// `lines` lines of text (at least one).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn text(lines: usize) -> Self {
         Self::new(SkeletonShape::Text {
             lines: lines.max(1),
@@ -128,16 +132,19 @@ impl Md3Skeleton {
     }
 
     /// Rectangle of `width` × `height` dp.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn rect(width: f32, height: f32) -> Self {
         Self::new(SkeletonShape::Rect { width, height })
     }
 
     /// Circle of `diameter` dp.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn circle(diameter: f32) -> Self {
         Self::new(SkeletonShape::Circle { diameter })
     }
 
     /// List item: avatar and two lines.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn list_item() -> Self {
         Self::new(SkeletonShape::ListItem)
     }
@@ -179,18 +186,20 @@ impl Md3Skeleton {
     }
 
     fn content_height(&self) -> f32 {
+        let sk = self.metrics.components().skeleton;
         match self.shape {
             SkeletonShape::Text { lines } => {
-                lines as f32 * SKELETON_LINE_DP + (lines - 1) as f32 * SKELETON_LINE_GAP_DP
+                lines as f32 * sk.line + (lines - 1) as f32 * sk.line_gap
             }
             SkeletonShape::Rect { height, .. } => height,
             SkeletonShape::Circle { diameter } => diameter,
-            SkeletonShape::ListItem => LIST_ITEM_HEIGHT_DP,
+            SkeletonShape::ListItem => sk.list_item,
         }
     }
 
     /// Blocks (rectangle, style slot) inside the widget rectangle.
     fn blocks(&self, rect: LayoutRect) -> Vec<(LayoutRect, StyleSlot)> {
+        let sk = self.metrics.components().skeleton;
         match self.shape {
             SkeletonShape::Text { lines } => (0..lines)
                 .map(|i| {
@@ -199,9 +208,9 @@ impl Md3Skeleton {
                     } else {
                         1.0
                     };
-                    let y = rect.y + i as f32 * (SKELETON_LINE_DP + SKELETON_LINE_GAP_DP);
+                    let y = rect.y + i as f32 * (sk.line + sk.line_gap);
                     (
-                        LayoutRect::new(rect.x, y, rect.width * fraction, SKELETON_LINE_DP),
+                        LayoutRect::new(rect.x, y, rect.width * fraction, sk.line),
                         StyleSlot::SkeletonText,
                     )
                 })
@@ -211,28 +220,27 @@ impl Md3Skeleton {
                 vec![(centered(rect, diameter, diameter), StyleSlot::Avatar)]
             }
             SkeletonShape::ListItem => {
-                let top =
-                    (LIST_ITEM_HEIGHT_DP - (2.0 * SKELETON_LINE_DP + SKELETON_LINE_GAP_DP)) * 0.5;
-                let text_x = rect.x + LIST_LEADING_DP + LIST_AVATAR_DP + LIST_TEXT_GAP_DP;
-                let text_w = (rect.width - (text_x - rect.x) - LIST_LEADING_DP).max(0.0);
+                let top = (sk.list_item - (2.0 * sk.line + sk.line_gap)) * 0.5;
+                let text_x = rect.x + sk.list_leading + sk.list_avatar + sk.list_text_gap;
+                let text_w = (rect.width - (text_x - rect.x) - sk.list_leading).max(0.0);
                 let avatar = LayoutRect::new(
-                    rect.x + LIST_LEADING_DP,
-                    rect.y + (LIST_ITEM_HEIGHT_DP - LIST_AVATAR_DP) * 0.5,
-                    LIST_AVATAR_DP,
-                    LIST_AVATAR_DP,
+                    rect.x + sk.list_leading,
+                    rect.y + (sk.list_item - sk.list_avatar) * 0.5,
+                    sk.list_avatar,
+                    sk.list_avatar,
                 );
                 vec![
                     (avatar, StyleSlot::Avatar),
                     (
-                        LayoutRect::new(text_x, rect.y + top, text_w, SKELETON_LINE_DP),
+                        LayoutRect::new(text_x, rect.y + top, text_w, sk.line),
                         StyleSlot::SkeletonText,
                     ),
                     (
                         LayoutRect::new(
                             text_x,
-                            rect.y + top + SKELETON_LINE_DP + SKELETON_LINE_GAP_DP,
+                            rect.y + top + sk.line + sk.line_gap,
                             text_w * 0.6,
-                            SKELETON_LINE_DP,
+                            sk.line,
                         ),
                         StyleSlot::SkeletonText,
                     ),
@@ -254,6 +262,9 @@ impl Md3Skeleton {
 }
 
 impl Widget for Md3Skeleton {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     // Its `render` records whether it is on screen.
     fn renders_out_of_sight(&self) -> bool {
         true
@@ -290,6 +301,10 @@ impl Widget for Md3Skeleton {
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.strings = ctx.strings();
+        if self.metrics != ctx.ui_metrics {
+            self.metrics = ctx.ui_metrics;
+            self.retained.mark(Dirty::PAINT);
+        }
         if let Some(reduced) = engine.reduced_motion {
             self.set_reduced_motion(reduced);
         }

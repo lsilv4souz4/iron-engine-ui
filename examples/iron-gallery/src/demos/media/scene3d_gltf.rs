@@ -70,7 +70,7 @@ pub fn section() -> FlexContainer {
             let picked = Signal::new(String::from(tr("Click a part of the model.")));
             col.add_child(Md3Text::new(picked));
             let names = handle.clone();
-            col.add_child(
+            col.add_child(crate::demos::common::wide(
                 Md3Scene3D::new(handle, camera, host_gpu())
                     .with_on_pick(move |ev| {
                         if ev.kind == PickKind::Click {
@@ -100,7 +100,9 @@ pub fn section() -> FlexContainer {
                     .with_hint(tr(
                         "Arrows rotate, + and - zoom, Home frames the scene, Enter picks the middle part",
                     )),
-            );
+            ).with_label(tr(
+                        "Table with a lamp and a vase on a tiled floor, 3D model",
+                    )));
         }
         Err(error) => col.add_child(Label::new(if is_pt() {
             format!("Modelo indisponível: {error}")

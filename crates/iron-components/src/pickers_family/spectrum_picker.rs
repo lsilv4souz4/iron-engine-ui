@@ -62,16 +62,7 @@ use iron_controls::number_field::Md3NumberField;
 
 /// Most recent colors kept.
 const RECENT_MAX: usize = 8;
-const SQUARE_HEIGHT: f32 = 168.0;
-const BAR_HEIGHT: f32 = 24.0;
-const TRACK_HEIGHT: f32 = 14.0;
-const THUMB_RADIUS: f32 = 9.0; // geometry: spectrum thumb
-/// 36 dp swatches 12 dp apart sit on a 48 dp pitch: each keeps a 48 dp
-/// touch target between its neighbours.
-const SWATCH: f32 = 36.0;
-const SWATCH_GAP: f32 = 12.0;
 pub(super) const CHECKER: f32 = 6.0;
-const PREVIEW: f32 = 48.0;
 
 /// Default palette: 16 common colors.
 const DEFAULT_PRESETS: [u32; 16] = [
@@ -275,6 +266,7 @@ fn find_mut<T: Widget + 'static>(widget: &mut dyn Widget, id: WidgetId) -> Optio
         .find_map(|child| find_mut::<T>(child.as_mut(), id))
 }
 
+#[cfg_attr(feature = "inspector", track_caller)]
 fn grow(child: impl Widget + 'static) -> FlexContainer {
     let mut style = FlexDivStyle::col()
         .with_flex_grow(1.0)
@@ -286,6 +278,7 @@ fn grow(child: impl Widget + 'static) -> FlexContainer {
 
 impl Md3SpectrumPicker {
     /// Creates the picker with the initial color (the opacity of the color is kept).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(color: Argb) -> Self {
         let strings = UiStrings::of(Locale::default());
         let initial = rgb_to_hsv(
@@ -679,7 +672,7 @@ impl Widget for Md3SpectrumPicker {
                 field.mark_dirty(Dirty::LAYOUT | Dirty::PAINT);
             }
         }
-        self.inner.layout(engine, ctx)
+        self.inner.laid_out(engine, ctx)
     }
     fn render(
         &self,

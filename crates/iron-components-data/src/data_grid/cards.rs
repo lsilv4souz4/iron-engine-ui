@@ -1,7 +1,7 @@
 //! Card view of the grid (`DataGridView::Cards`).
 //!
 //! One card per row of the page, in a responsive grid: columns =
-//! `floor(width / (CARD_MIN_DP + gap))`. The title is the column chosen by
+//! `floor(width / (min_width + gap))` (the theme's `grid_card` group). The title is the column chosen by
 //! [`Md3DataGrid::with_card_title_column`] (or the first visible one) and the
 //! other visible columns become "label: value" lines, with the same formatted
 //! text as the table. Sorting, filters, pagination, selection and activation
@@ -19,6 +19,7 @@
 
 use super::*;
 use iron_controls::icon_button::{IconButtonVariant, Md3IconButton};
+use md3_design::GridCardMetrics;
 
 /// View of the data grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -30,17 +31,14 @@ pub enum DataGridView {
     Cards,
 }
 
-/// Minimum width of a card, in dp.
+/// Built-in minimum width of a card, in dp. The cards read the theme's
+/// `ComponentMetrics::grid_card` group.
 pub const CARD_MIN_DP: f32 = 280.0;
-/// Space between cards (and at the edges), in dp.
+/// Built-in space between cards (and at the edges), in dp. The cards read
+/// the theme's `ComponentMetrics::grid_card` group.
 pub const CARD_GAP_DP: f32 = 12.0;
-const CARD_PAD_DP: f32 = 16.0;
-const CARD_TITLE_DP: f32 = 28.0;
-const CARD_LINE_DP: f32 = 22.0;
 /// At most this many "label: value" lines per card.
 const CARD_MAX_LINES: usize = 8;
-const CARD_CHECK_DP: f32 = 40.0;
-const TOOLBAR_DP: f32 = 48.0;
 const TABLE_ICON: &str = "M21 8H3V4h18v4zm0 2H3v4h18v-4zm0 6H3v4h18v-4z";
 const CARDS_ICON: &str = "M3 3v8h8V3H3zm6 6H5V5h4v4zm-6 4v8h8v-8H3zm6 6H5v-4h4v4zm4-16v8h8V3h-8zm6 6h-4V5h4v4zm-6 4v8h8v-8h-8zm6 6h-4v-4h4v4z";
 
@@ -62,8 +60,8 @@ impl Default for CardSpec {
     fn default() -> Self {
         Self {
             cols: 1,
-            card_w: CARD_MIN_DP,
-            card_h: 2.0 * CARD_PAD_DP + CARD_TITLE_DP,
+            card_w: GridCardMetrics::MATERIAL3.min_width,
+            card_h: 2.0 * GridCardMetrics::MATERIAL3.padding + GridCardMetrics::MATERIAL3.title,
             title: None,
             lines: Vec::new(),
             reserve: 0.0,
@@ -149,10 +147,11 @@ impl Widget for GridCard {
         out: &mut Vec<TextDrawCommand>,
     ) {
         let s = theme.scheme();
-        let x = rect.x + CARD_PAD_DP;
-        let inner_w = (rect.width - 2.0 * CARD_PAD_DP).max(0.0);
+        let g = self.metrics.components().grid_card;
+        let x = rect.x + g.padding;
+        let inner_w = (rect.width - 2.0 * g.padding).max(0.0);
         let title_style = self.metrics.type_style(TypeRole::TitleMedium);
-        let title = LayoutRect::new(x, rect.y + CARD_PAD_DP, inner_w, CARD_TITLE_DP);
+        let title = LayoutRect::new(x, rect.y + g.padding, inner_w, g.title);
         let title_clip =
             LayoutRect::new(x, title.y, (inner_w - self.reserve).max(0.0), title.height);
         if !self.title.is_empty() {
@@ -166,9 +165,9 @@ impl Widget for GridCard {
             ));
         }
         let body = self.metrics.type_style(TypeRole::BodyMedium);
-        let mut y = title.y + CARD_TITLE_DP;
+        let mut y = title.y + g.title;
         for (label, value) in &self.lines {
-            let line = LayoutRect::new(x, y, inner_w, CARD_LINE_DP);
+            let line = LayoutRect::new(x, y, inner_w, g.line);
             let line_clip = clip.intersect(line);
             let label = format!("{label}: ");
             let label_w = styled_text_width(&label, &body);
@@ -190,7 +189,7 @@ impl Widget for GridCard {
                     line_clip,
                 ));
             }
-            y += CARD_LINE_DP;
+            y += g.line;
         }
     }
 }
@@ -210,14 +209,15 @@ impl VirtualItemProvider for CardLines {
     }
     fn build(&mut self, index: usize) -> Box<dyn Widget> {
         let data = self.data.borrow();
+        let g = data.card_m;
         let spec = &data.card;
         let cols = spec.cols.max(1);
         let mut line = FlexContainer::row();
         line.style.width = CssValue::Percent(100.0);
         line.style.height = CssValue::Percent(100.0);
-        line.style.padding_left = CssValue::Dp(CARD_GAP_DP);
-        line.style.padding_top = CssValue::Dp(CARD_GAP_DP * 0.5);
-        line.style.gap_col = CssValue::Dp(CARD_GAP_DP);
+        line.style.padding_left = CssValue::Dp(g.gap);
+        line.style.padding_top = CssValue::Dp(g.gap * 0.5);
+        line.style.gap_col = CssValue::Dp(g.gap);
         for k in 0..cols {
             let view = index * cols + k;
             let Some((title, lines)) = data.card_content(view) else {
@@ -366,6 +366,7 @@ impl Md3DataGrid {
         }
         let list = self.body()?;
         let data = self.data.borrow();
+        let gap = data.card_m.gap;
         let spec = &data.card;
         let cols = spec.cols.max(1);
         if view >= data.page.len() {
@@ -374,8 +375,8 @@ impl Md3DataGrid {
         let line = list.item_rect(view / cols);
         let k = (view % cols) as f32;
         Some(LayoutRect::new(
-            line.x + CARD_GAP_DP + k * (spec.card_w + CARD_GAP_DP),
-            line.y + CARD_GAP_DP * 0.5,
+            line.x + gap + k * (spec.card_w + gap),
+            line.y + gap * 0.5,
             spec.card_w,
             spec.card_h,
         ))
@@ -436,7 +437,7 @@ impl Md3DataGrid {
     }
 
     pub(super) fn build_cards_body(&self) -> Box<dyn Widget> {
-        let h = self.data.borrow().card.card_h + CARD_GAP_DP;
+        let h = self.data.borrow().card.card_h + self.metrics.components().grid_card.gap;
         let mut list = VirtualList::new(
             CardLines {
                 data: self.data.clone(),
@@ -466,21 +467,22 @@ impl Md3DataGrid {
                 .filter(|dc| Some(*dc) != title)
                 .take(CARD_MAX_LINES)
                 .collect();
+            let g = self.metrics.components().grid_card;
             let w = if self.viewport_w > 0.0 {
                 self.viewport_w
             } else {
-                CARD_MIN_DP + 2.0 * CARD_GAP_DP
+                g.min_width + 2.0 * g.gap
             };
-            let cols = (((w - CARD_GAP_DP) / (CARD_MIN_DP + CARD_GAP_DP)).floor() as usize).max(1);
-            let card_w = ((w - CARD_GAP_DP * (cols as f32 + 1.0)) / cols as f32).max(48.0);
-            let card_h = 2.0 * CARD_PAD_DP + CARD_TITLE_DP + lines.len() as f32 * CARD_LINE_DP;
+            let cols = (((w - g.gap) / (g.min_width + g.gap)).floor() as usize).max(1);
+            let card_w = ((w - g.gap * (cols as f32 + 1.0)) / cols as f32).max(48.0);
+            let card_h = 2.0 * g.padding + g.title + lines.len() as f32 * g.line;
             CardSpec {
                 cols,
                 card_w: card_w.floor(),
                 card_h,
                 title,
                 lines,
-                reserve: if self.checkbox() { CARD_CHECK_DP } else { 0.0 },
+                reserve: if self.checkbox() { g.check } else { 0.0 },
             }
         };
         let mut data = self.data.borrow_mut();
@@ -497,7 +499,7 @@ impl Md3DataGrid {
         let s = self.strings;
         let mut bar = FlexContainer::row();
         bar.style.width = CssValue::Percent(100.0);
-        bar.style.height = CssValue::Dp(TOOLBAR_DP);
+        bar.style.height = CssValue::Dp(self.metrics.components().grid_card.toolbar);
         bar.style.flex_shrink = 0.0;
         bar.style.align_items = Some(iron_engine_core::layout::AlignItems::Center);
         bar.style.justify_content = Some(iron_engine_core::layout::JustifyContent::FlexEnd);
@@ -688,7 +690,7 @@ impl Md3DataGrid {
     /// Cards per screen (for PageUp/PageDown).
     fn cards_per_page(&self) -> usize {
         let cols = self.card_columns().max(1);
-        let h = self.data.borrow().card.card_h + CARD_GAP_DP;
+        let h = self.data.borrow().card.card_h + self.metrics.components().grid_card.gap;
         let lines = self.body().map_or(1, |l| {
             ((l.viewport().height / h.max(1.0)).floor() as usize).max(1)
         });
@@ -903,11 +905,12 @@ impl Md3DataGrid {
     }
 
     fn card_check_rect(&self, card: LayoutRect) -> LayoutRect {
+        let g = self.metrics.components().grid_card;
         LayoutRect::new(
-            card.x + card.width - CARD_PAD_DP * 0.5 - CARD_CHECK_DP,
-            card.y + CARD_PAD_DP - (CARD_CHECK_DP - CARD_TITLE_DP) * 0.5,
-            CARD_CHECK_DP,
-            CARD_CHECK_DP,
+            card.x + card.width - g.padding * 0.5 - g.check,
+            card.y + g.padding - (g.check - g.title) * 0.5,
+            g.check,
+            g.check,
         )
     }
 
@@ -935,9 +938,9 @@ impl Md3DataGrid {
             let cell = self.card_check_rect(r);
             out.push(TextDrawCommand::vector_path(
                 CHECK_PATH,
-                cell.x + (cell.width - CHECK_DP) * 0.5,
-                cell.y + (cell.height - CHECK_DP) * 0.5,
-                CHECK_DP as u32,
+                cell.x + (cell.width - self.metrics.components().data_grid.check) * 0.5,
+                cell.y + (cell.height - self.metrics.components().data_grid.check) * 0.5,
+                self.metrics.components().data_grid.check as u32,
                 color,
                 view.to_array(),
             ));

@@ -11,7 +11,11 @@ impl Md3TreeGrid {
             .columns
             .iter()
             .map(|c| {
-                (styled_text_width(&c.title, &style) + 2.0 * CELL_PAD + ARROW_DP + 8.0).max(96.0)
+                (styled_text_width(&c.title, &style)
+                    + 2.0 * self.metrics.components().data_grid.cell_padding
+                    + self.metrics.components().data_grid.arrow
+                    + 8.0)
+                    .max(96.0)
             })
             .collect();
         cols.auto_widths = widths;

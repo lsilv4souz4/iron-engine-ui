@@ -222,6 +222,24 @@ impl ThemeManager {
         &self.tokens.components
     }
 
+    /// Internal arrangement of the components.
+    pub fn anatomy(&self) -> &crate::profile::ComponentAnatomy {
+        &self.config.anatomy
+    }
+
+    /// The profile each facet of the configuration started from.
+    pub fn profile(&self) -> crate::profile::ProfileSources {
+        self.config.profile
+    }
+
+    /// Applies every facet of `profile` to the live theme, keeping colors,
+    /// text scale and accessibility requests.
+    pub fn set_profile(&mut self, profile: &crate::profile::VisualProfile) {
+        let config = profile.apply(self.config.clone());
+        // Only an invalid text scale fails, and a profile does not touch it.
+        let _ = self.set_config(config);
+    }
+
     /// Changes the component sizes of every widget that reads the theme.
     pub fn set_component_metrics(&mut self, components: ComponentMetrics) {
         self.config.components = components;
@@ -984,6 +1002,7 @@ impl ThemeManager {
         let effective = self.effective_config();
         let metrics = metrics
             .with_components(effective.components)
+            .with_anatomy(effective.anatomy)
             .with_typography(effective.typography);
         if effective == self.resolved && metrics == self.tokens.metrics {
             return;

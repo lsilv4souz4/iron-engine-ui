@@ -34,6 +34,8 @@ pub mod fonts;
 pub mod glass;
 pub mod metrics;
 pub mod presets;
+pub mod profile;
+mod profile_format;
 pub mod shape;
 pub mod theme;
 pub mod theme_fade;
@@ -46,10 +48,30 @@ pub use app_style::{
 };
 pub use app_tokens::{AppTokens, TokenValue};
 pub use color_role::{ColorOverrides, ColorRole};
+pub use components::ChartMetrics;
 pub use components::{
-    ComponentMetrics, ControlMetrics, DatePickerMetrics, DockMetrics, FabMenuMetrics,
-    MenuItemMetrics, MenuMetrics, NavigationMetrics, SearchMetrics, SheetMetrics, SliderMetrics,
-    SnackbarMetrics, TabsMetrics, ToolbarMetrics, TooltipMetrics, WindowMetrics,
+    BadgeMetrics, BlockUiMetrics, BreadcrumbMetrics, InlineAlertMetrics, MenuBarMetrics,
+    MenuScrollMetrics, ModalMetrics, PaletteMetrics, PopoverMetrics, RailCompactMetrics,
+    StatusBarMetrics, TabChromeMetrics, TitleBarMetrics, ToastMetrics, ToolbarItemMetrics,
+};
+pub use components::{
+    BezierEditorMetrics, DictationMetrics, HudMetrics, ImagePreviewMetrics, KbdMetrics,
+    LoadingMetrics, MeterMetrics, ProgressMetrics, SkeletonMetrics, TooltipBoxMetrics,
+};
+pub use components::{
+    ButtonBaseMetrics, CheckboxMetrics, ComponentMetrics, ControlMetrics, DatePickerMetrics,
+    DockMetrics, FabMenuMetrics, FieldMetrics, IconButtonBaseMetrics, MenuItemMetrics, MenuMetrics,
+    NavigationMetrics, OtpMetrics, RadioMetrics, SearchMetrics, SheetMetrics, SliderMetrics,
+    SnackbarMetrics, SwitchMetrics, TabsMetrics, ToolbarMetrics, TooltipMetrics, WindowMetrics,
+};
+pub use components::{
+    ChatMetrics, DataGridMetrics, DescriptionListMetrics, DiffMetrics, EmptyStateMetrics,
+    FindBarMetrics, GridCardMetrics, ListItemMetrics, PaginatorMetrics, RichTextMetrics,
+    TimelineMetrics, TreeMetrics,
+};
+pub use components::{
+    ChipsFieldMetrics, PasswordMeterMetrics, RatingMetrics, SegmentedMetrics, SelectMetrics,
+    SpectrumMetrics, StepperMetrics, SuggestionMetrics, WheelMetrics,
 };
 pub use config::{DesignConfig, MotionPolicy, MATERIAL3_SEED};
 pub use design_tokens::{
@@ -59,6 +81,12 @@ pub use fonts::{FontFamily, FontSettings, OpticalCurve, OpticalSizing};
 pub use glass::{GlassTuning, GlassTunings, GlassVariant};
 pub use metrics::{TypeRole, TypeStyle, UiDensity, UiMetrics, UiMetricsError};
 pub use presets::ThemePreset;
+pub use profile::{
+    ComponentAnatomy, Facet, FieldLabelMode, FocusEdge, HeldHandle, MaterialFacet, MeasuresFacet, MotionFacet,
+    ProfileKind, ProfileSources, ShapeFacet, SurfaceFacet, SwitchThumb, TypographyFacet,
+    VisualProfile,
+};
+pub use profile_format::{ProfileFormatError, PROFILE_FORMAT_VERSION};
 pub use shape::{
     CornerGeometry, CornerSides, ShapeFamily, ShapeScale, ShapeScalePatch, ShapeTokens,
 };

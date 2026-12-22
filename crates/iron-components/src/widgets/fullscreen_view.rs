@@ -18,10 +18,10 @@ use iron_engine_core::core::conductor::{current_main_handle, MainContext};
 use iron_engine_core::core::interaction::{KeyboardFocusScope, WidgetHitBox};
 use iron_engine_core::core::subtree::SubtreeLayout;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::LayoutBoxes;
 use iron_engine_core::layout::LayoutEngine;
 use iron_engine_core::locale::{Locale, UiStrings};
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
 
@@ -114,10 +114,12 @@ pub struct FullscreenView {
 impl FullscreenView {
     /// Wraps `child`; the inline box fills its parent (override with
     /// [`FullscreenView::with_layout_style`]).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(child: impl Widget + 'static, controller: FullscreenController) -> Self {
         Self::from_box(Box::new(child), controller)
     }
     /// Same as [`FullscreenView::new`] with an already boxed child.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_box(child: Box<dyn Widget>, controller: FullscreenController) -> Self {
         Self {
             motion_seen: Default::default(),
@@ -154,6 +156,7 @@ impl FullscreenView {
     }
     /// Accessible name of the presented view (default: the locale's
     /// `UiStrings::fullscreen_view`).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(
         mut self,
         label: impl Into<iron_engine_core::core::prop::Prop<String>>,
@@ -270,7 +273,7 @@ impl Widget for FullscreenView {
             self.layout
                 .layout(&mut self.child, viewport.width, viewport.height);
         } else {
-            let child = self.child.layout(engine, ctx);
+            let child = self.child.laid_out(engine, ctx);
             let _ = engine.set_children(node, &[child]);
         }
         node
@@ -443,7 +446,7 @@ impl Widget for FullscreenView {
         _: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        boxes: &mut HashMap<WidgetId, LayoutRect>,
+        boxes: &mut LayoutBoxes,
     ) {
         if !self.controller.is_active() {
             return;
@@ -464,10 +467,10 @@ impl Widget for FullscreenView {
             hit.z_layer = hit.z_layer.saturating_add(u32::MAX / 2 + 1);
         }
     }
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         if self.presented() {
             let viewport = self.viewport.get();
-            let mut embedded = HashMap::new();
+            let mut embedded = LayoutBoxes::default();
             self.layout.collect(
                 self.child.as_ref(),
                 viewport,
@@ -521,11 +524,7 @@ impl Widget for FullscreenView {
     fn passes_unhandled_keys(&self) -> bool {
         self.app_keys && self.controller.is_active()
     }
-    fn handle_global_shortcut(
-        &mut self,
-        event: &DomEvent,
-        boxes: &HashMap<WidgetId, LayoutRect>,
-    ) -> EventResponse {
+    fn handle_global_shortcut(&mut self, event: &DomEvent, boxes: &LayoutBoxes) -> EventResponse {
         if self.controller.is_active() {
             EventResponse::Consumed
         } else {

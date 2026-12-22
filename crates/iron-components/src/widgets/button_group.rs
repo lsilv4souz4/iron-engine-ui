@@ -240,6 +240,7 @@ impl std::fmt::Debug for Md3ButtonGroup {
 
 impl Md3ButtonGroup {
     /// Creates a button group with the given items.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(
         name: impl Into<String>,
         items: Vec<ButtonGroupItem>,
@@ -409,6 +410,7 @@ impl Md3ButtonGroup {
     /// `Md3SegmentedButton`). Each user change writes the new indices back
     /// into a writable signal (two-way), before `on_change` runs.
     /// Ignored without a selection mode; set the mode first.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_selected_indices(
         mut self,
         selected: impl Into<iron_engine_core::core::prop::Prop<Vec<usize>>>,
@@ -731,6 +733,9 @@ impl Md3ButtonGroup {
 }
 
 impl Widget for Md3ButtonGroup {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
@@ -1121,6 +1126,7 @@ impl std::fmt::Debug for Md3SplitButton {
 
 impl Md3SplitButton {
     /// `menu_name` is the accessible name of the trailing menu button.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<String>, menu_name: impl Into<String>) -> Self {
         Self {
             id: WidgetId::next(),
@@ -1615,6 +1621,9 @@ impl Md3SplitButton {
 }
 
 impl Widget for Md3SplitButton {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }

@@ -28,10 +28,16 @@ pub struct GlassTuning {
     pub saturation: Option<f32>,
     /// Luminance adaptation, `0..=1`.
     pub adaptive: Option<f32>,
-    /// Lens depth near the edges in dp, `0..=24`.
+    /// Lens depth near the edges in dp, `0..=48`.
     pub lens: Option<f32>,
     /// Edge light intensity, `0..=1`.
     pub specular: Option<f32>,
+    /// Colors that part at the curved edge, `0..=1`.
+    pub dispersion: Option<f32>,
+    /// Part of the edge light that shows all around, `0..=1`.
+    pub rim: Option<f32>,
+    /// Strength of the shadow the glass casts, `0..=1`.
+    pub shadow: Option<f32>,
     /// Direction the light comes from, degrees; wrapped into `0..360`.
     pub light_angle: Option<f32>,
     /// Fine noise over the glass, `0..=1`, which hides the color bands of a
@@ -52,6 +58,9 @@ impl GlassTuning {
         adaptive: None,
         lens: None,
         specular: None,
+        dispersion: None,
+        rim: None,
+        shadow: None,
         light_angle: None,
         grain: None,
     };
@@ -86,6 +95,21 @@ impl GlassTuning {
         self.specular = Some(specular);
         self
     }
+    /// Sets how much the colors part at the curved edge.
+    pub fn with_dispersion(mut self, dispersion: f32) -> Self {
+        self.dispersion = Some(dispersion);
+        self
+    }
+    /// Sets the part of the edge light that shows all around.
+    pub fn with_rim(mut self, rim: f32) -> Self {
+        self.rim = Some(rim);
+        self
+    }
+    /// Sets the strength of the shadow the glass casts.
+    pub fn with_shadow(mut self, shadow: f32) -> Self {
+        self.shadow = Some(shadow);
+        self
+    }
     /// Sets the light direction in degrees.
     pub fn with_light_angle(mut self, degrees: f32) -> Self {
         self.light_angle = Some(degrees);
@@ -111,8 +135,11 @@ impl GlassTuning {
             tint_opacity: limit(self.tint_opacity, 0.0, 1.0),
             saturation: limit(self.saturation, 0.0, 2.0),
             adaptive: limit(self.adaptive, 0.0, 1.0),
-            lens: limit(self.lens, 0.0, 24.0),
+            lens: limit(self.lens, 0.0, 48.0),
             specular: limit(self.specular, 0.0, 1.0),
+            dispersion: limit(self.dispersion, 0.0, 1.0),
+            rim: limit(self.rim, 0.0, 1.0),
+            shadow: limit(self.shadow, 0.0, 1.0),
             light_angle: self
                 .light_angle
                 .filter(|v| v.is_finite())
@@ -131,6 +158,9 @@ impl GlassTuning {
             adaptive: self.adaptive.or(base.adaptive),
             lens: self.lens.or(base.lens),
             specular: self.specular.or(base.specular),
+            dispersion: self.dispersion.or(base.dispersion),
+            rim: self.rim.or(base.rim),
+            shadow: self.shadow.or(base.shadow),
             light_angle: self.light_angle.or(base.light_angle),
             grain: self.grain.or(base.grain),
         }

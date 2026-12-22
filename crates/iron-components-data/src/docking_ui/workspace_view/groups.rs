@@ -1,10 +1,11 @@
 //! Rectangles of the tab groups for the drop zones.
 
 use super::*;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 impl DockWorkspaceView {
     /// Updates the map of tab group rectangles used to compute the drop zones
-    pub fn update_group_rects(&mut self, box_map: &HashMap<WidgetId, LayoutRect>) {
+    pub fn update_group_rects(&mut self, box_map: &LayoutBoxes) {
         let mut groups = Vec::new();
         // DKV-04: later floating windows paint above earlier ones, and every
         // floating window paints above the docked root.
@@ -30,7 +31,7 @@ impl DockWorkspaceView {
     /// panel answers for its own groups.
     pub(super) fn collect_group_rects_recursive(
         w: &dyn Widget,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
         out: &mut Vec<(NodeIndex, LayoutRect, WidgetId)>,
     ) {
         if w.downcast_ref::<DockWorkspaceView>().is_some() {

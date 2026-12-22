@@ -8,6 +8,7 @@
 //! 5. Convergence of the spring physics (0% consumption at rest)
 
 use iron_engine_core::docking::{DockCommand, DockZone, PanelId, WorkspaceModel};
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::prelude::*;
 use md3_design::motion::spring::{SpringPreset, SpringSolver};
 use std::time::Instant;
@@ -39,7 +40,7 @@ fn bench_layout_flexbox_tree_100_nodes() {
     let mut overlay_instances = Vec::new();
     let mut overlay_text = Vec::new();
     let mut hit_boxes = Vec::with_capacity(512);
-    let mut box_map = std::collections::HashMap::with_capacity(512);
+    let mut box_map = LayoutBoxes::with_capacity_and_hasher(512, Default::default());
 
     let mut output = iron_engine_ui::core::widget::RenderOutput::new(
         &mut instances,

@@ -24,6 +24,7 @@
 
 use super::*;
 use crate::core::keyboard::vk;
+use crate::layout::engine::LayoutBoxes;
 
 /// Direction of an arrow key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -140,7 +141,7 @@ impl InteractionManager {
         event: &DomEvent,
         root: &mut Box<dyn Widget>,
         boxes: &[WidgetHitBox],
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
         scope: Option<&KeyboardFocusScope>,
     ) -> EventResponse {
         let focused = self

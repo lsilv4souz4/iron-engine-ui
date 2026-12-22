@@ -3,8 +3,8 @@
 //! Defines the `Widget` trait, the lifecycle (layout, render, handle_event),
 //! DOM event dispatch and reusable structural Flexbox containers.
 
+use crate::layout::engine::LayoutBoxes;
 use crate::layout::{NodeId, Point};
-use std::collections::HashMap;
 
 use crate::core::dirty::{Dirty, DirtyFlags};
 use crate::core::interaction::WidgetHitBox;
@@ -15,14 +15,21 @@ use crate::js::events::DomEvent;
 use crate::layout::engine::{LayoutEngine, LayoutRect};
 use crate::scene::instance::GpuPrimitiveInstance;
 
+pub(crate) mod child_slots;
 mod container;
 mod delegate;
+pub(crate) mod moved_boxes;
+#[cfg(feature = "inspector")]
+pub mod paint_check;
 mod subtree_boxes;
 mod text;
 mod theme_scope;
+#[cfg(feature = "inspector")]
+pub mod timing;
 mod tree;
 pub use container::FlexContainer;
 pub use delegate::AsWidget;
+pub use moved_boxes::{place_child, prepare_child};
 pub use subtree_boxes::SubtreeBoxes;
 pub use text::{DrawText, IntoText, TextDrawCommand, TextEffects};
 pub(crate) use theme_scope::begin_layout_frame;
@@ -32,12 +39,14 @@ pub use tree::RaisedStack;
 pub use tree::{
     begin_layout_run, dispatch_event_to_tree, find_focus_ring_of, find_focus_ring_scoped,
     find_mounted_widget, find_widget, floating_overlay_painted, layout_run, layout_widget_tree,
-    layout_widget_tree_in, paint_culling, place_hit_boxes, render_widget_tree, set_paint_culling, subtree_owns,
-    take_widget, take_widget_if, tick_child, walk_semantic, RenderOutput,
+    layout_widget_tree_in, paint_culling, place_hit_boxes, render_widget_tree, set_paint_culling,
+    subtree_owns, take_widget, take_widget_if, tick_child, walk_semantic, RenderOutput,
 };
-pub(crate) use tree::{child_clip, layout_root, render_widget_recursive, transform_geometry, RaisedScope};
+pub(crate) use tree::{
+    child_clip, layout_root, render_widget_recursive, transform_geometry, PaintLink, RaisedScope,
+};
 
-pub use iron_semantics::id::{keyed, WidgetId};
+pub use iron_semantics::id::{keep_widget_origins, keyed, widget_origins_kept, WidgetId};
 
 iron_thread_store::thread_store! {
     static OBSCURED_FROM: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
@@ -205,6 +214,28 @@ pub trait Widget: std::fmt::Debug + WidgetAny {
     fn tick_idle(&self) -> bool {
         false
     }
+    /// Where on the window this widget and everything below it are makes no
+    /// difference to them. `true` promises, for all of them, that
+    /// [`update_layout_boxes`](Self::update_layout_boxes) does nothing but
+    /// pass the boxes down, that [`prepare_layout`](Self::prepare_layout)
+    /// reads only sizes and distances between boxes, and that
+    /// [`child_paint_offset`](Self::child_paint_offset) never changes. When a
+    /// scroll only moves such a subtree, its boxes are moved and neither
+    /// method is called ([`place_child`], [`prepare_child`]). A leaf that
+    /// overrides none of the three may answer `true`; a container must ask
+    /// its children. Default `false`: the widget gets its boxes on every
+    /// layout.
+    fn ignores_position(&self) -> bool {
+        false
+    }
+    /// The marks of a widget that scrolls its children and tells through
+    /// [`ScrollMarks::content_laid_out`](crate::core::dirty::ScrollMarks::content_laid_out)
+    /// when they were laid out again. With it, a frame that only scrolled
+    /// moves the boxes of the content instead of collecting them. Default
+    /// `None`.
+    fn scroll_marks(&self) -> Option<&crate::core::dirty::ScrollMarks> {
+        None
+    }
     /// Queried after dynamic children/layout settle. Custom ordered effects opt
     /// in here; ordinary trees retain the flat native fast path.
     fn requires_ordered_paint(&self) -> bool {
@@ -342,10 +373,10 @@ pub trait Widget: std::fmt::Debug + WidgetAny {
     }
     /// Resolve geometry-dependent configuration before paint. Return true only
     /// when another layout solve is needed. Never advance time or perform I/O.
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         let mut changed = false;
         for child in self.children_mut() {
-            changed |= child.prepare_layout(boxes);
+            changed |= prepare_child(child.as_mut(), boxes);
         }
         changed
     }
@@ -361,6 +392,21 @@ pub trait Widget: std::fmt::Debug + WidgetAny {
 
     /// Builds and registers the Flexbox tree in the layout engine.
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId;
+
+    /// [`layout`](Self::layout), as a parent calls it on a child: the same
+    /// result, and with the `inspector` feature the time it takes is
+    /// recorded for this component while a recording is on (see
+    /// [`timing`]). Not meant to be overridden.
+    fn laid_out(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        #[cfg(feature = "inspector")]
+        {
+            if timing::recording() {
+                let who = (self.id(), self.widget_type_name());
+                return timing::scope(timing::Phase::Layout, || who, || self.layout(engine, ctx));
+            }
+        }
+        self.layout(engine, ctx)
+    }
 
     /// Emits GPU SDF primitives (`GpuPrimitiveInstance`) for accelerated rendering.
     fn render(
@@ -533,7 +579,7 @@ pub trait Widget: std::fmt::Debug + WidgetAny {
     fn collect_scroll_focus_candidates(
         &self,
         hits: &[WidgetHitBox],
-        boxes: &HashMap<WidgetId, LayoutRect>,
+        boxes: &LayoutBoxes,
         out: &mut Vec<WidgetId>,
     ) {
         self.visit_semantic_children(&mut |child| {
@@ -553,11 +599,7 @@ pub trait Widget: std::fmt::Debug + WidgetAny {
     }
     /// Only window/workspace commands belong here; text and control activation
     /// continue through the focused target. Wrappers forward this lifecycle hook.
-    fn handle_global_shortcut(
-        &mut self,
-        event: &DomEvent,
-        boxes: &HashMap<WidgetId, LayoutRect>,
-    ) -> EventResponse {
+    fn handle_global_shortcut(&mut self, event: &DomEvent, boxes: &LayoutBoxes) -> EventResponse {
         for child in self.children_mut().iter_mut().rev() {
             let response = child.handle_global_shortcut(event, boxes);
             if response != EventResponse::Ignored {
@@ -793,9 +835,9 @@ pub trait Widget: std::fmt::Debug + WidgetAny {
     }
 
     /// Updates the computed layout boxes downward through the widget tree.
-    fn update_layout_boxes(&mut self, box_map: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, box_map: &LayoutBoxes) {
         for child in self.children_mut() {
-            child.update_layout_boxes(box_map);
+            place_child(child.as_mut(), box_map);
         }
     }
 
@@ -835,7 +877,7 @@ pub trait Widget: std::fmt::Debug + WidgetAny {
         rect: LayoutRect,
         clip: LayoutRect,
         hit_boxes: &mut Vec<WidgetHitBox>,
-        box_map: &mut HashMap<WidgetId, LayoutRect>,
+        box_map: &mut LayoutBoxes,
     ) {
         let _ = (rect, clip, hit_boxes, box_map);
     }

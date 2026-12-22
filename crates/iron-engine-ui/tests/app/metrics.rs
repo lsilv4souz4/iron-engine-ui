@@ -1,15 +1,15 @@
 //! Metrics tests.
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::{
     core::{interaction::WidgetHitBox, widget::RenderOutput},
     layout::LayoutEngine,
     prelude::*,
 };
-use std::collections::HashMap;
 #[derive(Default)]
 struct Frame {
     text: Vec<TextDrawCommand>,
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 impl Frame {
     fn draw(&mut self, root: &mut Box<dyn Widget>, theme: &ThemeManager, width: f32, height: f32) {

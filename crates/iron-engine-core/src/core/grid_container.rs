@@ -31,16 +31,19 @@ pub struct GridContainer {
     children: Vec<Box<dyn Widget>>,
     placements: Vec<Option<GridItem>>,
     child_node_ids: Vec<NodeId>,
+    child_slots: crate::core::widget::child_slots::ChildSlots,
     flags: DirtyFlags,
     memo: Option<LayoutMemo>,
     /// Grid style of the memo (the memo itself keys only the box style).
     memo_grid: Option<GridStyle>,
     clean_record: crate::core::dirty::SubtreeRecord,
     idle_record: crate::core::dirty::SubtreeRecord,
+    place_record: crate::core::dirty::SubtreeRecord,
 }
 
 impl GridContainer {
     /// Grid container with the given style and no children.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(style: GridStyle) -> Self {
         Self {
             id: WidgetId::next(),
@@ -48,11 +51,13 @@ impl GridContainer {
             children: Vec::new(),
             placements: Vec::new(),
             child_node_ids: Vec::new(),
+            child_slots: Default::default(),
             flags: DirtyFlags::new(),
             memo: None,
             memo_grid: None,
             clean_record: crate::core::dirty::SubtreeRecord::new(),
             idle_record: crate::core::dirty::SubtreeRecord::new(),
+            place_record: crate::core::dirty::SubtreeRecord::new(),
         }
     }
 
@@ -108,13 +113,7 @@ impl GridContainer {
     }
 
     fn children_signature(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        self.children.len().hash(&mut hasher);
-        for child in &self.children {
-            child.id().hash(&mut hasher);
-        }
-        hasher.finish()
+        crate::core::dirty::RetainedContainer::children_key(&self.children)
     }
 }
 
@@ -144,6 +143,15 @@ impl Widget for GridContainer {
             self.children_signature(),
             "clean",
             |child| child.retained_layout() && child.layout_clean(),
+        )
+    }
+
+    fn ignores_position(&self) -> bool {
+        self.place_record.holds(
+            &self.children,
+            self.children_signature(),
+            "position",
+            |child| child.ignores_position(),
         )
     }
 
@@ -187,9 +195,14 @@ impl Widget for GridContainer {
             }
         }
         let start = engine.slot_cursor();
-        self.child_node_ids.clear();
-        for (index, child) in self.children.iter_mut().enumerate() {
-            let node = child.layout(engine, ctx);
+        self.child_slots.lay_out(
+            &mut self.children,
+            &mut self.child_node_ids,
+            false,
+            engine,
+            ctx,
+        );
+        for (index, &node) in self.child_node_ids.iter().enumerate() {
             // A child's placement lives in its own node's style.
             if let Some(item) = self.placements.get(index).copied().flatten() {
                 if let Some(mut style) = engine.node_style(node) {
@@ -197,7 +210,6 @@ impl Widget for GridContainer {
                     let _ = engine.set_style(node, style);
                 }
             }
-            self.child_node_ids.push(node);
         }
         let node = engine.create_grid_node(&self.style, ctx);
         let _ = engine.set_children(node, &self.child_node_ids);

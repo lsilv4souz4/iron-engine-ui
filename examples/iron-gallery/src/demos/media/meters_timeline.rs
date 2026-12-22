@@ -60,11 +60,11 @@ pub fn meters_timeline_demo() -> Box<dyn Widget> {
         TimelineEvent::new(tr("Build")).with_time(tr("Week 2")),
         TimelineEvent::new(tr("Test")).with_time(tr("Week 3")),
     ];
-    col.add_child(
+    col.add_child(crate::demos::common::wide(
         Md3Timeline::new(horizontal)
             .with_label(tr("Steps"))
             .with_orientation(TimelineOrientation::Horizontal),
-    );
+    ));
 
     Box::new(col)
 }

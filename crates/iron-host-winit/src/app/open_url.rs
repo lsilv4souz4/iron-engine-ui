@@ -261,8 +261,10 @@ impl WinitApp {
             if window.is_minimized() == Some(true) {
                 window.set_minimized(false);
             }
-            window.set_visible(true);
-            window.focus_window();
+            if !super::headless::is_headless() {
+                window.set_visible(true);
+                window.focus_window();
+            }
         }
         if let Some(handle) = self.native_window_handle() {
             let _ = crate::platform::shared().window.request_attention(handle);

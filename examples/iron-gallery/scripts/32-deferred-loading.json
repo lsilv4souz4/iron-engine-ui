@@ -1,0 +1,20 @@
+{
+  "name": "Deferred blocks: built by the idle moment, by an action and by a load that fails once, with their numbers",
+  "page": "deferred_loading",
+  "platforms": ["desktop", "android"],
+  "steps": [
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "wait_for", "arguments": { "label": "Built in the idle moment, without delaying the opening of the page.", "timeout_ms": 5000 } },
+    { "tool": "click", "arguments": { "role": "button", "label": "Show the panel" } },
+    { "tool": "wait_for", "arguments": { "label": "This panel was built by your action.", "timeout_ms": 3000 } },
+    { "tool": "click", "arguments": { "role": "button", "label": "Load the report" } },
+    { "tool": "wait_for", "arguments": { "label": "The server did not answer.", "timeout_ms": 5000 } },
+    { "tool": "wait_for", "arguments": { "label": "State: failed", "timeout_ms": 2000 } },
+    { "tool": "click", "arguments": { "role": "button", "label": "Try again" } },
+    { "tool": "wait_for", "arguments": { "label": "Report loaded on the second try.", "timeout_ms": 5000 } },
+    { "tool": "read_metrics", "arguments": { "filter": "iron.defer" }, "report": true },
+    { "tool": "diagnose", "arguments": {}, "report": true },
+    { "tool": "capture_screenshot", "arguments": {} },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

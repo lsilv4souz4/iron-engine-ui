@@ -5,6 +5,8 @@ use crate::core::accessibility::AccessibleNode;
 use crate::core::coords::LogicalPoint;
 use crate::core::interaction::{InteractionManager, WidgetHitBox};
 use crate::core::widget::FlexContainer;
+use crate::layout::engine::LayoutBoxes;
+use crate::layout::engine::LayoutRect;
 
 /// Inert text inside a panel: no accessibility node, not focusable.
 #[derive(Debug)]
@@ -102,7 +104,7 @@ fn click(
     at: [f32; 2],
     handled: bool,
 ) {
-    let map = HashMap::new();
+    let map = LayoutBoxes::default();
     let point = LogicalPoint::new(at[0], at[1]);
     let hit = InteractionManager::hit_test(boxes, point).map(|h| h.id);
     for pressed in [true, false] {

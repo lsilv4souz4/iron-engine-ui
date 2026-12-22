@@ -45,11 +45,9 @@ use super::expressive_support::{
 };
 use super::rtl_support::{mirror_rect, mirrored};
 
-/// Diameter of a step's circle.
+/// Built-in diameter of a step's circle. The widget itself uses the theme's
+/// `stepper.circle`, which has this value in the default theme.
 pub const STEP_CIRCLE_DP: f32 = 24.0;
-const CHECK_DP: f32 = 16.0;
-const CONNECTOR_DP: f32 = 2.0;
-const GAP_DP: f32 = 8.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 /// Orientation of the stepper.
@@ -209,6 +207,7 @@ fn spring(initial: f32) -> ExpressiveSpring {
 
 impl Md3Stepper {
     /// `name` is the accessible name of the step list.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(name: impl Into<String>, steps: Vec<Step>) -> Self {
         let n = steps.len();
         let mut titles = Vec::with_capacity(n);
@@ -302,7 +301,7 @@ impl Md3Stepper {
             theme,
             StyleSlot::StepperStep,
             &self.style,
-            STEP_CIRCLE_DP,
+            self.metrics.components().stepper.circle,
             index,
             || self.step_interaction(index),
         )
@@ -316,7 +315,7 @@ impl Md3Stepper {
             fill: container,
             border: None,
             elevation: Elevation::Level0,
-            radii: [STEP_CIRCLE_DP * 0.5; 4],
+            radii: [self.metrics.components().stepper.circle * 0.5; 4],
             content,
         }
         .styled(
@@ -327,7 +326,7 @@ impl Md3Stepper {
                 self.disabled,
                 index == self.active || self.error.get(index).copied().unwrap_or(false),
             ),
-            STEP_CIRCLE_DP,
+            self.metrics.components().stepper.circle,
             mix,
         )
     }
@@ -578,11 +577,14 @@ impl Md3Stepper {
         let pad = m.padding(8.0);
         let touch = m.components().touch_target;
         match self.orientation {
-            StepperOrientation::Horizontal => {
-                (pad * 2.0 + STEP_CIRCLE_DP + GAP_DP * 0.5 + title + sub).max(touch)
-            }
+            StepperOrientation::Horizontal => (pad * 2.0
+                + self.metrics.components().stepper.circle
+                + self.metrics.components().stepper.gap * 0.5
+                + title
+                + sub)
+                .max(touch),
             StepperOrientation::Vertical => (pad * 2.0 + title + sub)
-                .max(STEP_CIRCLE_DP + pad * 2.0)
+                .max(self.metrics.components().stepper.circle + pad * 2.0)
                 .max(touch),
         }
     }
@@ -593,7 +595,7 @@ impl Md3Stepper {
 
     /// Left inset of the content in the vertical stepper.
     fn content_indent(&self) -> f32 {
-        self.lead() + STEP_CIRCLE_DP + 12.0
+        self.lead() + self.metrics.components().stepper.circle + 12.0
     }
 
     /// Header rectangle of every step. In RTL the horizontal row starts at
@@ -641,16 +643,16 @@ impl Md3Stepper {
     fn ltr_circle_in(&self, header: LayoutRect) -> LayoutRect {
         match self.orientation {
             StepperOrientation::Horizontal => LayoutRect::new(
-                header.x + (header.width - STEP_CIRCLE_DP) * 0.5,
+                header.x + (header.width - self.metrics.components().stepper.circle) * 0.5,
                 header.y + self.metrics.padding(8.0),
-                STEP_CIRCLE_DP,
-                STEP_CIRCLE_DP,
+                self.metrics.components().stepper.circle,
+                self.metrics.components().stepper.circle,
             ),
             StepperOrientation::Vertical => LayoutRect::new(
                 header.x + self.lead(),
-                header.y + (header.height - STEP_CIRCLE_DP) * 0.5,
-                STEP_CIRCLE_DP,
-                STEP_CIRCLE_DP,
+                header.y + (header.height - self.metrics.components().stepper.circle) * 0.5,
+                self.metrics.components().stepper.circle,
+                self.metrics.components().stepper.circle,
             ),
         }
     }
@@ -679,22 +681,22 @@ impl Md3Stepper {
                 };
                 Some(match self.orientation {
                     StepperOrientation::Horizontal => {
-                        let x0 = a.x + a.width + GAP_DP;
-                        let x1 = b.x - GAP_DP;
+                        let x0 = a.x + a.width + self.metrics.components().stepper.gap;
+                        let x1 = b.x - self.metrics.components().stepper.gap;
                         LayoutRect::new(
                             x0,
-                            a.y + (a.height - CONNECTOR_DP) * 0.5,
+                            a.y + (a.height - self.metrics.components().stepper.connector) * 0.5,
                             (x1 - x0).max(0.0),
-                            CONNECTOR_DP,
+                            self.metrics.components().stepper.connector,
                         )
                     }
                     StepperOrientation::Vertical => {
-                        let y0 = a.y + a.height + GAP_DP * 0.5;
-                        let y1 = b.y - GAP_DP * 0.5;
+                        let y0 = a.y + a.height + self.metrics.components().stepper.gap * 0.5;
+                        let y1 = b.y - self.metrics.components().stepper.gap * 0.5;
                         LayoutRect::new(
-                            a.x + (a.width - CONNECTOR_DP) * 0.5,
+                            a.x + (a.width - self.metrics.components().stepper.connector) * 0.5,
                             y0,
-                            CONNECTOR_DP,
+                            self.metrics.components().stepper.connector,
                             (y1 - y0).max(0.0),
                         )
                     }
@@ -826,7 +828,7 @@ impl Widget for Md3Stepper {
         let start = engine.slot_cursor();
         self.child_nodes.clear();
         for child in &mut self.children {
-            self.child_nodes.push(child.layout(engine, ctx));
+            self.child_nodes.push(child.laid_out(engine, ctx));
         }
         let node = engine
             .create_flex_node(&style, ctx)
@@ -945,7 +947,7 @@ impl Widget for Md3Stepper {
                         clip,
                     ));
                 }
-                let size = (CHECK_DP * t).round();
+                let size = (self.metrics.components().stepper.check * t).round();
                 if size >= 1.0 {
                     out.push(TextDrawCommand::icon(
                         md3_icons::Md3IconPaths::CHECK,
@@ -962,8 +964,9 @@ impl Widget for Md3Stepper {
             let label = self.titles.get(i).map(String::as_str).unwrap_or_default();
             match self.orientation {
                 StepperOrientation::Horizontal => {
-                    let avail = (header.width - GAP_DP).max(1.0);
-                    let top = circle.y + circle.height + GAP_DP * 0.5;
+                    let avail = (header.width - self.metrics.components().stepper.gap).max(1.0);
+                    let top =
+                        circle.y + circle.height + self.metrics.components().stepper.gap * 0.5;
                     let text = ellipsize_weighted(label, title.size, title.weight, avail);
                     let w = styled_text_width(&text, &title);
                     let row = LayoutRect::new(header.x, top, header.width, title.line_height);
@@ -1279,6 +1282,7 @@ pub struct Md3Steps {
 
 impl Md3Steps {
     /// Creates a stepper with an accessible name and step titles.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new<T: Into<String>>(name: impl Into<String>, titles: Vec<T>) -> Self {
         let steps = titles.into_iter().map(Step::new).collect();
         Self {
@@ -1339,7 +1343,7 @@ impl Widget for Md3Steps {
         self.inner.cursor_at(point, rect)
     }
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
-        self.inner.layout(engine, ctx)
+        self.inner.laid_out(engine, ctx)
     }
     fn render(
         &self,

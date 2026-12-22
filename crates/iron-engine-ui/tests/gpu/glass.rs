@@ -269,7 +269,7 @@ fn reduced_transparency_turns_the_glass_off() -> R {
 fn out_of_range_optics_are_rejected() {
     for glass in [
         GlassOptics {
-            lens: 30.0,
+            lens: 50.0,
             ..GlassOptics::default()
         },
         GlassOptics {
@@ -281,13 +281,11 @@ fn out_of_range_optics_are_rejected() {
             ..GlassOptics::default()
         },
     ] {
-        assert!(
-            !MaterialStyle {
-                glass,
-                ..Default::default()
-            }
-            .valid()
-        );
+        assert!(!MaterialStyle {
+            glass,
+            ..Default::default()
+        }
+        .valid());
     }
 }
 
@@ -377,5 +375,115 @@ fn the_own_border_is_a_thin_line_inside_the_shape_and_takes_the_glow() -> R {
         green(&lit),
         green(&line)
     );
+    Ok(())
+}
+
+#[allow(clippy::indexing_slicing)] // An index out of the picture fails the test.
+fn pixel(image: &[u8], x: u32, y: u32) -> [i32; 3] {
+    let at = ((y * SIZE + x) * 4) as usize;
+    [0, 1, 2].map(|c| i32::from(image[at + c]))
+}
+
+#[test]
+#[cfg_attr(
+    target_arch = "wasm32",
+    ignore = "needs a GPU device; these tests cannot open one on wasm32"
+)]
+fn compression_keeps_the_detail_of_a_backdrop_outside_the_range() -> R {
+    let _guard = gpu_lock();
+    let through = |value: f32, compress: f32| -> Result<i32, Box<dyn std::error::Error>> {
+        let glass = GlassOptics {
+            adaptive: 1.0,
+            luminance_range: [0.6, 1.0],
+            compress,
+            ..Default::default()
+        };
+        let style = MaterialStyle {
+            radius: 0.0,
+            tint: [0.0; 4],
+            saturation: 1.0,
+            glass,
+            ..Default::default()
+        };
+        Ok(pixel(&render(&fill(value), style)?, 32, 32)[0])
+    };
+    // Two dark tones: limited, they become one; compressed, they stay two.
+    assert!((through(0.05, 0.0)? - through(0.4, 0.0)?).abs() <= 2);
+    let (low, high) = (through(0.05, 1.0)?, through(0.4, 1.0)?);
+    assert!(low >= 150 && high > low + 20, "{low} {high}");
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(
+    target_arch = "wasm32",
+    ignore = "needs a GPU device; these tests cannot open one on wasm32"
+)]
+fn the_shadow_falls_outside_the_shape_and_only_there() -> R {
+    use iron_engine_ui::render::GlassShadow;
+    let _guard = gpu_lock();
+    let style = |opacity: f32| MaterialStyle {
+        radius: 0.0,
+        corner_radius: 12.0,
+        tint: [0.0; 4],
+        saturation: 1.0,
+        glass: GlassOptics {
+            shadow: GlassShadow {
+                opacity,
+                radius: 4.0,
+                offset_y: 2.0,
+                color: 0.0,
+            },
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let plain = render(&fill(1.0), style(0.0))?;
+    let shaded = render(&fill(1.0), style(0.8))?;
+    assert!(
+        pixel(&shaded, 32, 58)[0] < pixel(&plain, 32, 58)[0] - 40,
+        "under the glass"
+    );
+    assert_eq!(pixel(&shaded, 32, 32), pixel(&plain, 32, 32), "not inside");
+    assert_eq!(
+        pixel(&shaded, 1, 1),
+        pixel(&plain, 1, 1),
+        "ends at its reach"
+    );
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(
+    target_arch = "wasm32",
+    ignore = "needs a GPU device; these tests cannot open one on wasm32"
+)]
+fn dispersion_parts_the_colors_in_the_rim_only() -> R {
+    let _guard = gpu_lock();
+    let style = |dispersion: f32| MaterialStyle {
+        radius: 0.0,
+        corner_radius: 0.0,
+        tint: [0.0; 4],
+        saturation: 1.0,
+        glass: GlassOptics {
+            lens: 10.0,
+            lens_width: 12.0,
+            dispersion,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let spread = |image: &[u8], x: std::ops::Range<u32>| {
+        x.map(|x| {
+            let [r, _, b] = pixel(image, x, 32);
+            (r - b).abs()
+        })
+        .max()
+        .unwrap_or(0)
+    };
+    let parted = render(&stripes(), style(0.5))?;
+    assert!(spread(&parted, 9..18) > 25, "colors in the rim");
+    assert!(spread(&parted, 24..40) <= 2, "none in the body");
+    assert!(spread(&render(&stripes(), style(0.0))?, 9..40) <= 2);
     Ok(())
 }

@@ -19,6 +19,7 @@ use iron_engine_core::core::prop::{HostWake, Watch};
 use iron_engine_core::core::widget::{FlexContainer, TextDrawCommand};
 use iron_engine_core::css::flexbox::{FlexDivStyle, LayoutPosition};
 use iron_engine_core::css::values::CssValue;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use iron_engine_core::layout::{LayoutEngine, NodeId};
 use iron_engine_core::text::layout::{wrap_line_ranges_weighted, TextLayout};
 use md3_design::motion::math::SeededRandom;
@@ -612,6 +613,7 @@ struct SplitPiece {
 }
 
 impl SplitPiece {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn new(splitter: TextSplitter, index: usize, margin: f32, style: FlexDivStyle) -> Self {
         let retained = Retained::new();
         let generation = splitter.0.generation;
@@ -750,6 +752,7 @@ impl std::fmt::Debug for Md3SplitText {
 }
 
 impl Md3SplitText {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn new(splitter: TextSplitter) -> Self {
         let mut text = Md3Text::new(splitter.text()).with_paint_hidden();
         if let Some((size, line_height)) = splitter.0.fixed_size.get() {
@@ -845,7 +848,7 @@ impl Widget for Md3SplitText {
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.splitter.0.metrics.set(ctx.ui_metrics);
         self.rtl = ctx.is_rtl();
-        let node = self.container.layout(engine, ctx);
+        let node = self.container.laid_out(engine, ctx);
         self.retained.flags().clear(Dirty::LAYOUT);
         node
     }
@@ -872,7 +875,7 @@ impl Widget for Md3SplitText {
         self.retained.flags().settle_tick();
         self.container.tick(dt)
     }
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         let mut again = false;
         if let Some(rect) = boxes.get(&self.sizer) {
             if self.splitter.0.split(rect.width, self.rtl) || !self.built {
@@ -883,7 +886,7 @@ impl Widget for Md3SplitText {
         }
         self.container.prepare_layout(boxes) || again
     }
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         self.container.update_layout_boxes(boxes);
         let Some(origin) = boxes.get(&self.sizer) else {
             return;

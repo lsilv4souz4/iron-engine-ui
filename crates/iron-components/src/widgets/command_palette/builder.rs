@@ -4,17 +4,21 @@ use super::*;
 
 impl Md3CommandPalette {
     /// Palette over `base` (the page), with `registry` as the first source.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(base: impl Widget + 'static, registry: CommandRegistry) -> Self {
         Self::build(Box::new(base), registry, 360.0)
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub(super) fn build(
         base: Box<dyn Widget>,
         registry: CommandRegistry,
         list_height: f32,
     ) -> Self {
+        let row = UiMetrics::default().components().palette.row;
         let state = Rc::new(RefCell::new(PaletteState {
-            page: (list_height / PALETTE_ROW_DP).floor().max(1.0) as usize,
+            page: (list_height / row).floor().max(1.0) as usize,
+            row,
             ..PaletteState::default()
         }));
         // Constructor defaults use the default locale: the field label, placeholder, list
@@ -34,7 +38,7 @@ impl Md3CommandPalette {
             PaletteProvider {
                 state: state.clone(),
             },
-            ItemExtent::Fixed(PALETTE_ROW_DP),
+            ItemExtent::Fixed(row),
         )
         .with_height(list_height)
         .with_label(pt.palette_label)
@@ -99,7 +103,7 @@ impl Md3CommandPalette {
     /// Rebuilds the list area with another height (dp): call it first.
     pub fn with_list_height(self, height: f32) -> Self {
         let height = if height.is_finite() {
-            height.max(PALETTE_ROW_DP)
+            height.max(self.state.borrow().row)
         } else {
             360.0
         };
@@ -122,5 +126,26 @@ impl Md3CommandPalette {
         palette.platform = platform;
         palette.on_run = on_run;
         palette
+    }
+}
+
+impl Md3CommandPalette {
+    /// Takes the theme's row height: the list items and the rows per page
+    /// follow it (only if it changed).
+    pub(super) fn sync_row_height(&mut self, row: f32) {
+        {
+            let mut state = self.state.borrow_mut();
+            if state.row == row {
+                return;
+            }
+            state.row = row;
+            state.page = (self.list_height / row).floor().max(1.0) as usize;
+        }
+        let list = self.list_id;
+        with_widget(&mut self.modal, list, &mut |w| {
+            if let Some(list) = w.as_any_mut().downcast_mut::<VirtualList>() {
+                list.set_fixed_extent(row);
+            }
+        });
     }
 }

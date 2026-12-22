@@ -220,7 +220,7 @@ impl Effects {
                     depth_stencil: None,
                     multisample: wgpu::MultisampleState::default(),
                     multiview_mask: None,
-                    cache: crate::pipeline_cache(device).as_ref(),
+                    cache: crate::cache_for_new_pipeline(device).as_ref(),
                 });
                 (pass, pipeline)
             })

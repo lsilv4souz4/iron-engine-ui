@@ -15,3 +15,8 @@ workspace = true
 # No dependencies: every crate of the library that keeps per-thread state
 # depends on this one.
 [dependencies]
+
+[features]
+# Every value in the one per-thread table on any platform, as on Android
+# (where it is always so). For testing that path off Android.
+single-key = []

@@ -6,6 +6,44 @@
 //!   "steps": [ { "tool": "click", "arguments": { "tag": "save" } } ] }
 //! ```
 //!
+//! An optional `"state"` (an object of name to value, as the MCP tool
+//! `record` gives it) is written back with `lifecycle restore_state` after
+//! the page opens, so a recorded run starts where it was recorded.
+//!
+//! ```json
+//! { "page": "inputs", "state": { "inputs.filter": "unread" }, "steps": [] }
+//! ```
+//!
+//! `"page": "*"` runs the script once on every page the app declares (the
+//! resource `iron://ui/page`), each run reported on its own as
+//! `name — page`: a check every screen must pass (accessibility, faults,
+//! cleanup) written once. `{page}` in a step's text arguments becomes the
+//! page of that run, without a leading `/` (`"baseline": "{page}-dark"`). `"skip_pages"` lists
+//! pages the script leaves out (one that changes by itself, such as a
+//! clock, for a visual comparison).
+//!
+//! ```json
+//! { "name": "every page", "page": "*",
+//!   "steps": [ { "tool": "inspect_audit", "arguments": { "fail_on": "error" } } ] }
+//! ```
+//!
+//! A step may carry, next to `tool` and `arguments`:
+//!
+//! - `"save": { "rev": "/revision" }`: keeps values of the step's answer (read
+//!   as JSON; each one a JSON pointer into it) under a name. A later step
+//!   takes one with `"{rev}"`: an argument that is exactly that text becomes
+//!   the value with its type (a number stays a number), and inside a longer
+//!   text it is written out.
+//! - `"expect_error": "stale revision"`: the step must fail, with an error
+//!   that has this text; a step that passes fails the script.
+//! - `"optional": true`, `"expect_effect": true` and `"report": true`.
+//!
+//! ```json
+//! { "steps": [
+//!   { "tool": "inspect_tree", "arguments": { "format": "json" }, "save": { "rev": "/revision" } },
+//!   { "tool": "click", "arguments": { "tag": "save", "if_revision": "{rev}" } } ] }
+//! ```
+//!
 //! The runner reaches the app on the desktop (it launches the executable
 //! with `--mcp-http=0`, or connects to `--url`), on Android (`adb forward`)
 //! or in the browser (headless Chrome through its DevTools protocol), runs
@@ -21,21 +59,28 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 pub const USAGE: &str = "usage: iron test <scripts (.json files or folders)> [options]
-  desktop:  --launch <exe> [--arg <arg>]... [--user-data]   or   --url http://127.0.0.1:PORT/mcp --token T
+  desktop:  --launch <exe> [--arg <arg>]... [--user-data] [--headless]   or   --url http://127.0.0.1:PORT/mcp --token T
             (a launched app keeps its data in a folder of the run, removed at the end;
-             --user-data leaves it the user's own)
+             --user-data leaves it the user's own; --headless runs it without showing
+             its windows, every frame drawn off the screen: no monitor or session needed)
   android:  --android [--package com.x.y] [--port 7777] [--token-file files/Logs/mcp.txt] [--adb <adb>]
   web:      --web http://localhost:8080/?mcp=1 [--module /pkg/iron_gallery.js] [--browser <chrome>] [--headed]
   always:   [--platform desktop|android|web] [--report target/iron-test]";
 
 /// One test script.
+#[derive(Clone)]
 struct Script {
     name: String,
     file: PathBuf,
     page: Option<String>,
     /// `state` of the opening `navigate` ("fresh" or "session").
     page_state: Option<String>,
+    /// The app's state to start from (as `record` gives it), written back
+    /// with `lifecycle restore_state` after the page opens.
+    state: Option<Value>,
     platforms: Vec<String>,
+    /// Pages a `"page": "*"` script leaves out.
+    skip_pages: Vec<String>,
     steps: Vec<Value>,
 }
 
@@ -48,6 +93,164 @@ struct Outcome {
     capture: Option<PathBuf>,
     /// Faults (panics, page errors, rebuilt targets...) that each step raised.
     notices: Vec<String>,
+}
+
+/// The page that stands for every page of the app.
+const EVERY_PAGE: &str = "*";
+
+/// `scripts` with each `"page": "*"` script repeated once per page of the
+/// app, in the app's order.
+fn every_page(link: &mut Link, scripts: Vec<Script>) -> Result<Vec<Script>, String> {
+    if !scripts
+        .iter()
+        .any(|s| s.page.as_deref() == Some(EVERY_PAGE))
+    {
+        return Ok(scripts);
+    }
+    let answer = link.request(&json!({
+        "jsonrpc": "2.0", "id": 2, "method": "resources/read",
+        "params": { "uri": "iron://ui/page" }
+    }))?;
+    let text = answer
+        .pointer("/result/contents/0/text")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("the app did not list its pages: {answer}"))?;
+    let pages: Vec<String> = serde_json::from_str::<Value>(text)
+        .map_err(|e| format!("page list is not JSON ({e})"))?
+        .get("pages")
+        .and_then(Value::as_array)
+        .map(|p| {
+            p.iter()
+                .filter_map(|p| p.get("id").and_then(Value::as_str))
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    if pages.is_empty() {
+        return Err("\"page\": \"*\" needs an app that declares its pages".to_owned());
+    }
+    Ok(expand(scripts, &pages))
+}
+
+/// The expansion of [`every_page`], given the pages.
+fn expand(scripts: Vec<Script>, pages: &[String]) -> Vec<Script> {
+    scripts
+        .into_iter()
+        .flat_map(|script| {
+            if script.page.as_deref() != Some(EVERY_PAGE) {
+                return vec![script];
+            }
+            pages
+                .iter()
+                .filter(|page| {
+                    let bare = page.trim_start_matches('/');
+                    !script
+                        .skip_pages
+                        .iter()
+                        .any(|skip| skip.trim_start_matches('/') == bare)
+                })
+                .map(|page| Script {
+                    name: format!("{} — {page}", script.name),
+                    page: Some(page.clone()),
+                    steps: script
+                        .steps
+                        .iter()
+                        .map(|step| with_page(step, page.trim_start_matches('/')))
+                        .collect(),
+                    ..script.clone()
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// `value` with the values earlier steps saved: a string that is exactly
+/// `{name}` becomes the saved value itself, and `{name}` inside a longer
+/// string is written out as text.
+fn with_saved(value: &Value, saved: &[(String, Value)]) -> Value {
+    match value {
+        Value::String(s) if s.contains('{') => {
+            if let Some((_, whole)) = saved.iter().find(|(name, _)| *s == format!("{{{name}}}")) {
+                return whole.clone();
+            }
+            let mut text = s.clone();
+            for (name, kept) in saved {
+                let written = match kept {
+                    Value::String(kept) => kept.clone(),
+                    other => other.to_string(),
+                };
+                text = text.replace(&format!("{{{name}}}"), &written);
+            }
+            Value::String(text)
+        }
+        Value::Array(items) => Value::Array(items.iter().map(|v| with_saved(v, saved)).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(k, v)| (k.clone(), with_saved(v, saved)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// Keeps what a step's `save` names, out of its answer.
+fn save_from(step: &Value, answer: &str, saved: &mut Vec<(String, Value)>) -> Result<(), String> {
+    let Some(wanted) = step.get("save") else {
+        return Ok(());
+    };
+    let wanted = wanted
+        .as_object()
+        .ok_or("save is an object of name to JSON pointer")?;
+    let json: Value = serde_json::from_str(answer)
+        .map_err(|_| "save: the answer is not JSON (ask the tool for format json)".to_owned())?;
+    for (name, pointer) in wanted {
+        let pointer = pointer
+            .as_str()
+            .ok_or_else(|| format!("save: {name} is a JSON pointer such as \"/revision\""))?;
+        if name == "page" {
+            return Err("save: page is taken by the script's own {page}".to_owned());
+        }
+        let value = json
+            .pointer(pointer)
+            .ok_or_else(|| format!("save: the answer has nothing at {pointer}"))?
+            .clone();
+        saved.retain(|(kept, _)| kept != name);
+        saved.push((name.clone(), value));
+    }
+    Ok(())
+}
+
+/// A step marked `expect_error` passes only by failing with that text.
+fn expected_failure(step: &Value, result: Result<String, String>) -> Result<String, String> {
+    let Some(expected) = step.get("expect_error").and_then(Value::as_str) else {
+        return result;
+    };
+    match result {
+        Err(why) if why.contains(expected) => Ok(why),
+        Err(why) => Err(format!(
+            "failed, but not with \"{expected}\" (expect_error): {why}"
+        )),
+        Ok(text) => {
+            let start: String = text.chars().take(200).collect();
+            Err(format!(
+                "passed, and it had to fail with \"{expected}\" (expect_error): {start}"
+            ))
+        }
+    }
+}
+
+/// `value` with every string `"{page}"` replaced by `page`.
+fn with_page(value: &Value, page: &str) -> Value {
+    match value {
+        Value::String(s) if s.contains("{page}") => Value::String(s.replace("{page}", page)),
+        Value::Array(items) => Value::Array(items.iter().map(|v| with_page(v, page)).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(k, v)| (k.clone(), with_page(v, page)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
 }
 
 /// How the runner talks to the app.
@@ -375,11 +578,16 @@ fn connect_page(port: u16, page: &str, module: &str) -> Result<Link, String> {
 /// the app keeps its data in that folder: the user-data root of every
 /// desktop family points there (`LOCALAPPDATA` on Windows, `XDG_DATA_HOME`
 /// on Linux), so a run never reads nor writes the user's saved state.
-fn desktop_command(exe: &str, extra: &[String], data: Option<&Path>) -> Command {
+/// `headless`: the app shows no window and draws its frames off the screen
+/// (`IRON_HEADLESS`).
+fn desktop_command(exe: &str, extra: &[String], data: Option<&Path>, headless: bool) -> Command {
     let mut command = Command::new(exe);
     command.arg("--mcp-http=0").args(extra);
     if let Some(data) = data {
         command.env("LOCALAPPDATA", data).env("XDG_DATA_HOME", data);
+    }
+    if headless {
+        command.env("IRON_HEADLESS", "1");
     }
     command
 }
@@ -388,11 +596,12 @@ fn launch_desktop(
     exe: &str,
     extra: &[String],
     data: Option<&Path>,
+    headless: bool,
 ) -> Result<(Link, Child), String> {
     if let Some(data) = data {
         std::fs::create_dir_all(data).map_err(|e| format!("{}: {e}", data.display()))?;
     }
-    let mut child = desktop_command(exe, extra, data)
+    let mut child = desktop_command(exe, extra, data, headless)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
@@ -505,8 +714,19 @@ fn load_scripts(paths: &[String]) -> Result<Vec<Script>, String> {
                     .get("page_state")
                     .and_then(Value::as_str)
                     .map(str::to_owned),
+                state: value.get("state").filter(|s| s.is_object()).cloned(),
                 platforms: value
                     .get("platforms")
+                    .and_then(Value::as_array)
+                    .map(|p| {
+                        p.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                skip_pages: value
+                    .get("skip_pages")
                     .and_then(Value::as_array)
                     .map(|p| {
                         p.iter()
@@ -562,15 +782,25 @@ fn run_script(link: &mut Link, script: &Script, report: &Path) -> Outcome {
             link.tool("navigate", &open)?.0?;
             link.tool("wait_for_idle", &json!({}))?.0?;
         }
+        if let Some(state) = &script.state {
+            link.tool(
+                "lifecycle",
+                &json!({ "action": "restore_state", "state": state }),
+            )?
+            .0?;
+            link.tool("wait_for_idle", &json!({}))?.0?;
+        }
         // Every frame the script leaves at rest is drawn again from
         // scratch by the host; a frame that was not the settled picture
         // fails the script. An app without the check just goes on.
         let _ = link.tool("set_system", &json!({ "settle_check": true }));
         let mut seen = fault_count(link);
         let mut unsettled = None;
+        let mut saved: Vec<(String, Value)> = Vec::new();
         for (i, step) in script.steps.iter().enumerate() {
             let tool = step.get("tool").and_then(Value::as_str).unwrap_or_default();
-            let arguments = step.get("arguments").cloned().unwrap_or(json!({}));
+            let arguments =
+                with_saved(&step.get("arguments").cloned().unwrap_or(json!({})), &saved);
             steps_run = i + 1;
             // A step marked expect_effect must change the screen.
             let expect_effect = step.get("expect_effect").and_then(Value::as_bool) == Some(true);
@@ -579,7 +809,11 @@ fn run_script(link: &mut Link, script: &Script, report: &Path) -> Outcome {
             } else {
                 None
             };
-            let result = link.tool(tool, &arguments)?.0;
+            let result = expected_failure(step, link.tool(tool, &arguments)?.0);
+            let result = match result {
+                Ok(text) => save_from(step, &text, &mut saved).map(|()| text),
+                failed => failed,
+            };
             // The faults this step raised go to the report.
             for fault in new_faults(link, &mut seen) {
                 if unsettled.is_none() && fault.contains("frame_not_settled") {
@@ -785,6 +1019,7 @@ pub fn run(args: &[String]) -> Result<usize, String> {
         .unwrap_or_else(|_| "adb".to_owned());
     let (mut web, mut module, mut headed) = (None, "/pkg/iron_gallery.js".to_owned(), false);
     let mut user_data = false;
+    let mut headless = false;
     let mut browser = [
         "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
         "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
@@ -818,6 +1053,7 @@ pub fn run(args: &[String]) -> Result<usize, String> {
             "--browser" => browser = value()?,
             "--headed" => headed = true,
             "--user-data" => user_data = true,
+            "--headless" => headless = true,
             "--platform" => platform = Some(value()?),
             "--report" => report = PathBuf::from(value()?),
             "-h" | "--help" => return Err(USAGE.to_owned()),
@@ -866,7 +1102,7 @@ pub fn run(args: &[String]) -> Result<usize, String> {
         (open_android(&adb, &package, port, &token_file)?, None)
     } else if let Some(exe) = &launch {
         let data = (!user_data).then_some(&*data_folder);
-        let (link, child) = launch_desktop(exe, &extra, data)?;
+        let (link, child) = launch_desktop(exe, &extra, data, headless)?;
         (link, Some(child))
     } else {
         let url = url.ok_or("give --launch, --url, --android or --web")?;
@@ -874,6 +1110,7 @@ pub fn run(args: &[String]) -> Result<usize, String> {
         (Link::Http { url, token }, None)
     };
     greet(&mut link)?;
+    let scripts = every_page(&mut link, scripts)?;
     let mut outcomes: Vec<Outcome> = Vec::new();
     for script in &scripts {
         // A script that stopped halfway leaves its menus and dialogs open, and
@@ -890,7 +1127,7 @@ pub fn run(args: &[String]) -> Result<usize, String> {
                 let _ = std::fs::remove_dir_all(&*data_folder);
             }
             let (new_link, new_child) =
-                launch_desktop(exe, &extra, (!user_data).then_some(&*data_folder))?;
+                launch_desktop(exe, &extra, (!user_data).then_some(&*data_folder), headless)?;
             link = new_link;
             child = Some(new_child);
             greet(&mut link)?;
@@ -1027,6 +1264,49 @@ fn new_faults(link: &mut Link, seen: &mut usize) -> Vec<String> {
 mod tests {
     use super::*;
 
+    /// A value one step saves reaches a later step with its type: the
+    /// revision `inspect_tree` gave goes to `if_revision` as a number.
+    #[test]
+    fn a_saved_value_goes_to_a_later_step_with_its_type() {
+        let step = json!({ "tool": "inspect_tree", "save": { "rev": "/revision", "first": "/nodes/0/role" } });
+        let mut saved = Vec::new();
+        let answer = r#"{"revision":7,"nodes":[{"role":"Window"}]}"#;
+        assert_eq!(save_from(&step, answer, &mut saved), Ok(()));
+        let arguments = json!({ "tag": "save", "if_revision": "{rev}", "label": "the {first} at {rev}", "page": "{page}" });
+        assert_eq!(
+            with_saved(&arguments, &saved),
+            json!({ "tag": "save", "if_revision": 7, "label": "the Window at 7", "page": "{page}" })
+        );
+        // A step without `save` keeps nothing; an answer that is not JSON,
+        // or has nothing there, fails the step.
+        assert_eq!(
+            save_from(&json!({ "tool": "click" }), "click ok", &mut saved),
+            Ok(())
+        );
+        assert!(save_from(&step, "Window #1", &mut Vec::new()).is_err());
+        let missing = json!({ "save": { "rev": "/no/such" } });
+        assert!(save_from(&missing, answer, &mut Vec::new()).is_err());
+    }
+
+    /// `expect_error` turns a failure with that text into a pass, and
+    /// anything else into a failure.
+    #[test]
+    fn a_step_that_must_fail_passes_only_by_failing_that_way() {
+        let step = json!({ "tool": "click", "expect_error": "stale revision" });
+        let refused: Result<String, String> = Err("stale revision: the UI is at 3".to_owned());
+        assert_eq!(
+            expected_failure(&step, refused.clone()),
+            Ok("stale revision: the UI is at 3".to_owned())
+        );
+        assert!(expected_failure(&step, Ok("click ok".to_owned())).is_err());
+        assert!(expected_failure(&step, Err("no node".to_owned())).is_err());
+        // Without it the result is the tool's own.
+        assert_eq!(
+            expected_failure(&json!({ "tool": "click" }), refused.clone()),
+            refused
+        );
+    }
+
     /// A step marked `report` writes its answer to the report, so a
     /// script can keep what `inspect_idle` says (which frames were the app's
     /// and which the MCP's own) instead of losing it; other steps write
@@ -1052,7 +1332,7 @@ mod tests {
     #[test]
     fn a_launched_app_gets_a_data_folder_of_the_run() {
         let data = Path::new("run-data");
-        let command = desktop_command("app.exe", &["--x".to_owned()], Some(data));
+        let command = desktop_command("app.exe", &["--x".to_owned()], Some(data), false);
         let envs: Vec<(String, Option<String>)> = command
             .get_envs()
             .map(|(k, v)| {
@@ -1071,7 +1351,26 @@ mod tests {
         let args: Vec<_> = command.get_args().collect();
         assert_eq!(args, ["--mcp-http=0", "--x"]);
         // With --user-data the app keeps the environment it inherits.
-        assert_eq!(desktop_command("app.exe", &[], None).get_envs().count(), 0);
+        assert_eq!(
+            desktop_command("app.exe", &[], None, false)
+                .get_envs()
+                .count(),
+            0
+        );
+    }
+
+    /// `--headless` asks the launched app to show no window.
+    #[test]
+    fn a_headless_run_tells_the_app_to_show_no_window() {
+        let command = desktop_command("app.exe", &[], None, true);
+        let envs: Vec<_> = command.get_envs().collect();
+        assert_eq!(
+            envs,
+            [(
+                std::ffi::OsStr::new("IRON_HEADLESS"),
+                Some(std::ffi::OsStr::new("1"))
+            )]
+        );
     }
 
     #[test]
@@ -1111,6 +1410,40 @@ mod tests {
     }
 
     #[test]
+    fn a_script_for_every_page_runs_once_per_page() {
+        let script = |name: &str, page: Option<&str>| Script {
+            name: name.to_owned(),
+            file: PathBuf::from(format!("{name}.json")),
+            page: page.map(str::to_owned),
+            page_state: None,
+            state: None,
+            platforms: Vec::new(),
+            skip_pages: if name == "audit" {
+                vec!["clock".to_owned()]
+            } else {
+                Vec::new()
+            },
+            steps: vec![
+                json!({ "tool": "inspect_audit" }),
+                json!({ "tool": "navigate", "arguments": { "page": "{page}" } }),
+            ],
+        };
+        let pages = ["home".to_owned(), "/inputs".to_owned(), "/clock".to_owned()];
+        let out = expand(
+            vec![script("audit", Some("*")), script("one", Some("inputs"))],
+            &pages,
+        );
+        let names: Vec<_> = out.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["audit — home", "audit — /inputs", "one"]);
+        assert_eq!(out[1].page.as_deref(), Some("/inputs"));
+        assert_eq!(out[1].steps[0], out[0].steps[0]);
+        assert_eq!(
+            out[1].steps[1],
+            json!({ "tool": "navigate", "arguments": { "page": "inputs" } })
+        );
+    }
+
+    #[test]
     fn scripts_load_from_files_and_folders_and_reports_are_written() -> Result<(), String> {
         let dir = std::env::temp_dir().join(format!("iron-test-unit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1120,12 +1453,22 @@ mod tests {
             r#"{"name":"one","page":"inputs","platforms":["web"],"steps":[{"tool":"wait_for_idle"}]}"#,
         )
         .map_err(|e| e.to_string())?;
-        std::fs::write(dir.join("b.json"), r#"{"steps":[]}"#).map_err(|e| e.to_string())?;
+        std::fs::write(
+            dir.join("b.json"),
+            r#"{"state":{"inputs.filter":"unread"},"steps":[]}"#,
+        )
+        .map_err(|e| e.to_string())?;
         let scripts = load_scripts(&[dir.display().to_string()])?;
         assert_eq!(scripts.len(), 2);
         assert_eq!(scripts[0].name, "one");
         assert_eq!(scripts[0].platforms, ["web"]);
+        assert_eq!(scripts[0].state, None);
         assert_eq!(scripts[1].name, "b");
+        assert_eq!(
+            scripts[1].state,
+            Some(json!({ "inputs.filter": "unread" })),
+            "the starting state is kept for lifecycle restore_state"
+        );
         let outcomes = vec![
             Outcome {
                 name: "one".into(),

@@ -8,7 +8,6 @@ use iron_engine_ui::core::widget::RenderOutput;
 use iron_engine_ui::layout::{LayoutEngine, LayoutRect};
 use iron_engine_ui::prelude::*;
 use iron_engine_ui::widgets::VectorAnimationError;
-use std::collections::HashMap;
 
 const SPINNER: &str = include_str!("vector_animations/spinner.json");
 const CARD: &str = include_str!("vector_animations/card.json");
@@ -133,7 +132,7 @@ fn show_with(root: &mut Box<dyn Widget>, reduced_motion: bool) {
     let mut theme = ThemeManager::default();
     theme.set_reduced_motion(reduced_motion);
     let (mut p, mut t, mut op, mut ot, mut h) = Default::default();
-    let (mut boxes, mut scene, mut overlay) = (HashMap::new(), Vec::new(), Vec::new());
+    let (mut boxes, mut scene, mut overlay) = (LayoutBoxes::default(), Vec::new(), Vec::new());
     let mut out = RenderOutput::new(&mut p, &mut t, &mut op, &mut ot, &mut h, &mut boxes);
     out.scene = Some(&mut scene);
     out.overlay_scene = Some(&mut overlay);

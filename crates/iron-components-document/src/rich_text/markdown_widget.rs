@@ -21,6 +21,7 @@ use iron_engine_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{FlexContainer, Widget, WidgetId};
 use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::LayoutBoxes;
 use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::locale::{Locale, UiStrings};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
@@ -28,7 +29,6 @@ use iron_text::apply_markdown_command;
 use iron_text::syntax::Language;
 use iron_text::MarkdownCommand;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
 /// Resolves the source of a Markdown image (`![alt](source)`) into pixels.
@@ -113,6 +113,7 @@ impl std::fmt::Debug for Md3Markdown {
 
 impl Md3Markdown {
     /// Creates the widget from Markdown text.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(markdown: &str) -> Self {
         let mut inner = FlexContainer::col();
         inner.style.width = CssValue::Percent(100.0);
@@ -709,7 +710,6 @@ impl Md3Markdown {
         header.style.flex_shrink = 0.0;
         header.style.align_items = Some(iron_engine_core::layout::AlignItems::Center);
         header.style.justify_content = Some(iron_engine_core::layout::JustifyContent::SpaceBetween);
-        header.style.padding_left = CssValue::Dp(super::paint::CODE_LABEL_PAD);
         match block.kind {
             BlockKind::FencedCode(lang) if !lang.is_empty() => header.add_child(
                 Md3Text::new(lang.as_str())
@@ -745,6 +745,56 @@ impl Md3Markdown {
         column.add_child(header);
         column.add_child(self.text_widget(vec![block.clone()]));
         (column, id)
+    }
+
+    /// Gives the header of every code block the label padding of the theme in
+    /// force (the headers are built without it, so a rebuild or a new theme
+    /// ends up with the same boxes).
+    fn sync_code_headers(&mut self, padding: f32) {
+        let want = CssValue::Dp(padding);
+        // Looked at without the mutable access, which counts as a change of
+        // the child: at rest nothing is touched and the frame is skipped.
+        let stale = self
+            .inner
+            .children
+            .iter()
+            .zip(&self.built)
+            .any(|(child, built)| {
+                matches!(built.piece, Piece::Code(..))
+                    && child
+                        .downcast_ref::<FlexContainer>()
+                        .and_then(|column| column.children.first())
+                        .and_then(|h| h.downcast_ref::<FlexContainer>())
+                        .is_some_and(|header| header.style.padding_left != want)
+            });
+        if !stale {
+            return;
+        }
+        let mut changed = false;
+        for (child, built) in self.inner.children.iter_mut().zip(&self.built) {
+            if !matches!(built.piece, Piece::Code(..)) {
+                continue;
+            }
+            let Some(column) = child.as_any_mut().downcast_mut::<FlexContainer>() else {
+                continue;
+            };
+            let Some(header) = column
+                .children
+                .first_mut()
+                .and_then(|h| h.as_any_mut().downcast_mut::<FlexContainer>())
+            else {
+                continue;
+            };
+            if header.style.padding_left != want {
+                header.style.padding_left = want.clone();
+                header.mark_dirty(Dirty::LAYOUT | Dirty::PAINT);
+                column.mark_dirty(Dirty::LAYOUT | Dirty::PAINT);
+                changed = true;
+            }
+        }
+        if changed {
+            self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+        }
     }
 
     /// Ends the confirmation of copy button `id` (back to the copy icon).
@@ -848,6 +898,7 @@ impl Widget for Md3Markdown {
                 self.rebuild();
             }
         }
+        self.sync_code_headers(c.ui_metrics.components().rich_text.code_label_padding);
         let style = self.inner.style.clone();
         let key = RetainedContainer::children_key(self.inner.children());
         if self.retained.clean(self.inner.children()) {
@@ -856,7 +907,7 @@ impl Widget for Md3Markdown {
             }
         }
         let start = e.slot_cursor();
-        let node = self.inner.layout(e, c);
+        let node = self.inner.laid_out(e, c);
         self.retained.record(e, start, node, c, &style, key)
     }
     fn render(
@@ -951,6 +1002,7 @@ impl std::fmt::Debug for Md3MarkdownEditor {
     }
 }
 
+#[cfg_attr(feature = "inspector", track_caller)]
 fn pane(child: Box<dyn Widget>, height: f32) -> FlexContainer {
     let mut p = FlexContainer::col();
     p.style.width = CssValue::Percent(50.0);
@@ -1016,6 +1068,7 @@ fn toolbar_groups(s: &UiStrings) -> [Vec<(&'static str, &'static str, Tool)>; 4]
 }
 
 /// Toolbar icon button with an accessible name and a tooltip in the current language.
+#[cfg_attr(feature = "inspector", track_caller)]
 fn tool_button(icon: &'static str, label: &str) -> Md3IconButton {
     Md3IconButton::new(icon, label)
         .with_symbol(icon)
@@ -1030,6 +1083,7 @@ fn symbol_drawn(icon: &str) -> bool {
 }
 
 /// Toolbar button: icon with a tooltip when the font exists, otherwise text.
+#[cfg_attr(feature = "inspector", track_caller)]
 fn tool_widget(icon: &'static str, label: &str, on_click: impl Fn() + 'static) -> Box<dyn Widget> {
     if symbol_drawn(icon) {
         Box::new(tool_button(icon, label).with_on_click(on_click))
@@ -1085,6 +1139,7 @@ impl Md3MarkdownEditor {
     pub const COMPACT_WIDTH: f32 = 600.0;
 
     /// Creates the editor with the Markdown text `markdown`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(markdown: &str) -> Self {
         let height = 420.0;
         let shared = Rc::new(Shared::default());
@@ -1548,7 +1603,7 @@ impl Widget for Md3MarkdownEditor {
     fn paints_self(&self) -> bool {
         false
     }
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         let before = self.effective();
         self.width = boxes.get(&self.id()).map(|r| r.width);
         let child = self.inner.prepare_layout(boxes);
@@ -1558,7 +1613,7 @@ impl Widget for Md3MarkdownEditor {
         }
         changed || child
     }
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         let before = self.effective();
         self.width = boxes.get(&self.id()).map(|r| r.width);
         if before != self.effective() {
@@ -1580,7 +1635,7 @@ impl Widget for Md3MarkdownEditor {
             }
         }
         let start = e.slot_cursor();
-        let node = self.inner.layout(e, c);
+        let node = self.inner.laid_out(e, c);
         self.retained.record(e, start, node, c, &style, key)
     }
     fn render(
@@ -1622,7 +1677,7 @@ mod tests {
         theme: ThemeManager,
         text: Vec<TextDrawCommand>,
         prims: Vec<GpuPrimitiveInstance>,
-        boxes: HashMap<WidgetId, LayoutRect>,
+        boxes: LayoutBoxes,
     }
 
     impl Window {
@@ -1632,7 +1687,7 @@ mod tests {
                 theme: ThemeManager::default(),
                 text: Vec::new(),
                 prims: Vec::new(),
-                boxes: HashMap::new(),
+                boxes: LayoutBoxes::default(),
             }
         }
 
@@ -1699,6 +1754,7 @@ mod tests {
 
     /// The 900 × 600 window with `child` filling everything (without the fixed
     /// container, the root would shrink to the minimum text width).
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn sized(child: impl Widget + 'static) -> Box<dyn Widget> {
         let mut window = FlexContainer::col().with_child(child);
         window.style.width = CssValue::Dp(900.0);

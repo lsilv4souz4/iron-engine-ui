@@ -87,7 +87,16 @@ impl WindowFrame<'_> {
             report.unchanged = true;
             return report;
         };
-        let (start, wait) = self.surface.acquire(self.gpu, gate, site);
+        // Without windows on the screen, a texture of the window's size
+        // stands for its next image, and nothing is presented.
+        let headless = crate::app::is_headless();
+        let (start, wait) = if headless {
+            let image = self.gpu.offscreen_image(size);
+            let start = image.map_or(FrameStart::Unavailable, FrameStart::Ready);
+            (start, std::time::Duration::ZERO)
+        } else {
+            self.surface.acquire(self.gpu, gate, site)
+        };
         report.waits.acquire = wait;
         if let Some(d) = self.diagnostics {
             d.acquire_waited(host_id(self.window), wait);
@@ -101,9 +110,15 @@ impl WindowFrame<'_> {
             }
             FrameStart::Unavailable => return report,
         };
+        if headless {
+            // A new texture holds nothing of the last frame: drawn whole.
+            self.surface.invalidate_kept_frame();
+        }
         report.drawn = Some(self.draw(permit, &mut image, scene));
-        let ((), wait) = timed(|| self.surface.present(self.gpu, image));
-        report.waits.present = wait;
+        if !headless {
+            let ((), wait) = timed(|| self.surface.present(self.gpu, image));
+            report.waits.present = wait;
+        }
         self.follow(&mut report.drawn);
         // A glyph that did not fit the atlas is missing: the next frame,
         // though the same, draws it.

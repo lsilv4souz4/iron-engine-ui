@@ -19,6 +19,7 @@
 #![allow(clippy::indexing_slicing)]
 
 use iron_engine_ui::core::accessibility::AccessibilityTreeBuild;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -127,7 +128,7 @@ pub fn counter() -> (Rc<Cell<u32>>, Rc<Cell<u32>>) {
 #[derive(Default)]
 pub struct Frame {
     pub hits: Vec<WidgetHitBox>,
-    pub boxes: HashMap<WidgetId, LayoutRect>,
+    pub boxes: LayoutBoxes,
     pub instances: Vec<GpuPrimitiveInstance>,
     pub text: Vec<TextDrawCommand>,
     pub overlay_instances: Vec<GpuPrimitiveInstance>,
@@ -177,7 +178,7 @@ pub struct A11yQuery {
 impl A11yQuery {
     /// Tree of a single widget already placed at `rect`.
     pub fn of_widget(w: &dyn Widget, rect: LayoutRect) -> Self {
-        let mut boxes = HashMap::new();
+        let mut boxes = LayoutBoxes::default();
         boxes.insert(w.id(), rect);
         Self {
             tree: AccessibilityTree::build_from_tree(w, &boxes),

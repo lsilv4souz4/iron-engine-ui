@@ -89,6 +89,8 @@ pub struct PlotScales {
     /// from the right; a kind that places itself in the plot without an x
     /// axis and reads in a direction (the sankey's flow) mirrors itself.
     pub mirror: bool,
+    /// The theme's chart sizes the plot was laid out with.
+    pub chart: md3_design::ChartMetrics,
 }
 
 impl PlotScales {
@@ -350,8 +352,8 @@ pub trait PlotSpec: std::fmt::Debug + Send + Sync + 'static {
     fn chrome(&self) -> bool {
         true
     }
-    /// Default height (dp).
-    fn default_height(&self) -> f32 {
+    /// Default height (dp), given the theme's chart sizes.
+    fn default_height(&self, _chart: &md3_design::ChartMetrics) -> f32 {
         DEFAULT_HEIGHT
     }
 }

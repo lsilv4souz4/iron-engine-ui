@@ -57,6 +57,7 @@ impl std::fmt::Debug for Md3SelectableTile {
 }
 impl Md3SelectableTile {
     /// Children should be decorative (icons/text). Use a card for nested interactive controls.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<String>) -> Self {
         let mut style = FlexDivStyle::col()
             .with_width(CssValue::Dp(140.0))
@@ -265,7 +266,7 @@ impl Widget for Md3SelectableTile {
     }
     fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
         self.inner.style = self.style.clone();
-        let node = self.inner.layout(e, c);
+        let node = self.inner.laid_out(e, c);
         self.retained.flags().clear(Dirty::LAYOUT);
         node
     }

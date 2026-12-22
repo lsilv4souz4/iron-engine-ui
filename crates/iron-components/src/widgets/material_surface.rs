@@ -1,5 +1,6 @@
 //! A reusable backdrop surface. The host composes the background before its children.
 use crate::prelude::*;
+use iron_engine_core::core::animation::SpringTrack;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
 use iron_engine_core::scene::material::{GlassTuning, MaterialEdge, GLASS_CLEAR_DIM};
 use md3_design::app_style::{BorderRole, StyleSlot};
@@ -7,6 +8,10 @@ use md3_design::app_style::{BorderRole, StyleSlot};
 /// Time the interaction light of glass takes to fade, seconds, in the
 /// Material 3 table: the `Long1` duration token, which the theme can change.
 pub const GLASS_GLOW_FADE_S: f32 = 0.45;
+/// How much pressed glass grows on each side, dp.
+const SWELL: f32 = 2.5;
+/// The interaction light at which pressed glass starts to come back.
+const SWELL_UNTIL: f32 = 0.6;
 
 #[derive(Debug)]
 /// Background surface that paints a material style behind its content.
@@ -32,6 +37,8 @@ pub struct Md3Material {
     /// Current interaction light (0 at rest) and its centre, dp from the
     /// top-left corner.
     glow: f32,
+    /// How far pressed glass is on its way to its larger size, 0 to 1.
+    swell: SpringTrack,
     /// Seconds the glow takes to fade: the `Long1` duration of the theme.
     glow_fade: f32,
     glow_center: [f32; 2],
@@ -40,6 +47,7 @@ pub struct Md3Material {
 }
 impl Md3Material {
     /// Creates a surface with `material` wrapping `content`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(material: MaterialStyle, content: impl Widget + 'static) -> Self {
         Self {
             container: FlexContainer::col().with_child(content),
@@ -53,6 +61,7 @@ impl Md3Material {
             interactive: false,
             reduced_motion: false,
             glow: 0.0,
+            swell: SpringTrack::new(0.0, md3_design::motion::SpringPreset::FastSpatial),
             glow_fade: GLASS_GLOW_FADE_S,
             glow_center: [0.0; 2],
             painted: std::cell::Cell::new(LayoutRect::default()),
@@ -64,6 +73,7 @@ impl Md3Material {
     /// navigation layer (bars, menus, sheets, floating buttons), not on
     /// content, and do not mix the two variants on one screen. Corners come
     /// from `material.corner_radius` and `material.geometry`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn glass(variant: GlassVariant, content: impl Widget + 'static) -> Self {
         let mut surface = Self::new(MaterialStyle::default(), content);
         surface.glass = Some(variant);
@@ -203,6 +213,7 @@ impl Md3Material {
             return;
         }
         self.glow = 1.0;
+        self.swell.set_target(1.0);
         self.glow_center = [x - r.x, y - r.y];
         if let Some(flags) = self.container.dirty_flags() {
             flags.mark(iron_engine_core::core::dirty::Dirty::PAINT);
@@ -322,10 +333,11 @@ impl Widget for Md3Material {
         engine: &mut iron_engine_core::layout::LayoutEngine,
         ctx: &CssContext,
     ) -> iron_engine_core::layout::NodeId {
+        self.swell.set_motion(&ctx.motion);
         self.glow_fade = ctx
             .motion
             .duration(md3_design::motion::DurationToken::Long1);
-        self.container.layout(engine, ctx)
+        self.container.laid_out(engine, ctx)
     }
     // The container (a `FlexContainer`) is already retained; the material only passes it through.
     fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
@@ -338,7 +350,7 @@ impl Widget for Md3Material {
         self.container.layout_clean()
     }
     fn tick_idle(&self) -> bool {
-        self.glow <= 0.0 && self.container.tick_idle()
+        self.glow <= 0.0 && !self.swell.is_active() && self.container.tick_idle()
     }
     fn tick(&mut self, dt: f32) -> bool {
         let children = iron_engine_core::core::widget::tick_child(&mut self.container, dt);
@@ -349,12 +361,22 @@ impl Widget for Md3Material {
                 0.0
             };
         }
-        children || self.glow > 0.0
+        // Pressed glass swells and comes back as its light goes.
+        if self.glow < SWELL_UNTIL {
+            self.swell.set_target(0.0);
+        }
+        let swelling = self.swell.is_active();
+        self.swell.tick(dt);
+        if swelling {
+            self.mark_paint();
+        }
+        children || self.glow > 0.0 || swelling
     }
     fn set_reduced_motion(&mut self, reduced: bool) {
         self.reduced_motion = reduced;
         if reduced {
             self.glow = 0.0;
+            self.swell.snap_to(0.0);
         }
         self.container.set_reduced_motion(reduced);
     }
@@ -405,7 +427,18 @@ impl Widget for Md3Material {
     ) {
         if !overlay && !rect.intersect(clip).is_empty() {
             self.painted.set(rect);
-            let style = self.resolved_style(theme);
+            let mut style = self.resolved_style(theme);
+            let grown = (self.swell.value() * SWELL).max(0.0);
+            let rect = LayoutRect::new(
+                rect.x - grown,
+                rect.y - grown,
+                rect.width + grown * 2.0,
+                rect.height + grown * 2.0,
+            );
+            if style.corner_radius > 0.0 {
+                style.corner_radius += grown;
+            }
+            style.glass.glow_center = style.glass.glow_center.map(|c| c + grown);
             out.push(iron_engine_core::scene::paint::PaintCommand::Material {
                 rect,
                 clip,

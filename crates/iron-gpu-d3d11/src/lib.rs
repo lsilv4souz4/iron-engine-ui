@@ -53,6 +53,25 @@ pub fn wgpu_frame_signal(surface: &wgpu::Surface<'_>) -> Option<isize> {
 /// Whether this system has Direct3D 11.
 pub const AVAILABLE: bool = cfg!(target_os = "windows");
 
+/// What this backend offers, under the contract of
+/// [`backend_contract`](iron_engine_core::scene::backend_contract): it draws
+/// every kind of command and extended range, and refuses vector scenes with
+/// layers and app textures that live on the GPU (counted in
+/// [`Stats::skipped`]). It lends no device to the app, shows no video
+/// without a copy, repaints whole frames and does not time its passes.
+/// `tests/contract.rs` checks the declaration against what it draws.
+pub const CAPABILITIES: iron_engine_core::scene::backend_contract::BackendCapabilities =
+    iron_engine_core::scene::backend_contract::BackendCapabilities {
+        name: "direct3d11",
+        vector_layers: false,
+        gpu_textures: false,
+        device_access: false,
+        zero_copy_video: false,
+        partial_repaint: false,
+        extended_range: true,
+        gpu_timing: false,
+    };
+
 /// Why something was not made or drawn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]

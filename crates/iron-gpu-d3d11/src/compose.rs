@@ -495,6 +495,7 @@ impl Gpu {
         self.set_textures(0, &sources.map(|s| Some(s.page.view.clone())), false);
         let pipeline = match shader {
             Shader::Material => Rare::Material,
+            Shader::Blur => Rare::MaterialBlur,
             Shader::Group => Rare::Group,
         };
         self.draw_generated(pipeline, 3)
@@ -542,14 +543,14 @@ impl Gpu {
         let above = std::iter::once(snapshot).chain(blur.levels.iter().skip(1));
         for (source, level) in above.zip(blur.levels.iter().skip(1)) {
             let sources = [source, snapshot];
-            self.pass(Shader::Material, sources, level.output(), params.floats())?;
+            self.pass(Shader::Blur, sources, level.output(), params.floats())?;
         }
         // And back up.
         params.settings[0] = 1.0;
         for pair in blur.levels.windows(2).rev() {
             if let [level, smaller] = pair {
                 let sources = [smaller, snapshot];
-                self.pass(Shader::Material, sources, level.output(), params.floats())?;
+                self.pass(Shader::Blur, sources, level.output(), params.floats())?;
             }
         }
         params.settings[0] = 2.0;
@@ -644,6 +645,7 @@ impl Gpu {
 #[derive(Clone, Copy)]
 enum Shader {
     Material,
+    Blur,
     Group,
 }
 

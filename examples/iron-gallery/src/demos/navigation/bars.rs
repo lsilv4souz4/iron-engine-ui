@@ -115,7 +115,7 @@ pub fn build_navigation_demo() -> Box<dyn Widget> {
         }),
     );
     let mut rail_and_drawer = column(GAP_SECTION);
-    rail_and_drawer.add_child(row);
+    rail_and_drawer.add_child(crate::demos::common::wide(row));
     col.add_child(section(
         tr("Collapsed/expanded rail (menu button) and standard drawer"),
         "",
@@ -200,11 +200,10 @@ mod tests {
     use iron_engine_ui::js::events::DomEvent;
     use iron_engine_ui::layout::LayoutEngine;
     use iron_engine_ui::prelude::*;
-    use std::collections::HashMap;
 
     /// A frame tall enough for the whole page: (overlay text, boxes).
-    fn draw(root: &mut Box<dyn Widget>) -> (Vec<TextDrawCommand>, HashMap<WidgetId, LayoutRect>) {
-        let (mut overlay_text, mut boxes) = (Vec::new(), HashMap::new());
+    fn draw(root: &mut Box<dyn Widget>) -> (Vec<TextDrawCommand>, LayoutBoxes) {
+        let (mut overlay_text, mut boxes) = (Vec::new(), LayoutBoxes::default());
         render_widget_tree(
             root,
             &mut LayoutEngine::new(),

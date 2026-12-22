@@ -400,6 +400,7 @@ impl Default for Md3CodeEditor {
 
 impl Md3CodeEditor {
     /// Creates an empty editor.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new() -> Self {
         Self::from_text("")
     }
@@ -630,6 +631,7 @@ impl Md3CodeEditor {
     }
 
     /// Creates an editor with the given text.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_text(text: &str) -> Self {
         let lines: Vec<String> = split_lines(text);
         let mut edit = TextEditState::new();
@@ -3111,6 +3113,7 @@ mod r67_access_visible_lines {
         std::env::var_os("IRON_TIME_BUDGETS").is_some()
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn editor(lines: usize) -> Md3CodeEditor {
         let text = (0..lines)
             .map(|i| format!("linha {i} ação"))

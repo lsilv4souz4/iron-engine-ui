@@ -5,7 +5,9 @@
 //! the column has no padding of its own.
 
 use crate::template::{column, wrap, GAP_PAGE};
-use iron_engine_ui::core::widget::FlexContainer;
+use iron_engine_ui::core::widget::{FlexContainer, Widget};
+use iron_engine_ui::prelude::Axes;
+use iron_engine_ui::widgets::Md3ScrollView;
 
 /// Root column of a demo: [`GAP_PAGE`] between its sections and a 16 dp
 /// inner padding (the look the demos had before the template).
@@ -24,6 +26,12 @@ pub fn wrap_row(gap: f32) -> FlexContainer {
     row
 }
 
+/// What keeps a fixed width: on a screen narrower than it, the reader slides it
+/// sideways instead of losing its end.
+pub fn wide(child: impl Widget + 'static) -> Md3ScrollView {
+    Md3ScrollView::new(child).with_axes(Axes::Horizontal)
+}
+
 #[cfg(test)]
 pub(crate) mod test_frame {
     use iron_engine_ui::prelude::*;
@@ -35,7 +43,6 @@ pub(crate) mod test_frame {
         },
         layout::LayoutEngine,
     };
-    use std::collections::HashMap;
 
     /// Ids of every widget in `root`'s subtree (depth-first, `root` first)
     /// whose concrete type is `T`. Tests use this instead of child indices,
@@ -99,7 +106,7 @@ pub(crate) mod test_frame {
         pub(crate) text: Vec<TextDrawCommand>,
         pub(crate) overlay_text: Vec<TextDrawCommand>,
         pub(crate) hits: Vec<WidgetHitBox>,
-        pub(crate) boxes: HashMap<WidgetId, LayoutRect>,
+        pub(crate) boxes: LayoutBoxes,
     }
     impl Frame {
         pub(crate) fn draw(&mut self, root: &mut Box<dyn Widget>) {

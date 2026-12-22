@@ -4,20 +4,20 @@
 use iron_engine_ui::core::interaction::{InteractionManager, WidgetHitBox};
 use iron_engine_ui::core::widget::RenderOutput;
 use iron_engine_ui::js::events::{DomEvent, DomEventKind};
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::layout::LayoutEngine;
 use iron_engine_ui::prelude::*;
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 struct Frame {
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 fn frame(root: &mut Box<dyn Widget>) -> Frame {
     let (mut i, mut t, mut oi, mut ot) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let (mut hits, mut boxes) = (Vec::new(), HashMap::new());
+    let (mut hits, mut boxes) = (Vec::new(), LayoutBoxes::default());
     let mut engine = LayoutEngine::new();
     let mut output = RenderOutput::new(&mut i, &mut t, &mut oi, &mut ot, &mut hits, &mut boxes);
     render_widget_tree(

@@ -309,6 +309,7 @@ fn the_sizes_come_from_the_theme() {
         handle_width: 6.0,
         handle_pressed_width: 3.0,
         handle_height: 30.0,
+        handle_gap: 6.0,
     };
     let g = components.slider;
     let theme = ThemeManager::from_config(DesignConfig::default().with_components(components))

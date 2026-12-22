@@ -121,3 +121,111 @@ where
         }
     }
 }
+
+/// A job the UI thread keeps and runs in its next drain each time it is
+/// [requested](Coalesced::request), from any thread. Made by
+/// [`MainHandle::coalesced`].
+///
+/// Requests between two drains count as one, and a request is never refused
+/// for lack of room: the job is queued by itself at most once, outside the
+/// bounded lanes. It is the way to hand the UI the newest state of something
+/// (the answer of a load, the pending writes of a signal) without depending
+/// on a free place in the queue. A request allocates nothing.
+pub struct Coalesced<C: ?Sized> {
+    job: Arc<CoalescedJob<C>>,
+}
+
+impl<C: ?Sized> Clone for Coalesced<C> {
+    fn clone(&self) -> Self {
+        Self {
+            job: self.job.clone(),
+        }
+    }
+}
+
+impl<C: ?Sized> std::fmt::Debug for Coalesced<C> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Coalesced")
+            .field("requested", &self.job.queued.load(Ordering::Acquire))
+            .finish()
+    }
+}
+
+type CoalescedFn<C> = Box<dyn FnMut(&mut C) + Send>;
+
+struct CoalescedJob<C: ?Sized> {
+    queued: AtomicBool,
+    shared: Weak<Shared<C>>,
+    job: Mutex<CoalescedFn<C>>,
+}
+
+impl<C: ?Sized + 'static> Ready<C> for CoalescedJob<C> {
+    fn run(self: Arc<Self>, ctx: &mut C) {
+        // Before running: a request made by the job itself, or from another
+        // thread while it runs, queues it again.
+        self.queued.store(false, Ordering::Release);
+        (lock(&self.job))(ctx);
+    }
+}
+
+impl<C: ?Sized + 'static> Coalesced<C> {
+    /// Asks for one run of the job in the next drain. False when the UI
+    /// conductor is gone or closed (the job will not run).
+    pub fn request(&self) -> bool {
+        let Some(shared) = self.job.shared.upgrade() else {
+            return false;
+        };
+        if shared.is_closed() {
+            return false;
+        }
+        if !self.job.queued.swap(true, Ordering::AcqRel) {
+            lock(&shared.ready).push_back(self.job.clone());
+            if !shared.draining.load(Ordering::SeqCst) {
+                MainHandle { shared }.wake();
+            }
+        }
+        true
+    }
+    /// True while a request waits for the next drain.
+    pub fn is_requested(&self) -> bool {
+        self.job.queued.load(Ordering::Acquire)
+    }
+}
+
+impl<C: ?Sized + 'static> MainHandle<C> {
+    /// A job that runs on the UI thread, once per drain, whenever it was
+    /// [requested](Coalesced::request) since the previous run.
+    ///
+    /// ```
+    /// use iron_engine_runtime::conductor::{DrainBudget, MainConductor};
+    /// use std::sync::atomic::{AtomicU32, Ordering};
+    /// use std::sync::Arc;
+    ///
+    /// // One place in each lane, and it is taken.
+    /// let main: MainConductor<u32> = MainConductor::new(1);
+    /// let handle = main.handle();
+    /// handle.post(|_| {})?;
+    /// assert!(handle.post(|_| {}).is_err());
+    ///
+    /// let newest = Arc::new(AtomicU32::new(0));
+    /// let read = newest.clone();
+    /// let show = handle.coalesced(move |shown: &mut u32| *shown = read.load(Ordering::Acquire));
+    /// for value in 1..=1000 {
+    ///     newest.store(value, Ordering::Release);
+    ///     assert!(show.request(), "never refused for lack of room");
+    /// }
+    /// let mut shown = 0;
+    /// let report = main.drain(&mut shown, DrainBudget::default());
+    /// assert_eq!((shown, report.ran), (1000, 2), "one run for a thousand requests");
+    /// # Ok::<(), iron_engine_runtime::conductor::MailboxError>(())
+    /// ```
+    pub fn coalesced(&self, job: impl FnMut(&mut C) + Send + 'static) -> Coalesced<C> {
+        Coalesced {
+            job: Arc::new(CoalescedJob {
+                queued: AtomicBool::new(false),
+                shared: Arc::downgrade(&self.shared),
+                job: Mutex::new(Box::new(job)),
+            }),
+        }
+    }
+}

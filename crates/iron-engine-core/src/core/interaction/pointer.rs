@@ -1,6 +1,7 @@
 //! Pointer dispatch: movement, press, release and cursor exit.
 
 use super::*;
+use crate::layout::engine::LayoutBoxes;
 
 impl InteractionManager {
     /// Handles cursor movement, updating hover, drag and capture states, and
@@ -10,7 +11,7 @@ impl InteractionManager {
         current_pos: LogicalPoint,
         boxes: &[WidgetHitBox],
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> bool {
         let mut changed = self.cursor_moved(current_pos, boxes, root, box_map);
         let hovered = self.hovered_widget;
@@ -26,7 +27,7 @@ impl InteractionManager {
         current_pos: LogicalPoint,
         boxes: &[WidgetHitBox],
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> bool {
         crate::js::events::set_pointer_is_touch(self.touch_input);
         // How far the press went, for the dropped-click report.
@@ -148,7 +149,7 @@ impl InteractionManager {
         button: u8,
         boxes: &[WidgetHitBox],
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> EventResponse {
         self.publish_focus_visible();
         crate::core::drag_drop::set_drag_threshold_dp(self.drag_threshold_dp);
@@ -167,7 +168,7 @@ impl InteractionManager {
         button: u8,
         boxes: &[WidgetHitBox],
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> EventResponse {
         crate::js::events::set_pointer_is_touch(self.touch_input);
         // A press while Alt is held makes it Alt+click, not an Alt tap.
@@ -278,7 +279,7 @@ impl InteractionManager {
         pos: LogicalPoint,
         button: u8,
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> EventResponse {
         let owners = super::outside_press::owners_outside(root.id(), pos.x, pos.y);
         let mut response = EventResponse::Ignored;
@@ -296,11 +297,7 @@ impl InteractionManager {
     /// The pointer left the window. Clears hover so no state layer
     /// stays lit; an active press or capture is kept until its release.
     /// Returns whether anything visual changed.
-    pub fn on_cursor_left(
-        &mut self,
-        root: &mut Box<dyn Widget>,
-        boxes: &HashMap<WidgetId, LayoutRect>,
-    ) -> bool {
+    pub fn on_cursor_left(&mut self, root: &mut Box<dyn Widget>, boxes: &LayoutBoxes) -> bool {
         // Outside the window the system draws its own cursor; the
         // next entry resolves ours again.
         if self.pointer_capture.is_none() && self.pointer_state == PointerState::Idle {
@@ -328,7 +325,7 @@ impl InteractionManager {
         pressed: WidgetId,
         pos: LogicalPoint,
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> EventResponse {
         let Some(&rect) = box_map.get(&pressed) else {
             return EventResponse::Ignored;
@@ -346,7 +343,7 @@ impl InteractionManager {
         button: u8,
         boxes: &[WidgetHitBox],
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> EventResponse {
         // A drag session: the target gets the drop before the source sees
         // its release, and the source hears the end after it.
@@ -369,7 +366,7 @@ impl InteractionManager {
         button: u8,
         boxes: &[WidgetHitBox],
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> EventResponse {
         crate::js::events::set_pointer_is_touch(self.touch_input);
         let prev_state = std::mem::replace(&mut self.pointer_state, PointerState::Idle);

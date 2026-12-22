@@ -11,13 +11,13 @@
 use iron_engine_ui::core::interaction::{InteractionManager, WidgetHitBox};
 use iron_engine_ui::core::widget::{find_widget, tick_child, RenderOutput, Widget, WidgetId};
 use iron_engine_ui::js::events::{DomEvent, DomEventKind};
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::layout::LayoutEngine;
 use iron_engine_ui::platform::speech::{take_speech_recognizer, MockSpeechRecognizer};
 use iron_engine_ui::platform::{set_speech_recognizer, SpeechEvent};
 use iron_engine_ui::prelude::gpu::*;
 use iron_engine_ui::prelude::*;
 use iron_engine_ui::widgets::{Md3TextArea, Md3TextField};
-use std::collections::HashMap;
 
 #[derive(Default)]
 struct Frame {
@@ -27,7 +27,7 @@ struct Frame {
     op: Vec<GpuPrimitiveInstance>,
     ot: Vec<TextDrawCommand>,
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 impl Frame {

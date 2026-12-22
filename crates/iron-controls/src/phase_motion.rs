@@ -141,6 +141,7 @@ impl Md3PhaseMotion {
     /// `content` with `phases`, at rest in the first one. Say what starts a
     /// run with [`on_change`](Self::on_change),
     /// [`while_active`](Self::while_active) or [`run`](Self::run).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(content: impl Widget + 'static, phases: impl IntoIterator<Item = Phase>) -> Self {
         let mut phases: Vec<Phase> = phases.into_iter().collect();
         if phases.is_empty() {
@@ -203,6 +204,7 @@ impl Md3PhaseMotion {
         self
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn watch(mut self, reads: impl Fn() + 'static) -> Self {
         let watch = Watch::new(reads);
         self.watch = Some(match self.inner.dirty_flags().cloned() {
@@ -309,7 +311,7 @@ impl Widget for Md3PhaseMotion {
                 self.motion = ctx.motion;
                 self.pose();
             }
-            self.inner.layout(engine, ctx)
+            self.inner.laid_out(engine, ctx)
         }
         fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
             if let Some(watch) = &self.watch {

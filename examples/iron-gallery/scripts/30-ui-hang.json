@@ -1,0 +1,18 @@
+{
+  "name": "Hang watch: a frame over the limit is told with what the UI thread was doing and where it was",
+  "page": "home",
+  "platforms": ["desktop"],
+  "steps": [
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "observe_control", "arguments": { "enabled": true, "reset": true, "hang_ms": 40 } },
+    { "tool": "inspect_tree", "arguments": { "view": "timing" } },
+    { "tool": "navigate", "arguments": { "page": "depth_light" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "read_faults", "arguments": {}, "report": true },
+    { "tool": "read_metrics", "arguments": { "filter": "iron.ui.hang" }, "report": true },
+    { "tool": "diagnose", "arguments": {}, "report": true },
+    { "tool": "inspect_tree", "arguments": { "view": "timing", "action": "stop", "limit": 1 } },
+    { "tool": "observe_control", "arguments": { "enabled": false, "hang_ms": 250 } },
+    { "tool": "read_faults", "arguments": { "expect_none": true, "clear": true } }
+  ]
+}

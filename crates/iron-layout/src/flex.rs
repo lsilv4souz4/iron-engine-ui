@@ -601,6 +601,7 @@ pub(crate) fn compute_root(
         layout_absolute_descendants(tree, root, size, border, root, (0.0, 0.0), dir)?;
     }
     let scale = tree.point_scale_factor();
+    tree.begin_run();
     round_to_pixel_grid(tree, root, 0.0, 0.0, scale)?;
     tree.set_rounded_scale(scale);
     tree.stats_mut().passes += 1;
@@ -1496,7 +1497,19 @@ fn flex_container(
         None => shrink_available(avail, pb),
     };
     let avail_main = inner_avail(known_main, axes.main(available), pb_main);
-    let avail_cross = inner_avail(known_cross, axes.cross(available), pb_cross);
+    // The room a column hands to its items is never wider than the column may
+    // be (nor narrower than it must be), as for a measured leaf: its width
+    // ends there, and text measured in the wider room had the height of
+    // fewer lines than it wraps to.
+    let room_cross = match axes.cross(available) {
+        space if axes.row => space,
+        AvailableSpace::Definite(room) => AvailableSpace::Definite(bounds.clamp_width(room)),
+        AvailableSpace::MaxContent => bounds.max.width.map_or(AvailableSpace::MaxContent, |max| {
+            AvailableSpace::Definite(bounds.clamp_width(max))
+        }),
+        AvailableSpace::MinContent => AvailableSpace::MinContent,
+    };
+    let avail_cross = inner_avail(known_cross, room_cross, pb_cross);
     // Percentages of children resolve against this container's inner size
     // only once it is definite; while it is being sized they count as
     // `auto` (CSS cyclic percentages). The perform pass gets the final size.
@@ -2321,18 +2334,18 @@ fn resolve_flexible_lengths(
 
 /// Rounds every box to the pixel grid like Yoga: positions relative to the
 /// parent, sizes from the rounded absolute edges, so neighbours never leave
-/// a gap or overlap.
+/// a gap or overlap. Answers whether the box is another one, or one below it.
 fn round_to_pixel_grid(
     tree: &mut LayoutTree,
     id: NodeId,
     parent_x: f32,
     parent_y: f32,
     scale: f32,
-) -> Result<(), LayoutError> {
+) -> Result<bool, LayoutError> {
     // Nothing changed below this node and it did not move: its rounding
     // stands (incremental layouts round only what changed).
     if tree.rounding_current(id, (parent_x, parent_y), scale)? {
-        return Ok(());
+        return Ok(false);
     }
     let layout = tree.unrounded(id)?;
     let abs_x = parent_x + layout.x;
@@ -2347,14 +2360,17 @@ fn round_to_pixel_grid(
     } else {
         layout
     };
+    let before = tree.layout(id)?;
+    let mut changed = (before.width, before.height) != (rounded.width, rounded.height);
     tree.set_rounded(id, rounded)?;
     let count = tree.children(id)?.len();
     for i in 0..count {
         if let Some(child) = tree.children(id)?.get(i).copied() {
-            round_to_pixel_grid(tree, child, abs_x, abs_y, scale)?;
+            changed |= round_to_pixel_grid(tree, child, abs_x, abs_y, scale)?;
         }
     }
-    tree.rounding_done(id, (parent_x, parent_y))
+    tree.rounding_done(id, (parent_x, parent_y), changed)?;
+    Ok(changed || (before.x, before.y) != (rounded.x, rounded.y))
 }
 
 fn round_value(value: f32, scale: f32) -> f32 {

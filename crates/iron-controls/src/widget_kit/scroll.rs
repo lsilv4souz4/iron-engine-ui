@@ -35,11 +35,11 @@ use iron_engine_core::css::{
     values::{CssContext, CssValue},
 };
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::LayoutBoxes;
 use iron_engine_core::layout::{LayoutEngine, LayoutRect};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_design::motion::MotionScheme;
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 /// Moved to `iron_engine_core::core::scroll_controller`; kept here for
@@ -110,6 +110,7 @@ pub struct ScrollItem {
 
 impl ScrollItem {
     /// Wraps `child`; by itself it neither snaps nor sticks.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(child: impl Widget + 'static) -> Self {
         Self {
             id: WidgetId::next(),
@@ -187,7 +188,7 @@ impl ScrollItem {
 
     fn collect_boxes(
         widget: &dyn Widget,
-        boxes: &HashMap<WidgetId, LayoutRect>,
+        boxes: &LayoutBoxes,
         out: &mut Vec<(WidgetId, LayoutRect)>,
     ) {
         if let Some(r) = boxes.get(&widget.id()) {
@@ -241,7 +242,7 @@ impl Widget for ScrollItem {
         }
         let start = engine.slot_cursor();
         let child = match self.child.first_mut() {
-            Some(c) => c.layout(engine, ctx),
+            Some(c) => c.laid_out(engine, ctx),
             None => engine.fallback_leaf_node(),
         };
         let node = engine
@@ -274,13 +275,17 @@ impl Widget for ScrollItem {
     fn child_paint_offset(&self) -> (f32, f32) {
         self.shift.get()
     }
+    /// A sticky item keeps the boxes of its child.
+    fn ignores_position(&self) -> bool {
+        self.sticky.is_none() && self.retained.ignores_position(&self.child)
+    }
     /// A stuck child is drawn outside the item's own box (within its parent).
     fn clips_children(&self) -> bool {
         false
     }
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         for child in &mut self.child {
-            child.update_layout_boxes(boxes);
+            iron_engine_core::core::widget::place_child(child.as_mut(), boxes);
         }
         if self.sticky.is_some() {
             self.boxes.clear();
@@ -402,10 +407,11 @@ pub struct Md3ScrollView {
     /// paint whenever what it shows moves (offset, stretch, scrollbar): see
     /// `after_scroll` and the event handlers.
     retained: iron_engine_core::core::dirty::RetainedContainer,
-    /// Layouts of the content seen by `layout` (bumped when the
-    /// content was not clean, or the context or engine changed: the boxes
-    /// inside it may have moved in content space).
-    content_layouts: u64,
+    /// The marks of `after_scroll`, which leave the content alone, and the
+    /// layouts of the content seen by `layout` (counted when the content was
+    /// not clean, or the context or engine changed: the boxes inside it may
+    /// have moved in content space).
+    marks: iron_engine_core::core::dirty::ScrollMarks,
     last_layout: Option<(u64, CssContext)>,
     /// What the snap points and sticky ranges were collected from.
     /// They are in content space, so a pass that only moved the offset
@@ -571,6 +577,7 @@ impl Md3ScrollView {
     /// Names the view for assistive technology (default: the
     /// locale's "scroll area"). The name is read only when the view is
     /// focusable, that is, when its content overflows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(
         mut self,
         label: impl Into<iron_engine_core::core::prop::Prop<String>>,
@@ -586,6 +593,7 @@ impl Md3ScrollView {
         self
     }
     /// Creates a scroll view wrapping `child`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(child: impl Widget + 'static) -> Self {
         let mut content = FlexContainer::col().with_child(child);
         content.style.flex_shrink = 0.0;
@@ -614,7 +622,7 @@ impl Md3ScrollView {
                 iron_engine_core::locale::Locale::PtBr,
             ),
             retained: iron_engine_core::core::dirty::RetainedContainer::new(),
-            content_layouts: 0,
+            marks: iron_engine_core::core::dirty::ScrollMarks::new(),
             last_layout: None,
             items_from: None,
             #[cfg(test)]
@@ -626,7 +634,7 @@ impl Md3ScrollView {
     /// the content or a change of the viewport or content size.
     fn items_key(&self) -> ItemsKey {
         ItemsKey {
-            content_layouts: self.content_layouts,
+            content_layouts: self.marks.content_layout(),
             viewport: self.scroll.viewport(),
             content: self.scroll.content(),
             rtl: self.rtl,
@@ -644,7 +652,7 @@ impl Md3ScrollView {
         )
     }
 
-    fn measure(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn measure(&mut self, boxes: &LayoutBoxes) -> bool {
         self.bounds = boxes.get(&self.id).copied().unwrap_or_default();
         let content = self
             .content
@@ -711,7 +719,8 @@ impl Md3ScrollView {
     fn after_scroll(&mut self) {
         self.update_stickies();
         self.bar.show(&self.scrollbar, self.wake.as_ref());
-        self.retained.mark(
+        self.marks.mark(
+            self.retained.flags(),
             iron_engine_core::core::dirty::Dirty::LAYOUT
                 | iron_engine_core::core::dirty::Dirty::PAINT,
         );
@@ -732,8 +741,8 @@ impl Md3ScrollView {
     }
 
     /// Finds the [`ScrollItem`]s of the content: snap points and stickies.
-    fn collect_items(&mut self, boxes: &HashMap<WidgetId, LayoutRect>, visual: (f32, f32)) {
-        fn walk(parent: &dyn Widget, boxes: &HashMap<WidgetId, LayoutRect>, out: &mut Vec<Found>) {
+    fn collect_items(&mut self, boxes: &LayoutBoxes, visual: (f32, f32)) {
+        fn walk(parent: &dyn Widget, boxes: &LayoutBoxes, out: &mut Vec<Found>) {
             for child in parent.children() {
                 if child.as_any().is::<Md3ScrollView>() {
                     continue;
@@ -977,7 +986,25 @@ impl Md3ScrollView {
 }
 
 impl Widget for Md3ScrollView {
-    iron_engine_core::retained_container!(retained, content);
+    fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
+        Some(self.retained.flags())
+    }
+    /// Marking the view says nothing of its content, whoever does it.
+    fn mark_dirty(&self, kinds: iron_engine_core::core::dirty::Dirty) {
+        self.marks.mark(self.retained.flags(), kinds);
+    }
+    fn retained_layout(&self) -> bool {
+        true
+    }
+    fn layout_clean(&self) -> bool {
+        self.marks.inside(|| self.retained.clean(&self.content))
+    }
+    fn tick_idle(&self) -> bool {
+        self.marks.inside(|| self.retained.idle(&self.content))
+    }
+    fn scroll_marks(&self) -> Option<&iron_engine_core::core::dirty::ScrollMarks> {
+        Some(&self.marks)
+    }
 
     fn request_keyboard_reveal(&mut self, target: WidgetId) -> bool {
         let Some(child) = self.content.first_mut() else {
@@ -996,7 +1023,7 @@ impl Widget for Md3ScrollView {
     fn collect_scroll_focus_candidates(
         &self,
         hits: &[iron_engine_core::core::interaction::WidgetHitBox],
-        boxes: &HashMap<WidgetId, LayoutRect>,
+        boxes: &LayoutBoxes,
         out: &mut Vec<WidgetId>,
     ) {
         let Some(view) = hits.iter().find(|hit| hit.id == self.id) else {
@@ -1082,23 +1109,26 @@ impl Widget for Md3ScrollView {
         // A content laid out again (or under another context or
         // engine) may have moved its items in content space.
         let seen = (engine.id(), *ctx);
-        if self.last_layout != Some(seen)
-            || !self
-                .content
-                .iter()
-                .all(|c| c.retained_layout() && c.layout_clean())
-        {
-            self.content_layouts = self.content_layouts.wrapping_add(1);
+        let still = self.last_layout == Some(seen)
+            && self.marks.inside(|| {
+                self.content
+                    .iter()
+                    .all(|c| c.retained_layout() && c.layout_clean())
+            });
+        if still {
+            engine.note_still_content();
+        } else {
+            self.marks.content_laid_out();
         }
         self.last_layout = Some(seen);
-        if self.retained.clean(&self.content) {
+        if self.layout_clean() {
             if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
                 return node;
             }
         }
         let start = engine.slot_cursor();
         let child = match self.content.first_mut() {
-            Some(c) => c.layout(engine, ctx),
+            Some(c) => self.marks.inside(|| c.laid_out(engine, ctx)),
             None => engine.fallback_leaf_node(),
         };
         let parent = engine
@@ -1183,9 +1213,12 @@ impl Widget for Md3ScrollView {
             self.label = Some(label);
         }
         let mut active = false;
-        for child in &mut self.content {
-            active |= tick_child(child.as_mut(), dt);
-        }
+        let content = &mut self.content;
+        self.marks.inside(|| {
+            for child in content {
+                active |= tick_child(child.as_mut(), dt);
+            }
+        });
         self.sync_motion();
         let before = self.scroll.visual_offset();
         let moving = self.scroll.tick(dt, &self.snaps);
@@ -1321,12 +1354,12 @@ impl Widget for Md3ScrollView {
             child
         }
     }
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         let moved = self.measure(boxes);
         let child = self
             .content
             .first_mut()
-            .is_some_and(|c| c.prepare_layout(boxes));
+            .is_some_and(|c| iron_engine_core::core::widget::prepare_child(c.as_mut(), boxes));
         let mut revealed = false;
         if !child {
             let animating = self.scroll.is_animating();
@@ -1366,13 +1399,13 @@ impl Widget for Md3ScrollView {
         }
         moved || revealed || child
     }
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         // The boxes were collected with the current paint shift.
         let visual = self.scroll.visual_offset();
         let extents = (self.scroll.viewport(), self.scroll.content());
         self.measure(boxes);
         if let Some(c) = self.content.first_mut() {
-            c.update_layout_boxes(boxes);
+            iron_engine_core::core::widget::place_child(c.as_mut(), boxes);
         }
         if let Some(state) = self.scroll.state().filter(|state| state.has_targets()) {
             state.store_targets(|id| boxes.get(&id).map(|r| self.to_content(*r, visual)));
@@ -1413,7 +1446,7 @@ impl Widget for Md3ScrollView {
 /// keep the test per candidate.
 fn scroll_focus_candidates(
     hits: &[iron_engine_core::core::interaction::WidgetHitBox],
-    boxes: &HashMap<WidgetId, LayoutRect>,
+    boxes: &LayoutBoxes,
     descendants: &std::collections::HashSet<WidgetId>,
     viewport: LayoutRect,
     out: &mut Vec<WidgetId>,
@@ -1483,7 +1516,7 @@ fn scroll_focus_candidates(
 /// can cover it.
 fn scroll_focus_candidate_alone(
     hits: &[iron_engine_core::core::interaction::WidgetHitBox],
-    boxes: &HashMap<WidgetId, LayoutRect>,
+    boxes: &LayoutBoxes,
     descendants: &std::collections::HashSet<WidgetId>,
     viewport: LayoutRect,
     hit: &iron_engine_core::core::interaction::WidgetHitBox,
@@ -1534,7 +1567,7 @@ mod focus_candidates_r50 {
         for _ in 0..400 {
             let mut hits = Vec::new();
             let mut descendants = std::collections::HashSet::new();
-            let mut boxes = HashMap::new();
+            let mut boxes = LayoutBoxes::default();
             for _ in 0..(5 + next(40)) {
                 let id = WidgetId::next();
                 let inside = next(3) != 0;
@@ -1647,7 +1680,7 @@ mod focus_bench {
         for (i, id) in ids.iter().skip(1).enumerate() {
             hits.push(hit(*id, 1_000.0 + i as f32 * 20.0, i % 50 == 0));
         }
-        let boxes: HashMap<WidgetId, LayoutRect> = hits.iter().map(|h| (h.id, h.rect)).collect();
+        let boxes: LayoutBoxes = hits.iter().map(|h| (h.id, h.rect)).collect();
         let mut samples = Vec::new();
         for _ in 0..30 {
             let t = std::time::Instant::now();

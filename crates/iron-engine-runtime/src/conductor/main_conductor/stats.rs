@@ -3,6 +3,11 @@ use super::*;
 
 /// Limits one drain so a flood of jobs cannot starve input (decision P-19).
 ///
+/// The budget is spent from the top: urgent jobs, due timers, woken
+/// listeners, normal jobs. When it ends before a lower source was reached,
+/// that source still gets one turn ([`DrainReport::past_budget`]), so
+/// sustained urgent work delays the rest but never stops it.
+///
 /// A drain always runs at least one job when any is queued, even with
 /// `max_jobs == 0` or `max_time == Duration::ZERO`; otherwise a zero budget
 /// would leave the queue stuck and re-wake the host forever.
@@ -34,6 +39,12 @@ impl Default for DrainBudget {
 pub struct DrainReport {
     /// Jobs that ran (due timers and listener runs included).
     pub ran: usize,
+    /// Of those, the jobs run after the budget had ended on higher lanes:
+    /// one turn for each of the timers, the listeners and the
+    /// [`Priority::Normal`] lane the drain had not reached (0 to 3). Above
+    /// zero drain after drain, the urgent work alone exceeds the budget and
+    /// everything else advances one job per drain.
+    pub past_budget: usize,
     /// Jobs and timers skipped because their scope was already cancelled.
     pub skipped_cancelled: usize,
     /// Jobs, due timers and woken listeners left for the next drain; the

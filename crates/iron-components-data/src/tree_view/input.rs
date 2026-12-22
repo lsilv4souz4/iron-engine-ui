@@ -51,9 +51,9 @@ impl Md3TreeView {
         let s = self.shared.borrow();
         let row = s.rows.get(index)?;
         let local = x - self.bounds.x - s.content_x(&row);
-        let part = if row.branch && (0.0..GLYPH + 4.0).contains(&local) {
+        let part = if row.branch && (0.0..s.glyph() + 4.0).contains(&local) {
             RowPart::Chevron
-        } else if s.checkboxes && (GLYPH + 4.0..2.0 * GLYPH + 12.0).contains(&local) {
+        } else if s.checkboxes && (s.glyph() + 4.0..2.0 * s.glyph() + 12.0).contains(&local) {
             RowPart::Checkbox
         } else {
             RowPart::Body

@@ -9,7 +9,7 @@
 //! enabled parts (active descendant), Enter/Space activate. The size
 //! selector cycles through the offered sizes.
 
-use std::collections::HashMap;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::rc::Rc;
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
@@ -93,8 +93,6 @@ const PARTS: [PaginatorPart; 5] = [
     PaginatorPart::Last,
 ];
 
-const BUTTON: f32 = 40.0;
-
 // Material icons (viewBox 24), absolute polygons.
 const FIRST_PATH: &str = "M18.41 16.59L13.82 12L18.41 7.41L17 6L11 12L17 18ZM6 6L8 6L8 18L6 18Z";
 const PREV_PATH: &str = "M15.41 7.41L14 6L8 12L14 18L15.41 16.59L10.83 12Z";
@@ -148,6 +146,7 @@ struct Geometry {
 
 impl Md3Paginator {
     /// Creates the paginator with the `pagination` pagination.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(pagination: Pagination) -> Self {
         Self {
             id: WidgetId::next(),
@@ -380,12 +379,13 @@ impl Md3Paginator {
 
     fn geometry(&self, rect: LayoutRect) -> Geometry {
         let style = self.metrics.type_style(TypeRole::BodySmall);
-        let y = rect.y + (rect.height - BUTTON) * 0.5;
+        let button = self.metrics.components().paginator.button;
+        let y = rect.y + (rect.height - button) * 0.5;
         let mut x = rect.x + rect.width - 8.0;
         let mut buttons = [LayoutRect::default(); 4];
         for slot in buttons.iter_mut().rev() {
-            x -= BUTTON;
-            *slot = LayoutRect::new(x, y, BUTTON, BUTTON);
+            x -= button;
+            *slot = LayoutRect::new(x, y, button, button);
         }
         let range_w = styled_text_width(&self.range_text(), &style);
         x -= 24.0 + range_w;
@@ -393,7 +393,7 @@ impl Md3Paginator {
         let size_text = self.pagination.page_size().to_string();
         let size_w = styled_text_width(&size_text, &style) + 8.0 + 24.0;
         x -= 32.0 + size_w;
-        let size = LayoutRect::new(x, y, size_w, BUTTON);
+        let size = LayoutRect::new(x, y, size_w, button);
         let label_w = styled_text_width(
             self.txt(|t| &t.rows_per_page, |s| s.paginator_rows_per_page),
             &style,
@@ -761,7 +761,7 @@ impl Widget for Md3Paginator {
             _ => EventResponse::Ignored,
         }
     }
-    fn update_layout_boxes(&mut self, _boxes: &HashMap<WidgetId, LayoutRect>) {}
+    fn update_layout_boxes(&mut self, _boxes: &LayoutBoxes) {}
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
         let mut node = AccessibleNode::new(self.id, AccessibilityRole::Navigation, rect)
             .with_label(self.txt(|t| &t.navigation, |s| s.paginator_navigation))

@@ -476,6 +476,7 @@ fn lay_row(
 
 impl Md3Plot<Treemap> {
     /// Treemap from the first-level nodes.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn treemap(nodes: Vec<TreemapNode>) -> Self {
         Self::new(Treemap::new(nodes))
     }

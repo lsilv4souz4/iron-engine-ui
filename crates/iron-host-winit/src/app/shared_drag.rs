@@ -18,6 +18,7 @@
 
 use super::*;
 use iron_engine_core::core::drag_drop::{self, DragMode};
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 /// The input state of one window, borrowed for one step of the drag.
 pub(super) struct DragTree<'a> {
@@ -25,7 +26,7 @@ pub(super) struct DragTree<'a> {
     pub manager: &'a mut InteractionManager,
     pub root: &'a mut Box<dyn Widget>,
     pub hits: &'a [WidgetHitBox],
-    pub boxes: &'a HashMap<WidgetId, LayoutRect>,
+    pub boxes: &'a LayoutBoxes,
 }
 
 /// Where the pointer of the drag is.

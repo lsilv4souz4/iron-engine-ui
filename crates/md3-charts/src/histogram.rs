@@ -186,6 +186,7 @@ impl Histogram {
 
 impl Md3Plot<Histogram> {
     /// Histogram with automatic bins.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn histogram(name: impl Into<String>, values: &[f64]) -> Self {
         Self::new(Histogram::from_values(name, values))
     }

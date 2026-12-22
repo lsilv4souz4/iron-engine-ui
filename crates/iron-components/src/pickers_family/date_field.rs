@@ -137,7 +137,7 @@ impl FieldRetained {
         ctx: &CssContext,
     ) -> iron_engine_core::layout::NodeId {
         if popover.visible() {
-            return popover.layout(engine, ctx);
+            return popover.laid_out(engine, ctx);
         }
         let key = Self::key(popover.anchor());
         self.keyed.set(key);
@@ -146,7 +146,7 @@ impl FieldRetained {
             return node;
         }
         let start = engine.slot_cursor();
-        let node = popover.layout(engine, ctx);
+        let node = popover.laid_out(engine, ctx);
         self.retained.record(engine, start, node, ctx, &style, key)
     }
 }
@@ -638,6 +638,7 @@ impl Md3DateField {
     }
 
     /// Empty field with the label `label` and the classic picker (calendar).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<String>) -> Self {
         let calendar = CalendarLocale::for_locale(Locale::default());
         let text = Signal::new(String::new());
@@ -820,6 +821,7 @@ impl Md3DateField {
 }
 
 /// The text field: calendar icon and reading of the typed text.
+#[cfg_attr(feature = "inspector", track_caller)]
 fn date_text_field(
     label: String,
     text: Signal<String>,
@@ -856,6 +858,7 @@ fn report_date(callbacks: &(DateCallback, ClearCallback), value: Option<Calendar
 
 /// Popover content: calendar or wheel, following the field's date, and
 /// today's date (`dates.1`) when there is none.
+#[cfg_attr(feature = "inspector", track_caller)]
 fn date_content(
     style: PickerStyle,
     text: Signal<String>,
@@ -949,6 +952,7 @@ fn date_content(
     }
 }
 
+#[cfg_attr(feature = "inspector", track_caller)]
 fn date_popover(
     field: Md3TextField,
     content: Box<dyn Widget>,
@@ -1154,6 +1158,7 @@ impl Md3TimeField {
     }
 
     /// Empty field with the label `label` and the classic picker (clock face).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<String>) -> Self {
         let text = Signal::new(String::new());
         let time = Signal::new(None);
@@ -1319,6 +1324,7 @@ impl Md3TimeField {
     }
 }
 
+#[cfg_attr(feature = "inspector", track_caller)]
 fn time_text_field(
     label: String,
     text: Signal<String>,
@@ -1352,6 +1358,7 @@ fn report_time(callbacks: &(TimeCallback, ClearCallback), value: Option<(u32, u3
 
 /// Popover content: clock face or wheel, following the field's time and
 /// limits.
+#[cfg_attr(feature = "inspector", track_caller)]
 fn time_content(
     style: PickerStyle,
     text: Signal<String>,
@@ -1647,6 +1654,7 @@ impl Md3DateRangeField {
     }
 
     /// Empty field with the label `label`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<String>) -> Self {
         let text = Signal::new(String::new());
         let range = Signal::new(None);

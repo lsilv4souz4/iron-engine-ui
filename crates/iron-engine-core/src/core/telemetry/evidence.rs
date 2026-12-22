@@ -22,9 +22,9 @@ use crate::core::accessibility::AccessibilityRole;
 use crate::core::coords::LogicalPoint;
 use crate::core::interaction::{InteractionManager, WidgetHitBox};
 use crate::core::widget::{Widget, WidgetId};
-use crate::layout::LayoutRect;
+use crate::layout::engine::LayoutBoxes;
 use crate::time::Duration;
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 
 /// Entries kept (dead clicks and rage bursts together).
 pub const EVIDENCE_CAPACITY: usize = 200;
@@ -65,7 +65,7 @@ impl TelemetryHit {
     pub fn chain(
         root: &dyn Widget,
         boxes: &[WidgetHitBox],
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
         point: LogicalPoint,
     ) -> Vec<Self> {
         let hits = InteractionManager::hits_at(boxes, point, HIT_CHAIN_MAX);
@@ -98,7 +98,7 @@ fn describe(
     widget: &dyn Widget,
     ids: &[WidgetId],
     found: &mut [Option<TelemetryHit>],
-    box_map: &HashMap<WidgetId, LayoutRect>,
+    box_map: &LayoutBoxes,
 ) -> bool {
     if let Some(index) = ids.iter().position(|id| *id == widget.id()) {
         if let Some(slot) = found.get_mut(index).filter(|slot| slot.is_none()) {

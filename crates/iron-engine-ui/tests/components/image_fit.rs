@@ -6,12 +6,12 @@ use iron_engine_ui::core::theme::ThemeManager;
 use iron_engine_ui::core::widget::RenderOutput;
 use iron_engine_ui::css::flexbox::FlexDivStyle;
 use iron_engine_ui::css::values::CssValue;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::layout::{LayoutEngine, LayoutRect};
 use iron_engine_ui::prelude::gpu::*;
 use iron_engine_ui::prelude::*;
 use iron_engine_ui::render::{PaintCommand, TextureHandle};
 use iron_engine_ui::widgets::{fit_rect, fit_rect_aligned, ImageSource, Md3Image};
-use std::collections::HashMap;
 
 /// Mounts a widget tree on a 400x300 viewport and collects the paint commands
 /// and the layout box of each widget.
@@ -24,7 +24,7 @@ struct Frame {
     ot: Vec<TextDrawCommand>,
     scene: Vec<PaintCommand>,
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 impl Frame {

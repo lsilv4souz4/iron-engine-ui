@@ -12,7 +12,41 @@ pub(crate) struct Copying {
     height: u32,
     padded_row: u32,
     format: wgpu::TextureFormat,
-    mapped: Arc<Mutex<Option<Result<(), wgpu::BufferAsyncError>>>>,
+    mapped: Arc<Mutex<MapState>>,
+}
+
+/// Where the mapping of the copy stands. Asked once: a second request on a
+/// buffer whose first one is pending fails, and its error could reach the
+/// capture in place of the first one's answer (frames submitted faster than
+/// the GPU answers made captures fail now and then).
+#[derive(Debug, Default)]
+enum MapState {
+    #[default]
+    Unasked,
+    Pending,
+    Answered(Result<(), wgpu::BufferAsyncError>),
+}
+
+impl MapState {
+    /// Marks the map as asked; `false` when it already was.
+    fn ask(&mut self) -> bool {
+        if !matches!(self, Self::Unasked) {
+            return false;
+        }
+        *self = Self::Pending;
+        true
+    }
+
+    /// The answer, once; the state stays asked.
+    fn take_answer(&mut self) -> Option<Result<(), wgpu::BufferAsyncError>> {
+        match std::mem::replace(self, Self::Pending) {
+            Self::Answered(answer) => Some(answer),
+            other => {
+                *self = other;
+                None
+            }
+        }
+    }
 }
 
 /// Bytes per row of a copy: a multiple of 256.
@@ -81,11 +115,13 @@ impl Copying {
     }
 
     /// After the frame was submitted: asks the GPU to map the copy.
+    /// Every frame submitted while the copy waits calls this; only the first
+    /// asks.
     pub(super) fn map(&self) {
-        let Ok(mapped) = self.mapped.lock() else {
+        let Ok(mut mapped) = self.mapped.lock() else {
             return;
         };
-        if mapped.is_some() {
+        if !mapped.ask() {
             return;
         }
         drop(mapped);
@@ -94,7 +130,7 @@ impl Copying {
             .slice(..)
             .map_async(wgpu::MapMode::Read, move |result| {
                 if let Ok(mut slot) = slot.lock() {
-                    *slot = Some(result);
+                    *slot = MapState::Answered(result);
                 }
             });
     }
@@ -103,8 +139,8 @@ impl Copying {
     /// callback. The web resolves it.
     pub(super) fn poll(&self) -> Option<Result<(), FrameCaptureError>> {
         let _ = self.device.poll(wgpu::PollType::Poll);
-        let state = self.mapped.lock().ok()?.take()?;
-        Some(state.map_err(FrameCaptureError::Map))
+        let answer = self.mapped.lock().ok()?.take_answer()?;
+        Some(answer.map_err(FrameCaptureError::Map))
     }
 
     /// The mapped copy as tightly packed RGBA8.
@@ -134,5 +170,25 @@ impl Copying {
         }
         self.buffer.unmap();
         Ok((self.width, self.height, rgba))
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+mod tests {
+    use super::MapState;
+
+    #[test]
+    fn the_map_is_asked_once_and_answered_once() {
+        let mut state = MapState::default();
+        assert!(state.ask());
+        // The frames submitted while the GPU has not answered ask nothing.
+        assert!(!state.ask());
+        assert!(state.take_answer().is_none());
+        state = MapState::Answered(Ok(()));
+        assert!(!state.ask(), "an answered map is not asked again");
+        assert!(matches!(state.take_answer(), Some(Ok(()))));
+        assert!(state.take_answer().is_none());
+        assert!(!state.ask());
     }
 }

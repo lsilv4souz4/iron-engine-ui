@@ -14,13 +14,13 @@
 use iron_engine_ui::core::interaction::{InteractionManager, WidgetHitBox};
 use iron_engine_ui::core::widget::{RenderOutput, Widget, WidgetId};
 use iron_engine_ui::js::events::{DomEvent, DomEventKind};
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::layout::LayoutEngine;
 use iron_engine_ui::locale::{Locale, UiStrings};
 use iron_engine_ui::prelude::gpu::*;
 use iron_engine_ui::prelude::*;
 use md3_design::color::Argb;
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 struct Frame {
@@ -31,7 +31,7 @@ struct Frame {
     op: Vec<GpuPrimitiveInstance>,
     ot: Vec<TextDrawCommand>,
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 impl Frame {
@@ -44,7 +44,7 @@ impl Frame {
             op: Vec::new(),
             ot: Vec::new(),
             hits: Vec::new(),
-            boxes: HashMap::new(),
+            boxes: LayoutBoxes::default(),
         }
     }
 
@@ -80,7 +80,7 @@ impl Frame {
 }
 
 /// Labels and values the tree publishes for assistive technology.
-fn spoken(w: &dyn Widget, boxes: &HashMap<WidgetId, LayoutRect>, out: &mut Vec<String>) {
+fn spoken(w: &dyn Widget, boxes: &LayoutBoxes, out: &mut Vec<String>) {
     let rect = boxes
         .get(&w.id())
         .copied()

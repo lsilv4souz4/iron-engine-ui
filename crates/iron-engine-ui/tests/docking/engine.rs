@@ -14,6 +14,7 @@ use iron_engine_ui::docking::{
     DockPanelDrag, DockSplitView, DockTabGroup, DockWorkspaceView, PanelMetadata, PanelRegistry,
 };
 use iron_engine_ui::js::events::DomEvent;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_ui::widgets::actions::{ButtonVariant, Md3Button};
 use iron_engine_ui::widgets::containers::{CardVariant, Md3Card};
@@ -272,7 +273,7 @@ fn test_dock_workspace_full_layout_and_render() {
     let mut overlay_instances = Vec::new();
     let mut overlay_text = Vec::new();
     let mut hit_boxes = Vec::new();
-    let mut box_map = std::collections::HashMap::new();
+    let mut box_map = LayoutBoxes::default();
 
     let mut output = RenderOutput::new(
         &mut instances,
@@ -515,7 +516,6 @@ fn test_interaction_manager_mdi_window_z_order_precedence() {
     use iron_engine_ui::layout::engine::LayoutEngine;
     use iron_engine_ui::widgets::actions::{ButtonVariant, Md3Button};
     use iron_engine_ui::widgets::containers::Md3InternalWindow;
-    use std::collections::HashMap;
 
     let mut ws = WorkspaceModel::new();
     let p_ed = PanelId::new("editor_tab");
@@ -549,7 +549,7 @@ fn test_interaction_manager_mdi_window_z_order_precedence() {
     let mut overlay_instances = Vec::new();
     let mut overlay_text = Vec::new();
     let mut hit_boxes = Vec::new();
-    let mut box_map = HashMap::new();
+    let mut box_map = LayoutBoxes::default();
 
     let mut output = RenderOutput::new(
         &mut instances,
@@ -623,7 +623,6 @@ fn test_interaction_manager_tab_drag_and_drop_docking() {
     use iron_engine_ui::docking::{DockWorkspaceView, PanelMetadata, PanelRegistry};
     use iron_engine_ui::layout::engine::LayoutEngine;
     use iron_engine_ui::widgets::actions::{ButtonVariant, Md3Button};
-    use std::collections::HashMap;
 
     let mut ws = WorkspaceModel::new();
     let p1 = PanelId::new("tab_1");
@@ -665,7 +664,7 @@ fn test_interaction_manager_tab_drag_and_drop_docking() {
     let mut overlay_instances = Vec::new();
     let mut overlay_text = Vec::new();
     let mut hit_boxes = Vec::new();
-    let mut box_map = HashMap::new();
+    let mut box_map = LayoutBoxes::default();
 
     let mut output = RenderOutput::new(
         &mut instances,

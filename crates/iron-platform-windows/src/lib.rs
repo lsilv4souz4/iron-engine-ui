@@ -122,15 +122,23 @@ pub use preferences::{
 
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
-mod process;
-#[cfg(target_os = "windows")]
-#[allow(unsafe_code)]
 mod gpu_usage;
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
 mod low_memory;
 #[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+mod process;
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+mod stack;
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+mod timing;
+#[cfg(target_os = "windows")]
 pub use process::process_cpu_time;
+#[cfg(target_os = "windows")]
+pub use stack::ThreadStack;
 
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]

@@ -158,7 +158,10 @@ pub use inplace::Md3Inplace;
 pub mod scroll_top;
 pub use scroll_top::Md3ScrollToTop;
 pub mod deferred;
-pub use deferred::Md3Deferred;
+pub use deferred::{
+    DeferRetry, DeferState, DeferTrigger, Md3Deferred, DEFAULT_FRAME_BUDGET, DEFAULT_LOADING_DELAY,
+    DEFAULT_MIN_LOADING,
+};
 pub use failure_boundary::Md3FailureBoundary;
 pub use iron_controls::failure_boundary;
 pub mod progress;

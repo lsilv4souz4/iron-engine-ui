@@ -1,0 +1,479 @@
+{
+ "name": "Memory by owner and its trend: 20 visits of two pages leave no growth after a first visit",
+ "page": "home",
+ "platforms": [
+  "desktop"
+ ],
+ "steps": [
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "home"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "compare_metrics",
+   "arguments": {
+    "action": "start"
+   }
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "anim_text"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "badges_tooltips"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "navigate",
+   "arguments": {
+    "page": "home"
+   }
+  },
+  {
+   "tool": "wait_for_idle",
+   "arguments": {}
+  },
+  {
+   "tool": "read_metrics",
+   "arguments": {
+    "filter": "iron.reactive"
+   },
+   "report": true
+  },
+  {
+   "tool": "diagnose",
+   "arguments": {},
+   "report": true
+  },
+  {
+   "tool": "inspect_reactive",
+   "arguments": {
+    "view": "owners",
+    "limit": 5
+   },
+   "report": true
+  }
+ ]
+}

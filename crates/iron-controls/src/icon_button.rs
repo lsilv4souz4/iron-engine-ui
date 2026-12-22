@@ -201,6 +201,8 @@ pub struct Md3IconButton {
     expressive_selection: bool,
     /// Theme touch target, read from `CssContext` in layout.
     min_touch: f32,
+    /// The common icon button sizes of the theme of the last layout.
+    base: md3_design::IconButtonBaseMetrics,
     /// Retained layout and tick scheduling state.
     retained: Retained,
     reduced_motion: bool,
@@ -232,6 +234,7 @@ impl std::fmt::Debug for Md3IconButton {
 impl Md3IconButton {
     /// `accessible_name` is announced by screen readers; icon buttons have no
     /// visible label, so it is required.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(icon: &'static str, accessible_name: impl Into<String>) -> Self {
         Self {
             id: WidgetId::next(),
@@ -263,6 +266,7 @@ impl Md3IconButton {
             style: StyleOverride::NONE,
             expressive_selection: false,
             min_touch: MIN_TOUCH_TARGET_DP,
+            base: md3_design::IconButtonBaseMetrics::MATERIAL3,
             retained: Retained::new(),
             reduced_motion: false,
             cursor: iron_engine_core::core::cursor::WidgetCursor::new(Some(
@@ -373,6 +377,7 @@ impl Md3IconButton {
     /// (builder): a plain bool or a graph `Signal<bool>`/`Computed`. A
     /// writable signal also receives the user's toggles (two-way, like
     /// `Md3ToggleButton::with_selected` and `Md3Chip::with_selected`).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_selected(mut self, selected: impl Into<Prop<bool>>) -> Self {
         let (selected, bind) = selected.into().into_parts();
         self.toggleable = true;
@@ -455,7 +460,18 @@ impl Md3IconButton {
 
     /// Metrics of the current size and width.
     pub fn metrics(&self) -> IconButtonMetrics {
-        self.size.metrics(self.width)
+        let mut m = self.size.metrics(self.width);
+        // The common size takes its container and icon from the theme.
+        if self.size == IconButtonSize::Small {
+            m.container_height = self.base.size;
+            m.container_width = match self.width {
+                IconButtonWidth::Narrow => self.base.narrow_width,
+                IconButtonWidth::Default => self.base.size,
+                IconButtonWidth::Wide => self.base.wide_width,
+            };
+            m.icon_size = self.base.icon_size.round().max(1.0) as u32;
+        }
+        m
     }
 
     /// Layout allocation: the container grown to the 48 dp touch target.
@@ -724,6 +740,9 @@ impl Md3IconButton {
 }
 
 impl Widget for Md3IconButton {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     fn cursor_at(
         &self,
         point: iron_engine_core::core::coords::LogicalPoint,
@@ -786,6 +805,11 @@ impl Widget for Md3IconButton {
             }
         }
         self.min_touch = ctx.ui_metrics.components().touch_target;
+        let base = ctx.ui_metrics.components().icon_button;
+        if self.base != base {
+            self.base = base;
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
         let state = self.interaction_state();
         if self
             .fade

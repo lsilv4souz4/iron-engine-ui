@@ -5,6 +5,7 @@ use crate::rich_text::reread_if_changed;
 
 impl Md3DocumentEditor {
     /// Creates an empty document.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new() -> Self {
         Self::from_model(DocumentModel::new())
     }
@@ -12,6 +13,7 @@ impl Md3DocumentEditor {
     with_id_builder!();
     iron_controls::text_input_builders!(field input_traits);
     /// Creates the widget from a ready [`DocumentModel`].
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_model(model: DocumentModel) -> Self {
         let mut style = FlexDivStyle::col();
         style.width = CssValue::Percent(100.0);
@@ -61,10 +63,12 @@ impl Md3DocumentEditor {
         }
     }
     /// Creates the widget from rich text.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_rich_text(doc: RichText) -> Self {
         Self::from_model(DocumentModel::from_rich_text(doc))
     }
     /// One paragraph per line.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_plain_text(text: &str) -> Self {
         Self::from_model(DocumentModel::from_plain_text(text))
     }
@@ -81,6 +85,7 @@ impl Md3DocumentEditor {
     /// apply as they do everywhere. A preview that shows the HTML uses the
     /// policy of the component that draws it, with all of its HTML rules
     /// ([`Md3Markdown::with_content_policy`](crate::rich_text::Md3Markdown::with_content_policy)).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_markdown(markdown: &str) -> Self {
         let policy = ContentPolicy::default();
         let mut this = Self::from_rich_text(read_markdown(markdown, &policy));
@@ -90,6 +95,7 @@ impl Md3DocumentEditor {
     /// Creates the widget from HTML (read with the link rule of the content
     /// policy, which is the safe default until
     /// [`with_content_policy`](Self::with_content_policy) changes it).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_html(html: &str) -> Self {
         let mut this = Self::from_rich_text(RichText::from_html(html));
         this.import = Some((Import::Html(html.to_owned()), this.model.revision()));

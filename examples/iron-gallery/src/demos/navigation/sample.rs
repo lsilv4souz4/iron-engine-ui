@@ -115,15 +115,18 @@ fn message_body(id: u32) -> Md3Text {
         return Md3Text::new(tr("No host: the body is not loaded."));
     };
     let body: Rc<Resource<String, String>> = Rc::new(Resource::new(&handle));
-    body.load(Traits::compute(), move |_| {
+    let started = body.load(Traits::compute(), move |_| {
         Ok(if is_pt() {
             format!("Corpo da mensagem {id}, carregado num executor e entregue à thread da UI.")
         } else {
             format!("Body of message {id}, loaded on an executor and handed to the UI thread.")
         })
     });
+    if started.is_err() {
+        return Md3Text::new(tr("The executor is busy: the body was not loaded."));
+    }
     Md3Text::new(Prop::derived(move || match body.state() {
-        AsyncState::Loading => tr("Loading…").to_owned(),
+        AsyncState::Idle | AsyncState::Loading => tr("Loading…").to_owned(),
         AsyncState::Data(text) => text,
         AsyncState::Error(error) => error,
     }))

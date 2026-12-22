@@ -3,6 +3,7 @@
 //! any backend (wgpu, a test recorder, a future web host) can consume it.
 
 pub mod bitmap;
+pub mod backend_contract;
 pub mod blend;
 pub mod box_style;
 pub mod canvas;
@@ -35,7 +36,7 @@ pub use canvas::{
 pub use filter::{CanvasFilter, ColorMatrix};
 pub use instance::GpuPrimitiveInstance;
 pub use material::{
-    GlassOptics, GlassTuning, GlassVariant, MaterialStyle, GLASS_CLEAR_DIM, GLASS_TEXT_CONTRAST,
+    GlassOptics, GlassShadow, GlassTuning, GlassVariant, MaterialStyle, GLASS_CLEAR_DIM, GLASS_TEXT_CONTRAST,
 };
 pub use mesh_gradient::{MeshGradient, MeshPoint, MAX_MESH_SIDE};
 pub use paint::{PaintCommand, TextureFilter};
@@ -43,7 +44,7 @@ pub use path_motion::{MotionPath, MotionPathPose, PathMeasure, PathMorph, PathTr
 pub use shader_effect::{EffectShader, ShaderEffect};
 pub use stats::{
     CompositionStats, FlatDamageState, FlatWholeReason, GpuMemorySnapshot, GpuTimingSample,
-    GPU_MEMORY_KINDS,
+    GPU_MEMORY_KINDS, GPU_MEMORY_KIND_NAMES,
 };
 pub use texture::{TextureError, TextureFrame, TextureHandle};
 pub use transform::{Affine2, Projective2, Tilt, TransformClip};

@@ -16,9 +16,9 @@ pub fn otp_demo() -> Box<dyn Widget> {
     col.add_child(section(
         tr("Two-step verification (6 digits)"),
         "",
-        Md3OtpField::new(6).with_on_complete(move |code| {
+        crate::demos::common::wide(Md3OtpField::new(6).with_on_complete(move |code| {
             text.set(format!("{}: {code}", tr("Complete code")));
-        }),
+        })),
     ));
 
     let text = status.signal();

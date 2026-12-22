@@ -241,6 +241,22 @@ fn strokes_scene() -> VectorScene {
         &StrokeStyle::new(3.0).with_dash(vec![8.0, 5.0], 0.0),
         &VectorPaint::Solid(BLUE),
     );
+    // Dashes that run through joins: each join asks whether the dash is on
+    // at its vertex.
+    for (join, lift) in [(LineJoin::Miter, 0.0), (LineJoin::Round, 64.0)] {
+        let mut path = Path2D::new();
+        path.move_to(88.0, 52.0 + lift);
+        for (i, x) in [104.0, 120.0, 136.0, 152.0].into_iter().enumerate() {
+            path.line_to(x, 52.0 + lift - if i % 2 == 0 { 8.0 } else { 0.0 });
+        }
+        c.stroke_path(
+            &path,
+            &StrokeStyle::new(4.0)
+                .with_join(join)
+                .with_dash(vec![9.0, 4.0], 2.0),
+            &VectorPaint::Solid(RED),
+        );
+    }
     let pts: Vec<(f32, f32)> = (0..=400)
         .map(|i| {
             let x = 8.0 + i as f32 * 0.35;

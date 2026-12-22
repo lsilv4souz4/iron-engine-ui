@@ -36,4 +36,5 @@ pub use lanes::{
     set_job_origin_tracking, Priority, WakeNotifier, CLOCK_CHECK_INTERVAL,
     MAX_ITEMS_PER_LISTENER_RUN,
 };
+pub use listen::Coalesced;
 pub use stats::{DrainBudget, DrainReport};

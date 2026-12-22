@@ -6,7 +6,7 @@
 //! real width of their weight. RTL blocks (first strong letter RTL, or the
 //! theme direction) are mirrored: right-aligned, marker on the right.
 
-use super::paint::{alert_header_height, ALERT_BORDER, ALERT_HEADER_GAP, ALERT_PAD_X, ALERT_PAD_Y};
+use super::paint::alert_header_height;
 use super::{Block, BlockKind, RichPos, RichText};
 use iron_engine_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
 use iron_engine_core::layout::engine::LayoutRect;
@@ -14,15 +14,12 @@ use iron_engine_core::text::layout::{
     is_clean_start, wrap_line_ranges_in_pieces, wrap_line_ranges_weighted, CaretAffinity,
     TextLayout,
 };
+use md3_design::RichTextMetrics;
 use std::ops::Range;
 use std::sync::Arc;
 
-/// Indentation per list/quote level.
-pub(crate) const INDENT: f32 = 24.0;
-/// Space between blocks.
-pub(crate) const BLOCK_GAP: f32 = 8.0;
-/// Inner indentation of the code block.
-pub(crate) const CODE_PAD: f32 = 12.0;
+// The indentation per level, the space between blocks and the padding of the
+// code block come from the theme (`RichTextMetrics`).
 /// Slack beyond the clip when painting (glyphs may extend past the line).
 pub(crate) const PAINT_MARGIN: f32 = 48.0;
 
@@ -175,9 +172,10 @@ fn wrap_window(window: &str, size: u32, weight: u16, avail: f32) -> Vec<Range<us
 fn block_frame(block: &Block, text: &str, metrics: &UiMetrics, rtl: bool) -> Frame {
     let style = metrics.type_style(block_role(block.kind));
     let block_rtl = rtl || starts_rtl(text);
-    let mut indent = block_indent(block);
+    let rich = metrics.components().rich_text;
+    let mut indent = block_indent(block, &rich);
     let preformatted = block.kind.is_preformatted();
-    let mut pad_end = if preformatted { CODE_PAD } else { 0.0 };
+    let mut pad_end = if preformatted { rich.code_padding } else { 0.0 };
     let mut head = 0.0;
     let mut tail = 0.0;
     if preformatted {
@@ -187,15 +185,18 @@ fn block_frame(block: &Block, text: &str, metrics: &UiMetrics, rtl: bool) -> Fra
     // The alert is a box with a border on the start side, a header
     // (icon and title) and inner margins, like the Md3Markdown box.
     if matches!(block.kind, BlockKind::Alert(_)) {
-        let base = INDENT * f32::from(block.depth);
-        let (start, end) = (ALERT_BORDER + ALERT_PAD_X, ALERT_PAD_X);
+        let base = rich.indent * f32::from(block.depth);
+        let (start, end) = (
+            rich.alert_border + rich.alert_padding_x,
+            rich.alert_padding_x,
+        );
         (indent, pad_end) = if block_rtl {
             (base + end, start)
         } else {
             (base + start, end)
         };
-        head += ALERT_PAD_Y + alert_header_height(metrics) + ALERT_HEADER_GAP;
-        tail += ALERT_PAD_Y;
+        head += rich.alert_padding_y + alert_header_height(metrics) + rich.alert_header_gap;
+        tail += rich.alert_padding_y;
     }
     Frame {
         style,
@@ -300,16 +301,16 @@ pub(crate) fn block_role(kind: BlockKind) -> TypeRole {
 }
 
 /// Initial indentation of the block's content.
-pub(crate) fn block_indent(block: &Block) -> f32 {
+pub(crate) fn block_indent(block: &Block, rich: &RichTextMetrics) -> f32 {
     let depth = f32::from(block.depth);
     match block.kind {
-        BlockKind::ListItem { .. } | BlockKind::TaskItem { .. } => INDENT * (depth + 1.0),
-        BlockKind::Quote | BlockKind::Alert(_) => 16.0 + INDENT * depth,
+        BlockKind::ListItem { .. } | BlockKind::TaskItem { .. } => rich.indent * (depth + 1.0),
+        BlockKind::Quote | BlockKind::Alert(_) => 16.0 + rich.indent * depth,
         BlockKind::CodeBlock | BlockKind::FencedCode(_) | BlockKind::Raw => {
-            CODE_PAD + INDENT * depth
+            rich.code_padding + rich.indent * depth
         }
         // Continuation paragraphs inside list items.
-        _ => INDENT * depth,
+        _ => rich.indent * depth,
     }
 }
 
@@ -353,11 +354,11 @@ fn layout_width(width: f32) -> f32 {
 }
 
 /// Top of block `b` right below `y` (the end of the previous block).
-fn block_top(b: usize, block: &Block, y: f32) -> f32 {
+fn block_top(b: usize, block: &Block, y: f32, rich: &RichTextMetrics) -> f32 {
     if b == 0 {
         return y;
     }
-    let y = y + BLOCK_GAP;
+    let y = y + rich.block_gap;
     if matches!(block.kind, BlockKind::Heading(_)) {
         y + 4.0
     } else {
@@ -373,7 +374,13 @@ impl RichLayout {
         };
         let mut y = 0.0;
         for (b, block) in doc.blocks.iter().enumerate() {
-            y = out.push_block(b, block, block_top(b, block, y), metrics, rtl);
+            y = out.push_block(
+                b,
+                block,
+                block_top(b, block, y, &metrics.components().rich_text),
+                metrics,
+                rtl,
+            );
         }
         out.height = y.ceil();
         out
@@ -461,7 +468,13 @@ impl RichLayout {
         let middle = prefix..new_blocks.len() - suffix;
         for b in middle.clone() {
             if let Some(block) = new_blocks.get(b) {
-                y = out.push_block(b, block, block_top(b, block, y), metrics, rtl);
+                y = out.push_block(
+                    b,
+                    block,
+                    block_top(b, block, y, &metrics.components().rich_text),
+                    metrics,
+                    rtl,
+                );
             }
         }
         // End: the same blocks, with a new index and position.
@@ -478,7 +491,10 @@ impl RichLayout {
                 out.lines.push(line);
             }
             geom.lines = start..out.lines.len();
-            y = out.place(geom, block_top(b, block, y));
+            y = out.place(
+                geom,
+                block_top(b, block, y, &metrics.components().rich_text),
+            );
         }
         out.height = y.ceil();
         (out, middle.len())
@@ -938,7 +954,10 @@ mod tests {
         let l = RichLayout::compute(&doc(), 400.0, &UiMetrics::default(), false);
         assert_eq!(l.blocks.len(), 3);
         assert!(l.blocks[1].top >= l.blocks[0].bottom);
-        assert_eq!(l.lines[2].frags[0].x, INDENT);
+        assert_eq!(
+            l.lines[2].frags[0].x,
+            md3_design::ComponentMetrics::MATERIAL3.rich_text.indent
+        );
         assert!(l.height > 0.0);
     }
 

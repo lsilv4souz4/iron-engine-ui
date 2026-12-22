@@ -25,9 +25,6 @@ pub struct Funnel {
 /// Stages listed in the summary.
 const SUMMARY_STAGES: usize = 3;
 
-/// Height (dp) a stage label needs.
-const LABEL_DP: f32 = 14.0;
-
 /// Funil (ver [`Funnel`]).
 pub type Md3Funnel = Md3Plot<Funnel>;
 
@@ -106,6 +103,7 @@ impl Funnel {
 
 impl Md3Plot<Funnel> {
     /// Funnel from the `(name, value)` stages.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn funnel(stages: Vec<(String, f64)>) -> Self {
         Self::new(Funnel::new(stages))
     }
@@ -271,8 +269,8 @@ impl PlotSpec for Funnel {
         // Stages thinner than a line of text get a label every `k`
         // stages (the others would overlap), without measuring the rest.
         let band = sc.plot.height / self.stages.len().max(1) as f32;
-        let k = if band < LABEL_DP {
-            (LABEL_DP / band.max(1e-3)).ceil() as usize
+        let k = if band < sc.chart.funnel_label {
+            (sc.chart.funnel_label / band.max(1e-3)).ceil() as usize
         } else {
             1
         };

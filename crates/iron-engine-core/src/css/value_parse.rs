@@ -184,9 +184,9 @@ impl<'a> Parser<'a> {
                     Term::Number(finite_or_zero(if op == '+' { a + b } else { a - b }))
                 }
                 (Term::Length(a), Term::Length(b)) => Term::Length(if op == '+' {
-                    CssValue::Add(Box::new(a), Box::new(b))
+                    CssValue::sum(a, b)
                 } else {
-                    CssValue::Sub(Box::new(a), Box::new(b))
+                    CssValue::difference(a, b)
                 }),
                 _ => return Err(CssParseError::NumberAndLength),
             };
@@ -380,16 +380,14 @@ impl<'a> Parser<'a> {
                     return Err(CssParseError::PercentInComparison);
                 }
                 match lower.as_str() {
-                    "min" => Ok(CssValue::Min(args)),
-                    "max" => Ok(CssValue::Max(args)),
+                    "min" => Ok(CssValue::min_of(args)),
+                    "max" => Ok(CssValue::max_of(args)),
                     _ => {
                         let mut args = args.into_iter();
                         match (args.next(), args.next(), args.next(), args.next()) {
-                            (Some(min), Some(preferred), Some(max), None) => Ok(CssValue::Clamp {
-                                min: Box::new(min),
-                                preferred: Box::new(preferred),
-                                max: Box::new(max),
-                            }),
+                            (Some(min), Some(preferred), Some(max), None) => {
+                                Ok(CssValue::clamp(min, preferred, max))
+                            }
                             _ => Err(CssParseError::Unexpected(self.at)),
                         }
                     }
@@ -623,7 +621,7 @@ mod tests {
         assert!(CssValue::parse(&fine).is_ok());
         assert!(CssValue::parse("1e39px").is_err());
         let ctx = CssContext::new(100.0, 100.0);
-        let huge = CssValue::Add(Box::new(CssValue::Px(3e38)), Box::new(CssValue::Px(3e38)));
+        let huge = CssValue::sum(CssValue::Px(3e38), CssValue::Px(3e38));
         assert_eq!(huge.resolve_px(&ctx), None);
         assert_eq!(CssValue::Px(f32::NAN).resolve_px(&ctx), None);
     }

@@ -1,6 +1,7 @@
 //! Implementation of the `Md3SearchBar` widget.
 
 use super::*;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 impl Widget for Md3SearchBar {
     fn id(&self) -> WidgetId {
@@ -41,7 +42,12 @@ impl Widget for Md3SearchBar {
         let mut style = FlexDivStyle::row()
             .with_width(CssValue::Percent(100.0))
             .with_height(CssValue::Dp(height));
-        style.min_width = CssValue::Dp(self.sizes().bar_min_width);
+        // Never wider than its parent: on a phone the trailing action would
+        // be out of reach.
+        style.min_width = CssValue::min_of(vec![
+            CssValue::Dp(self.sizes().bar_min_width),
+            CssValue::Percent(100.0),
+        ]);
         self.effective_max_width().apply(&mut style);
         style.min_height = CssValue::Dp(height);
         style.flex_shrink = 0.0;
@@ -54,7 +60,7 @@ impl Widget for Md3SearchBar {
             }
         }
         let start = engine.slot_cursor();
-        self.list.layout(engine, ctx);
+        self.list.laid_out(engine, ctx);
         let node = engine
             .create_flex_node(&style, ctx)
             .unwrap_or_else(|_| engine.fallback_leaf_node());
@@ -161,7 +167,7 @@ impl Widget for Md3SearchBar {
         rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        _: &mut HashMap<WidgetId, LayoutRect>,
+        _: &mut LayoutBoxes,
     ) {
         self.anchor.set(rect);
         self.viewport.set(clip);

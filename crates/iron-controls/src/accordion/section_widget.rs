@@ -1,6 +1,7 @@
 //! Widget implementation of `ExpansionSection`.
 
 use super::*;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 impl Widget for ExpansionSection {
     fn dirty_flags(&self) -> Option<&DirtyFlags> {
@@ -49,7 +50,7 @@ impl Widget for ExpansionSection {
         self.child_nodes.clear();
         let count = self.visible_len();
         for child in self.children.get_mut(..count).unwrap_or_default() {
-            let node = child.layout(engine, ctx);
+            let node = child.laid_out(engine, ctx);
             self.child_nodes.push(node);
         }
         let node = engine
@@ -59,7 +60,7 @@ impl Widget for ExpansionSection {
         self.retained.record(engine, start, node, ctx, &style, key)
     }
 
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         let mut again = false;
         let count = self.visible_len();
         for child in self.children.get_mut(..count).unwrap_or_default() {

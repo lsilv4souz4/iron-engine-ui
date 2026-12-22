@@ -4,6 +4,7 @@
 
 use super::*;
 use iron_controls::widget_kit::menu_nodes::{link_trigger, MenuNodes as _};
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 impl Widget for Md3DiffView {
     fn dirty_flags(&self) -> Option<&DirtyFlags> {
@@ -28,7 +29,7 @@ impl Widget for Md3DiffView {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
-        self.assemble(ctx.strings());
+        self.assemble(ctx.strings(), &ctx.ui_metrics);
         self.sync_context(ctx);
         if let Some(bind) = &self.mode_bind {
             if let Some(mode) = bind.take() {
@@ -61,7 +62,7 @@ impl Widget for Md3DiffView {
         let start = engine.slot_cursor();
         let mut nodes = Vec::with_capacity(self.children.len());
         for child in &mut self.children {
-            nodes.push(child.layout(engine, ctx));
+            nodes.push(child.laid_out(engine, ctx));
         }
         let node = engine
             .create_flex_node(&style, ctx)
@@ -70,7 +71,7 @@ impl Widget for Md3DiffView {
         self.retained.record(engine, start, node, ctx, &style, key)
     }
 
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         if let Some(own) = boxes.get(&self.id) {
             self.own_box = *own;
         }
@@ -303,7 +304,7 @@ impl Widget for Md3DiffView {
         _rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        _boxes: &mut HashMap<WidgetId, LayoutRect>,
+        _boxes: &mut LayoutBoxes,
     ) {
         if self.menu.is_open() {
             self.menu_viewport.set(clip);

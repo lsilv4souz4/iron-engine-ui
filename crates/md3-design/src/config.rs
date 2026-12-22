@@ -132,6 +132,13 @@ pub struct DesignConfig {
     /// fades its content at an edge with more content beyond it. 0 (the
     /// default) draws none.
     pub scroll_edges: f32,
+    /// Internal arrangement of the components (label position of a field,
+    /// focus edge, switch thumb…).
+    pub anatomy: crate::profile::ComponentAnatomy,
+    /// The visual profile each facet of this configuration started from
+    /// ([`Self::with_profile`]). A builder called later changes values, not
+    /// this record.
+    pub profile: crate::profile::ProfileSources,
 }
 
 /// A finite depth from 0 to 200 dp; anything else is 0.
@@ -173,6 +180,8 @@ impl Default for DesignConfig {
             glass: crate::glass::GlassTunings::default(),
             glass_intensity: 1.0,
             scroll_edges: 0.0,
+            anatomy: crate::profile::ComponentAnatomy::default(),
+            profile: crate::profile::ProfileSources::default(),
         }
     }
 }
@@ -466,6 +475,20 @@ impl DesignConfig {
     #[must_use]
     pub fn with_scroll_edges(mut self, depth: f32) -> Self {
         self.scroll_edges = sanitize_scroll_edges(depth);
+        self
+    }
+    /// Every facet of `profile`: shape, surface, measures, anatomy, motion,
+    /// material and typography. Colors, text scale, accessibility requests
+    /// and application tokens stay. Call it first: the builders called after
+    /// it apply on top.
+    #[must_use]
+    pub fn with_profile(self, profile: &crate::profile::VisualProfile) -> Self {
+        profile.apply(self)
+    }
+    /// Sets the internal arrangement of the components.
+    #[must_use]
+    pub fn with_anatomy(mut self, anatomy: crate::profile::ComponentAnatomy) -> Self {
+        self.anatomy = anatomy;
         self
     }
     /// Replaces every font setting at once.

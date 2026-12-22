@@ -195,7 +195,7 @@ pub fn render_diagnostics_demo() -> Box<dyn Widget> {
     col.add_child(section(tr("Counters"), "", stats));
 
     let cjk = Signal::new(String::from(tr("(no ideographs yet)")));
-    let mut controls = FlexContainer::row();
+    let mut controls = crate::demos::common::wrap_row(0.0);
     let one = cjk;
     controls.add_child(
         Md3Button::new(tr("Generate 1200 ideographs"), ButtonVariant::Filled).with_on_click(

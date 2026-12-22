@@ -8,6 +8,7 @@ use super::*;
 use iron_components::widgets::{ButtonVariant, Md3Button};
 use iron_engine_core::core::paint_cache::PaintCache;
 use iron_engine_core::core::widget::FlexContainer;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 const W: f32 = 400.0;
 const H: f32 = 300.0;
@@ -23,7 +24,7 @@ struct Buffers {
     overlay_instances: Vec<GpuPrimitiveInstance>,
     overlay_text: Vec<iron_engine_core::core::widget::TextDrawCommand>,
     hit_boxes: Vec<WidgetHitBox>,
-    box_map: HashMap<WidgetId, LayoutRect>,
+    box_map: LayoutBoxes,
     cache: PaintCache,
 }
 

@@ -1,6 +1,7 @@
 //! Tiered menu: vertical list with side submenus ([`Md3TieredMenu`]).
 
 use super::*;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 // ---------------------------------------------------------------- TieredMenu
 
@@ -57,6 +58,7 @@ impl std::fmt::Debug for Md3TieredMenu {
 
 impl Md3TieredMenu {
     /// Static list (stays on the page; the submenus come out in the overlay).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(items: Vec<Md3MenuItem>) -> Self {
         let mut cascade = MenuCascade::default();
         cascade.open(&items, Highlight::None);
@@ -87,6 +89,7 @@ impl Md3TieredMenu {
     crate::style_override_builders!();
 
     /// Button `label` that opens the list in an anchored popup.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn popup(label: impl Into<String>, items: Vec<Md3MenuItem>) -> Self {
         let mut menu = Self::new(items);
         menu.trigger = Some(label.into());
@@ -404,7 +407,9 @@ impl Widget for Md3TieredMenu {
         let mm = self.mm();
         let (w, h) = match &self.trigger {
             Some(label) => (
-                styled_text_width(label, &mm.label) + TRIGGER_PAD * 2.0 + 16.0,
+                styled_text_width(label, &mm.label)
+                    + self.metrics.components().menu_bar.trigger_padding * 2.0
+                    + 16.0,
                 self.metrics.row_height(40.0, 20.0, 10.0),
             ),
             None => level_size(&self.items, &mm),
@@ -652,7 +657,7 @@ impl Widget for Md3TieredMenu {
         rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        _: &mut HashMap<WidgetId, LayoutRect>,
+        _: &mut LayoutBoxes,
     ) {
         self.own_rect.set(rect);
         self.viewport.set(clip);

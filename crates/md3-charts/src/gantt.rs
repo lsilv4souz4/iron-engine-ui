@@ -147,6 +147,7 @@ impl Gantt {
 
 impl Md3Plot<Gantt> {
     /// Gantt from the tasks, with height proportional to the number of rows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn gantt(tasks: Vec<GanttTask>) -> Self {
         let n = tasks.len();
         Self::new(Gantt::new(tasks)).with_height((n as f32 * 32.0 + 96.0).clamp(160.0, 720.0))

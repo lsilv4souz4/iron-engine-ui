@@ -5,6 +5,7 @@
 //! When the layout moves an item, its glass glides there on a spring; a new
 //! item buds off the nearest one, and one that leaves is absorbed by it. The
 //! whole group reads the backdrop once, whatever the number of items.
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::sync::Arc;
 
 use crate::prelude::*;
@@ -65,6 +66,7 @@ struct Item {
 }
 
 impl Item {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn new(inner: Box<dyn Widget>, fades_in: bool) -> Self {
         let mut shown = SpringTrack::new(f32::from(!fades_in), SpringPreset::DefaultEffects);
         shown.set_target(1.0);
@@ -87,7 +89,7 @@ impl Widget for Item {
             ctx: &CssContext,
         ) -> iron_engine_core::layout::NodeId {
             self.shown.set_motion(&ctx.motion);
-            self.inner.layout(engine, ctx)
+            self.inner.laid_out(engine, ctx)
         }
         fn paint_opacity(&self) -> f32 {
             self.inner.paint_opacity() * self.shown.value().clamp(0.0, 1.0)
@@ -152,6 +154,7 @@ pub struct Md3GlassGroup {
 
 impl Md3GlassGroup {
     /// An empty row of items over the glass of `variant`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(variant: GlassVariant) -> Self {
         let mut surface = Md3Material::glass(variant, FlexContainer::row());
         surface.container = FlexContainer::row();
@@ -250,7 +253,7 @@ impl Md3GlassGroup {
     }
 
     /// Sends each piece to where the layout put its item.
-    fn place(&mut self, boxes: &std::collections::HashMap<WidgetId, LayoutRect>) {
+    fn place(&mut self, boxes: &LayoutBoxes) {
         let Some(own) = boxes.get(&self.surface.id()).copied() else {
             return;
         };
@@ -316,7 +319,7 @@ impl Widget for Md3GlassGroup {
                     side.set_motion(&ctx.motion);
                 }
             }
-            self.surface.layout(engine, ctx)
+            self.surface.laid_out(engine, ctx)
         }
         fn retained_layout(&self) -> bool {
             self.surface.retained_layout()
@@ -326,7 +329,7 @@ impl Widget for Md3GlassGroup {
         }
         fn update_layout_boxes(
             &mut self,
-            boxes: &std::collections::HashMap<WidgetId, LayoutRect>,
+            boxes: &LayoutBoxes,
         ) {
             self.surface.update_layout_boxes(boxes);
             self.place(boxes);

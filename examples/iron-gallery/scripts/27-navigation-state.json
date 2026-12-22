@@ -1,0 +1,26 @@
+{
+  "name": "Navigation state: a capture brings back the screen, what it held and the way back",
+  "page": "typography",
+  "platforms": ["desktop", "android"],
+  "steps": [
+    { "tool": "navigate", "arguments": { "page": "inputs" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "focus", "arguments": { "tag": "fields.outlined.name" } },
+    { "tool": "press_keys", "arguments": { "keys": "Ctrl+A" } },
+    { "tool": "paste", "arguments": { "text": "Bia" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "lifecycle", "arguments": { "action": "save_state", "name": "there" } },
+    { "tool": "navigate", "arguments": { "page": "lists" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "assert", "arguments": { "tag": "fields.outlined.name", "state": "absent" } },
+    { "tool": "lifecycle", "arguments": { "action": "diff_state", "from": "there" }, "report": true },
+    { "tool": "lifecycle", "arguments": { "action": "restore_state", "name": "there" }, "report": true },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "assert", "arguments": { "tag": "fields.outlined.name", "value_equals": "Bia" } },
+    { "tool": "lifecycle", "arguments": { "action": "diff_state", "from": "there" }, "report": true },
+    { "tool": "press_keys", "arguments": { "keys": "Alt+Left" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "assert", "arguments": { "label": "Toggle optical sizing" } },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

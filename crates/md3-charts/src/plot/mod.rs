@@ -56,11 +56,6 @@ use crate::scale::{
 };
 use crate::surface::{LayerSpec, PlotSurface, SurfaceSlot, WakeCell};
 
-const PAD: f32 = 8.0;
-const TITLE_DP: f32 = 28.0;
-const LEGEND_DP: f32 = 24.0;
-const X_LABELS_DP: f32 = 20.0;
-const SWATCH_DP: f32 = 10.0;
 const TABLE_WINDOW: usize = 21;
 
 mod geometry;
@@ -114,7 +109,7 @@ pub struct Md3Plot<S: PlotSpec> {
     job_theme: crate::surface::JobTheme,
     title: String,
     width: Option<f32>,
-    height: f32,
+    height: Option<f32>,
     legend: bool,
     number_format: NumberFormat,
     metrics: UiMetrics,
@@ -152,6 +147,7 @@ pub struct Md3Plot<S: PlotSpec> {
 
 impl<S: PlotSpec> Md3Plot<S> {
     /// Creates the chart for the `spec` specification, with the default entry animation.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(spec: S) -> Self {
         let mut entry = SpringSolver::new(0.0, SpringPreset::SlowSpatial);
         entry.set_target(1.0);
@@ -163,7 +159,7 @@ impl<S: PlotSpec> Md3Plot<S> {
             title: spec
                 .kind_name_in(UiStrings::of(Locale::default()))
                 .to_owned(),
-            height: spec.default_height(),
+            height: None,
             spec: Arc::new(spec),
             wake: WakeCell::default(),
             job_theme: crate::surface::JobTheme::default(),
@@ -214,7 +210,7 @@ impl<S: PlotSpec> Md3Plot<S> {
     pub fn with_height(mut self, height: f32) -> Self {
         if height.is_finite() {
             let min = if self.spec.chrome() { 96.0 } else { 8.0 };
-            self.height = height.max(min);
+            self.height = Some(height.max(min));
         }
         self
     }
@@ -239,6 +235,7 @@ impl<S: PlotSpec> Md3Plot<S> {
     /// It is followed both ways: when the app writes another item
     /// to the signal, the plot moves its active item there (on the next
     /// tick; nothing runs while the signal is unchanged).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_active_signal(
         mut self,
         signal: iron_engine_core::core::graph::Signal<Option<(usize, usize)>>,

@@ -82,14 +82,14 @@ use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use crate::data_grid::{
     angle_of, arrow_path, column_style, finite_dp, fixed_cell_style, format_cell, CellAlign,
-    CellValue, Column, ColumnWidth, GridTextCell, RowHeight, ScrollBand, SortDirection, ARROW_DP,
-    CELL_PAD, COLUMN_OVERSCAN,
+    CellValue, Column, ColumnWidth, GridTextCell, RowHeight, ScrollBand, SortDirection,
+    COLUMN_OVERSCAN,
 };
 use crate::data_grid_model::{resolve_widths, WidthRequest};
 use crate::paginator::Md3Paginator;
 use crate::tree_view::{
     DropCallback, NodeId, TreeDragState, TreeDrop, TreeProvider, TreeRowWidget, TreeSelection,
-    TreeShared, GLYPH,
+    TreeShared,
 };
 use iron_controls::selection::CheckState;
 use iron_controls::virtual_list::{ItemExtent, VirtualItemProvider, VirtualList};

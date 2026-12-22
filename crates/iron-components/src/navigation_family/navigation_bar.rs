@@ -17,6 +17,7 @@
 use iron_engine_core::layout::NodeId;
 
 use iron_engine_core::core::accessibility::AccessibleNode;
+use iron_engine_core::core::animation::SpringTrack;
 use iron_engine_core::core::dirty::{Dirty, Retained};
 use iron_engine_core::core::metrics::{TypeRole, TypeStyle, UiMetrics};
 use iron_engine_core::core::scroll_controller::{ScrollMinimize, ScrollState};
@@ -33,6 +34,8 @@ use iron_controls::badge::BadgeContent;
 use iron_controls::widget_kit::expressive_support::{
     centered, shape, styled_text_width, KEY_LEFT, KEY_RIGHT,
 };
+use iron_controls::widget_kit::held_lens::HeldLens;
+use md3_design::motion::SpringPreset;
 
 /// Arrangement of the icon and label of each destination.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -61,6 +64,13 @@ pub struct Md3NavigationBar {
     rtl: bool,
     /// Glass on the navigation layer, read from the layout context.
     glass: bool,
+    /// The lens over the indicator on its way to another destination: where
+    /// it left from, how far it is and the lens.
+    travel: (usize, SpringTrack),
+    lens: HeldLens,
+    /// Selected destination in the last tick.
+    was_selected: Option<usize>,
+    reduced: bool,
     /// Follows the scroll of the content, when the bar makes room for it.
     minimize: Option<ScrollMinimize>,
 }
@@ -78,6 +88,7 @@ impl std::fmt::Debug for Md3NavigationBar {
 
 impl Md3NavigationBar {
     /// `name` is the accessible name of the navigation region.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(name: impl Into<String>, destinations: Vec<NavDestination>) -> Self {
         Self {
             metrics: UiMetrics::default(),
@@ -89,6 +100,10 @@ impl Md3NavigationBar {
             reduced_seen: None,
             rtl: false,
             glass: false,
+            travel: (0, SpringTrack::new(1.0, SpringPreset::DefaultSpatial)),
+            lens: HeldLens::default(),
+            was_selected: None,
+            reduced: false,
             minimize: None,
         }
     }
@@ -372,16 +387,47 @@ impl Md3NavigationBar {
     pub fn indicator_rect(&self, rect: LayoutRect, index: usize) -> Option<LayoutRect> {
         self.geometry(rect).get(index).map(|g| g.indicator)
     }
+
+    /// The indicator between the destination it left and the selected one.
+    fn traveling_indicator(&self, rect: LayoutRect) -> Option<LayoutRect> {
+        let all = self.geometry(rect);
+        let from = all.get(self.travel.0)?.indicator;
+        let to = all.get(self.core.selected)?.indicator;
+        let t = self.travel.1.value();
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        Some(LayoutRect::new(
+            mix(from.x, to.x),
+            mix(from.y, to.y),
+            mix(from.width, to.width).max(0.0),
+            mix(from.height, to.height).max(0.0),
+        ))
+    }
+
+    /// Starts the way to a new selection and moves the lens along it.
+    fn travel_tick(&mut self, dt: f32) -> bool {
+        let selected = self.core.selected;
+        match self.was_selected.replace(selected) {
+            Some(before) if before != selected && self.lens.is_enabled() && !self.reduced => {
+                self.travel.0 = before;
+                self.travel.1.snap_to(0.0);
+                self.travel.1.set_target(1.0);
+            }
+            _ => {}
+        }
+        self.travel.1.tick(dt);
+        let on_its_way = (1.0 - self.travel.1.value()).abs() > 0.04;
+        self.lens.tick(dt, on_its_way) || self.travel.1.is_active()
+    }
 }
 
 impl Widget for Md3NavigationBar {
     fn requires_ordered_paint(&self) -> bool {
-        self.glass
+        self.glass || self.lens.is_up()
     }
 
     fn ordered_paint(
         &self,
-        _rect: LayoutRect,
+        rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
         primitives: &[GpuPrimitiveInstance],
@@ -401,6 +447,12 @@ impl Widget for Md3NavigationBar {
         } else {
             iron_engine_core::scene::paint::append_paint(out, primitives, text);
         }
+        if !overlay && self.lens.is_up() {
+            let lens = self
+                .traveling_indicator(rect)
+                .and_then(|r| self.lens.lens(r, 0, clip, theme));
+            out.extend(lens);
+        }
     }
     fn id(&self) -> WidgetId {
         self.id
@@ -410,6 +462,9 @@ impl Widget for Md3NavigationBar {
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
+        self.lens
+            .sync(ctx.ui_metrics.anatomy().held_handle, &ctx.motion);
+        self.travel.1.set_motion(&ctx.motion);
         self.core.strings = ctx.strings();
         if self.core.sync_style(ctx) {
             self.retained.mark(Dirty::PAINT);
@@ -525,6 +580,7 @@ impl Widget for Md3NavigationBar {
 
     fn set_reduced_motion(&mut self, reduced: bool) {
         self.core.set_reduced_motion(reduced);
+        self.reduced = reduced;
         if let Some(minimize) = &mut self.minimize {
             minimize.set_reduced_motion(reduced);
         }
@@ -533,6 +589,10 @@ impl Widget for Md3NavigationBar {
 
     fn tick(&mut self, dt: f32) -> bool {
         let mut active = self.core.tick(dt);
+        if self.travel_tick(dt) {
+            active = true;
+            self.retained.mark(Dirty::PAINT);
+        }
         if let Some(minimize) = &mut self.minimize {
             if minimize.tick(dt) {
                 active = true;

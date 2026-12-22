@@ -19,8 +19,8 @@
 //! is left over); the spacings are constants in dp, not theme tokens; the "…" button
 //! does not toggle on a repeated click outside the button's area.
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
@@ -56,12 +56,7 @@ use iron_controls::widget_kit::style::{OwnLook, VariantMode};
 const OVERFLOW_TEXT: &str = "…";
 const DEFAULT_MAX_VISIBLE: usize = 4;
 const DEFAULT_SEPARATOR: char = '›';
-/// Horizontal padding of each link (dp).
-const LINK_PADDING: f32 = 8.0;
-/// Space between the text and each side of the separator (dp).
-const SEPARATOR_GAP: f32 = 6.0;
 const ICON: u32 = 18;
-const ICON_GAP: f32 = 4.0;
 
 /// A trail item. `icon` is an optional icon name, to the left of the label.
 #[derive(Debug, Clone, PartialEq)]
@@ -269,7 +264,8 @@ impl Crumbs {
     }
 
     fn gap_width(&self, style: &TypeStyle) -> f32 {
-        styled_text_width(&self.separator.to_string(), style) + 2.0 * SEPARATOR_GAP
+        styled_text_width(&self.separator.to_string(), style)
+            + 2.0 * self.metrics.components().breadcrumb.separator_gap
     }
 
     fn slot_width(&self, stop: Stop, style: &TypeStyle) -> f32 {
@@ -279,11 +275,13 @@ impl Crumbs {
                     return 0.0;
                 };
                 let icon = if item.icon.is_some() {
-                    ICON as f32 + ICON_GAP
+                    ICON as f32 + self.metrics.components().breadcrumb.icon_gap
                 } else {
                     0.0
                 };
-                styled_text_width(&item.label, style) + icon + 2.0 * LINK_PADDING
+                styled_text_width(&item.label, style)
+                    + icon
+                    + 2.0 * self.metrics.components().breadcrumb.link_padding
             }
             Stop::Overflow => self.touch(),
         }
@@ -735,11 +733,13 @@ impl Widget for Crumbs {
                         .stop_look(theme, at, stop, rect.height, color)
                         .0
                         .content;
-                    let mut x = r.x + LINK_PADDING;
+                    let mut x = r.x + self.metrics.components().breadcrumb.link_padding;
                     if let Some(icon) = item.icon {
                         // RTL: the icon sits at the right of the label.
                         let icon_x = if self.rtl {
-                            r.x + r.width - LINK_PADDING - ICON as f32
+                            r.x + r.width
+                                - self.metrics.components().breadcrumb.link_padding
+                                - ICON as f32
                         } else {
                             x
                         };
@@ -752,7 +752,7 @@ impl Widget for Crumbs {
                             stop_clip.to_array(),
                         ));
                         if !self.rtl {
-                            x += ICON as f32 + ICON_GAP;
+                            x += ICON as f32 + self.metrics.components().breadcrumb.icon_gap;
                         }
                     }
                     out.push(styled_label_command(
@@ -784,11 +784,11 @@ impl Widget for Crumbs {
         let separator_width = styled_text_width(&separator, &style);
         for r in rects.iter().take(rects.len().saturating_sub(1)) {
             // The separator follows the slot in trail order: to its right in
-            // LTR, to its left in RTL, `SEPARATOR_GAP` away from it.
+            // LTR, to its left in RTL, the theme's separator gap away from it.
             let x = if self.rtl {
-                r.x - SEPARATOR_GAP - separator_width
+                r.x - self.metrics.components().breadcrumb.separator_gap - separator_width
             } else {
-                r.x + r.width + SEPARATOR_GAP
+                r.x + r.width + self.metrics.components().breadcrumb.separator_gap
             };
             let slot = LayoutRect::new(x, r.y, gap, r.height);
             out.push(styled_label_command(
@@ -863,6 +863,7 @@ impl std::fmt::Debug for Md3Breadcrumb {
 
 impl Md3Breadcrumb {
     /// Creates the trail with the given items.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(items: Vec<BreadcrumbItem>) -> Self {
         let item_ids = items.iter().map(|_| WidgetId::next()).collect();
         let menu_ids = items.iter().map(|_| WidgetId::next()).collect();
@@ -925,6 +926,7 @@ impl Md3Breadcrumb {
     /// "breadcrumb" text). Two trails on one screen need a name each, so a
     /// screen reader tells the landmarks apart. Accepts a fixed text or a
     /// signal.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(mut self, label: impl Into<Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         self.host.anchor_mut().label = Some(label);
@@ -1226,7 +1228,7 @@ impl Widget for Md3Breadcrumb {
         r: LayoutRect,
         c: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        _: &mut HashMap<WidgetId, LayoutRect>,
+        _: &mut LayoutBoxes,
     ) {
         let ov = self.overflow_at(r);
         self.host.popup_hit_boxes(ov, c, hits);

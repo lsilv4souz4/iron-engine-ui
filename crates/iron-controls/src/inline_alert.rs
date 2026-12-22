@@ -26,11 +26,11 @@ use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
 use md3_design::color::{Argb, DynamicScheme};
-use md3_design::ColorRole;
+use md3_design::{ColorRole, InlineAlertMetrics};
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 use iron_engine_core::core::dirty::RetainedContainer;
-use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{FlexContainer, Widget, WidgetId};
 use iron_engine_core::css::flexbox::FlexDivStyle;
@@ -43,12 +43,6 @@ use super::icon_button::{IconButtonVariant, Md3IconButton};
 use super::text::Md3Text;
 use crate::widget_kit::expressive_support::shape;
 use crate::widget_kit::primitives::Md3Icon;
-
-const PADDING: f32 = 16.0;
-const GAP: f32 = 12.0;
-const BODY_GAP: f32 = 4.0;
-const ACTION_GAP: f32 = 8.0;
-const ICON: f32 = 24.0;
 
 /// Alert severity; chooses the tonal container, the default icon and the accessibility
 /// role. Shared with the notification queue.
@@ -167,6 +161,11 @@ pub struct Md3InlineAlert {
     child_node_ids: Vec<NodeId>,
     retained: RetainedContainer,
     strings: &'static UiStrings,
+    metrics: UiMetrics,
+    /// Sizes the mounted children carry; they follow the theme at layout.
+    applied: Option<InlineAlertMetrics>,
+    /// The body ends with a row of actions.
+    has_actions: bool,
 }
 
 impl std::fmt::Debug for Md3InlineAlert {
@@ -183,6 +182,7 @@ impl std::fmt::Debug for Md3InlineAlert {
 
 impl Md3InlineAlert {
     /// Creates an alert with a severity and text.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(severity: Severity, text: impl Into<String>) -> Self {
         Self {
             id: WidgetId::next(),
@@ -198,6 +198,9 @@ impl Md3InlineAlert {
             child_node_ids: Vec::new(),
             retained: RetainedContainer::new(),
             strings: UiStrings::of(Locale::default()),
+            metrics: UiMetrics::default(),
+            applied: None,
+            has_actions: false,
         }
     }
 
@@ -244,6 +247,7 @@ impl Md3InlineAlert {
             return;
         }
         self.assembled = true;
+        let sizes = self.metrics.components().inline_alert;
         let role = self.severity.on_container_role();
 
         let icon = match md3_icons::find_symbol(self.icon) {
@@ -251,10 +255,12 @@ impl Md3InlineAlert {
             None => Md3Icon::from_path(""),
         };
         let mut children: Vec<Box<dyn Widget>> =
-            vec![Box::new(icon.with_size(ICON).with_color_role(role))];
+            vec![Box::new(icon.with_size(sizes.icon).with_color_role(role))];
 
         let mut body = FlexContainer::col();
-        body.style = FlexDivStyle::col().with_flex_grow(1.0).with_gap(BODY_GAP);
+        body.style = FlexDivStyle::col()
+            .with_flex_grow(1.0)
+            .with_gap(sizes.body_gap);
         if let Some(title) = &self.title {
             body.add_child(
                 Md3Text::new(title.clone())
@@ -267,9 +273,10 @@ impl Md3InlineAlert {
                 .with_role(TypeRole::BodyMedium)
                 .with_color_role(role),
         );
-        if !self.actions.is_empty() {
+        self.has_actions = !self.actions.is_empty();
+        if self.has_actions {
             let mut row = FlexContainer::row();
-            row.style = FlexDivStyle::row().with_gap(ACTION_GAP);
+            row.style = FlexDivStyle::row().with_gap(sizes.action_gap);
             for action in std::mem::take(&mut self.actions) {
                 row.add_child_box(action);
             }
@@ -290,13 +297,51 @@ impl Md3InlineAlert {
             children.push(Box::new(close));
         }
         self.children = children;
+        self.applied = Some(sizes);
+    }
+
+    /// Gives the mounted children (icon, body column, action row) the sizes of
+    /// the theme when they are not the ones they carry.
+    fn follow_theme(&mut self, sizes: InlineAlertMetrics) {
+        if self.applied == Some(sizes) {
+            return;
+        }
+        self.applied = Some(sizes);
+        if let Some(icon) = self
+            .children
+            .get_mut(0)
+            .and_then(|c| c.downcast_mut::<Md3Icon>())
+        {
+            icon.size = sizes.icon.clamp(8.0, 256.0);
+        }
+        let has_actions = self.has_actions;
+        let Some(body) = self
+            .children
+            .get_mut(1)
+            .and_then(|c| c.downcast_mut::<FlexContainer>())
+        else {
+            return;
+        };
+        body.style = FlexDivStyle::col()
+            .with_flex_grow(1.0)
+            .with_gap(sizes.body_gap);
+        if has_actions {
+            if let Some(row) = body
+                .children
+                .last_mut()
+                .and_then(|c| c.downcast_mut::<FlexContainer>())
+            {
+                row.style = FlexDivStyle::row().with_gap(sizes.action_gap);
+            }
+        }
     }
 
     fn flex_style(&self) -> FlexDivStyle {
+        let sizes = self.metrics.components().inline_alert;
         FlexDivStyle::row()
             .with_width(CssValue::Percent(100.0))
-            .with_padding_all(PADDING)
-            .with_gap(GAP)
+            .with_padding_all(sizes.padding)
+            .with_gap(sizes.gap)
     }
 }
 
@@ -309,7 +354,9 @@ impl Widget for Md3InlineAlert {
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.strings = ctx.strings();
+        self.metrics = ctx.ui_metrics;
         self.assemble();
+        self.follow_theme(ctx.ui_metrics.components().inline_alert);
         let style = self.flex_style();
         let key = RetainedContainer::children_key(&self.children);
         if self.retained.clean(&self.children) {
@@ -320,7 +367,7 @@ impl Widget for Md3InlineAlert {
         let start = engine.slot_cursor();
         self.child_node_ids.clear();
         for child in &mut self.children {
-            let child_node = child.layout(engine, ctx);
+            let child_node = child.laid_out(engine, ctx);
             self.child_node_ids.push(child_node);
         }
         let parent_node = engine

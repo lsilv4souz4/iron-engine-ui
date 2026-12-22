@@ -155,7 +155,8 @@ mod imm048 {
         let (mut app, _) = host(&count, "imm048-gap");
         send(&mut app, P::Started, 40., 40.);
         // One layout without the button's box (clipped, skipped), then back.
-        app.interaction_manager.reconcile_layout(&HashMap::new());
+        app.interaction_manager
+            .reconcile_layout(&LayoutBoxes::default());
         app.interaction_manager
             .reconcile_layout(&app.box_map.clone());
         send(&mut app, P::Ended, 40., 40.);
@@ -174,7 +175,8 @@ mod imm048 {
         let count = Rc::new(Cell::new(0));
         let (mut app, id) = host(&count, "imm048-replaced");
         send(&mut app, P::Started, 40., 40.);
-        app.interaction_manager.reconcile_layout(&HashMap::new());
+        app.interaction_manager
+            .reconcile_layout(&LayoutBoxes::default());
         let rebuilt = back(&count, "imm048-replaced");
         assert_eq!(rebuilt.id(), id, "same key, same id, another instance");
         app.root_widget = Some(Box::new(rebuilt));

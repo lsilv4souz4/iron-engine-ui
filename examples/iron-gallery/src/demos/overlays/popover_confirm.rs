@@ -28,8 +28,7 @@ pub fn popover_confirm_demo() -> Box<dyn Widget> {
     col.add_child(Label::new(
         tr("Popover: click opens it and focus moves in; Escape or a click outside closes it and focus returns"),
     ));
-    let mut row = FlexContainer::row();
-    row.style.gap_col = CssValue::Dp(12.0);
+    let mut row = crate::demos::common::wrap_row(12.0);
     row.style.justify_content = Some(iron_engine_ui::layout::JustifyContent::FlexStart);
     row.add_child(
         Md3Popover::new(

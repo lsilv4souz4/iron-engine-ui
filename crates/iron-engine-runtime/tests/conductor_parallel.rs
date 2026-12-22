@@ -577,3 +577,82 @@ fn eventually_for(timeout: Duration, mut cond: impl FnMut() -> bool) -> bool {
     }
     cond()
 }
+
+/// Cancelling is not stopping: the join answers only when the work is over,
+/// and until then it names the job that has not noticed the token.
+#[test]
+fn cancel_and_join_waits_for_the_real_stop_and_names_the_stragglers() -> TestResult {
+    let _serial = serial();
+    let mut group = TaskGroup::new(Traits::io());
+    // Job 0 obeys the token.
+    group.spawn(|token| {
+        while !token.is_cancelled() {
+            std::thread::yield_now();
+        }
+        0_u32
+    })?;
+    // Job 1 is stuck in a blocking call that ignores it.
+    let (release, gate) = mpsc::channel::<()>();
+    let (started_tx, started) = mpsc::channel::<()>();
+    group.spawn(move |_| {
+        let _ = started_tx.send(());
+        let _ = gate.recv_timeout(Duration::from_secs(20));
+        1
+    })?;
+    started.recv_timeout(Duration::from_secs(10))?;
+    assert_eq!(group.running(), [0, 1]);
+
+    let join = group.cancel_and_join();
+    let late = match join.wait(Duration::from_millis(50)) {
+        Ok(results) => return Err(format!("ended with a job blocked: {results:?}").into()),
+        Err(late) => late,
+    };
+    assert!(eventually(|| late.join.running() == [1]));
+    assert_eq!(late.join.try_take(), None);
+    assert!(late.to_string().contains("still running"));
+
+    release.send(())?;
+    let results = late
+        .join
+        .wait(Duration::from_secs(10))
+        .map_err(|late| late.to_string())?;
+    assert_eq!(results, [Ok(0), Ok(1)]);
+    Ok(())
+}
+
+/// The join with a time limit leaves the jobs running; it is also a future.
+#[test]
+fn join_with_deadline_reports_who_is_late_and_can_be_awaited() -> TestResult {
+    let _serial = serial();
+    let mut group = TaskGroup::new(Traits::io());
+    group.spawn(|_| 10_u32)?;
+    let (release, gate) = mpsc::channel::<()>();
+    group.spawn(move |token| {
+        let _ = gate.recv_timeout(Duration::from_secs(20));
+        if token.is_cancelled() {
+            0
+        } else {
+            20
+        }
+    })?;
+    let late = match group.join_with_deadline(Duration::from_millis(30)) {
+        Ok(results) => return Err(format!("ended with a job blocked: {results:?}").into()),
+        Err(late) => late,
+    };
+    assert!(eventually(|| late.join.running() == [1]));
+    release.send(())?;
+    assert_eq!(
+        block_on(late.join),
+        [Ok(10), Ok(20)],
+        "nothing was cancelled"
+    );
+
+    let mut quick = TaskGroup::new(Traits::io());
+    quick.spawn(|_| 1_u32)?;
+    quick.spawn(|_| 2)?;
+    let results = quick
+        .join_with_deadline(Duration::from_secs(10))
+        .map_err(|late| late.to_string())?;
+    assert_eq!(results, [Ok(1), Ok(2)]);
+    Ok(())
+}

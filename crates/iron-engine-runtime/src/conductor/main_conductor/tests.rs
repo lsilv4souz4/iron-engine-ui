@@ -1157,3 +1157,42 @@ fn a_panicking_drain_still_wakes_for_what_was_posted_during_it() {
     assert_eq!(report.ran, 1);
     assert_eq!(host.log, vec![7]);
 }
+
+/// A sustained flood on the urgent lane must not keep the other work
+/// waiting forever: every drain that spends its budget on higher lanes still
+/// gives one turn to each lane it did not reach.
+#[test]
+fn a_flood_of_urgent_work_does_not_starve_the_rest() -> Result<(), MailboxError> {
+    let main: MainConductor<Vec<&'static str>> = MainConductor::new(1024);
+    let handle = main.handle();
+    let budget = DrainBudget {
+        max_jobs: 4,
+        max_time: Duration::from_secs(60),
+    };
+    handle.post(|log| log.push("normal"))?;
+    let _timer = handle.run_after(Duration::ZERO, |log| log.push("timer"))?;
+    let coalesced = handle.coalesced(|log: &mut Vec<&'static str>| log.push("coalesced"));
+    assert!(coalesced.request());
+    let mut log = Vec::new();
+    let mut drains = 0;
+    while drains < 200 && log.len() < 3 {
+        // More urgent work than one drain's budget, every time.
+        for _ in 0..8 {
+            handle.post_with(Priority::Urgent, |_| {})?;
+        }
+        let report = main.drain(&mut log, budget);
+        drains += 1;
+        assert!(report.ran <= budget.max_jobs + 3, "{report:?}");
+    }
+    log.sort_unstable();
+    assert_eq!(
+        log,
+        ["coalesced", "normal", "timer"],
+        "starved for {drains} drains under an urgent flood"
+    );
+    assert_eq!(
+        drains, 1,
+        "each waiting lane got its turn in the first drain"
+    );
+    Ok(())
+}

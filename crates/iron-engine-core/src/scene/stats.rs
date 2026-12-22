@@ -346,3 +346,16 @@ pub struct GpuMemorySnapshot {
 /// renderer checks at compile time that its last kind is the last slot, so a
 /// kind added there cannot be left out of the snapshot.
 pub const GPU_MEMORY_KINDS: usize = 8;
+
+/// What holds each slot of `live_bytes_by_kind`, in slot order (the
+/// renderer's `GpuMemoryKind`).
+pub const GPU_MEMORY_KIND_NAMES: [&str; GPU_MEMORY_KINDS] = [
+    "material_textures",
+    "glyph_atlas",
+    "vertex_buffers",
+    "uniform_buffers",
+    "upload_buffers",
+    "profiling_buffers",
+    "image_textures",
+    "frame_textures",
+];

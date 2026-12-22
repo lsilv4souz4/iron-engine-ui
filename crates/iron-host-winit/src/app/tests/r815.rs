@@ -159,6 +159,49 @@ fn denied_frame_neither_ticks_nor_schedules_a_timer_until_admitted(
     Ok(())
 }
 
+/// The frame drawn when the turn comes pays the visit skipped meanwhile.
+/// Without it, a window that asked for frames all the time went back to the
+/// queue before the loop ticked, and its animation hardly advanced.
+#[test]
+fn the_frame_of_a_turn_pays_the_visit_it_owes() -> Result<(), Box<dyn std::error::Error>> {
+    let diagnostics = UiDiagnostics::new(64);
+    let (view, motion) = animated();
+    let mut app = WinitApp::new("Owed", 800, 600)
+        .with_gpu_frame_policy(iron_gpu_wgpu::GpuFramePolicy {
+            max_frames_in_flight: 1,
+            ..Default::default()
+        })?
+        .with_diagnostics(diagnostics.clone())
+        .with_root(view);
+    let main = WindowId::from(7);
+    app.main_window_id = Some(main);
+    let mut now = Instant::now();
+    motion.set_target(1.0);
+    for _ in 0..2 {
+        now += Duration::from_millis(16);
+        assert!(app.step_frame_with_now(now).1);
+    }
+    let ticks = |since| diagnostics.frame_counters().since(since).work.active_ticks;
+    // A frame on time was ticked by the loop: nothing is owed.
+    let before = diagnostics.frame_counters();
+    app.tick_before_paint(now);
+    assert_eq!(ticks(before), 0);
+    // Each frame waits, the loop skips the visit, and the turn comes.
+    for _ in 0..5 {
+        let held = app.gpu_governor.try_acquire(99, 0, 0).ok_or("permit")?;
+        assert!(app.gpu_governor.try_acquire(main.into(), 0, 0).is_none());
+        now += Duration::from_millis(16);
+        app.step_frame_with_now(now);
+        drop(held);
+        let permit = app.gpu_governor.try_acquire(main.into(), 0, 0);
+        now += Duration::from_millis(1);
+        app.tick_before_paint(now);
+        drop(permit.ok_or("admit")?);
+    }
+    assert_eq!(ticks(before), 5, "one visit for each frame");
+    Ok(())
+}
+
 #[test]
 fn a_waiter_without_frames_in_flight_is_not_deferred() -> Result<(), Box<dyn std::error::Error>> {
     let (view, motion) = animated();

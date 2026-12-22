@@ -41,7 +41,7 @@ pub const MODULES: &[Module] = &[
     Module {
         name: "material",
         parts: &[("material.rs", "SHADER")],
-        pairs: &[("material", "vs", "fs")],
+        pairs: &[("material", "vs", "fs"), ("material-blur", "vs", "fs_blur")],
     },
     Module {
         name: "present",

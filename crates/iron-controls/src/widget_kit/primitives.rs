@@ -150,6 +150,9 @@ fn debug_key(value: &impl std::fmt::Debug) -> u64 {
 }
 
 impl Widget for Md3Surface {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
@@ -244,6 +247,7 @@ impl Md3Icon {
         self.with_color_role(md3_design::ColorRole::OnSurface)
     }
     /// Official Material Symbol. Font bytes and codepoint metadata are embedded.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_symbol(symbol: &md3_icons::MaterialSymbol) -> Self {
         Self {
             material_symbol: Some((symbol.codepoint, md3_icons::MaterialSymbolStyle::Outlined)),
@@ -268,6 +272,7 @@ impl Md3Icon {
     }
 
     /// Creates an icon with an SVG path, color and size.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(path_data: &'static str, color: Argb, size: f32) -> Self {
         Self {
             id: WidgetId::next(),
@@ -283,6 +288,7 @@ impl Md3Icon {
     with_id_builder!();
 
     /// Creates an icon from an SVG path, with theme colors by default.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_path(path_data: &'static str) -> Self {
         Self {
             color: None,
@@ -312,6 +318,9 @@ impl Md3Icon {
 }
 
 impl Widget for Md3Icon {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     iron_engine_core::retained_leaf!(retained, fields = fields_key);
     fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         iron_engine_core::scene::GroupEffects::for_role(self.color_role)
@@ -403,6 +412,7 @@ pub struct Md3Divider {
 
 impl Md3Divider {
     /// Horizontal divider with the given color.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn horizontal(color: Argb) -> Self {
         Self {
             id: WidgetId::next(),
@@ -415,6 +425,7 @@ impl Md3Divider {
     }
 
     /// Horizontal divider with the theme's outline_variant color.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn horizontal_default() -> Self {
         Self {
             color: None,
@@ -423,6 +434,7 @@ impl Md3Divider {
     }
 
     /// Vertical divider with the given color.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn vertical(color: Argb) -> Self {
         Self {
             id: WidgetId::next(),
@@ -462,6 +474,9 @@ impl Md3Divider {
 }
 
 impl Widget for Md3Divider {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     iron_engine_core::retained_leaf!(retained, fields = fields_key);
     fn id(&self) -> WidgetId {
         self.id
@@ -525,6 +540,7 @@ pub struct Md3Badge {
 
 impl Md3Badge {
     /// Dot badge (no text) with the given color.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn dot(bg_color: Argb) -> Self {
         Self {
             metrics: Default::default(),
@@ -538,6 +554,7 @@ impl Md3Badge {
     }
 
     /// Dot badge with the theme's error color.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn dot_default() -> Self {
         Self {
             bg_color: None,
@@ -547,6 +564,7 @@ impl Md3Badge {
     }
 
     /// Badge with count `c` and the given colors.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn count(c: u32, bg_color: Argb, text_color: Argb) -> Self {
         Self {
             metrics: Default::default(),
@@ -560,6 +578,7 @@ impl Md3Badge {
     }
 
     /// Badge with count `c` and the theme's error colors.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn count_default(c: u32) -> Self {
         Self {
             bg_color: None,
@@ -614,6 +633,9 @@ impl Md3Badge {
 }
 
 impl Widget for Md3Badge {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     iron_engine_core::retained_leaf!(retained, fields = fields_key);
     fn id(&self) -> WidgetId {
         self.id

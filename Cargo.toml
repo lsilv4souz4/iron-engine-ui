@@ -57,7 +57,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 rust-version = "1.90"
 license = "MIT OR Apache-2.0"
@@ -69,6 +69,8 @@ authors = ["iron_engine_ui contributors"]
 unsafe_code = "deny"
 missing_debug_implementations = "warn"
 missing_docs = "warn"
+# Set only in the copy that tools/function-map.sh builds.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(iron_function_map)"] }
 
 [workspace.lints.clippy]
 unwrap_used = "deny"

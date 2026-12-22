@@ -560,7 +560,13 @@ pub(crate) fn paint_level(
     let lead = mm.lead(items);
     let content = scrolled(items, lp.rect, mm, lp.scroll);
     // A level taller than its box shows where the scroll is.
-    if let Some(thumb) = scroll_thumb(lp.rect, content_height(items, mm), lp.scroll, lp.rtl) {
+    if let Some(thumb) = scroll_thumb(
+        lp.rect,
+        content_height(items, mm),
+        lp.scroll,
+        lp.rtl,
+        &mm.scroll,
+    ) {
         out.push(shape(
             thumb,
             clip,

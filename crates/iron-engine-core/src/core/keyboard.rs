@@ -1169,6 +1169,7 @@ impl FocusRestore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::engine::LayoutBoxes;
 
     #[test]
     fn every_vk_round_trips_and_names_parse_back() {
@@ -1418,6 +1419,7 @@ mod tests {
     }
 
     impl Parted {
+        #[cfg_attr(feature = "inspector", track_caller)]
         fn new(declared: bool) -> Self {
             Self {
                 id: WidgetId::next(),
@@ -1432,7 +1434,7 @@ mod tests {
                 LayoutRect::new(0.0, 0.0, 100.0, 20.0),
                 LayoutRect::new(0.0, 0.0, 800.0, 600.0),
                 &mut hits,
-                &mut std::collections::HashMap::new(),
+                &mut LayoutBoxes::default(),
             );
             hits
         }
@@ -1474,7 +1476,7 @@ mod tests {
             rect: LayoutRect,
             clip: LayoutRect,
             hits: &mut Vec<crate::core::interaction::WidgetHitBox>,
-            _: &mut std::collections::HashMap<WidgetId, LayoutRect>,
+            _: &mut LayoutBoxes,
         ) {
             for id in &self.parts {
                 hits.push(crate::core::interaction::WidgetHitBox {
@@ -1542,7 +1544,7 @@ mod tests {
         let mut engine = crate::layout::engine::LayoutEngine::new();
         let (mut main, mut text, mut overlay, mut overlay_text) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let (mut hits, mut boxes) = (Vec::new(), std::collections::HashMap::new());
+        let (mut hits, mut boxes) = (Vec::new(), LayoutBoxes::default());
         crate::core::widget::render_widget_tree(
             root,
             &mut engine,

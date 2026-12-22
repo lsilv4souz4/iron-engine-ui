@@ -131,6 +131,7 @@ impl std::fmt::Debug for Md3DateRangePicker {
 
 impl Md3DateRangePicker {
     /// Creates the picker with the displayed month and year (Gregorian).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(year: i32, month: u8) -> Self {
         let rules = DateRules::default();
         let first = rules.clamp(CalendarDate::new(year, month.clamp(1, 12), 1));
@@ -1043,8 +1044,8 @@ impl Widget for Md3DateRangePicker {
             } else if current {
                 s.on_surface
             } else {
-                // Days of the neighbouring months, dimmed as in Md3DatePicker.
-                s.outline_variant
+                // Days of the neighbouring months, quieter than the month's own but still readable.
+                s.on_surface_variant
             };
             out.push(styled_label_command(
                 &label,

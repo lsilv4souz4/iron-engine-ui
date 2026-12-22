@@ -147,3 +147,40 @@ fn remove_column_refuses_unknown_id_and_the_last_column() {
     assert!(!g.remove_column("nome"), "the last column stays");
     assert_eq!(g.column_count(), 1);
 }
+
+/// On a phone the fixed columns took the whole width and the tree column had
+/// none: no text, and a focus ring nowhere.
+#[test]
+fn no_column_is_narrower_than_its_minimum_on_a_narrow_screen() -> Result<(), String> {
+    use iron_engine_ui::core::accessibility::{
+        AccessibilityRole, AccessibilityTree, AccessibilityTreeBuild,
+    };
+    use iron_engine_ui::widgets::data_grid::{ColumnWidth, COLUMN_MIN_DP};
+    let fixed = |id: &str| Column::new(id, "Custo").with_width(ColumnWidth::Fixed(160.0));
+    for (width, tree_column) in [(283.0, COLUMN_MIN_DP), (600.0, 280.0)] {
+        let columns = vec![Column::new("nome", "Item"), fixed("custo"), fixed("resp")];
+        let mut root: Box<dyn Widget> = Box::new(Md3TreeGrid::new(columns, "nome", budget()));
+        Frame::draw(&mut root, width, H);
+        let frame = Frame::draw(&mut root, width, H);
+        let tree = AccessibilityTree::build_from_tree(root.as_ref(), &frame.boxes);
+        let headers: Vec<_> = tree
+            .nodes
+            .values()
+            .filter(|n| n.role == AccessibilityRole::ColumnHeader)
+            .map(|n| n.bounds)
+            .collect();
+        assert_eq!(headers.len(), 3);
+        let first = headers.iter().find(|b| b.x < 1.0).ok_or("no tree column")?;
+        assert!(
+            (first.width - tree_column).abs() < 1.0,
+            "{width}: {headers:?}"
+        );
+        for b in &headers {
+            assert!(
+                b.width >= COLUMN_MIN_DP && b.x + b.width <= width + 0.5,
+                "{headers:?}"
+            );
+        }
+    }
+    Ok(())
+}

@@ -38,14 +38,14 @@ macro_rules! delegate_container {
     ($field:ident) => {
         delegate_container!(@common $field);
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
-            self.$field.layout(engine, ctx)
+            self.$field.laid_out(engine, ctx)
         }
     };
     ($field:ident, before_layout = $hook:ident) => {
         delegate_container!(@common $field);
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
             self.$hook(ctx);
-            self.$field.layout(engine, ctx)
+            self.$field.laid_out(engine, ctx)
         }
     };
     (@common $field:ident) => {
@@ -95,6 +95,7 @@ macro_rules! delegate_container {
     };
 }
 
+#[cfg_attr(feature = "inspector", track_caller)]
 fn column(gap: f32) -> FlexContainer {
     let mut col = FlexContainer::col();
     col.style.gap_row = CssValue::Dp(gap);
@@ -208,11 +209,13 @@ fn setting_label(key: SettingKey, s: &UiStrings) -> String {
 
 impl Md3SecuritySettings {
     /// Page for `policy` with the pt-BR texts.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(policy: SharedSecurityPolicy) -> Self {
         Self::with_locale(policy, Locale::default())
     }
 
     /// Page for `policy` with the texts of `locale`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_locale(policy: SharedSecurityPolicy, locale: Locale) -> Self {
         let s = UiStrings::of(locale);
         let hooks = Rc::new(SettingsHooks::default());
@@ -535,6 +538,7 @@ impl std::fmt::Debug for Md3IdleLockGate {
 
 impl Md3IdleLockGate {
     /// Gate with the content, the lock screen and the idle lock `lock`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(lock: IdleLock, content: impl Widget + 'static, screen: Md3LockScreen) -> Self {
         let owner = Owner::new();
         let fired = Signal::new_in(&owner, 0_u64);
@@ -653,7 +657,7 @@ impl Widget for Md3IdleLockGate {
         }
         let start = engine.slot_cursor();
         let child = match self.children.get_mut(index) {
-            Some(child) => child.layout(engine, ctx),
+            Some(child) => child.laid_out(engine, ctx),
             None => engine.fallback_leaf_node(),
         };
         let node = engine

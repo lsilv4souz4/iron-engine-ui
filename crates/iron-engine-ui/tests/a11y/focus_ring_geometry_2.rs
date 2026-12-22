@@ -15,7 +15,6 @@ use iron_engine_ui::{
     },
 };
 use md3_icons::Md3IconPaths;
-use std::collections::HashMap;
 
 const TAB: u32 = 9;
 const ENTER: u32 = 13;
@@ -343,7 +342,7 @@ fn modal_overlay_with_the_default_ring_never_outlines_the_window() {
             z_layer: u32::MAX / 2,
             is_focusable: true,
         }];
-        let boxes = HashMap::from([(id, window)]);
+        let boxes = LayoutBoxes::from_iter([(id, window)]);
         let mut m = InteractionManager::new();
         m.focused_widget = Some(id);
         m.set_focus_visible(true);

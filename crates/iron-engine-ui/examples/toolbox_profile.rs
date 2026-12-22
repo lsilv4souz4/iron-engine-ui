@@ -11,7 +11,7 @@ use iron_engine_ui::{
     prelude::*,
     text::{layout::TextLayout, GlyphAtlas},
 };
-use std::{collections::HashMap, hint::black_box, time::Instant};
+use std::{hint::black_box, time::Instant};
 fn percentile(samples: &mut [f64], percent: usize) -> f64 {
     samples.sort_by(f64::total_cmp);
     samples[(samples.len() * percent).div_ceil(100).saturating_sub(1)]
@@ -122,8 +122,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut engine = LayoutEngine::new();
         let mut theme = ThemeManager::default();
         theme.set_ui_metrics(metrics);
-        let (mut p, mut t, mut op, mut ot, mut hits, mut boxes) =
-            (vec![], vec![], vec![], vec![], vec![], HashMap::new());
+        let (mut p, mut t, mut op, mut ot, mut hits, mut boxes) = (
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            LayoutBoxes::default(),
+        );
         let mut samples = vec![];
         TextLayout::clear_cache();
         TextLayout::reset_cache_stats();

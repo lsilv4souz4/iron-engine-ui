@@ -68,6 +68,10 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Unavailable", "Indisponível"),
     // Router sample page.
     ("No host: the body is not loaded.", "Sem host: o corpo não é carregado."),
+    (
+        "The executor is busy: the body was not loaded.",
+        "O executor está ocupado: o corpo não foi carregado.",
+    ),
     ("Loading…", "Carregando…"),
     ("Mail inbox", "Caixa de entrada"),
     ("None unread.", "Nenhuma não lida."),

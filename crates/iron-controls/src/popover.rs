@@ -26,8 +26,8 @@
 //!
 //! [`PopupHost`]: super::popup_host::PopupHost
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -40,6 +40,7 @@ use iron_engine_core::core::anchored::{
 use iron_engine_core::core::animation::InteractiveTransition;
 use iron_engine_core::core::interaction::{request_focus_after_layout, WidgetHitBox};
 use iron_engine_core::core::keyboard::{FocusRestore, KeyCode};
+use iron_engine_core::core::metrics::UiMetrics;
 use iron_engine_core::core::subtree::SubtreeLayout;
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{
@@ -57,7 +58,9 @@ use md3_design::motion::SpringPreset;
 
 use super::popup_host::{POPUP_DISMISS_Z, POPUP_Z};
 
-/// Distance in dp between the arrow and the surface (the arrow occupies this space).
+/// Distance in dp between the arrow and the surface (the arrow occupies this
+/// space) in the built-in look; the popover itself uses the theme's `popover`
+/// group.
 pub const POPOVER_ARROW_DP: f32 = 6.0;
 /// Minimum margin in dp between the popover and the window edge (the rule
 /// every anchored popup keeps).
@@ -78,12 +81,25 @@ pub enum PopoverTrigger {
 }
 
 /// Opens and closes a [`Md3Popover`] from outside (also reflects its state).
+///
+/// Clones share the state. The state lives as long as a clone does,
+/// wherever the controller was made: one made by a widget built with no
+/// owner current (during a layout, in an event) used to stay forever.
 #[derive(Debug, Clone)]
-pub struct PopoverController(Signal<bool>);
+pub struct PopoverController {
+    open: Signal<bool>,
+    /// Frees `open` with the last clone.
+    _owner: Rc<iron_engine_core::core::graph::Owner>,
+}
 
 impl Default for PopoverController {
     fn default() -> Self {
-        Self(Signal::new(false))
+        let owner = iron_engine_core::core::graph::Owner::new();
+        let open = owner.run(|| Signal::new(false));
+        Self {
+            open,
+            _owner: Rc::new(owner),
+        }
     }
 }
 
@@ -94,19 +110,19 @@ impl PopoverController {
     }
     /// Opens the popover.
     pub fn open(&self) {
-        self.0.set_if_changed(true);
+        self.open.set_if_changed(true);
     }
     /// Closes the popover.
     pub fn close(&self) {
-        self.0.set_if_changed(false);
+        self.open.set_if_changed(false);
     }
     /// Toggles between open and closed.
     pub fn toggle(&self) {
-        self.0.set(!self.0.get());
+        self.open.set(!self.open.get());
     }
     /// Whether the popover is open.
     pub fn is_open(&self) -> bool {
-        self.0.get()
+        self.open.get()
     }
 }
 
@@ -145,7 +161,7 @@ impl Widget for PopoverSurface {
         let kids: Vec<iron_engine_core::layout::NodeId> = self
             .children
             .iter_mut()
-            .map(|child| child.layout(engine, ctx))
+            .map(|child| child.laid_out(engine, ctx))
             .collect();
         let node = engine
             .create_flex_node(&style, ctx)
@@ -221,6 +237,8 @@ pub struct Md3Popover<A> {
     rule: Anchored,
     trigger: PopoverTrigger,
     arrow: bool,
+    /// Sizes of the theme in the last layout.
+    metrics: UiMetrics,
     max_width: iron_engine_core::css::MaxWidth,
     reveal: InteractiveTransition,
     /// Text direction.
@@ -280,17 +298,20 @@ impl<A: Widget> Md3Popover<A> {
     /// );
     /// # let _ = popover;
     /// ```
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(anchor_child: A, content: impl Widget + 'static) -> Self {
         Self::from_boxed(anchor_child, Box::new(content))
     }
 
     /// Same as `new`, but takes the content already in a `Box`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_boxed(anchor_child: A, content: Box<dyn Widget>) -> Self {
         Self::from_boxed_fixed(anchor_child, content, None)
     }
 
     /// Like `from_boxed`, with the surface ids derived from `fixed`
     /// (a widget rebuilt by its app keeps the same pieces).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_boxed_fixed(
         anchor_child: A,
         content: Box<dyn Widget>,
@@ -327,6 +348,7 @@ impl<A: Widget> Md3Popover<A> {
             rule: Anchored::MENU,
             trigger: PopoverTrigger::Click,
             arrow: false,
+            metrics: UiMetrics::default(),
             max_width: iron_engine_core::css::MaxWidth::dp(360.0),
             reveal: InteractiveTransition::new(0.0, SpringPreset::FastSpatial),
             size: Cell::new((0.0, 0.0)),
@@ -361,7 +383,7 @@ impl<A: Widget> Md3Popover<A> {
     /// clean or idle subtree until something is marked, ask again.
     fn watching_controller(mut self) -> Self {
         self.controller_watch = self.anchor.dirty_flags().cloned().map(|flags| {
-            self.controller.0.subscribe_disposable(move || {
+            self.controller.open.subscribe_disposable(move || {
                 flags.mark(
                     iron_engine_core::core::dirty::Dirty::LAYOUT
                         | iron_engine_core::core::dirty::Dirty::PAINT,
@@ -440,6 +462,7 @@ impl<A: Widget> Md3Popover<A> {
 
     /// Accessible name of the surface: a fixed text or a signal the popover
     /// follows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(
         mut self,
         label: impl Into<iron_engine_core::core::prop::Prop<String>>,
@@ -583,9 +606,21 @@ impl<A: Widget> Md3Popover<A> {
         self.place(self.anchor_rect.get(), self.viewport.get())
     }
 
+    /// Height of the arrow in dp: 0 when the popover has none or the theme's
+    /// arrow is empty.
+    fn arrow_dp(&self) -> f32 {
+        let arrow = self.metrics.components().popover.arrow;
+        if self.arrow && arrow.is_finite() && arrow > 0.0 {
+            arrow
+        } else {
+            0.0
+        }
+    }
+
     fn effective_rule(&self) -> Anchored {
-        if self.arrow {
-            self.rule.with_offset(self.rule.offset + POPOVER_ARROW_DP)
+        let arrow = self.arrow_dp();
+        if arrow > 0.0 {
+            self.rule.with_offset(self.rule.offset + arrow)
         } else {
             self.rule
         }
@@ -766,7 +801,8 @@ impl<A: Widget> Md3Popover<A> {
         theme: &ThemeManager,
         clip: LayoutRect,
     ) -> Option<TextDrawCommand> {
-        if !self.arrow {
+        let arrow = self.arrow_dp();
+        if arrow <= 0.0 {
             return None;
         }
         let anchor = self.anchor_rect.get();
@@ -779,21 +815,21 @@ impl<A: Widget> Md3Popover<A> {
         )
         .radii
         .top_left;
-        let box_dp = 2.0 * POPOVER_ARROW_DP;
+        let box_dp = 2.0 * arrow;
         let cx = (anchor.x + anchor.width * 0.5).clamp(
-            r.x + radius + POPOVER_ARROW_DP,
-            (r.x + r.width - radius - POPOVER_ARROW_DP).max(r.x + radius + POPOVER_ARROW_DP),
+            r.x + radius + arrow,
+            (r.x + r.width - radius - arrow).max(r.x + radius + arrow),
         );
         let cy = (anchor.y + anchor.height * 0.5).clamp(
-            r.y + radius + POPOVER_ARROW_DP,
-            (r.y + r.height - radius - POPOVER_ARROW_DP).max(r.y + radius + POPOVER_ARROW_DP),
+            r.y + radius + arrow,
+            (r.y + r.height - radius - arrow).max(r.y + radius + arrow),
         );
         // The arrow points back to the trigger, from the surface's edge.
         let (index, x, y) = match placement.side {
-            PhysicalSide::Bottom => (0, cx - POPOVER_ARROW_DP, r.y - box_dp),
-            PhysicalSide::Top => (1, cx - POPOVER_ARROW_DP, r.y + r.height),
-            PhysicalSide::Right => (2, r.x - box_dp, cy - POPOVER_ARROW_DP),
-            PhysicalSide::Left => (3, r.x + r.width, cy - POPOVER_ARROW_DP),
+            PhysicalSide::Bottom => (0, cx - arrow, r.y - box_dp),
+            PhysicalSide::Top => (1, cx - arrow, r.y + r.height),
+            PhysicalSide::Right => (2, r.x - box_dp, cy - arrow),
+            PhysicalSide::Left => (3, r.x + r.width, cy - arrow),
         };
         Some(TextDrawCommand::vector_path(
             self.arrows.get(index)?.clone(),
@@ -865,12 +901,12 @@ impl<A: Widget + 'static> Widget for Md3Popover<A> {
             }
             visit(self.frame.as_mut());
         }
-        fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+        fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
             self.anchor.update_layout_boxes(boxes);
             if self.controller.is_open() {
                 let placement = self.place(self.anchor_rect.get(), self.viewport.get());
                 let (w, h) = self.room.get();
-                let mut embedded = HashMap::new();
+                let mut embedded = LayoutBoxes::default();
                 self.layout.collect(
                     self.frame.as_ref(),
                     LayoutRect::new(placement.rect.x, placement.rect.y, w, h),
@@ -883,7 +919,7 @@ impl<A: Widget + 'static> Widget for Md3Popover<A> {
         }
         fn set_wakeup_notifier(&mut self, wakeup: Arc<dyn Fn() + Send + Sync>) {
             iron_engine_core::core::prop::Bind::wake(self.label_bind.as_ref(), &wakeup);
-            self.wake_binding.bind(&self.controller.0, wakeup.clone());
+            self.wake_binding.bind(&self.controller.open, wakeup.clone());
             self.anchor.set_wakeup_notifier(wakeup.clone());
             self.frame.set_wakeup_notifier(wakeup);
         }
@@ -900,6 +936,7 @@ impl<A: Widget + 'static> Widget for Md3Popover<A> {
                     self.take_over_open();
                 }
             }
+            self.metrics = ctx.ui_metrics;
             self.layout.set_context(ctx);
             self.rtl = ctx.is_rtl();
             self.update_flags();
@@ -916,7 +953,7 @@ impl<A: Widget + 'static> Widget for Md3Popover<A> {
                 let h = (ctx.viewport_height - 2.0 * VIEWPORT_MARGIN).max(1.0);
                 self.layout.layout(&mut self.frame, w, h);
                 self.room.set((w, h));
-                let mut boxes = HashMap::new();
+                let mut boxes = LayoutBoxes::default();
                 self.layout.collect(
                     self.frame.as_ref(),
                     LayoutRect::new(0.0, 0.0, w, h),
@@ -928,7 +965,7 @@ impl<A: Widget + 'static> Widget for Md3Popover<A> {
                     self.size.set((r.width, r.height));
                 }
             }
-            self.anchor.layout(engine, ctx)
+            self.anchor.laid_out(engine, ctx)
         }
         fn requires_ordered_paint(&self) -> bool {
             self.visible() || self.anchor.requires_ordered_paint()
@@ -1071,7 +1108,7 @@ impl<A: Widget + 'static> Widget for Md3Popover<A> {
             rect: LayoutRect,
             clip: LayoutRect,
             hits: &mut Vec<WidgetHitBox>,
-            boxes: &mut HashMap<WidgetId, LayoutRect>,
+            boxes: &mut LayoutBoxes,
         ) {
             self.anchor
                 .collect_overlay_hit_boxes(rect, clip, hits, boxes);

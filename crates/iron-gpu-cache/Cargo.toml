@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "Wgpu pipeline cache kept on disk between runs (Vulkan only), with a versioned and checksummed header; the one unsafe call of the cache lives here"
+description = "Wgpu pipeline cache kept on disk between runs (Vulkan only), with a versioned and checksummed header that refuses damaged or foreign data; the one unsafe call of the cache lives here"
 readme = "README.md"
 
 [lints]

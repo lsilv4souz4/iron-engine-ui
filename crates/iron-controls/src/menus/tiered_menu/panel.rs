@@ -25,6 +25,7 @@ impl std::fmt::Debug for Md3PanelMenu {
 
 impl Md3PanelMenu {
     /// Creates the panel menu from the given sections.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(sections: Vec<PanelMenuSection>) -> Self {
         let slot: ActionSlot = Rc::new(RefCell::new(None));
         let mut menu_ids = Vec::new();
@@ -96,7 +97,7 @@ impl Widget for Md3PanelMenu {
 
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
             self.strings = ctx.strings();
-            self.inner.layout(engine, ctx)
+            self.inner.laid_out(engine, ctx)
         }
 
         fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {

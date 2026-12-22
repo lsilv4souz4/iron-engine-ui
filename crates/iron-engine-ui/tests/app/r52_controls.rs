@@ -8,7 +8,6 @@
 )]
 
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -77,7 +76,7 @@ fn a_split_text_with_no_visible_piece_settles_after_one_build() {
         let split = TextSplitter::new(text, SplitBy::Letters);
         let mut view = split.view();
         let sizer = view.children()[0].id();
-        let boxes = HashMap::from([(sizer, LayoutRect::new(0.0, 0.0, 400.0, 24.0))]);
+        let boxes = LayoutBoxes::from_iter([(sizer, LayoutRect::new(0.0, 0.0, 400.0, 24.0))]);
         view.prepare_layout(&boxes);
         assert!(
             !view.prepare_layout(&boxes),

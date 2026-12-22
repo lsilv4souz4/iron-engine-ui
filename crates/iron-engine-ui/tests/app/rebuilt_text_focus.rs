@@ -14,6 +14,7 @@
 use iron_engine_ui::core::interaction::{InteractionManager, WidgetHitBox};
 use iron_engine_ui::core::widget::{find_widget, RenderOutput, Widget, WidgetId};
 use iron_engine_ui::js::events::{DomEvent, DomEventKind};
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::layout::LayoutEngine;
 use iron_engine_ui::prelude::gpu::*;
 use iron_engine_ui::prelude::*;
@@ -21,7 +22,6 @@ use iron_engine_ui::widgets::{
     Md3BottomSheet, Md3ChipsField, Md3CodeEditor, Md3DocumentEditor, Md3SideSheet, Md3TextArea,
     SheetController, SheetState,
 };
-use std::collections::HashMap;
 
 #[derive(Default)]
 struct Frame {
@@ -31,7 +31,7 @@ struct Frame {
     op: Vec<GpuPrimitiveInstance>,
     ot: Vec<TextDrawCommand>,
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 impl Frame {

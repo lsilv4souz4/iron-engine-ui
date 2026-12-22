@@ -395,8 +395,8 @@ impl Md3TreeGrid {
             let tree = col == self.tree_col();
             (
                 row.id,
-                tree && row.branch && (0.0..GLYPH + 4.0).contains(&local),
-                tree && s.checkboxes && (GLYPH + 4.0..2.0 * GLYPH + 12.0).contains(&local),
+                tree && row.branch && (0.0..s.glyph() + 4.0).contains(&local),
+                tree && s.checkboxes && (s.glyph() + 4.0..2.0 * s.glyph() + 12.0).contains(&local),
             )
         };
         if self.shared.borrow().provider.is_disabled(node) {

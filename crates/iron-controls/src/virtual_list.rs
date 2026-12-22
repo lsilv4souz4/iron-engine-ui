@@ -27,6 +27,7 @@
 //! The widgets built by the provider stay out of the semantic tree: the
 //! screen reader sees the virtual nodes (label from `accessibility_summary`).
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
@@ -265,6 +266,7 @@ impl std::fmt::Debug for VirtualList {
 
 impl VirtualList {
     /// Creates a virtual list from the item provider and the extent of each item.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(provider: impl VirtualItemProvider + 'static, extent: ItemExtent) -> Self {
         Self::from_box(Box::new(provider), extent)
     }
@@ -272,6 +274,7 @@ impl VirtualList {
     with_id_builder!();
 
     /// Same as `new`, but takes the provider already boxed.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_box(provider: Box<dyn VirtualItemProvider>, extent: ItemExtent) -> Self {
         let mut content = FlexContainer::col();
         content.style.flex_shrink = 0.0;
@@ -342,6 +345,7 @@ impl VirtualList {
 
     /// Sets the accessible label of the list (builder): a fixed text or a
     /// signal the list follows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(mut self, label: impl Into<Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         self.label = label;
@@ -1359,7 +1363,7 @@ impl Widget for VirtualList {
         }
         let start = engine.slot_cursor();
         let child = match self.content.first_mut() {
-            Some(content) => content.layout(engine, ctx),
+            Some(content) => content.laid_out(engine, ctx),
             None => engine.fallback_leaf_node(),
         };
         let spacer = engine
@@ -1603,7 +1607,7 @@ impl Widget for VirtualList {
             })
     }
 
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         let bounds = boxes.get(&self.id).copied().unwrap_or_default();
         let mut again = false;
         if bounds.width != self.bounds.width || bounds.height != self.bounds.height {
@@ -1680,7 +1684,7 @@ impl Widget for VirtualList {
                 .is_some_and(|content| content.prepare_layout(boxes))
     }
 
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         self.bounds = boxes.get(&self.id).copied().unwrap_or_default();
         self.last_corrections = std::mem::take(&mut self.corrections);
         if let Some(content) = self.content.first_mut() {

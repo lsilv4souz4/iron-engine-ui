@@ -12,6 +12,7 @@ use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, Wid
 use iron_engine_core::css::values::CssContext;
 use iron_engine_core::docking::PanelId;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::LayoutBoxes;
 use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::layout::NodeId;
 use iron_engine_core::locale::{fill, Locale, UiStrings};
@@ -148,6 +149,7 @@ type PaintKey = (
 
 impl DockTabGroup {
     /// Creates a tab group with the given panels.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(group_id: iron_engine_core::docking::NodeIndex, tabs: Vec<PanelId>) -> Self {
         let active = tabs.first().cloned();
         Self {
@@ -609,7 +611,7 @@ impl Widget for DockTabGroup {
         }
         let start = engine.slot_cursor();
         let content_node = if let Some(content) = self.active_content.first_mut() {
-            content.layout(engine, ctx)
+            content.laid_out(engine, ctx)
         } else {
             engine.fallback_leaf_node()
         };
@@ -723,8 +725,8 @@ impl Widget for DockTabGroup {
 
             // Material 3 indicator on the bottom edge of the active tab
             if is_active {
-                let indicator_h = iron_controls::widget_kit::tab_chrome::SMALL_INDICATOR;
-                let radius = iron_controls::widget_kit::tab_chrome::SMALL_INDICATOR_RADIUS;
+                let indicator_h = self.metrics.components().tab_chrome.indicator;
+                let radius = self.metrics.components().tab_chrome.indicator_radius;
                 let ind_y = tab_r.y + tab_r.height - indicator_h;
                 instances.push(GpuPrimitiveInstance {
                     bounds: [tab_r.x + 8.0, ind_y, tab_r.width - 16.0, indicator_h],
@@ -805,7 +807,7 @@ impl Widget for DockTabGroup {
         _rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<iron_engine_core::core::interaction::WidgetHitBox>,
-        _boxes: &mut HashMap<WidgetId, LayoutRect>,
+        _boxes: &mut LayoutBoxes,
     ) {
         if let Some((_, menu)) = &self.context_menu {
             self.viewport.set(clip);

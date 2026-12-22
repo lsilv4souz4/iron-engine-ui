@@ -130,7 +130,7 @@ pub use crate::core::graph::{
 };
 pub use crate::core::prop::{Bind, Prop, Watch};
 /// Data loaded on a worker for its owner.
-pub use crate::core::resource::{AsyncState, Resource};
+pub use crate::core::resource::{AsyncState, LoadStatus, Resource, Retry};
 // Dirty marks and retained layout.
 pub use crate::core::dirty::{Dirty, DirtyFlags, Retained, RetainedContainer};
 
@@ -142,7 +142,7 @@ pub use crate::core::widget::{
 pub use crate::core::GridContainer;
 // Cursor per widget (`with_cursor`).
 pub use crate::core::cursor::CursorIcon;
-pub use crate::layout::engine::LayoutRect;
+pub use crate::layout::engine::{LayoutBoxes, LayoutRect};
 
 // Material Design 3 components
 pub use crate::widgets::{
@@ -225,7 +225,7 @@ pub use crate::widgets::{
 pub use iron_engine_core::scene::particles::{ParticleShape, ParticleStyle};
 pub use iron_engine_core::scene::{
     material::{MaterialEdge, MaterialRamp},
-    GlassOptics, GlassTuning, GlassVariant, MaterialStyle,
+    GlassOptics, GlassShadow, GlassTuning, GlassVariant, MaterialStyle,
 };
 pub use iron_engine_core::scene::{
     Affine2, EffectShader, MeshGradient, MeshPoint, Projective2, ShaderEffect, Tilt, TransformClip,
@@ -323,10 +323,10 @@ pub use crate::widgets::Md3InlineAlert;
 pub use crate::widgets::Severity;
 // In-place editing, back to top and deferred mounting.
 pub use crate::widgets::pull_to_refresh::Md3PullToRefresh;
-pub use crate::widgets::Md3Deferred;
 pub use crate::widgets::Md3FailureBoundary;
 pub use crate::widgets::Md3Inplace;
 pub use crate::widgets::Md3ScrollToTop;
+pub use crate::widgets::{DeferRetry, DeferState, DeferTrigger, Md3Deferred};
 
 // M3 Expressive components, batch 3
 pub use crate::widgets::{

@@ -20,7 +20,6 @@
 //!   Escape closes; Enter activates.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
@@ -59,11 +58,6 @@ use crate::widget_kit::state_fade::StateMix;
 use md3_design::app_style::{InteractionState, StyleSlot};
 
 type ActionCallback = dyn Fn(&str);
-
-const TRIGGER_PAD: f32 = 16.0;
-const BAR_INSET: f32 = 4.0;
-const TITLE_PAD: f32 = 12.0;
-const COLUMN_GAP: f32 = 8.0;
 
 mod mega;
 mod mega_pointer;

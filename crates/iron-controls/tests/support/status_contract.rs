@@ -4,6 +4,7 @@
 
 #![allow(dead_code)]
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -100,7 +101,7 @@ impl Stage {
         let mut engine = LayoutEngine::new();
         let (mut main, mut text, mut overlay, mut overlay_text) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let (mut hits, mut boxes) = (Vec::new(), std::collections::HashMap::new());
+        let (mut hits, mut boxes) = (Vec::new(), LayoutBoxes::default());
         render_widget_tree(
             &mut self.root,
             &mut engine,

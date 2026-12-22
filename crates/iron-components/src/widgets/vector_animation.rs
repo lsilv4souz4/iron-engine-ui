@@ -158,6 +158,7 @@ pub struct Md3VectorAnimation {
 
 impl Md3VectorAnimation {
     /// Plays `animation` from its first frame, again and again.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(animation: &VectorAnimation) -> Self {
         let [width, height] = animation.size();
         let mut inner = FlexContainer::col();

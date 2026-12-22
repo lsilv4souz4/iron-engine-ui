@@ -34,3 +34,52 @@ pub use scene_audit::{audit_scene, MarkKind, MarkSample, SceneSamples, NONTEXT_M
 pub use snapshot::{NodeView, Rect, Snapshot};
 pub use timeline::{percentile, FrameSummary, FRAME_BUDGET_MS};
 pub use widget_tree::{short_type_name, WidgetRow, WidgetTree, MAX_WIDGET_ROWS};
+
+/// `file:line` with the last folders of the path: enough to find a line of
+/// code, the same on every machine.
+pub fn place(at: &std::panic::Location<'_>) -> String {
+    let file = at.file().replace('\\', "/");
+    let parts: Vec<&str> = file.rsplit('/').take(4).collect();
+    let short: Vec<&str> = parts.into_iter().rev().collect();
+    format!("{}:{}", short.join("/"), at.line())
+}
+
+/// The crates whose widgets build parts of their own: a line in one of them
+/// is not where the app built the widget.
+const LIBRARY_CRATES: [&str; 9] = [
+    "iron-controls",
+    "iron-components",
+    "iron-components-data",
+    "iron-components-document",
+    "iron-engine-core",
+    "iron-engine-ui",
+    "iron-scene3d",
+    "iron-semantics",
+    "md3-charts",
+];
+
+/// Whether `file` is code of the app, as opposed to Rust's own library or a
+/// crate of this engine (from the workspace, `crates/iron-controls/...`, or
+/// from the registry, `iron-controls-0.5.0/...`).
+pub fn is_app_file(file: &str) -> bool {
+    let file = file.replace('\\', "/");
+    // Rust's own library, as built (`/rustc/<hash>/library/core/...`) or
+    // from the installed sources (`.../rustlib/src/rust/library/core/...`).
+    if file.starts_with("/rustc/")
+        || ["core", "std", "alloc"].iter().any(|lib| {
+            file.starts_with(&format!("library/{lib}/"))
+                || file.contains(&format!("/library/{lib}/"))
+        })
+    {
+        return false;
+    }
+    !file.split('/').any(|part| {
+        LIBRARY_CRATES.iter().any(|name| {
+            part.strip_prefix(name).is_some_and(|rest| {
+                rest.is_empty()
+                    || (rest.starts_with('-')
+                        && rest[1..].starts_with(|c: char| c.is_ascii_digit()))
+            })
+        })
+    })
+}

@@ -63,6 +63,7 @@ impl<C: ?Sized + 'static> MainHandle<C> {
             job: Box::new(job),
             token,
             origin: job_origin(),
+            operation: crate::conductor::operation::current(),
         })?;
         // During a drain the end of the drain wakes the host if work is
         // left (`remaining > 0`), like listeners and timers do: a job that

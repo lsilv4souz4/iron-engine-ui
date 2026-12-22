@@ -62,7 +62,7 @@ fn shift(value: CssValue, old: f32, new: f32) -> CssValue {
         if new == 0.0 {
             base
         } else {
-            CssValue::Add(Box::new(base), Box::new(CssValue::Dp(new)))
+            CssValue::sum(base, CssValue::Dp(new))
         }
     };
     match value {
@@ -72,8 +72,11 @@ fn shift(value: CssValue, old: f32, new: f32) -> CssValue {
         CssValue::Dp(v) | CssValue::Px(v) => CssValue::Dp(v - old + new),
         other if old == 0.0 => band(other),
         // What the last call wrote: the root's own margin plus the old band.
-        CssValue::Add(base, extra) if *extra == CssValue::Dp(old) => band(*base),
-        other => band(CssValue::Sub(Box::new(other), Box::new(CssValue::Dp(old)))),
+        CssValue::Add(items) if items.last() == Some(&CssValue::Dp(old)) => {
+            let [base, _] = *items;
+            band(base)
+        }
+        other => band(CssValue::difference(other, CssValue::Dp(old))),
     }
 }
 
@@ -153,7 +156,7 @@ mod tests {
         apply_safe_area(&mut root, &mut applied, cutout);
         assert_eq!(
             root.style.padding_left,
-            CssValue::Add(Box::new(CssValue::Rem(1.0)), Box::new(CssValue::Dp(32.0)))
+            CssValue::sum(CssValue::Rem(1.0), CssValue::Dp(32.0))
         );
         // Rotated: the cutout moves, and the left side gets its own back.
         let rotated = SafeAreaInsets {

@@ -3,8 +3,8 @@
 //! the children, so animations and reactive updates inside the timeline
 //! froze. The forwarding also must not report idle work.
 
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_core::layout::LayoutEngine;
@@ -42,7 +42,7 @@ impl Widget for Ticker {
             .unwrap_or_else(|_| e.fallback_leaf_node())
     }
 
-    fn prepare_layout(&mut self, _: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, _: &LayoutBoxes) -> bool {
         false
     }
 

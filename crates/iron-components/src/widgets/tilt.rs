@@ -26,6 +26,7 @@ struct Side {
 }
 
 impl Side {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn new(content: impl Widget + 'static, angle: &Rc<Cell<f32>>, back: bool) -> Self {
         let full = || CssValue::Percent(100.0);
         let mut style = FlexDivStyle::col().with_width(full());
@@ -78,7 +79,7 @@ impl Widget for Side {
             self.view.layout_clean()
         }
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
-            self.view.layout(engine, ctx)
+            self.view.laid_out(engine, ctx)
         }
         fn tick_idle(&self) -> bool {
             self.view.tilt == self.tilt() && self.view.tick_idle()
@@ -112,6 +113,7 @@ pub struct Md3FlipCard {
 
 impl Md3FlipCard {
     /// A card that shows `front`, and `back` while `flipped` is on.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(
         front: impl Widget + 'static,
         back: impl Widget + 'static,
@@ -200,7 +202,7 @@ impl Widget for Md3FlipCard {
         }
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
             self.turn.set_motion(&ctx.motion);
-            self.inner.layout(engine, ctx)
+            self.inner.laid_out(engine, ctx)
         }
         fn tick_idle(&self) -> bool {
             !self.watch.is_pending() && !self.turn.is_active() && self.inner.tick_idle()
@@ -226,6 +228,7 @@ pub struct Md3HoverTilt {
 
 impl Md3HoverTilt {
     /// Leans `content` by up to 8 degrees.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(content: impl Widget + 'static) -> Self {
         let still = || SpringTrack::new(0.0, SpringPreset::FastSpatial);
         Self {
@@ -331,7 +334,7 @@ impl Widget for Md3HoverTilt {
             for lean in &mut self.lean {
                 lean.set_motion(&ctx.motion);
             }
-            self.view.layout(engine, ctx)
+            self.view.laid_out(engine, ctx)
         }
         fn tick_idle(&self) -> bool {
             !self.lean.iter().any(SpringTrack::is_active) && self.view.tick_idle()

@@ -28,6 +28,7 @@
 //! Accessibility is unaffected: the scope has no semantic node and no hit
 //! box; its child is reported as usual.
 
+use crate::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -170,11 +171,13 @@ impl ThemeScope {
     /// `child` lays out and paints with the inherited theme changed by
     /// `changes`: a fixed [`ThemeOverride`], a `Signal`, a `Computed` or a
     /// [`Prop::derived`] closure.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(changes: impl Into<Prop<ThemeOverride>>, child: impl Widget + 'static) -> Self {
         Self::new_boxed(changes, Box::new(child))
     }
 
     /// [`ThemeScope::new`] for an already boxed child.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new_boxed(changes: impl Into<Prop<ThemeOverride>>, child: Box<dyn Widget>) -> Self {
         let retained = RetainedContainer::new();
         let (changes, bind) = changes.into().into_parts();
@@ -348,7 +351,7 @@ impl Widget for ThemeScope {
         let start = engine.slot_cursor();
         let child_node = {
             let _theme = LayoutThemeGuard::enter(theme);
-            self.child[0].layout(engine, &inner)
+            self.child[0].laid_out(engine, &inner)
         };
         let node = engine
             .create_flex_node(&self.style, ctx)
@@ -358,7 +361,7 @@ impl Widget for ThemeScope {
             .record(engine, start, node, &inner, &self.style, key)
     }
 
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         // Subtrees laid out here (popover content) see the scope's theme.
         let theme = self.resolve(None);
         let _theme = LayoutThemeGuard::enter(theme);

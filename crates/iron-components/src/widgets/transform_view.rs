@@ -1,7 +1,8 @@
 //! Paint transforms retain layout allocation, focus IDs and live child state.
 use crate::prelude::*;
 use iron_engine_core::core::dirty::{Dirty, Retained};
-use std::{cell::Cell, collections::HashMap};
+use iron_engine_core::layout::engine::LayoutBoxes;
+use std::cell::Cell;
 
 #[derive(Debug)]
 /// Wraps a child and applies an affine transform, opacity and pivot without changing the layout.
@@ -28,6 +29,7 @@ pub struct Md3Transform {
 }
 impl Md3Transform {
     /// Creates the view with the `transform` transform over the `content` content; opacity 1.0 and pivot at the origin.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(
         transform: iron_engine_core::scene::transform::Affine2,
         content: impl Widget + 'static,
@@ -190,7 +192,7 @@ impl Widget for Md3Transform {
                 self.retained.mark(Dirty::PAINT);
             }
         }
-        let node = self.container.layout(engine, ctx);
+        let node = self.container.laid_out(engine, ctx);
         self.retained.flags().clear(Dirty::LAYOUT);
         node
     }
@@ -239,7 +241,7 @@ impl Widget for Md3Transform {
         self.animating = active;
         active
     }
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         // Every layout descendant, not only the semantic ones. A
         // widget such as `Md3DataGrid` reads the boxes of layout children
         // that are not semantic nodes (its header row and body); with the
@@ -257,7 +259,7 @@ impl Widget for Md3Transform {
     /// paint: in a frame where a scroll and a layout came together, that was
     /// the place before the scroll, and the content (a grid's header) was
     /// drawn one scroll step behind the rest of the page.
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         self.layout_boxes
             .update_content(self.id(), boxes, self.rect.get(), &mut self.container);
     }

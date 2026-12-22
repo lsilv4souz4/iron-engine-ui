@@ -8,6 +8,7 @@ use iron_engine_core::core::{
     },
     widget::WidgetId,
 };
+use iron_engine_core::layout::engine::LayoutBoxes;
 // The system adapter (not built in the browser; see build.rs).
 #[cfg(native_adapter)]
 use crate::app::host_job;
@@ -408,6 +409,75 @@ impl AccessKitExt for AccessibilityTree {
         })
     }
 }
+
+/// Where what the screen reader receives (`update`) differs from what the
+/// widgets declared (`tree`), one line per problem: a declared node that
+/// is missing, a name that changed, an action that was dropped, an
+/// interactive node with no name or no role, children out of order.
+/// Hidden nodes are left out (the reader skips them).
+pub fn platform_mismatches(tree: &AccessibilityTree, update: &TreeUpdate) -> Vec<String> {
+    let sent: std::collections::HashMap<u64, &Node> =
+        update.nodes.iter().map(|(id, node)| (id.0, node)).collect();
+    let mut ids: Vec<_> = tree.nodes.keys().copied().collect();
+    ids.sort_by_key(|id| id.0);
+    let mut out = Vec::new();
+    for id in ids {
+        let Some(src) = tree.nodes.get(&id).filter(|n| !n.hidden) else {
+            continue;
+        };
+        let name = src.label.as_deref().unwrap_or("");
+        let at = format!("#{} {:?} \"{name}\"", id.0, src.role);
+        let Some(node) = sent.get(&id.0) else {
+            out.push(format!("{at}: declared but not sent to the screen reader"));
+            continue;
+        };
+        if node.label() != src.label.as_deref() {
+            out.push(format!(
+                "{at}: the screen reader gets the name {:?}",
+                node.label()
+            ));
+        }
+        let usable = !src.is_disabled;
+        if usable && src.activates() && !node.supports_action(Action::Click) {
+            out.push(format!("{at}: activates, but the reader has no click"));
+        }
+        if usable && src.is_focusable && !node.supports_action(Action::Focus) {
+            out.push(format!(
+                "{at}: takes focus, but the reader cannot move it there"
+            ));
+        }
+        let interactive = node.supports_action(Action::Click)
+            || node.supports_action(Action::Focus)
+            || node.supports_action(Action::SetValue);
+        if interactive {
+            let named = node.label().is_some_and(|l| !l.trim().is_empty())
+                || node.value().is_some_and(|v| !v.trim().is_empty())
+                || node.description().is_some_and(|d| !d.trim().is_empty());
+            if !named {
+                out.push(format!("{at}: interactive with no name the reader can say"));
+            }
+            if matches!(node.role(), Role::Unknown | Role::GenericContainer) {
+                out.push(format!(
+                    "{at}: interactive with no role (the reader says {:?})",
+                    node.role()
+                ));
+            }
+        }
+        let declared: Vec<u64> = tree
+            .children
+            .get(&id)
+            .map(|c| c.iter().map(|c| c.0).collect())
+            .unwrap_or_default();
+        let given: Vec<u64> = node.children().iter().map(|c| c.0).collect();
+        if !given.starts_with(&declared) {
+            out.push(format!(
+                "{at}: children {declared:?} reach the reader as {given:?}"
+            ));
+        }
+    }
+    out
+}
+
 #[cfg(native_adapter)]
 /// State shared between the adapter's handlers (called by the platform on
 /// the main thread) and the host's publication.
@@ -415,7 +485,7 @@ impl AccessKitExt for AccessibilityTree {
 struct BridgeState {
     /// Last full tree published while an assistive technology listened; the
     /// answer to the next `request_initial_tree`. `None` when it may be stale.
-    snapshot: Arc<Mutex<Option<TreeUpdate>>>,
+    snapshot: Arc<Mutex<Option<Arc<TreeUpdate>>>>,
     /// The next publication sends the whole tree, not a delta.
     need_full: Arc<AtomicBool>,
     /// An assistive technology requested the tree.
@@ -442,7 +512,11 @@ impl BridgeState {
         // The host skips semantic work while no assistive technology listens,
         // so any stored snapshot may be stale: wake it for a full publish.
         let was_active = self.active.swap(true, Ordering::AcqRel);
-        let snapshot = self.snapshot.lock().ok().and_then(|s| s.clone());
+        let snapshot = self
+            .snapshot
+            .lock()
+            .ok()
+            .and_then(|s| s.as_deref().cloned());
         let wake = snapshot.is_none() || !was_active;
         if wake {
             self.need_full.store(true, Ordering::Release);
@@ -474,9 +548,49 @@ impl BridgeState {
         self.screen_changed.store(true, Ordering::Release);
     }
 
-    fn store(&self, full: &TreeUpdate) {
+    /// The tree to publish, made by `convert`, and the one published last.
+    /// `None`, with nothing converted and nothing kept, while no assistive
+    /// technology listens: the tree may be built for an automation client or
+    /// the inspector alone, and what was kept from it would be old when one
+    /// comes (it is woken for a whole tree, see [`Self::initial_tree`]).
+    fn next(
+        &self,
+        previous: &mut Option<Arc<TreeUpdate>>,
+        convert: impl FnOnce() -> Option<TreeUpdate>,
+    ) -> Option<(Arc<TreeUpdate>, Option<Arc<TreeUpdate>>)> {
+        if !self.active.load(Ordering::Acquire) {
+            *previous = None;
+            return None;
+        }
+        let full = Arc::new(convert()?);
         if let Ok(mut snapshot) = self.snapshot.lock() {
             *snapshot = Some(full.clone());
+        }
+        Some((full.clone(), previous.replace(full)))
+    }
+
+    /// What the platform is told: the whole of `full` when it needs it, else
+    /// the nodes that are not as they were in `previous`.
+    fn update(&self, full: &TreeUpdate, previous: Option<&TreeUpdate>) -> TreeUpdate {
+        let whole = self.need_full.swap(false, Ordering::AcqRel);
+        let Some(previous) = previous.filter(|p| !whole && p.tree == full.tree) else {
+            return full.clone();
+        };
+        let old: std::collections::HashMap<_, _> = previous
+            .nodes
+            .iter()
+            .map(|(id, node)| (*id, node))
+            .collect();
+        TreeUpdate {
+            nodes: full
+                .nodes
+                .iter()
+                .filter(|(id, node)| old.get(id).is_none_or(|old| *old != node))
+                .cloned()
+                .collect(),
+            tree: None,
+            tree_id: full.tree_id,
+            focus: full.focus,
         }
     }
 }
@@ -541,7 +655,7 @@ pub(crate) struct NativeAccessibility {
     #[cfg(target_os = "android")]
     android: Option<iron_platform_android::a11y::AndroidAccessibility>,
     state: BridgeState,
-    previous: Option<TreeUpdate>,
+    previous: Option<Arc<TreeUpdate>>,
 }
 #[cfg(native_adapter)]
 impl std::fmt::Debug for NativeAccessibility {
@@ -606,42 +720,22 @@ impl NativeAccessibility {
     pub fn screen_changed(&mut self) {
         self.state.invalidate();
     }
+    /// Hands the tree to the platform. Nothing is done while no assistive
+    /// technology listens, whoever else the tree was built for.
     pub fn publish(&mut self, tree: &AccessibilityTree, scale: f64) {
-        let Some(full) = tree.to_accesskit(scale) else {
+        let state = &self.state;
+        let Some((full, previous)) = state.next(&mut self.previous, || tree.to_accesskit(scale))
+        else {
             return;
         };
-        self.state.store(&full);
-        let previous = &self.previous;
-        let need_full = &self.state.need_full;
-        let update = || {
-            if need_full.swap(false, Ordering::AcqRel)
-                || previous.as_ref().is_none_or(|p| p.tree != full.tree)
-            {
-                return full.clone();
-            }
-            let mut delta = full.clone();
-            delta.tree = None;
-            if let Some(previous) = previous {
-                let old: std::collections::HashMap<_, _> = previous
-                    .nodes
-                    .iter()
-                    .map(|(id, node)| (*id, node))
-                    .collect();
-                delta
-                    .nodes
-                    .retain(|(id, node)| old.get(id).is_none_or(|old| *old != node));
-            }
-            delta
-        };
+        let update = || state.update(&full, previous.as_deref());
         #[cfg(target_os = "android")]
         if let Some(android) = &mut self.android {
             android.update_if_active(update);
-            self.previous = Some(full);
             return;
         }
         self.adapter.update_if_active(update);
-        self.previous = Some(full);
-        if self.is_active() && self.state.screen_changed.swap(false, Ordering::AcqRel) {
+        if state.screen_changed.swap(false, Ordering::AcqRel) {
             // Unsupported off iOS: nothing to tell.
             let _ = crate::platform::shared().window.post_screen_changed();
         }
@@ -659,7 +753,7 @@ pub fn dispatch_action(
     root: &mut Box<dyn iron_engine_core::core::widget::Widget>,
     manager: &mut iron_engine_core::core::interaction::InteractionManager,
     hits: &[iron_engine_core::core::interaction::WidgetHitBox],
-    boxes: &std::collections::HashMap<WidgetId, iron_engine_core::layout::LayoutRect>,
+    boxes: &LayoutBoxes,
 ) -> bool {
     use iron_engine_core::core::accessibility::SemanticAction;
     use iron_engine_core::core::semantic_dispatch::{
@@ -708,7 +802,73 @@ pub fn dispatch_action(
 }
 
 // The adapter's state: built where the adapter is.
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod mismatch_tests {
+    use super::*;
+    use iron_engine_core::core::accessibility::AccessibilityRole;
+
+    fn node(id: u64, role: AccessibilityRole, label: &str) -> AccessibleNode {
+        let bounds = iron_engine_core::layout::engine::LayoutRect {
+            x: 0.0,
+            y: id as f32 * 40.0,
+            width: 100.0,
+            height: 40.0,
+        };
+        let mut node = AccessibleNode::new(WidgetId(id), role, bounds);
+        if !label.is_empty() {
+            node.label = Some(label.to_owned());
+        }
+        node
+    }
+
+    fn tree(nodes: Vec<AccessibleNode>) -> AccessibilityTree {
+        let mut tree = AccessibilityTree::new();
+        tree.insert_node(node(1, AccessibilityRole::Window, "App"), None);
+        for n in nodes {
+            tree.insert_node(n, Some(WidgetId(1)));
+        }
+        tree
+    }
+
+    #[test]
+    fn what_the_widgets_declare_reaches_the_reader_unchanged() {
+        let mut save = node(2, AccessibilityRole::Button, "Save");
+        save.is_focusable = true;
+        let tree = tree(vec![save, node(3, AccessibilityRole::StaticText, "Hello")]);
+        let update = tree.to_accesskit(1.0).expect("a tree");
+        assert_eq!(platform_mismatches(&tree, &update), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_dropped_node_a_new_name_and_a_nameless_button_are_named() {
+        let mut save = node(2, AccessibilityRole::Button, "Save");
+        save.is_focusable = true;
+        let mut blank = node(3, AccessibilityRole::Button, "");
+        blank.is_focusable = true;
+        let tree = tree(vec![
+            save,
+            blank,
+            node(4, AccessibilityRole::StaticText, "Hello"),
+        ]);
+        let mut update = tree.to_accesskit(1.0).expect("a tree");
+        update.nodes.retain(|(id, _)| id.0 != 4);
+        for (id, node) in &mut update.nodes {
+            if id.0 == 2 {
+                node.set_label("Sav".to_owned());
+            }
+        }
+        let found = platform_mismatches(&tree, &update);
+        let has = |text: &str| found.iter().any(|f| f.contains(text));
+        assert!(has("#4") && has("not sent"), "{found:?}");
+        assert!(has("#2") && has("\"Sav\""), "{found:?}");
+        assert!(has("#3") && has("no name"), "{found:?}");
+        assert_eq!(found.len(), 3, "{found:?}");
+    }
+}
+
 #[cfg(all(test, native_adapter))]
+#[allow(clippy::expect_used)]
 mod bridge_tests {
     use super::*;
 
@@ -732,7 +892,9 @@ mod bridge_tests {
             "first request: placeholder and a wake"
         );
         state.need_full.store(false, Ordering::Release);
-        state.store(&tree("before the picker"));
+        assert!(state
+            .next(&mut None, || Some(tree("before the picker")))
+            .is_some());
 
         // iOS StatusObserver with VoiceOver off: the host stops publishing.
         state.deactivate();
@@ -756,7 +918,7 @@ mod bridge_tests {
         let state = BridgeState::new();
         let _ = state.initial_tree();
         state.need_full.store(false, Ordering::Release);
-        state.store(&tree("editor"));
+        assert!(state.next(&mut None, || Some(tree("editor"))).is_some());
 
         state.invalidate();
         assert!(
@@ -770,5 +932,45 @@ mod bridge_tests {
             snapshot.is_none() && wake,
             "no snapshot from before the pause"
         );
+    }
+
+    #[test]
+    fn a_tree_built_for_someone_else_is_not_converted_until_a_reader_asks() {
+        let state = BridgeState::new();
+        let (mut previous, mut converted) = (None, 0);
+        for _ in 0..5 {
+            let told = state.next(&mut previous, || {
+                converted += 1;
+                Some(tree("for an automation client"))
+            });
+            assert!(told.is_none());
+        }
+        assert_eq!(converted, 0);
+
+        let (snapshot, wake) = state.initial_tree();
+        assert!(snapshot.is_none() && wake, "nothing old, and a wake");
+        let whole = tree("as it is now");
+        let (full, last) = state
+            .next(&mut previous, || Some(whole.clone()))
+            .expect("a reader listens");
+        assert_eq!(state.update(&full, last.as_deref()), whole);
+        assert_eq!(state.initial_tree(), (Some(whole.clone()), false));
+
+        // From then on, only what changed.
+        let (full, last) = state
+            .next(&mut previous, || Some(whole.clone()))
+            .expect("a reader listens");
+        let update = state.update(&full, last.as_deref());
+        assert!(update.nodes.is_empty() && update.tree.is_none());
+        let mut changed = whole.clone();
+        changed
+            .nodes
+            .push((NodeId(77), accesskit::Node::new(accesskit::Role::Button)));
+        let (full, last) = state
+            .next(&mut previous, || Some(changed.clone()))
+            .expect("a reader listens");
+        let update = state.update(&full, last.as_deref());
+        assert_eq!(update.nodes, changed.nodes[whole.nodes.len()..]);
+        assert_eq!(update.focus, changed.focus);
     }
 }

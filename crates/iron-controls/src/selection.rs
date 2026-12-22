@@ -27,10 +27,6 @@ use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::locale::{fill, Locale, UiStrings};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
-/// Side of the checkbox box and of its target (the state layer).
-const CHECKBOX_BOX: f32 = 18.0;
-const CHECKBOX_TARGET: f32 = 40.0;
-
 /// Binary on/off MD3 switch with spring physics on the thumb.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Md3Switch {
@@ -76,15 +72,9 @@ pub struct Md3Switch {
     thumb_icon: Option<&'static str>,
     /// Icon in the thumb while selected, over `thumb_icon`.
     selected_thumb_icon: Option<&'static str>,
+    /// The lens the thumb turns into while it is pressed or on its way.
+    lens: crate::widget_kit::held_lens::HeldLens,
 }
-
-/// Size of the switch track, and the gap between a row's text and it.
-const SWITCH_TRACK_WIDTH: f32 = 52.0;
-const SWITCH_TRACK_HEIGHT: f32 = 32.0;
-const SWITCH_ROW_GAP: f32 = 16.0;
-/// Thumb with an icon (both states), and the icon in it.
-const SWITCH_THUMB_ICON_THUMB: f32 = 24.0;
-const SWITCH_THUMB_ICON: u32 = 16;
 
 impl Default for Md3Switch {
     fn default() -> Self {
@@ -111,6 +101,7 @@ impl Default for Md3Switch {
             autofocus: crate::widget_kit::autofocus::Autofocus::NONE,
             thumb_icon: None,
             selected_thumb_icon: None,
+            lens: Default::default(),
         }
     }
 }
@@ -118,6 +109,7 @@ impl Default for Md3Switch {
 impl Md3Switch {
     /// `selected` may be a plain bool or a graph `Signal<bool>`/`Computed`
     /// (a writable signal also receives the user's toggles).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(selected: impl Into<Prop<bool>>) -> Self {
         let (selected, selected_bind) = selected.into().into_parts();
         let pos = if selected { 1.0 } else { 0.0 };
@@ -180,14 +172,18 @@ impl Md3Switch {
         self.thumb_icon.is_some() || self.selected_thumb_icon.is_some()
     }
 
-    /// Side of the thumb at `position` (0 off, 1 on): 16 dp off and 24 dp
-    /// on, or 24 dp in both states when the thumb carries an icon.
+    /// The switch sizes of the theme this switch was laid out in.
+    fn sizes(&self) -> md3_design::SwitchMetrics {
+        self.metrics.components().switch
+    }
+
+    /// Side of the thumb at `position` (0 off, 1 on), from the theme: by
+    /// default 16 dp off and 24 dp on, or 24 dp in both states when the
+    /// thumb carries an icon. One function for layout, paint and the icon.
     pub fn thumb_size(&self, position: f32) -> f32 {
-        if self.has_thumb_icon() {
-            SWITCH_THUMB_ICON_THUMB
-        } else {
-            16.0 + position.clamp(0.0, 1.0) * 8.0
-        }
+        let fixed = self.metrics.anatomy().switch_thumb == md3_design::SwitchThumb::Fixed;
+        self.sizes()
+            .thumb_size(position, self.has_thumb_icon(), fixed)
     }
 
     /// Colour of the thumb icon: on-primary-container when selected,
@@ -251,12 +247,15 @@ impl Md3Switch {
         changed
     }
 
-    /// Switch track as a row Flexbox container: 52dp width x 32dp height
+    /// Switch track as a row Flexbox container, of the size the theme
+    /// gives (52 by 32 dp by default).
     pub fn track_flex_style(&self) -> FlexDivStyle {
+        let m = self.sizes();
+        let p = m.track_padding;
         FlexDivStyle::row()
-            .with_width(CssValue::Dp(SWITCH_TRACK_WIDTH))
-            .with_height(CssValue::Dp(SWITCH_TRACK_HEIGHT))
-            .with_padding(4.0, 4.0, 4.0, 4.0)
+            .with_width(CssValue::Dp(m.track_width))
+            .with_height(CssValue::Dp(m.track_height))
+            .with_padding(p, p, p, p)
     }
 
     /// A settings row, as the MD3 list item with a trailing switch: the
@@ -299,20 +298,22 @@ impl Md3Switch {
         if !self.row {
             return rect;
         }
+        let m = self.sizes();
         let x = if self.rtl {
             rect.x
         } else {
-            rect.x + rect.width - SWITCH_TRACK_WIDTH
+            rect.x + rect.width - m.track_width
         };
         LayoutRect::new(
             x,
-            rect.y + (rect.height - SWITCH_TRACK_HEIGHT) * 0.5,
-            SWITCH_TRACK_WIDTH,
-            SWITCH_TRACK_HEIGHT,
+            rect.y + (rect.height - m.track_height) * 0.5,
+            m.track_width,
+            m.track_height,
         )
     }
 
     /// Sets the label of the control (builder).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(mut self, label: impl Into<Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         self.label = Some(label);
@@ -421,14 +422,12 @@ impl Md3Switch {
             return;
         };
         let track = self.track_rect(rect);
+        let m = self.sizes();
         let thumb = self.thumb_size(self.spring_solver.position);
-        let track_padding = 4.0;
-        let travel = track.width - thumb - track_padding * 2.0;
-        let x = track.x
-            + track_padding
-            + travel * self.spring_solver.position.clamp(0.0, 1.0)
-            + (thumb - SWITCH_THUMB_ICON as f32) * 0.5;
-        let y = track.y + (track.height - SWITCH_THUMB_ICON as f32) * 0.5;
+        let side = m.icon_side(thumb).round().max(1.0);
+        let x = m.thumb_x(track.x, track.width, self.spring_solver.position, thumb)
+            + (thumb - side) * 0.5;
+        let y = track.y + (track.height - side) * 0.5;
         let color = self.thumb_icon_color(theme.scheme());
         let source = crate::widget_kit::icon_lookup::resolve_icon(
             "switch thumb",
@@ -438,7 +437,7 @@ impl Md3Switch {
         out.extend(source.command(
             x,
             y,
-            SWITCH_THUMB_ICON,
+            side as u32,
             color.to_linear_f32_rgba(),
             clip.intersect(track).to_array(),
         ));
@@ -473,9 +472,13 @@ impl Md3Switch {
             }
             moving
         };
+        let on_its_way = (self.spring_solver.position - self.spring_solver.target).abs() > 0.05;
+        let held = !self.disabled && (self.state.snapshot().pressed || on_its_way);
+        let lens = self.lens.tick(dt, held);
         if reactive
             || layer
             || thumb
+            || lens
             || before != (self.state.opacity(), self.spring_solver.position)
         {
             // A thumb icon is drawn with the text: it moves with the thumb.
@@ -485,7 +488,7 @@ impl Md3Switch {
                 self.retained.mark(Dirty::PAINT);
             }
         }
-        reactive || layer || thumb
+        reactive || layer || thumb || lens
     }
 
     /// The component's own handling of an event, before the interaction
@@ -502,10 +505,42 @@ impl Md3Switch {
 }
 
 impl Widget for Md3Switch {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     crate::interactive_leaf!(retained, interaction);
     crate::autofocus!(widget field autofocus);
     fn id(&self) -> WidgetId {
         self.id
+    }
+
+    fn requires_ordered_paint(&self) -> bool {
+        self.lens.is_up()
+    }
+
+    fn ordered_paint(
+        &self,
+        _rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        primitives: &[GpuPrimitiveInstance],
+        text: &[iron_engine_core::core::widget::TextDrawCommand],
+        overlay: bool,
+        out: &mut Vec<iron_engine_core::scene::PaintCommand>,
+    ) {
+        if overlay || !self.lens.is_up() {
+            iron_engine_core::scene::paint::append_paint(out, primitives, text);
+            return;
+        }
+        // The thumb is the last shape.
+        self.lens.paint_handle(
+            primitives.len().saturating_sub(1),
+            0,
+            clip,
+            theme,
+            (primitives, text),
+            out,
+        );
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
@@ -538,12 +573,15 @@ impl Widget for Md3Switch {
             }
         }
         // The row's text follows the metrics and the direction.
-        if self.row && (self.metrics != ctx.ui_metrics || self.rtl != ctx.is_rtl()) {
+        // sizes of the track and the thumb come from the theme too.
+        if self.metrics != ctx.ui_metrics || self.rtl != ctx.is_rtl() {
             self.metrics = ctx.ui_metrics;
             self.rtl = ctx.is_rtl();
             self.retained.mark(Dirty::PAINT | Dirty::TEXT);
         }
-        // The track size is fixed: only the context and style can change it.
+        self.lens
+            .sync(ctx.ui_metrics.anatomy().held_handle, &ctx.motion);
+        // The track size comes from the theme: only the context and style can change it.
         let style = self.layout_style();
         if let Some(node) = self.retained.recall(engine, ctx, &style, 0) {
             return node;
@@ -569,7 +607,9 @@ impl Widget for Md3Switch {
         // 1. Track instance
         let look = StyleSlot::Switch;
         let slot = resolve(theme, look, &self.style, rect.height);
-        let border = (!self.is_selected).then(|| (self.resolve_border(s), 2.0));
+        let sizes = self.sizes();
+        let border = (!self.is_selected && sizes.outline_width > 0.0)
+            .then(|| (self.resolve_border(s), sizes.outline_width));
         let mode = VariantMode::of(self.disabled, self.is_selected || self.status.is_invalid());
         let (mut slot, _) = with_variant(theme, look, &slot, mode, track_col, border, None);
         // What the theme or the instance sets for the current state: the
@@ -584,10 +624,7 @@ impl Widget for Md3Switch {
         // 2. Thumb instance, animated by the spring
         let position = self.spring_solver.position.clamp(0.0, 1.0);
         let thumb_size = self.thumb_size(position);
-        let track_padding = 4.0;
-        let max_travel = rect.width - thumb_size - (track_padding * 2.0);
-        let current_x =
-            rect.x + track_padding + (max_travel * self.spring_solver.position.clamp(0.0, 1.0));
+        let current_x = sizes.thumb_x(rect.x, rect.width, position, thumb_size);
         let current_y = rect.y + (rect.height - thumb_size) * 0.5;
 
         // Circular 40 dp state layer centered on the thumb.
@@ -624,7 +661,13 @@ impl Widget for Md3Switch {
                 [1.0, 2.0, 0.0, 0.15]
             },
             shadow_key: [0.0; 4],
-            notch_data: [0.0, 0.0, 0.0, 0.0],
+            // The thumb is a circle in every shape family.
+            notch_data: [
+                0.0,
+                0.0,
+                0.0,
+                md3_design::CornerGeometry::Circular.shader_flag(),
+            ],
         });
     }
 
@@ -645,6 +688,7 @@ impl Widget for Md3Switch {
     fn set_reduced_motion(&mut self, reduced: bool) {
         self.retained.mark(Dirty::PAINT);
         self.reduced_motion = reduced;
+        self.lens.set_reduced_motion(reduced);
         self.state.set_reduced_motion(reduced, self.disabled);
     }
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
@@ -719,9 +763,10 @@ impl Widget for Md3Switch {
         };
         let title = self.metrics.type_style(TypeRole::BodyLarge);
         let body = self.metrics.type_style(TypeRole::BodyMedium);
-        let text_width = (rect.width - SWITCH_TRACK_WIDTH - SWITCH_ROW_GAP).max(0.0);
+        let sizes = self.sizes();
+        let text_width = (rect.width - sizes.track_width - sizes.row_gap).max(0.0);
         let area_x = if self.rtl {
-            rect.x + SWITCH_TRACK_WIDTH + SWITCH_ROW_GAP
+            rect.x + sizes.track_width + sizes.row_gap
         } else {
             rect.x
         };
@@ -818,6 +863,8 @@ pub struct Md3Checkbox {
     on_change: crate::widget_kit::callback::Callback<dyn Fn(CheckState)>,
     /// The initial focus ([`with_autofocus`](Self::with_autofocus)).
     autofocus: crate::widget_kit::autofocus::Autofocus,
+    /// The checkbox sizes of the theme of the last layout.
+    sizes: md3_design::CheckboxMetrics,
 }
 
 impl Default for Md3Checkbox {
@@ -840,6 +887,7 @@ impl Default for Md3Checkbox {
             status: crate::widget_kit::field_status::FieldStatus::new(),
             on_change: crate::widget_kit::callback::Callback::none(),
             autofocus: crate::widget_kit::autofocus::Autofocus::NONE,
+            sizes: md3_design::CheckboxMetrics::MATERIAL3,
         }
     }
 }
@@ -862,6 +910,7 @@ impl Md3Checkbox {
     /// A checkbox whose checked state follows a `bool` source (read-only
     /// mapping: user toggles are not written back; use `new` with a
     /// `Signal<CheckState>` for two-way binding).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_checked(mut self, checked: impl Into<Prop<bool>>) -> Self {
         fn state_of(checked: bool) -> CheckState {
             if checked {
@@ -889,6 +938,7 @@ impl Md3Checkbox {
         self
     }
     /// `state` may be a plain [`CheckState`] or a graph signal/computed of one.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(state: impl Into<Prop<CheckState>>) -> Self {
         let (state, state_bind) = state.into().into_parts();
         let retained = Retained::new();
@@ -909,6 +959,7 @@ impl Md3Checkbox {
             status: crate::widget_kit::field_status::FieldStatus::new(),
             on_change: crate::widget_kit::callback::Callback::none(),
             autofocus: crate::widget_kit::autofocus::Autofocus::NONE,
+            sizes: md3_design::CheckboxMetrics::MATERIAL3,
             spring_solver: SpringSolver::new(
                 if state == CheckState::Checked {
                     1.0
@@ -938,18 +989,19 @@ impl Md3Checkbox {
     }
 
     /// Layout style of the control.
-    /// The 40 dp of the MD3 state layer, with the 18 dp box in the
-    /// middle, so a bare checkbox is a 40 dp target (18 dp before).
+    /// The target the theme gives (the 40 dp of the MD3 state layer by
+    /// default), with the box in the middle.
     pub fn flex_style(&self) -> FlexDivStyle {
         FlexDivStyle::center()
-            .with_width(CssValue::Dp(CHECKBOX_TARGET))
-            .with_height(CssValue::Dp(CHECKBOX_TARGET))
+            .with_width(CssValue::Dp(self.sizes.target))
+            .with_height(CssValue::Dp(self.sizes.target))
     }
 
-    /// The 18 dp box in the middle of the layout box (the box itself
-    /// when a composite lays it out at 18 dp).
-    pub fn box_rect(rect: LayoutRect) -> LayoutRect {
-        let side = rect.width.min(rect.height).min(CHECKBOX_BOX);
+    /// The box in the middle of the layout box (the box itself when a
+    /// composite lays it out at the box size): 18 dp by default. Paint, the
+    /// focus ring and the mark use this one rectangle.
+    pub fn box_rect(&self, rect: LayoutRect) -> LayoutRect {
+        let side = self.sizes.box_side(rect.width, rect.height);
         LayoutRect::new(
             rect.x + (rect.width - side) * 0.5,
             rect.y + (rect.height - side) * 0.5,
@@ -959,6 +1011,7 @@ impl Md3Checkbox {
     }
 
     /// Sets the label of the control (builder).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(mut self, label: impl Into<Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         self.label = Some(label);
@@ -1116,6 +1169,9 @@ impl Md3Checkbox {
 }
 
 impl Widget for Md3Checkbox {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     crate::interactive_leaf!(retained, interaction);
     crate::autofocus!(widget field autofocus);
     fn id(&self) -> WidgetId {
@@ -1151,7 +1207,12 @@ impl Widget for Md3Checkbox {
                 }
             }
         }
-        // The box is a fixed 18 dp square: only the context and style can change it.
+        // The sizes come from the theme: only the context and style can change them.
+        let sizes = ctx.ui_metrics.components().checkbox;
+        if self.sizes != sizes {
+            self.sizes = sizes;
+            self.retained.mark(Dirty::PAINT);
+        }
         let style = self.flex_style();
         if let Some(node) = self.retained.recall(engine, ctx, &style, 0) {
             return node;
@@ -1170,7 +1231,7 @@ impl Widget for Md3Checkbox {
         theme: &ThemeManager,
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        let rect = Self::box_rect(rect);
+        let rect = self.box_rect(rect);
         let s = theme.scheme();
         let is_active = self.state != CheckState::Unchecked || self.progress > 0.001;
         let (bg_color, border_color, mark_color) = self.resolve_colors(s);
@@ -1205,14 +1266,23 @@ impl Widget for Md3Checkbox {
 
         let look = StyleSlot::Checkbox;
         let slot = resolve(theme, look, &self.style, rect.height);
-        let border = (!is_active).then_some((border_color, 2.0));
+        let border = (!is_active).then_some((border_color, self.sizes.outline_width));
         let mode = VariantMode::of(self.disabled, is_active || self.status.is_invalid());
         let (mut slot, _) = with_variant(theme, look, &slot, mode, bg_color, border, None);
         mix.apply(&mut slot);
         instances.push(paint_surface(theme, &slot, rect, clip, 1.0));
+        // The mark is drawn for an 18 dp box and follows the box size.
+        let unit = rect.width / 18.0;
+        let dot = self.sizes.mark_width;
+        let bar = (dot * 1.25).max(1.0);
         if self.state == CheckState::Indeterminate {
             instances.push(GpuPrimitiveInstance {
-                bounds: [rect.x + 4.0, rect.y + 8.0, 10.0, 2.0],
+                bounds: [
+                    rect.x + 4.0 * unit,
+                    rect.y + (rect.height - bar) * 0.5,
+                    rect.width - 8.0 * unit,
+                    bar,
+                ],
                 clip_bounds: clip.to_array(),
                 bg_color: mark_color.to_linear_f32_rgba(),
                 ..Default::default()
@@ -1230,12 +1300,12 @@ impl Widget for Md3Checkbox {
                 };
                 for i in 0..16 {
                     let t = i as f32 / 15.0;
-                    let x = x0 + (x1 - x0) * t;
-                    let y = y0 + (y1 - y0) * t;
+                    let x = (x0 + (x1 - x0) * t) * unit;
+                    let y = (y0 + (y1 - y0) * t) * unit;
                     instances.push(GpuPrimitiveInstance {
-                        bounds: [rect.x + x - 0.8, rect.y + y - 0.8, 1.6, 1.6],
+                        bounds: [rect.x + x - dot * 0.5, rect.y + y - dot * 0.5, dot, dot],
                         clip_bounds: clip.intersect(rect).to_array(),
-                        corner_radii: [0.8; 4], // geometry: check mark
+                        corner_radii: [dot * 0.5; 4], // geometry: check mark
                         bg_color: mark_color.to_linear_f32_rgba(),
                         ..Default::default()
                     });
@@ -1287,7 +1357,7 @@ impl Widget for Md3Checkbox {
     ) -> iron_engine_core::core::widget::FocusRing {
         let ring = crate::widget_kit::style::focus_ring(
             theme,
-            Self::box_rect(rect),
+            self.box_rect(rect),
             md3_design::app_style::StyleSlot::Checkbox,
             &self.style,
         );
@@ -1428,6 +1498,7 @@ const CHIP_TRAILING: f32 = 24.0;
 
 impl Md3Chip {
     /// Creates a chip with the given label, of the assist type by default.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             metrics: Default::default(),
@@ -1492,18 +1563,22 @@ impl Md3Chip {
     }
 
     /// Creates an assist chip.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn assist(label: impl Into<String>) -> Self {
         Self::new(label).with_kind(ChipKind::Assist)
     }
     /// Creates a filter chip.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn filter(label: impl Into<String>) -> Self {
         Self::new(label).with_kind(ChipKind::Filter)
     }
     /// Creates an input chip.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn input(label: impl Into<String>) -> Self {
         Self::new(label).with_kind(ChipKind::Input)
     }
     /// Creates a suggestion chip.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn suggestion(label: impl Into<String>) -> Self {
         Self::new(label).with_kind(ChipKind::Suggestion)
     }
@@ -1517,6 +1592,7 @@ impl Md3Chip {
     /// Sets whether the chip is selected (builder): a plain bool or a
     /// graph `Signal<bool>`/`Computed`. A writable signal also receives the
     /// user's toggles (two-way, like [`Md3Switch::new`]).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_selected(mut self, selected: impl Into<Prop<bool>>) -> Self {
         let (selected, bind) = selected.into().into_parts();
         self.is_selected = selected;
@@ -1568,6 +1644,7 @@ impl Md3Chip {
 
     /// Replaces the chip label (builder): a fixed text or a signal the chip
     /// follows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(mut self, label: impl Into<Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         self.set_label(label);
@@ -1920,6 +1997,9 @@ impl Md3Chip {
 }
 
 impl Widget for Md3Chip {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     fn cursor_at(
         &self,
         point: iron_engine_core::core::coords::LogicalPoint,
@@ -2223,7 +2303,7 @@ mod chip_retained_tests {
     fn lay_out(row: &mut FlexContainer, engine: &mut LayoutEngine) {
         let ctx = CssContext::new(400.0, 100.0);
         engine.begin_pass(Some(ctx.ui_metrics));
-        let node = row.layout(engine, &ctx);
+        let node = row.laid_out(engine, &ctx);
         let _ = engine.compute_layout(node, 400.0, 100.0);
     }
 

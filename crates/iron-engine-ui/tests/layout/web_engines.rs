@@ -13,18 +13,18 @@ use md3_design::tokens::WindowSizeClass;
 #[test]
 fn test_css_math_and_clamp() {
     let ctx = CssContext::new(1200.0, 800.0);
-    let clamp_val = CssValue::Clamp {
-        min: Box::new(CssValue::Px(100.0)),
-        preferred: Box::new(CssValue::Vw(10.0)), // 10% of 1200 = 120
-        max: Box::new(CssValue::Px(200.0)),
-    };
+    let clamp_val = CssValue::clamp(
+        CssValue::Px(100.0),
+        CssValue::Vw(10.0), // 10% of 1200 = 120
+        CssValue::Px(200.0),
+    );
     assert_eq!(clamp_val.resolve_px(&ctx), Some(120.0));
 
-    let clamped_min = CssValue::Clamp {
-        min: Box::new(CssValue::Px(150.0)),
-        preferred: Box::new(CssValue::Vw(10.0)), // 120 -> clamp to 150
-        max: Box::new(CssValue::Px(200.0)),
-    };
+    let clamped_min = CssValue::clamp(
+        CssValue::Px(150.0),
+        CssValue::Vw(10.0), // 120 -> clamp to 150
+        CssValue::Px(200.0),
+    );
     assert_eq!(clamped_min.resolve_px(&ctx), Some(150.0));
 }
 

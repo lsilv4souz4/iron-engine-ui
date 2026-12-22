@@ -46,7 +46,7 @@ use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_design::shape::CornerSides;
 use md3_design::tokens::shape::ShapeCorner;
 
-use super::badge::{BadgeContent, BADGE_LARGE_DP, BADGE_PADDING_DP, BADGE_SMALL_DP};
+use super::badge::BadgeContent;
 use super::image::{Fit, ImageSource, Md3Image};
 use crate::widget_kit::expressive_support::{shape, styled_text_width};
 
@@ -203,6 +203,7 @@ pub struct Md3Avatar {
 
 impl Md3Avatar {
     /// Creates an avatar with the given content.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(content: AvatarContent) -> Self {
         let mut avatar = Self {
             id: WidgetId::next(),
@@ -227,6 +228,7 @@ impl Md3Avatar {
     with_id_builder!();
 
     /// Initials of a name (convenience for `new(AvatarContent::Initials)`).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn initials(name: impl Into<String>) -> Self {
         Self::new(AvatarContent::Initials(name.into()))
     }
@@ -247,6 +249,7 @@ impl Md3Avatar {
 
     /// Accessible name (default: the name of the initials): a fixed text or
     /// a signal the avatar follows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(mut self, label: impl Into<Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         self.label = Some(label);
@@ -361,17 +364,13 @@ impl Md3Avatar {
             return None;
         }
         let right = rect.x + rect.width;
+        let sizes = self.metrics.components().badge;
         Some(match self.badge_text() {
-            None => LayoutRect::new(
-                right - BADGE_SMALL_DP,
-                rect.y,
-                BADGE_SMALL_DP,
-                BADGE_SMALL_DP,
-            ),
+            None => LayoutRect::new(right - sizes.small, rect.y, sizes.small, sizes.small),
             Some(text) => {
                 let style = self.metrics.type_style(TypeRole::LabelSmall);
-                let h = BADGE_LARGE_DP.max(style.line_height);
-                let w = (styled_text_width(&text, &style) + BADGE_PADDING_DP * 2.0).max(h);
+                let h = sizes.large.max(style.line_height);
+                let w = (styled_text_width(&text, &style) + sizes.padding * 2.0).max(h);
                 LayoutRect::new(right - w * 0.5, rect.y - h * 0.25, w, h)
             }
         })
@@ -405,7 +404,7 @@ impl Widget for Md3Avatar {
         let kids: Vec<NodeId> = self
             .image
             .iter_mut()
-            .map(|c| c.layout(engine, ctx))
+            .map(|c| c.laid_out(engine, ctx))
             .collect();
         let node = engine
             .create_flex_node(&style, ctx)
@@ -595,6 +594,7 @@ pub struct Md3AvatarGroup {
 
 impl Md3AvatarGroup {
     /// Creates the group from the given avatars.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(avatars: Vec<Md3Avatar>) -> Self {
         let mut group = Self {
             id: WidgetId::next(),
@@ -622,6 +622,7 @@ impl Md3AvatarGroup {
 
     /// Group label (default: "n people"): a fixed text or a signal the
     /// group follows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(mut self, label: impl Into<Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         self.label = Some(label);
@@ -718,7 +719,7 @@ impl Widget for Md3AvatarGroup {
             if let Some(a) = child.as_any_mut().downcast_mut::<Md3Avatar>() {
                 a.margin_left = if i > 0 { -overlap } else { 0.0 };
             }
-            kids.push(child.layout(engine, ctx));
+            kids.push(child.laid_out(engine, ctx));
         }
         let node = engine
             .create_flex_node(&style, ctx)

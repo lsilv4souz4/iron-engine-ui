@@ -37,9 +37,7 @@ use super::rtl_support::{mirror_radii, mirror_rect, mirror_x, spec_radii};
 
 type SelectionCallback = Rc<dyn Fn(&[usize])>;
 
-const PADDING: f32 = 12.0;
 const ICON: u32 = 18;
-const ICON_GAP: f32 = 8.0;
 /// Minimum number of segments accepted by the segmented button.
 pub const SEGMENTED_BUTTON_MIN_SEGMENTS: usize = 2;
 /// Maximum number of segments accepted by the segmented button.
@@ -238,6 +236,7 @@ impl Md3SegmentedButton {
     /// `Md3SegmentedButton`). Each user change writes the new indices back
     /// into a writable signal (two-way), before `on_change` runs.
     /// Single-select mode keeps only the first index.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_selected_indices(
         mut self,
         selected: impl Into<iron_engine_core::core::prop::Prop<Vec<usize>>>,
@@ -563,12 +562,20 @@ impl Md3SegmentedButton {
         let style = self.metrics.type_style(TypeRole::LabelLarge);
         self.segments
             .iter()
-            .map(|s| PADDING * 2.0 + ICON as f32 + ICON_GAP + styled_text_width(&s.label, &style))
+            .map(|s| {
+                self.metrics.components().segmented.padding * 2.0
+                    + ICON as f32
+                    + self.metrics.components().segmented.icon_gap
+                    + styled_text_width(&s.label, &style)
+            })
             .fold(self.metrics.components().touch_target, f32::max)
     }
 }
 
 impl Widget for Md3SegmentedButton {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
@@ -697,9 +704,10 @@ impl Widget for Md3SegmentedButton {
             } else {
                 segment.icon
             };
-            let available = (seg.width - PADDING * 2.0).max(0.0);
+            let available =
+                (seg.width - self.metrics.components().segmented.padding * 2.0).max(0.0);
             let icon_space = if icon.is_some() {
-                ICON as f32 + ICON_GAP
+                ICON as f32 + self.metrics.components().segmented.icon_gap
             } else {
                 0.0
             };
@@ -711,7 +719,14 @@ impl Widget for Md3SegmentedButton {
             );
             let label_w = styled_text_width(&label, &style);
             let content_w = icon_space + label_w;
-            let start = seg.x + ((seg.width - content_w) * 0.5).max(PADDING.min(seg.width * 0.5));
+            let start = seg.x
+                + ((seg.width - content_w) * 0.5).max(
+                    self.metrics
+                        .components()
+                        .segmented
+                        .padding
+                        .min(seg.width * 0.5),
+                );
             let clip_seg = clip.intersect(seg);
             // In RTL the icon follows the label (it stays at the start side).
             let content_box = LayoutRect::new(start, seg.y, content_w, seg.height);

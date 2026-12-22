@@ -1,6 +1,7 @@
 //! Input: pointer, touch gestures, IME and accessibility actions.
 
 use super::*;
+use iron_engine_core::layout::engine::LayoutBoxes;
 pub(super) fn gesture_phase(
     phase: winit::event::TouchPhase,
 ) -> iron_engine_core::js::events::GesturePhase {
@@ -18,7 +19,7 @@ pub(super) fn dispatch_native_gestures(
     interaction: &mut InteractionManager,
     root: &mut Box<dyn Widget>,
     hits: &[WidgetHitBox],
-    boxes: &HashMap<WidgetId, LayoutRect>,
+    boxes: &LayoutBoxes,
     cursor: &mut LogicalPoint,
 ) -> bool {
     let mut changed = false;
@@ -85,7 +86,7 @@ pub(super) fn mouse_button_code(button: MouseButton) -> u8 {
 pub(super) fn ime_state(
     root: &dyn Widget,
     focused: Option<WidgetId>,
-    boxes: &std::collections::HashMap<WidgetId, LayoutRect>,
+    boxes: &LayoutBoxes,
     hits: &[WidgetHitBox],
     full: bool,
 ) -> Option<crate::web_bridge::ImeState> {
@@ -206,7 +207,7 @@ pub(super) fn sync_ime(
     window: Option<&Window>,
     root: &dyn Widget,
     focused: Option<WidgetId>,
-    boxes: &std::collections::HashMap<WidgetId, LayoutRect>,
+    boxes: &LayoutBoxes,
     hits: &[WidgetHitBox],
     last: &mut Option<Option<crate::web_bridge::ImeState>>,
     bridge: Option<&mut crate::web_bridge::PageBridge>,

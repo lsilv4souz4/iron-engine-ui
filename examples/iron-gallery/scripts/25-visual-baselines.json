@@ -1,0 +1,24 @@
+{
+  "name": "Every page looks as its fixed baseline: light and dark, at two scales",
+  "page": "*",
+  "platforms": ["desktop"],
+  "skip_pages": ["", "home", "app_metrics", "mcp", "render_diagnostics", "webview"],
+  "steps": [
+    { "tool": "navigate", "arguments": { "page": "{page}", "state": "fresh" } },
+    { "tool": "set_environment", "arguments": { "dark": false } },
+    { "tool": "set_system", "arguments": { "scale": 1.0, "animations": false } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "capture_compare", "arguments": { "baseline": "{page}-light-100", "record_missing": true, "tolerance": 8, "max_ratio": 0.002 } },
+    { "tool": "set_environment", "arguments": { "dark": true } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "capture_compare", "arguments": { "baseline": "{page}-dark-100", "record_missing": true, "tolerance": 8, "max_ratio": 0.002 } },
+    { "tool": "set_system", "arguments": { "scale": 1.5 } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "capture_compare", "arguments": { "baseline": "{page}-dark-150", "record_missing": true, "tolerance": 8, "max_ratio": 0.002, "scale": 0.5 } },
+    { "tool": "set_environment", "arguments": { "dark": false } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "capture_compare", "arguments": { "baseline": "{page}-light-150", "record_missing": true, "tolerance": 8, "max_ratio": 0.002, "scale": 0.5 } },
+    { "tool": "set_system", "arguments": { "scale": null } },
+    { "tool": "set_environment", "arguments": { "dark": false } }
+  ]
+}

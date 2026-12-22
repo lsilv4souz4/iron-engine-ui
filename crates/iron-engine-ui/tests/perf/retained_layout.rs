@@ -6,6 +6,7 @@
 //! 100-field form, moving the mouse and scrolling. The engine's `set_retention(false)`
 //! mode reproduces the previous behavior (tree rebuilt on every pass) so that
 //! the before/after comes from the same code.
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::{
     core::{
@@ -17,7 +18,7 @@ use iron_engine_ui::{
     layout::{LayoutEngine, LayoutRect, LayoutStats},
     prelude::*,
 };
-use std::{collections::HashMap, time::Instant};
+use std::time::Instant;
 
 const ROWS: usize = 100;
 const WIDTH: f32 = 800.0;
@@ -33,7 +34,7 @@ struct Rig {
     overlay_instances: Vec<GpuPrimitiveInstance>,
     overlay_text: Vec<TextDrawCommand>,
     hits: Vec<iron_engine_ui::core::interaction::WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 impl Rig {
@@ -52,7 +53,7 @@ impl Rig {
             overlay_instances: Vec::new(),
             overlay_text: Vec::new(),
             hits: Vec::new(),
-            boxes: HashMap::new(),
+            boxes: LayoutBoxes::default(),
         }
     }
     /// One host frame: layout + paint traversal. Returns the work it cost.
@@ -123,11 +124,11 @@ fn mixed_form(labels: &[Signal<String>]) -> Box<dyn Widget> {
 }
 
 /// Rectangles by tree path, rounded to hundredths: comparable across trees.
-fn geometry(root: &dyn Widget, boxes: &HashMap<WidgetId, LayoutRect>) -> Vec<(String, [i32; 4])> {
+fn geometry(root: &dyn Widget, boxes: &LayoutBoxes) -> Vec<(String, [i32; 4])> {
     fn walk(
         widget: &dyn Widget,
         path: String,
-        boxes: &HashMap<WidgetId, LayoutRect>,
+        boxes: &LayoutBoxes,
         out: &mut Vec<(String, [i32; 4])>,
     ) {
         let r = boxes.get(&widget.id()).copied().unwrap_or_default();

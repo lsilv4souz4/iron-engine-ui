@@ -43,16 +43,14 @@ use md3_design::app_style::{InteractionState, StyleSlot};
 /// `ThemeManager::state_layers` says. Remove it to follow the theme.
 const DISABLED_AVATAR_OPACITY: f32 = 0.12;
 
-/// Height of a one-line list item, in dp.
+/// Height of a one-line list item, in dp, in the built-in look. The
+/// component itself uses the theme's `list_item` group.
 pub const LIST_ONE_LINE_DP: f32 = 56.0;
-/// Height of a two-line list item, in dp.
+/// Height of a two-line list item, in dp, in the built-in look.
 pub const LIST_TWO_LINE_DP: f32 = 72.0;
-/// Height of a three-line list item, in dp.
+/// Height of a three-line list item, in dp, in the built-in look.
 pub const LIST_THREE_LINE_DP: f32 = 88.0;
-const PAD: f32 = 16.0;
-const SLOT_GAP: f32 = 16.0;
 const ICON: u32 = 24;
-const AVATAR: f32 = 40.0;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 /// Leading slot of a list item.
@@ -265,6 +263,7 @@ impl Md3List {
     ///     .with_selected_indices(vec![1]);
     /// assert_eq!(list.selected_indices(), vec![1]);
     /// ```
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(name: impl Into<String>, items: Vec<ListItem>) -> Self {
         let n = items.len();
         let focus_index = items.iter().position(|i| !i.disabled).unwrap_or(0);
@@ -359,7 +358,8 @@ impl Md3List {
         let headline = m.type_style(TypeRole::BodyLarge);
         let body = m.type_style(TypeRole::BodyMedium);
         let x = self.text_start(item, r);
-        let width = (r.x + r.width - PAD - self.trailing_width(item) - x).max(1.0);
+        let pad = self.metrics.components().list_item.padding;
+        let width = (r.x + r.width - pad - self.trailing_width(item) - x).max(1.0);
         let c = clip.intersect(r).to_array();
         let line = |text: String, range, style: TypeStyle, color: Argb| DrawnLine {
             text,
@@ -489,6 +489,7 @@ impl Md3List {
     /// into a writable signal (two-way), before `on_change` runs.
     /// Indices beyond what the [`selection`](Self::selection) mode allows
     /// are dropped.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_selected_indices(
         mut self,
         selected: impl Into<iron_engine_core::core::prop::Prop<Vec<usize>>>,
@@ -592,14 +593,15 @@ impl Md3List {
     /// Row height for an item, grown with the text scale.
     pub fn item_height(&self, item: &ListItem) -> f32 {
         let m = self.metrics;
+        let lm = m.components().list_item;
         let (base, text) = match item.line_count() {
-            1 => (LIST_ONE_LINE_DP, m.text_height(24.0) + 16.0),
+            1 => (lm.one_line, m.text_height(24.0) + 16.0),
             2 => (
-                LIST_TWO_LINE_DP,
+                lm.two_line,
                 m.text_height(24.0) + m.text_height(20.0) + 16.0,
             ),
             _ => (
-                LIST_THREE_LINE_DP,
+                lm.three_line,
                 m.text_height(24.0) + m.text_height(20.0) * 2.0 + 24.0,
             ),
         };
@@ -750,20 +752,22 @@ impl Md3List {
     }
 
     fn text_start(&self, item: &ListItem, r: LayoutRect) -> f32 {
-        r.x + PAD
+        let lm = self.metrics.components().list_item;
+        r.x + lm.padding
             + match item.leading {
                 ListLeading::None => 0.0,
-                ListLeading::Icon(_) => ICON as f32 + SLOT_GAP,
-                ListLeading::Avatar(_) => AVATAR + SLOT_GAP,
+                ListLeading::Icon(_) => ICON as f32 + lm.slot_gap,
+                ListLeading::Avatar(_) => lm.avatar + lm.slot_gap,
             }
     }
 
     fn trailing_width(&self, item: &ListItem) -> f32 {
+        let gap = self.metrics.components().list_item.slot_gap;
         match &item.trailing {
             ListTrailing::None => 0.0,
-            ListTrailing::Icon(_) => ICON as f32 + SLOT_GAP,
+            ListTrailing::Icon(_) => ICON as f32 + gap,
             ListTrailing::Text(t) => {
-                styled_text_width(t, &self.metrics.type_style(TypeRole::LabelSmall)) + SLOT_GAP
+                styled_text_width(t, &self.metrics.type_style(TypeRole::LabelSmall)) + gap
             }
         }
     }
@@ -772,7 +776,7 @@ impl Md3List {
         let size = match item.leading {
             ListLeading::None => return None,
             ListLeading::Icon(_) => ICON as f32,
-            ListLeading::Avatar(_) => AVATAR,
+            ListLeading::Avatar(_) => self.metrics.components().list_item.avatar,
         };
         // Three-line items align the slot to the top, the others center it.
         let y = if item.line_count() == 3 {
@@ -780,11 +784,19 @@ impl Md3List {
         } else {
             r.y + (r.height - size) * 0.5
         };
-        Some(LayoutRect::new(r.x + PAD, y, size, size))
+        Some(LayoutRect::new(
+            r.x + self.metrics.components().list_item.padding,
+            y,
+            size,
+            size,
+        ))
     }
 }
 
 impl Widget for Md3List {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     iron_engine_core::retained_leaf!(retained);
 
     // The paint is retained (it was repainted every frame). Of the
@@ -898,7 +910,7 @@ impl Widget for Md3List {
                 out.push(shape(
                     a,
                     clip,
-                    [AVATAR * 0.5; 4],
+                    [self.metrics.components().list_item.avatar * 0.5; 4],
                     fill,
                     Argb::TRANSPARENT,
                     0.0,
@@ -986,7 +998,7 @@ impl Widget for Md3List {
             for (line, marks) in self.item_lines(item, r, clip, headline_color, support_color) {
                 line.push_text(out, &marks, marked);
             }
-            let right = r.x + r.width - PAD;
+            let right = r.x + r.width - self.metrics.components().list_item.padding;
             match &item.trailing {
                 ListTrailing::Icon(icon) => out.push(TextDrawCommand::icon(
                     icon,
@@ -1224,6 +1236,7 @@ impl Widget for Md3List {
 mod tests {
     use super::*;
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn list(dividers: ListDividers) -> Md3List {
         Md3List::new(
             "L",
@@ -1264,7 +1277,10 @@ mod tests {
         assert_eq!(divider_count(&l), 2);
         let d = l.divider_rects(rect());
         assert_eq!(d.len(), 2);
-        assert!((d[0].y - (LIST_ONE_LINE_DP - 1.0)).abs() < 1e-3);
+        assert!(
+            (d[0].y - (md3_design::ComponentMetrics::MATERIAL3.list_item.one_line - 1.0)).abs()
+                < 1e-3
+        );
         assert!((d[0].width - 300.0).abs() < 1e-3);
     }
 
@@ -1274,7 +1290,7 @@ mod tests {
         let d = l.divider_rects(rect());
         // Item 0 has an icon: text starts at 16 + 24 + 16.
         assert!((d[0].x - 56.0).abs() < 1e-3);
-        assert!((d[1].x - PAD).abs() < 1e-3);
+        assert!((d[1].x - md3_design::ComponentMetrics::MATERIAL3.list_item.padding).abs() < 1e-3);
         l.rtl = true;
         let d = l.divider_rects(rect());
         assert!(d[0].x.abs() < 1e-3);
@@ -1317,7 +1333,7 @@ mod tests {
         let rows = (0..200).map(|i| ListItem::new(format!("Row {i}")));
         let list = Md3List::new("L", rows.collect()).with_dividers(ListDividers::Full);
         let theme = ThemeManager::default();
-        let height = 200.0 * LIST_ONE_LINE_DP;
+        let height = 200.0 * md3_design::ComponentMetrics::MATERIAL3.list_item.one_line;
         let view = LayoutRect::new(0.0, 0.0, 300.0, 560.0);
         let mut seen = std::collections::BTreeSet::new();
         let mut scroll = 0.0;

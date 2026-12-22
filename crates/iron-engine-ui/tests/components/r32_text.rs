@@ -248,7 +248,7 @@ fn the_screen_reader_reads_the_whole_text_once() {
     let split = splitter(text, SplitBy::Letters);
     let mut view = split.view();
     let sizer = view.children()[0].id();
-    let mut boxes = std::collections::HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     boxes.insert(sizer, LayoutRect::new(0.0, 0.0, 400.0, 24.0));
     assert!(view.prepare_layout(&boxes), "the pieces need a layout");
     assert!(view.children().len() > 1, "pieces were created");
@@ -371,7 +371,7 @@ fn only_the_pieces_are_drawn_and_only_those_revealed() {
     let split = splitter("abc", SplitBy::Letters);
     let mut view = split.view();
     let sizer = view.children()[0].id();
-    let mut boxes = std::collections::HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     boxes.insert(sizer, LayoutRect::new(0.0, 0.0, 400.0, 24.0));
     view.prepare_layout(&boxes);
     let mut texts = Vec::new();

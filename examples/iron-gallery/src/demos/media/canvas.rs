@@ -182,7 +182,10 @@ pub(crate) fn canvas_image_over(
             (pw, ph, c.get_image_data(0, 0, pw, ph).data)
         },
         move |(pw, ph, pixels)| {
-            Box::new(canvas_texture(w, h, alt, pw, ph, pixels)) as Box<dyn Widget>
+            Box::new(
+                crate::demos::common::wide(canvas_texture(w, h, alt, pw, ph, pixels))
+                    .with_label(alt),
+            ) as Box<dyn Widget>
         },
     )
     .with_placeholder_height(h)

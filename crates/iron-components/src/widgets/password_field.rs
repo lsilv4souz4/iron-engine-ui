@@ -23,16 +23,6 @@ use md3_design::motion::SpringPreset;
 use super::expressive_support::ExpressiveSpring;
 use super::inputs::{Md3TextField, TextFieldVariant, TrailingAction};
 
-/// Height of the meter strip, in dp.
-const BAR_HEIGHT: f32 = 4.0;
-/// Gap between the field and the strip, and between the strip and the text, in dp.
-const BAR_TOP_GAP: f32 = 8.0;
-const TEXT_GAP: f32 = 4.0;
-/// Gap between the three segments, in dp.
-const SEGMENT_GAP: f32 = 4.0;
-/// Horizontal inset of the meter (aligned with the field text), in dp.
-const INSET: f32 = 16.0;
-
 /// Password strength, from empty to strong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Strength {
@@ -144,6 +134,7 @@ impl std::fmt::Debug for Md3PasswordField {
 
 impl Md3PasswordField {
     /// Password field with the default rule and a show/hide button.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<String>) -> Self {
         let field = Md3TextField::new(label)
             .with_password(true)
@@ -281,7 +272,10 @@ impl Md3PasswordField {
 
     /// Height of the meter (gap, strip, gap and one line of text), in dp.
     pub fn meter_height(&self) -> f32 {
-        BAR_TOP_GAP + BAR_HEIGHT + TEXT_GAP + self.metrics.text_height(16.0)
+        self.metrics.components().password_meter.bar_top_gap
+            + self.metrics.components().password_meter.bar_height
+            + self.metrics.components().password_meter.text_gap
+            + self.metrics.text_height(16.0)
     }
 
     /// Recomputes the strength and sends the segments to the right fraction (the spring
@@ -393,20 +387,22 @@ impl Md3PasswordField {
     }
 
     /// Strip of the meter within the meter rectangle.
-    fn bar_rect(meter: LayoutRect) -> LayoutRect {
+    fn bar_rect(&self, meter: LayoutRect) -> LayoutRect {
         LayoutRect::new(
-            meter.x + INSET,
-            meter.y + BAR_TOP_GAP,
-            (meter.width - 2.0 * INSET).max(0.0),
-            BAR_HEIGHT,
+            meter.x + self.metrics.components().password_meter.inset,
+            meter.y + self.metrics.components().password_meter.bar_top_gap,
+            (meter.width - 2.0 * self.metrics.components().password_meter.inset).max(0.0),
+            self.metrics.components().password_meter.bar_height,
         )
     }
 
     /// Rectangle of segment `i` (0 to 2) of the strip.
-    fn segment_rect(bar: LayoutRect, i: usize) -> LayoutRect {
-        let width = ((bar.width - 2.0 * SEGMENT_GAP) / 3.0).max(0.0);
+    fn segment_rect(&self, bar: LayoutRect, i: usize) -> LayoutRect {
+        let width = ((bar.width - 2.0 * self.metrics.components().password_meter.segment_gap)
+            / 3.0)
+            .max(0.0);
         LayoutRect::new(
-            bar.x + i as f32 * (width + SEGMENT_GAP),
+            bar.x + i as f32 * (width + self.metrics.components().password_meter.segment_gap),
             bar.y,
             width,
             bar.height,
@@ -469,7 +465,7 @@ impl Widget for Md3PasswordField {
             }
         }
         let start = engine.slot_cursor();
-        let field_node = self.field.layout(engine, ctx);
+        let field_node = self.field.laid_out(engine, ctx);
         let meter_style = FlexDivStyle::col()
             .with_width(CssValue::Percent(100.0))
             .with_height(CssValue::Dp(self.meter_height()));
@@ -497,10 +493,10 @@ impl Widget for Md3PasswordField {
             Strength::Medium => s.tertiary.to_linear_f32_rgba(),
             Strength::Strong => s.primary.to_linear_f32_rgba(),
         };
-        let bar = Self::bar_rect(meter);
-        let radius = [BAR_HEIGHT * 0.5; 4];
+        let bar = self.bar_rect(meter);
+        let radius = [self.metrics.components().password_meter.bar_height * 0.5; 4];
         for (i, segment) in self.segments.iter().enumerate() {
-            let seg = Self::segment_rect(bar, i);
+            let seg = self.segment_rect(bar, i);
             instances.push(GpuPrimitiveInstance {
                 bounds: seg.to_array(),
                 clip_bounds: clip.to_array(),
@@ -536,10 +532,13 @@ impl Widget for Md3PasswordField {
         let s = theme.scheme();
         let style = self.metrics.type_style(TypeRole::BodySmall);
         let line = self.metrics.text_height(16.0);
-        let top = meter.y + BAR_TOP_GAP + BAR_HEIGHT + TEXT_GAP;
+        let top = meter.y
+            + self.metrics.components().password_meter.bar_top_gap
+            + self.metrics.components().password_meter.bar_height
+            + self.metrics.components().password_meter.text_gap;
         text_commands.push(TextDrawCommand::styled(
             self.level.meter_text_in(UiStrings::of_theme(theme)),
-            meter.x + INSET,
+            meter.x + self.metrics.components().password_meter.inset,
             top + line,
             &style,
             s.on_surface_variant.to_linear_f32_rgba(),

@@ -6,6 +6,7 @@ use crate::popup_host::PopupHost;
 use crate::prelude::*;
 use crate::widget_kit::menu_nodes::{link_trigger, MenuNodes as _};
 use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use iron_engine_core::{
     core::{
         accessibility::{AccessibilityRole, AccessibleNode},
@@ -95,6 +96,7 @@ impl Md3MenuButton {
     /// );
     /// # let _ = menu;
     /// ```
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<String>, items: Vec<Md3MenuItem>) -> Self {
         let semantic_ids = items.iter().map(|_| WidgetId::next()).collect();
         Self {
@@ -426,7 +428,7 @@ impl Widget for Md3MenuButton {
             if let Some(reduced) = e.reduced_motion {
                 self.set_reduced_motion(reduced);
             }
-            self.host.anchor_mut().layout(e, c)
+            self.host.anchor_mut().laid_out(e, c)
         }
         fn render(
             &self,
@@ -475,7 +477,7 @@ impl Widget for Md3MenuButton {
             r: LayoutRect,
             c: LayoutRect,
             hits: &mut Vec<WidgetHitBox>,
-            _: &mut HashMap<WidgetId, LayoutRect>,
+            _: &mut LayoutBoxes,
         ) {
             self.host.popup_hit_boxes(r, c, hits);
         }

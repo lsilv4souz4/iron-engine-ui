@@ -74,10 +74,12 @@ pub struct FileDropTarget {
 
 impl FileDropTarget {
     /// Wraps `child`; the target fills its parent.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(child: impl Widget + 'static) -> Self {
         Self::from_box(Box::new(child))
     }
     /// Same as [`FileDropTarget::new`] with an already boxed child.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_box(child: Box<dyn Widget>) -> Self {
         Self {
             id: WidgetId::next(),
@@ -264,7 +266,7 @@ impl Widget for FileDropTarget {
         let node = engine
             .create_flex_node(&self.style, ctx)
             .unwrap_or_else(|_| engine.fallback_leaf_node());
-        let child = self.child.layout(engine, ctx);
+        let child = self.child.laid_out(engine, ctx);
         let _ = engine.set_children(node, &[child]);
         self.retained
             .record(engine, start, node, ctx, &self.style, key)

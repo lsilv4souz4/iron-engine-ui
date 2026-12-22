@@ -14,8 +14,7 @@ use iron_engine_ui::prelude::*;
 pub const PAGE: Page = Page::new("app_parts",build_app_parts_demo,GallerySection::Components,"Screen patterns","App parts","Empty state, name/value list, drawn shortcut keys, copy button and status bar.","let empty = Md3EmptyState::new(\"No files\")\n    .with_text(\"Drag files here.\")\n    .with_primary_action(\"New file\", || {});\nlet info = Md3DescriptionList::new().with_entry(\"Size\", \"1.2 MB\");\nlet copy = Md3CopyButton::new(\"sk-live-123\");\nlet keys = Md3Kbd::parse(\"Ctrl+Shift+P\")?;\nlet bar = Md3StatusBar::new().with_trailing(StatusItem::text(\"Ln 1, Col 1\"));");
 
 fn row(gap: f32) -> FlexContainer {
-    let mut row = FlexContainer::row();
-    row.style.gap_col = iron_engine_ui::css::values::CssValue::Dp(gap);
+    let mut row = crate::demos::common::wrap_row(gap);
     row.style.align_items = Some(iron_engine_ui::layout::AlignItems::Center);
     row
 }

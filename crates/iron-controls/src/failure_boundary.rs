@@ -26,8 +26,8 @@
 //! that detected it has finished (the next `tick`, `prepare_layout` or
 //! `layout`).
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -94,6 +94,7 @@ impl std::fmt::Debug for Guarded {
 }
 
 impl Guarded {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn new(inner: Box<dyn Widget>, shared: Rc<Shared>) -> Self {
         let id = inner.id();
         Self {
@@ -252,7 +253,7 @@ impl Widget for Guarded {
     fn has_open_popup(&self) -> bool {
         self.run_ref(false, |w| w.has_open_popup())
     }
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         self.run_mut(false, |w| w.prepare_layout(boxes))
     }
     fn set_wakeup_notifier(&mut self, wakeup: Arc<dyn Fn() + Send + Sync>) {
@@ -267,7 +268,7 @@ impl Widget for Guarded {
         engine: &mut LayoutEngine,
         ctx: &CssContext,
     ) -> iron_engine_core::layout::NodeId {
-        let node = self.run_mut(None, |w| Some(w.layout(engine, ctx)));
+        let node = self.run_mut(None, |w| Some(w.laid_out(engine, ctx)));
         node.unwrap_or_else(|| engine.fallback_leaf_node())
     }
     // A theme scope wrapped here keeps its theme.
@@ -331,7 +332,7 @@ impl Widget for Guarded {
     fn collect_scroll_focus_candidates(
         &self,
         hits: &[WidgetHitBox],
-        boxes: &HashMap<WidgetId, LayoutRect>,
+        boxes: &LayoutBoxes,
         out: &mut Vec<WidgetId>,
     ) {
         self.run_ref((), |w| w.collect_scroll_focus_candidates(hits, boxes, out));
@@ -345,11 +346,7 @@ impl Widget for Guarded {
     ) {
         self.run_ref((), |w| w.collect_layout_diagnostics(out));
     }
-    fn handle_global_shortcut(
-        &mut self,
-        event: &DomEvent,
-        boxes: &HashMap<WidgetId, LayoutRect>,
-    ) -> EventResponse {
+    fn handle_global_shortcut(&mut self, event: &DomEvent, boxes: &LayoutBoxes) -> EventResponse {
         self.run_mut(EventResponse::Ignored, |w| {
             w.handle_global_shortcut(event, boxes)
         })
@@ -460,7 +457,7 @@ impl Widget for Guarded {
     fn accessible_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
         self.run_ref(None, |w| w.accessible_node(rect))
     }
-    fn update_layout_boxes(&mut self, box_map: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, box_map: &LayoutBoxes) {
         self.run_mut((), |w| w.update_layout_boxes(box_map));
     }
     fn active_capture_widget(&self) -> Option<WidgetId> {
@@ -477,7 +474,7 @@ impl Widget for Guarded {
         rect: LayoutRect,
         clip: LayoutRect,
         hit_boxes: &mut Vec<WidgetHitBox>,
-        box_map: &mut HashMap<WidgetId, LayoutRect>,
+        box_map: &mut LayoutBoxes,
     ) {
         self.run_ref((), |w| {
             w.collect_overlay_hit_boxes(rect, clip, hit_boxes, box_map)
@@ -518,11 +515,13 @@ impl std::fmt::Debug for Md3FailureBoundary {
 
 impl Md3FailureBoundary {
     /// Wraps `child`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(child: impl Widget + 'static) -> Self {
         Self::boxed(Box::new(child))
     }
 
     /// Wraps an already boxed `child`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn boxed(child: Box<dyn Widget>) -> Self {
         let mut content = FlexContainer::col();
         let flags = content.dirty_flags().cloned().unwrap_or_default();
@@ -548,6 +547,7 @@ impl Md3FailureBoundary {
 
     /// Name of the panel: shown in the failed card and used as the guardian
     /// label. A fixed text or a signal the boundary follows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(self, label: impl Into<iron_engine_core::core::prop::Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         *self.shared.label.borrow_mut() = label;
@@ -686,7 +686,7 @@ impl Widget for Md3FailureBoundary {
     ) -> iron_engine_core::layout::NodeId {
         self.settle();
         self.ensure_card(ctx.strings());
-        self.content.layout(engine, ctx)
+        self.content.laid_out(engine, ctx)
     }
 
     fn render(
@@ -713,7 +713,7 @@ impl Widget for Md3FailureBoundary {
         self.content.set_wakeup_notifier(wake);
     }
 
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         let changed = self.settle();
         self.content.prepare_layout(boxes) | changed
     }

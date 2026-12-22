@@ -65,6 +65,7 @@ impl<T: std::fmt::Debug> std::fmt::Debug for StateObserver<T> {
 impl<T: Widget + 'static> StateObserver<T> {
     /// Projection callback may run during layout, events and ticks. Keep it free
     /// of I/O and destructive side effects; for_text avoids identical Signal writes.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(widget: T, observer: impl Fn(&T) + 'static) -> Self {
         Self {
             inner: widget,
@@ -112,6 +113,7 @@ impl<T: Widget + 'static> StateObserver<T> {
     /// projection depends on; it is tracked automatically, the host is woken
     /// and only this widget's window redraws. Dropping the observer disposes
     /// the tracking.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_dependencies(mut self, reads: impl Fn() + 'static) -> Self {
         let watch = Watch::new(reads);
         // A change marks the widget's tick, so the containers above
@@ -267,7 +269,7 @@ impl<T: Widget + 'static> Widget for StateObserver<T> {
                 // fields, setters of a widget that does not mark them).
                 self.inner.mark_dirty(Dirty::ALL);
             }
-            let node = self.inner.layout(e, c);
+            let node = self.inner.laid_out(e, c);
             (self.observer)(&self.inner);
             node
         }

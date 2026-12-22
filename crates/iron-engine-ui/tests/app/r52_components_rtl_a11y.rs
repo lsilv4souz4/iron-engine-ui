@@ -13,7 +13,6 @@
 )]
 
 use iron_engine_ui::core::accessibility::AccessibilityTreeBuild;
-use std::collections::HashMap;
 
 use crate::support::*;
 use iron_engine_ui::core::accessibility::{AccessibilityRole, AccessibilityTree};
@@ -1169,7 +1168,7 @@ fn top_app_bar_is_a_toolbar_with_a_heading() {
     assert_eq!(nodes[0].role, AccessibilityRole::Heading);
     assert_eq!(nodes[0].label.as_deref(), Some("Inbox"));
     assert_eq!(nodes[0].level, Some(1));
-    let mut boxes = HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     boxes.insert(bar.id, r);
     let tree = AccessibilityTree::build_from_tree(&bar, &boxes);
     assert!(

@@ -57,6 +57,7 @@ pub(crate) fn build_cell_editor(
 
 /// The absolutely placed holder of the editor over `cell`, in a grid whose
 /// own box is `grid`.
+#[cfg_attr(feature = "inspector", track_caller)]
 pub(crate) fn editor_holder(
     widget: Box<dyn Widget>,
     cell: LayoutRect,

@@ -8,7 +8,6 @@ use iron_engine_ui::layout::LayoutEngine;
 use iron_engine_ui::prelude::*;
 use iron_engine_ui::render::PaintCommand;
 use iron_engine_ui::widgets::{Md3BottomSheet, SheetController, SheetState};
-use std::collections::HashMap;
 
 struct Frame {
     overlay: Vec<PaintCommand>,
@@ -37,7 +36,7 @@ fn frame(root: &mut Box<dyn Widget>, ordered: bool) -> Frame {
     let mut engine = LayoutEngine::new();
     let (mut p, mut t, mut op, mut ot) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut hits = Vec::new();
-    let mut boxes = HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     let (mut main, mut overlay) = (Vec::new(), Vec::new());
     {
         let mut output = RenderOutput::new(&mut p, &mut t, &mut op, &mut ot, &mut hits, &mut boxes);
@@ -295,8 +294,14 @@ fn the_sheet_handle_offers_expand_and_collapse_to_screen_readers() -> Result<(),
         (SheetState::Expanded, Action::Collapse, SheetState::Partial),
     ] {
         assert_eq!(c.state(), state);
-        let (mut p, mut t, mut o, mut ot, mut hits, mut boxes) =
-            (vec![], vec![], vec![], vec![], vec![], HashMap::new());
+        let (mut p, mut t, mut o, mut ot, mut hits, mut boxes) = (
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            LayoutBoxes::default(),
+        );
         let mut engine = LayoutEngine::default();
         for _ in 0..2 {
             render_widget_tree(
@@ -384,8 +389,14 @@ fn the_page_bridge_expands_and_collapses_the_sheet_handle() -> Result<(), &'stat
         (SheetState::Expanded, collapse, expand, SheetState::Partial),
     ] {
         assert_eq!(c.state(), state);
-        let (mut p, mut t, mut o, mut ot, mut hits, mut boxes) =
-            (vec![], vec![], vec![], vec![], vec![], HashMap::new());
+        let (mut p, mut t, mut o, mut ot, mut hits, mut boxes) = (
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            LayoutBoxes::default(),
+        );
         let mut engine = LayoutEngine::default();
         for _ in 0..2 {
             render_widget_tree(

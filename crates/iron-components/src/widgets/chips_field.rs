@@ -24,8 +24,8 @@
 
 use iron_controls::widget_kit::expressive_support::{baseline_offset, styled_text_width};
 use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
@@ -55,11 +55,6 @@ const RIGHT: u32 = 39;
 const DELETE: u32 = 46;
 const KEY_V: u32 = vk::V;
 
-/// Height reserved above the body for the label (BodySmall line and gap).
-const LABEL_SLOT: f32 = 20.0;
-/// Gap between chips, and between chips and the text, in dp.
-const CHIP_GAP: f32 = 8.0;
-
 type ChangeCallback = iron_controls::widget_kit::callback::Callback<dyn Fn(&[String])>;
 type HostWake = std::sync::Arc<dyn Fn() + Send + Sync>;
 
@@ -83,6 +78,7 @@ struct ChipItem {
 }
 
 impl ChipItem {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn new(label: &str, pending: Rc<RefCell<Vec<WidgetId>>>) -> Self {
         let chip = Md3Chip::input(label);
         let (id, queue) = (chip.id, pending.clone());
@@ -110,6 +106,7 @@ struct InlineInput {
 }
 
 impl InlineInput {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn new(field: Md3TextField) -> Self {
         Self {
             field,
@@ -177,7 +174,7 @@ impl Widget for InlineInput {
             return node;
         }
         let start = engine.slot_cursor();
-        let node = self.field.layout(engine, ctx);
+        let node = self.field.laid_out(engine, ctx);
         self.retained.record(engine, start, node, ctx, &style, 0)
     }
 
@@ -272,7 +269,7 @@ impl Widget for ChipItem {
             return node;
         }
         let start = engine.slot_cursor();
-        let node = self.chip.layout(engine, ctx);
+        let node = self.chip.laid_out(engine, ctx);
         self.retained.record(engine, start, node, ctx, &style, 0)
     }
 
@@ -393,6 +390,7 @@ impl std::fmt::Debug for Md3ChipsField {
 
 impl Md3ChipsField {
     /// Empty field with the Outlined shape, separator `,` and no limit.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<String>) -> Self {
         let label = label.into();
         let mut input = Md3TextField::new(label.clone());
@@ -565,6 +563,7 @@ impl Md3ChipsField {
 
     /// Disabled field: chips and text become inactive. Accepts a fixed value
     /// or a reactive signal.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_disabled(mut self, disabled: impl Into<Prop<bool>>) -> Self {
         let (disabled, bind) = disabled.into().into_parts();
         self.disabled = disabled;
@@ -604,6 +603,7 @@ impl Md3ChipsField {
 
     /// Initial values (a constant, or a reactive source that replaces them).
     /// Empty, duplicate and excess values are dropped as the user's would be.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_values(mut self, values: impl Into<Prop<Vec<String>>>) -> Self {
         let (values, bind) = values.into().into_parts();
         let flags = self.retained.flags().clone();
@@ -1109,15 +1109,18 @@ impl Widget for Md3ChipsField {
         // One layout node per child, in order (geometry matches
         // children to nodes by position). The label slot is the top padding
         // of the wrapping row instead of a node of its own.
-        let label_h = self.metrics.text_height(LABEL_SLOT);
+        let label_h = self
+            .metrics
+            .text_height(self.metrics.components().chips_field.label_slot);
         let mut style = FlexDivStyle::row()
             .with_width(CssValue::Percent(100.0))
             .with_align_items(iron_engine_core::layout::AlignItems::Center)
-            .with_gap(CHIP_GAP)
+            .with_gap(self.metrics.components().chips_field.chip_gap)
             .with_padding(
-                label_h + CHIP_GAP,
+                label_h + self.metrics.components().chips_field.chip_gap,
                 16.0,
-                CHIP_GAP + self.support_height(self.support_wrap_width()),
+                self.metrics.components().chips_field.chip_gap
+                    + self.support_height(self.support_wrap_width()),
                 16.0,
             );
         self.max_width.apply(&mut style);
@@ -1140,7 +1143,7 @@ impl Widget for Md3ChipsField {
         let start = engine.slot_cursor();
         let mut nodes = Vec::with_capacity(self.children.len());
         for child in &mut self.children {
-            nodes.push(child.layout(engine, ctx));
+            nodes.push(child.laid_out(engine, ctx));
         }
         let root = engine
             .create_flex_node(&style, ctx)
@@ -1149,7 +1152,7 @@ impl Widget for Md3ChipsField {
         self.retained.record(engine, start, root, ctx, &style, key)
     }
 
-    fn update_layout_boxes(&mut self, box_map: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, box_map: &LayoutBoxes) {
         self.child_rects = self
             .children
             .iter()
@@ -1170,10 +1173,15 @@ impl Widget for Md3ChipsField {
         // The inline input paints the one shape of the whole field.
         let body = LayoutRect::new(
             rect.x,
-            rect.y + self.metrics.text_height(LABEL_SLOT),
+            rect.y
+                + self
+                    .metrics
+                    .text_height(self.metrics.components().chips_field.label_slot),
             rect.width,
             (rect.height
-                - self.metrics.text_height(LABEL_SLOT)
+                - self
+                    .metrics
+                    .text_height(self.metrics.components().chips_field.label_slot)
                 - self.support_height(self.support_wrap_width()))
             .max(0.0),
         );
@@ -1236,7 +1244,8 @@ impl Widget for Md3ChipsField {
                 rect.x,
                 rect.y,
                 rect.width,
-                self.metrics.text_height(LABEL_SLOT),
+                self.metrics
+                    .text_height(self.metrics.components().chips_field.label_slot),
             ))
             .to_array(),
         ));

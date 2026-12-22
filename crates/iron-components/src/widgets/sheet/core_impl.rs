@@ -6,6 +6,7 @@
 use super::*;
 use crate::widgets::rtl_support::mirror_rect;
 use iron_controls::widget_kit::style::{OwnLook, VariantMode};
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 impl SheetCore {
     /// The sheet's own overlay paint (scrim, panel, handle): with glass on, a
@@ -45,6 +46,7 @@ impl SheetCore {
         }
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub(super) fn new(
         kind: Kind,
         base: impl Widget + 'static,
@@ -402,7 +404,7 @@ impl SheetCore {
         self.base.top_modal_stamp() > self.modal_stamp()
     }
 
-    pub(super) fn measure_content(&mut self, boxes: &HashMap<WidgetId, LayoutRect>, v: LayoutRect) {
+    pub(super) fn measure_content(&mut self, boxes: &LayoutBoxes, v: LayoutRect) {
         if self.kind != Kind::Bottom {
             return;
         }

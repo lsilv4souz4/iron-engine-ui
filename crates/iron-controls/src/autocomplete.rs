@@ -50,14 +50,11 @@ use crate::widget_kit::state_fade::StateMix;
 use crate::widget_kit::style::StyleOverride;
 use md3_design::app_style::{InteractionState, StyleSlot};
 
-/// Height of a suggestion row (dp).
+/// Height of a suggestion row (dp) in the built-in look. The panel itself
+/// reads the theme's `suggestions.row`, so a profile may change it.
 pub const SUGGESTION_ROW_DP: f32 = 48.0;
 /// Rows visible at once before the panel scrolls to the highlight.
 pub const SUGGESTION_MAX_ROWS: usize = 6;
-/// Vertical padding inside the panel (dp, each side).
-const PANEL_PADDING: f32 = 8.0;
-/// Side of the loading spinner: the icon of the field's trailing area.
-const SPINNER_DP: f32 = 24.0;
 /// Weight of the matched substring.
 const MATCH_WEIGHT: u16 = 700;
 
@@ -303,6 +300,11 @@ pub struct SuggestionPanel {
 }
 
 impl SuggestionPanel {
+    /// The sizes the theme gives the panel (row, padding, spinner).
+    fn sizes(&self) -> md3_design::SuggestionMetrics {
+        self.metrics.components().suggestions
+    }
+
     /// The interaction state option `i` is painted in: the option under the
     /// pointer and the one the keyboard highlights are hovered; the
     /// highlighted one also has the focus.
@@ -332,7 +334,7 @@ impl SuggestionPanel {
             theme,
             StyleSlot::MenuItem,
             &self.style,
-            SUGGESTION_ROW_DP,
+            self.sizes().row,
             i,
             || self.row_state(i),
         )
@@ -367,7 +369,8 @@ impl SuggestionPanel {
     }
 
     fn visible_rows(&self) -> usize {
-        let fit = ((self.rect.height - 2.0 * PANEL_PADDING) / SUGGESTION_ROW_DP).floor();
+        let sizes = self.sizes();
+        let fit = ((self.rect.height - 2.0 * sizes.panel_padding) / sizes.row).floor();
         if fit.is_finite() && fit >= 1.0 {
             (fit as usize).min(SUGGESTION_MAX_ROWS)
         } else {
@@ -395,11 +398,12 @@ impl SuggestionPanel {
 
     /// Rectangle of row `index` (may lie outside the panel when scrolled).
     pub fn row_rect(&self, index: usize) -> LayoutRect {
+        let sizes = self.sizes();
         LayoutRect::new(
             self.rect.x,
-            self.rect.y + PANEL_PADDING + (index as f32 - self.first as f32) * SUGGESTION_ROW_DP,
+            self.rect.y + sizes.panel_padding + (index as f32 - self.first as f32) * sizes.row,
             self.rect.width,
-            SUGGESTION_ROW_DP,
+            sizes.row,
         )
     }
 
@@ -412,7 +416,8 @@ impl SuggestionPanel {
     }
 
     fn content_height(&self) -> f32 {
-        self.items.len().min(SUGGESTION_MAX_ROWS) as f32 * SUGGESTION_ROW_DP + 2.0 * PANEL_PADDING
+        let sizes = self.sizes();
+        self.items.len().min(SUGGESTION_MAX_ROWS) as f32 * sizes.row + 2.0 * sizes.panel_padding
     }
 }
 
@@ -595,7 +600,7 @@ impl PopupContent for SuggestionPanel {
             DomEventKind::Wheel { delta_y, .. } if self.rect.contains_point(x, y) => {
                 let rows = self.visible_rows().max(1);
                 let last_first = self.items.len().saturating_sub(rows);
-                let steps = ((delta_y.abs() / SUGGESTION_ROW_DP).ceil() as usize).max(1);
+                let steps = ((delta_y.abs() / self.sizes().row).ceil() as usize).max(1);
                 let next = if delta_y < 0.0 {
                     (self.first + steps).min(last_first)
                 } else {
@@ -721,6 +726,7 @@ impl Md3Autocomplete {
     }
 
     /// Outlined field without a source, minimum 1 character, 300 ms delay.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             host: PopupHost::new(Md3TextField::new(label), SuggestionPanel::new()),
@@ -1266,7 +1272,7 @@ impl Widget for Md3Autocomplete {
                 return node;
             }
             let start = engine.slot_cursor();
-            let node = self.host.layout(engine, ctx);
+            let node = self.host.laid_out(engine, ctx);
             self.retained.record(engine, start, node, ctx, &style, key)
         }
 
@@ -1290,11 +1296,12 @@ impl Widget for Md3Autocomplete {
         ) {
             if self.loading.is_loading() {
                 let area = self.field().trailing_rect(rect);
+                let spinner = self.host.popup().sizes().spinner;
                 let icon = LayoutRect::new(
-                    area.x + (area.width - SPINNER_DP) * 0.5,
-                    area.y + (area.height - SPINNER_DP) * 0.5,
-                    SPINNER_DP,
-                    SPINNER_DP,
+                    area.x + (area.width - spinner) * 0.5,
+                    area.y + (area.height - spinner) * 0.5,
+                    spinner,
+                    spinner,
                 );
                 self.loading
                     .paint(icon, theme.scheme().primary, clip.intersect(rect), out);

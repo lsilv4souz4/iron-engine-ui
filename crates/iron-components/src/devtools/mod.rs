@@ -32,6 +32,7 @@
 //! frames (to show live numbers), and only while it is visible.
 
 use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -192,13 +193,8 @@ fn union(a: Option<LayoutRect>, b: LayoutRect) -> LayoutRect {
 
 /// Captures the semantic tree of `root` in pre-order, with the boxes from
 /// `boxes`. Pure: changes nothing in the widgets. Stops at 4096 lines.
-pub fn snapshot_tree(root: &dyn Widget, boxes: &HashMap<WidgetId, LayoutRect>) -> Vec<WidgetRow> {
-    fn walk(
-        widget: &dyn Widget,
-        depth: usize,
-        boxes: &HashMap<WidgetId, LayoutRect>,
-        out: &mut Vec<WidgetRow>,
-    ) {
+pub fn snapshot_tree(root: &dyn Widget, boxes: &LayoutBoxes) -> Vec<WidgetRow> {
+    fn walk(widget: &dyn Widget, depth: usize, boxes: &LayoutBoxes, out: &mut Vec<WidgetRow>) {
         if out.len() >= MAX_ROWS || depth > 256 {
             return;
         }
@@ -235,7 +231,7 @@ struct OpenState {
     panel: InspectorPanel,
     selected: usize,
     rows: Vec<WidgetRow>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
     a11y: Option<AccessibleNode>,
     animations: Vec<AnimationInfo>,
     selected_animation: usize,
@@ -268,11 +264,13 @@ impl std::fmt::Debug for Md3Inspector {
 
 impl Md3Inspector {
     /// Wraps `root`. The inspector starts closed.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(root: impl Widget + 'static) -> Self {
         Self::boxed(Box::new(root))
     }
 
     /// Like [`Md3Inspector::new`], for a root that is already boxed.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn boxed(root: Box<dyn Widget>) -> Self {
         Self {
             inner: root,
@@ -321,7 +319,7 @@ impl Md3Inspector {
     }
 
     /// Opens or closes the inspector with the given layout boxes.
-    pub fn toggle(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    pub fn toggle(&mut self, boxes: &LayoutBoxes) {
         if self.open.take().is_none() {
             let mut state = Box::new(OpenState {
                 boxes: boxes.clone(),
@@ -799,7 +797,7 @@ impl Widget for Md3Inspector {
     fn has_open_popup(&self) -> bool {
         self.inner.has_open_popup()
     }
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         self.inner.prepare_layout(boxes)
     }
     fn set_wakeup_notifier(&mut self, wakeup: std::sync::Arc<dyn Fn() + Send + Sync>) {
@@ -821,7 +819,7 @@ impl Widget for Md3Inspector {
         ctx: &CssContext,
     ) -> iron_engine_core::layout::NodeId {
         self.metrics = ctx.ui_metrics;
-        self.inner.layout(engine, ctx)
+        self.inner.laid_out(engine, ctx)
     }
     // A theme scope wrapped here keeps its theme.
     fn scoped_theme(&self, inherited: &ThemeManager) -> Option<std::rc::Rc<ThemeManager>> {
@@ -875,7 +873,7 @@ impl Widget for Md3Inspector {
     fn collect_scroll_focus_candidates(
         &self,
         hits: &[WidgetHitBox],
-        boxes: &HashMap<WidgetId, LayoutRect>,
+        boxes: &LayoutBoxes,
         out: &mut Vec<WidgetId>,
     ) {
         self.inner.collect_scroll_focus_candidates(hits, boxes, out);
@@ -883,11 +881,7 @@ impl Widget for Md3Inspector {
     fn collect_layout_diagnostics(&self, out: &mut Vec<(WidgetId, LayoutStabilization)>) {
         self.inner.collect_layout_diagnostics(out);
     }
-    fn handle_global_shortcut(
-        &mut self,
-        event: &DomEvent,
-        boxes: &HashMap<WidgetId, LayoutRect>,
-    ) -> EventResponse {
+    fn handle_global_shortcut(&mut self, event: &DomEvent, boxes: &LayoutBoxes) -> EventResponse {
         if Self::is_toggle(event) {
             self.toggle(boxes);
             return EventResponse::Consumed;
@@ -1094,7 +1088,7 @@ impl Widget for Md3Inspector {
     fn accessible_node(&self, r: LayoutRect) -> Option<AccessibleNode> {
         self.inner.accessible_node(r)
     }
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         self.inner.update_layout_boxes(boxes);
         if let Some(state) = self.open.as_mut() {
             if state.boxes != *boxes {
@@ -1138,7 +1132,7 @@ impl Widget for Md3Inspector {
         r: LayoutRect,
         c: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        boxes: &mut HashMap<WidgetId, LayoutRect>,
+        boxes: &mut LayoutBoxes,
     ) {
         self.inner.collect_overlay_hit_boxes(r, c, hits, boxes);
         if self.animation_bar_visible() {

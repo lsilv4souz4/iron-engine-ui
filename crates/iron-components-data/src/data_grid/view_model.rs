@@ -49,6 +49,9 @@ pub(super) struct GridData {
     pub(super) variable_rows: Option<f32>,
     /// Geometry and content of the card view.
     pub(super) card: CardSpec,
+    /// Sizes of the grid and of its cards in the theme last laid out with.
+    pub(super) grid_m: md3_design::DataGridMetrics,
+    pub(super) card_m: md3_design::GridCardMetrics,
 }
 
 /// The grid's provider plus the column-id aliases that reconcile
@@ -404,7 +407,7 @@ impl GridData {
 
     pub(super) fn col_width(&self, gc: GridCol) -> f32 {
         match gc {
-            None => CHECKBOX_COLUMN_DP,
+            None => self.grid_m.checkbox_column,
             Some(dc) => self.widths.get(dc).copied().unwrap_or(COLUMN_MIN_DP),
         }
     }

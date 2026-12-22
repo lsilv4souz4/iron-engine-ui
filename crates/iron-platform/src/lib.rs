@@ -98,7 +98,7 @@ pub use preferences::{
     ColorScheme, PreferencesSubscription, SystemPreferences, SystemPreferencesProvider, WakeFn,
     WakeRegistry,
 };
-pub use process::{GpuProcessUsage, ProcessSample};
+pub use process::{core_from_proc_stat, CoreKind, CoreMap, GpuProcessUsage, ProcessSample};
 pub use services::{OsFamily, PlatformServices};
 pub use speech::{
     set_speech_recognizer, SpeechError, SpeechEvent, SpeechInbox, SpeechOptions, SpeechRecognizer,
@@ -112,9 +112,9 @@ pub use url::{validate_url, UrlOpener};
 pub use window::{
     clock_ticks_to_duration, cpu_ticks_from_proc_stat, main_window,
     resident_bytes_from_proc_status, set_main_window, ActivityState, AppActivity,
-    NativeWindowHandle, NativeWindowQueries, PointerMetrics, ProcessMetrics, SafeAreaInsets,
-    ScreenOrientation, TitleBarDoubleClickAction, TitleBarHoverFn, TitleBarRegions,
-    WindowCapabilities, WindowMaterial,
+    NativeWindowHandle, NativeWindowQueries, PointerMetrics, ProcessMetrics, RefreshTiming,
+    SafeAreaInsets, ScreenOrientation, ThreadStackReader, TitleBarDoubleClickAction,
+    TitleBarHoverFn, TitleBarRegions, WindowCapabilities, WindowMaterial,
 };
 
 /// Compiles and runs the crate README's Rust blocks as doctests.

@@ -22,8 +22,8 @@
 //!
 //! The docking `DockSplitView` stays the same.
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
@@ -116,6 +116,7 @@ impl std::fmt::Debug for Md3SplitPane {
 
 impl Md3SplitPane {
     /// `name` is the accessible name; the ratios start equal.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(name: impl Into<String>, axis: SplitPaneAxis, panes: Vec<Box<dyn Widget>>) -> Self {
         let n = panes.len();
         let min = md3_design::ComponentMetrics::MATERIAL3.dock.min_pane_size;
@@ -571,7 +572,7 @@ impl Md3SplitPane {
         let mut nodes = Vec::with_capacity(self.panes.len());
         for i in 0..self.panes.len() {
             let node = match self.panes.get_mut(i) {
-                Some(pane) => pane.layout(engine, ctx),
+                Some(pane) => pane.laid_out(engine, ctx),
                 None => continue,
             };
             if let Some(mut style) = engine.node_style(node) {
@@ -691,7 +692,7 @@ impl Widget for Md3SplitPane {
         rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        _boxes: &mut HashMap<WidgetId, LayoutRect>,
+        _boxes: &mut LayoutBoxes,
     ) {
         self.rect.set(rect);
         for grab in self.grab_rects(rect) {
@@ -706,7 +707,7 @@ impl Widget for Md3SplitPane {
         }
     }
 
-    fn update_layout_boxes(&mut self, box_map: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, box_map: &LayoutBoxes) {
         if let Some(rect) = box_map.get(&self.id) {
             self.rect.set(*rect);
         }

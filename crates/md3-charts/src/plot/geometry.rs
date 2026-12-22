@@ -24,6 +24,8 @@ pub(super) struct PlotGeo {
     pub(super) x_mirror: bool,
     /// Laid out right to left (handed to the kinds).
     pub(super) rtl: bool,
+    /// The theme's chart sizes the geometry was made with.
+    pub(super) chart: md3_design::ChartMetrics,
 }
 
 impl PlotGeo {
@@ -58,6 +60,7 @@ impl PlotGeo {
             x,
             y,
             mirror: self.rtl,
+            chart: self.chart,
         }
     }
 
@@ -101,17 +104,18 @@ impl<S: PlotSpec> Md3Plot<S> {
     }
 
     pub(super) fn compute_geo(&self, rect: LayoutRect) -> PlotGeo {
+        let m = self.metrics.components().chart;
         let chrome = self.spec.chrome();
-        let pad = if chrome { PAD } else { 1.0 };
+        let pad = if chrome { m.padding } else { 1.0 };
         let mut top = rect.y + pad;
         let title = if chrome && !self.title.is_empty() {
             let r = LayoutRect::new(
                 rect.x + pad,
                 top,
                 (rect.width - 2.0 * pad).max(0.0),
-                TITLE_DP,
+                m.title,
             );
-            top += TITLE_DP;
+            top += m.title;
             Some(r)
         } else {
             None
@@ -124,15 +128,16 @@ impl<S: PlotSpec> Md3Plot<S> {
         // The legend wraps into lines (it was one line, however
         // many names), and what does not fit is one "+N" entry.
         let label = TypeRole::LabelSmall;
-        let max_lines = ((rect.height * 0.3 / LEGEND_DP) as usize).clamp(1, 3);
+        let max_lines = ((rect.height * 0.3 / m.legend) as usize).clamp(1, 3);
         let legend = crate::surface::legend_layout(
             names.len(),
-            |i| SWATCH_DP + 6.0 + names.get(i).map_or(0.0, |n| self.text_width(n, label)),
+            |i| m.swatch + 6.0 + names.get(i).map_or(0.0, |n| self.text_width(n, label)),
             |rest| self.text_width(&self.legend_more_text(rest), label),
             (rect.width - 2.0 * pad).max(1.0),
+            m.surface_legend_gap,
             max_lines,
         );
-        let bottom = rect.y + rect.height - pad - legend.lines as f32 * LEGEND_DP;
+        let bottom = rect.y + rect.height - pad - legend.lines as f32 * m.legend;
         let axes = if chrome {
             self.spec.axes()
         } else {
@@ -164,7 +169,7 @@ impl<S: PlotSpec> Md3Plot<S> {
                 // (the others would overlap), without measuring or drawing them.
                 let has_x = !matches!(axes.x, PlotAxis::None);
                 let gap = if chrome { 4.0 } else { 0.0 };
-                let avail = (bottom - if has_x { X_LABELS_DP } else { 0.0 } - top - gap).max(1.0);
+                let avail = (bottom - if has_x { m.x_labels } else { 0.0 } - top - gap).max(1.0);
                 let band = avail / names.len().max(1) as f32;
                 let size = self.style(label).size as f32;
                 let k = if band < size {
@@ -195,7 +200,7 @@ impl<S: PlotSpec> Md3Plot<S> {
         let has_x = !matches!(axes.x, PlotAxis::None);
         let left = rect.x + pad + if has_y { left_w.max(16.0) + 8.0 } else { 0.0 };
         let right = rect.x + rect.width - pad - if has_x { 12.0 } else { 0.0 };
-        let plot_bottom = bottom - if has_x { X_LABELS_DP } else { 0.0 };
+        let plot_bottom = bottom - if has_x { m.x_labels } else { 0.0 };
         let gap = if chrome { 4.0 } else { 0.0 };
         let mut plot = LayoutRect::new(
             left,
@@ -235,6 +240,7 @@ impl<S: PlotSpec> Md3Plot<S> {
             y_bands: y_band_count,
             x_mirror: self.x_mirrored(&axes),
             rtl: self.rtl,
+            chart: m,
         };
         let sc = geo.scales();
         geo.y_labels = y_ticks
@@ -296,9 +302,9 @@ impl<S: PlotSpec> Md3Plot<S> {
         let place = |s: crate::surface::LegendSlot| {
             let item = LayoutRect::new(
                 rect.x + pad + s.x,
-                bottom + s.line as f32 * LEGEND_DP,
+                bottom + s.line as f32 * m.legend,
                 s.width,
-                LEGEND_DP,
+                m.legend,
             );
             // Right to left, the legend starts at the right.
             if self.rtl {

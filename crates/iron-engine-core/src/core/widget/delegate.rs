@@ -69,6 +69,9 @@ impl AsWidget for Box<dyn Widget> {
 /// - `tick`: `tick_idle` (an idle inner widget says nothing of the
 ///   wrapper's own animation);
 /// - `layout`: `retained_layout` and `layout_clean`;
+/// - `prepare_layout`, `update_layout_boxes`, `child_paint_offset`:
+///   `ignores_position`;
+/// - `layout`, `child_paint_offset`: `scroll_marks`;
 /// - `dirty_flags`: `mark_dirty`;
 /// - `render`, `render_text` (the base paint, which is retained):
 ///   `retains_paint` answers `false` (the wrapper paints state of its own:
@@ -125,6 +128,8 @@ macro_rules! __delegate_widget {
     (@unless [renders_out_of_sight $($r:ident)*] renders_out_of_sight $c:tt) => {};
     (@unless [paint_subtree_cacheable $($r:ident)*] paint_subtree_cacheable $c:tt) => {};
     (@unless [tick_idle $($r:ident)*] tick_idle $c:tt) => {};
+    (@unless [ignores_position $($r:ident)*] ignores_position $c:tt) => {};
+    (@unless [scroll_marks $($r:ident)*] scroll_marks $c:tt) => {};
     (@unless [requires_ordered_paint $($r:ident)*] requires_ordered_paint $c:tt) => {};
     (@unless [visit_semantic_children $($r:ident)*] visit_semantic_children $c:tt) => {};
     (@unless [child_paint_offset $($r:ident)*] child_paint_offset $c:tt) => {};
@@ -284,6 +289,18 @@ macro_rules! __delegate_widget {
                 self.$f.tick_idle()
             }
         });
+        $crate::__delegate_widget!(@unless_any $w [
+            ignores_position prepare_layout update_layout_boxes child_paint_offset
+        ] {
+            fn ignores_position(&self) -> bool {
+                self.$f.ignores_position()
+            }
+        });
+        $crate::__delegate_widget!(@unless_any $w [scroll_marks layout child_paint_offset] {
+            fn scroll_marks(&self) -> Option<&$crate::core::dirty::ScrollMarks> {
+                self.$f.scroll_marks()
+            }
+        });
         $crate::__delegate_widget!(@unless_any $w [requires_ordered_paint paint_effects] {
             fn requires_ordered_paint(&self) -> bool {
                 self.$f.requires_ordered_paint()
@@ -393,10 +410,7 @@ macro_rules! __delegate_widget {
         $crate::__delegate_widget!(@unless $w prepare_layout {
             fn prepare_layout(
                 &mut self,
-                boxes: &std::collections::HashMap<
-                    $crate::core::widget::WidgetId,
-                    $crate::layout::engine::LayoutRect,
-                >,
+                boxes: &$crate::layout::engine::LayoutBoxes,
             ) -> bool {
                 self.$f.prepare_layout(boxes)
             }
@@ -417,7 +431,7 @@ macro_rules! __delegate_widget {
                 engine: &mut $crate::layout::engine::LayoutEngine,
                 ctx: &$crate::css::values::CssContext,
             ) -> $crate::layout::NodeId {
-                self.$f.layout(engine, ctx)
+                self.$f.laid_out(engine, ctx)
             }
         });
         $crate::__delegate_widget!(@unless $w render {
@@ -524,10 +538,7 @@ macro_rules! __delegate_widget {
             fn collect_scroll_focus_candidates(
                 &self,
                 hits: &[$crate::core::interaction::WidgetHitBox],
-                boxes: &std::collections::HashMap<
-                    $crate::core::widget::WidgetId,
-                    $crate::layout::engine::LayoutRect,
-                >,
+                boxes: &$crate::layout::engine::LayoutBoxes,
                 out: &mut Vec<$crate::core::widget::WidgetId>,
             ) {
                 self.$f.collect_scroll_focus_candidates(hits, boxes, out)
@@ -548,10 +559,7 @@ macro_rules! __delegate_widget {
             fn handle_global_shortcut(
                 &mut self,
                 event: &$crate::js::events::DomEvent,
-                boxes: &std::collections::HashMap<
-                    $crate::core::widget::WidgetId,
-                    $crate::layout::engine::LayoutRect,
-                >,
+                boxes: &$crate::layout::engine::LayoutBoxes,
             ) -> $crate::core::widget::EventResponse {
                 self.$f.handle_global_shortcut(event, boxes)
             }
@@ -727,10 +735,7 @@ macro_rules! __delegate_widget {
         $crate::__delegate_widget!(@unless $w update_layout_boxes {
             fn update_layout_boxes(
                 &mut self,
-                box_map: &std::collections::HashMap<
-                    $crate::core::widget::WidgetId,
-                    $crate::layout::engine::LayoutRect,
-                >,
+                box_map: &$crate::layout::engine::LayoutBoxes,
             ) {
                 self.$f.update_layout_boxes(box_map)
             }
@@ -756,10 +761,7 @@ macro_rules! __delegate_widget {
                 rect: $crate::layout::engine::LayoutRect,
                 clip: $crate::layout::engine::LayoutRect,
                 hit_boxes: &mut Vec<$crate::core::interaction::WidgetHitBox>,
-                box_map: &mut std::collections::HashMap<
-                    $crate::core::widget::WidgetId,
-                    $crate::layout::engine::LayoutRect,
-                >,
+                box_map: &mut $crate::layout::engine::LayoutBoxes,
             ) {
                 self.$f.collect_overlay_hit_boxes(rect, clip, hit_boxes, box_map)
             }
@@ -792,7 +794,12 @@ mod tests {
         let start = source.find("pub trait Widget:").unwrap_or_default();
         let block = source.get(start..).unwrap_or_default();
         let end = block.find("\n}\n").unwrap_or(block.len());
-        names(block.get(..end).unwrap_or_default(), "    fn ")
+        let mut methods = names(block.get(..end).unwrap_or_default(), "    fn ");
+        // Not a hook of a widget: it is `layout` as a parent calls it, the
+        // same for every widget, and a wrapper's own `layout` forwards
+        // through it.
+        methods.remove("laid_out");
+        methods
     }
 
     /// The names after `prefix` up to `(` or `<`, one per line that starts with it.

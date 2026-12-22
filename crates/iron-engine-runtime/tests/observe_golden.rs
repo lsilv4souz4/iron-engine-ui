@@ -53,6 +53,7 @@ fn run() -> (u64, usize, usize) {
                 handled_ms: t + 1.0,
                 frame_submitted_ms: Some(t + 4.0),
                 presented_ms: Some(t + if i % 40 == 3 { 300.0 } else { 6.0 }),
+                ..ActionRecord::default()
             }),
             4 => o.queue(QueueSample {
                 name: if i % 2 == 0 { "main" } else { "io" },
@@ -110,4 +111,4 @@ fn recorded_sequence_gives_the_same_exports() {
     assert_eq!(a, GOLDEN);
 }
 
-const GOLDEN: (u64, usize, usize) = (5_604_110_314_793_225_961, 85, 56);
+const GOLDEN: (u64, usize, usize) = (14_229_025_556_450_943_958, 85, 56);

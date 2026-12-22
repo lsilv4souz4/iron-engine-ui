@@ -21,7 +21,6 @@ use md3_design::{
     BorderRole, CornerRole, ElevationLevel, GlassKind, MaterialKind, SlotPatch, StyleOverride,
     StyleSlot, SurfacePatch,
 };
-use std::collections::HashMap;
 
 fn items() -> Vec<Md3MenuItem> {
     vec![
@@ -59,7 +58,7 @@ fn scenes(root: &mut Box<dyn Widget>, theme: &ThemeManager) -> Vec<PaintCommand>
     let mut engine = LayoutEngine::new();
     let (mut p, mut t, mut op, mut ot) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut hits: Vec<WidgetHitBox> = Vec::new();
-    let mut boxes = HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     let (mut main, mut overlay) = (Vec::new(), Vec::new());
     {
         let mut output = RenderOutput::new(&mut p, &mut t, &mut op, &mut ot, &mut hits, &mut boxes);

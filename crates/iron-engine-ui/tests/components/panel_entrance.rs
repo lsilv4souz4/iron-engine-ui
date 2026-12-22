@@ -2,12 +2,12 @@
 #![allow(clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 use iron_engine_ui::core::scroll_controller::ScrollState;
 use iron_engine_ui::core::widget::{RenderOutput, TextDrawCommand};
-use iron_engine_ui::layout::{LayoutEngine, LayoutRect};
+use iron_engine_ui::layout::engine::LayoutBoxes;
+use iron_engine_ui::layout::LayoutEngine;
 use iron_engine_ui::prelude::motion::*;
 use iron_engine_ui::prelude::*;
 use iron_engine_ui::render::PaintCommand;
 use md3_icons::Md3IconPaths;
-use std::collections::HashMap;
 
 const WINDOW: (f32, f32) = (400.0, 600.0);
 
@@ -16,7 +16,7 @@ struct Frame {
     scene: Vec<PaintCommand>,
     overlay: Vec<PaintCommand>,
     text: Vec<TextDrawCommand>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 fn draw(root: &mut Box<dyn Widget>) -> Frame {

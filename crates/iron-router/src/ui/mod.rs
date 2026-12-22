@@ -37,6 +37,7 @@
 //!   or the system browser; back walks an embedded page's history first,
 //!   and its links to app routes navigate natively.
 
+mod async_screen;
 #[cfg(feature = "webview")]
 mod pages;
 mod transition;
@@ -49,7 +50,7 @@ pub use pages::{
     WEB_PAGES_STATE_VERSION,
 };
 pub use transition::ScreenTransition;
-pub use view::RouterView;
+pub use view::{entry_scroll, RouterView};
 pub use window::{RouteWindow, WindowError};
 
 use window::Family;
@@ -146,6 +147,8 @@ type Job<R, Ctx> = Box<dyn FnOnce(&Router<R, Ctx>)>;
 pub(crate) struct Later<R: Routable, Ctx: 'static> {
     jobs: RefCell<VecDeque<Job<R, Ctx>>>,
     wake: RefCell<Option<Wake>>,
+    /// Routes whose data the app asked to load ahead, for the view.
+    prefetch: RefCell<Vec<R>>,
 }
 
 impl<R: Routable, Ctx: 'static> Later<R, Ctx> {
@@ -153,6 +156,7 @@ impl<R: Routable, Ctx: 'static> Later<R, Ctx> {
         Self {
             jobs: RefCell::new(VecDeque::new()),
             wake: RefCell::new(None),
+            prefetch: RefCell::new(Vec::new()),
         }
     }
 
@@ -166,7 +170,7 @@ impl<R: Routable, Ctx: 'static> Later<R, Ctx> {
     }
 
     fn is_empty(&self) -> bool {
-        self.jobs.borrow().is_empty()
+        self.jobs.borrow().is_empty() && self.prefetch.borrow().is_empty()
     }
 
     fn take(&self) -> Vec<Job<R, Ctx>> {
@@ -872,17 +876,53 @@ impl<R: Routable, Ctx: 'static> Router<R, Ctx> {
         }
     }
 
+    /// [`Router::restore_text`] that says whether `text` was a navigation
+    /// of these routes.
+    #[cfg(feature = "mcp")]
+    fn restore_checked(&self, text: &str) -> bool {
+        let valid = std::cell::Cell::new(true);
+        let restored = self.with_nav(false, |nav| match nav.restore(text) {
+            Ok((outcome, _)) => outcome,
+            Err(_) => {
+                valid.set(false);
+                NavOutcome::Unchanged
+            }
+        });
+        if restored.is_err() {
+            // Busy: it goes back in the next drain.
+            let text = text.to_owned();
+            self.defer(move |router| router.restore_text(&text));
+        }
+        valid.get()
+    }
+
     /// What the MCP server needs: `pages` as given (`(id, title)`, ids
     /// being URLs the router opens), the current page as the current URL,
-    /// and navigation by [`Router::open_url`]. A link that does not parse,
-    /// or that a guard or the state refuses, answers `false`.
+    /// navigation by [`Router::open_url`], and the whole navigation (the
+    /// text of [`Navigator::save`]) as part of the state `lifecycle` keeps
+    /// and restores. A link that does not parse, or that a guard or the
+    /// state refuses, answers `false`.
     #[cfg(feature = "mcp")]
     pub fn mcp_hooks(&self, pages: Vec<(String, String)>) -> iron_engine_ui::mcp::AppHooks {
         // Weak: the hooks live in the MCP server, past the window.
         let reading = self.downgrade();
         let opening = self.downgrade();
+        let saving = Rc::downgrade(&self.core);
+        let restoring = self.downgrade();
         iron_engine_ui::mcp::AppHooks {
             pages,
+            navigation_state: Some(iron_engine_ui::mcp::NavigationState {
+                capture: Rc::new(move || {
+                    let core = saving.upgrade()?;
+                    let core = core.try_borrow().ok()?;
+                    Some(core.nav.save())
+                }),
+                restore: Rc::new(move |text: &str| {
+                    restoring
+                        .upgrade()
+                        .is_some_and(|router| router.restore_checked(text))
+                }),
+            }),
             current_page: Some(Rc::new(move || {
                 reading
                     .upgrade()
@@ -1063,6 +1103,31 @@ impl<R: Routable, Ctx: 'static> Router<R, Ctx> {
     }
 
     // ----- for the view ------------------------------------------------------------
+
+    /// Starts loading the data of `route` ahead of its screen, for a view
+    /// with [`RouterView::with_async_screen`]: called when the user points
+    /// at what leads there (a hover, a focus, a list row coming into view).
+    /// The navigation that follows finds the data ready, or waits for this
+    /// same load. A route that is not an async screen, or a view without
+    /// one, ignores it; the view keeps the latest few loads.
+    pub fn prefetch(&self, route: &R) {
+        {
+            let mut asked = self.later.prefetch.borrow_mut();
+            if asked.iter().any(|r| r == route) {
+                return;
+            }
+            asked.push(route.clone());
+        }
+        let wake = self.later.wake.borrow().clone();
+        if let Some(wake) = wake {
+            wake();
+        }
+    }
+
+    /// The routes [`prefetch`](Self::prefetch) asked for since the last call.
+    pub(crate) fn take_prefetch(&self) -> Vec<R> {
+        std::mem::take(&mut *self.later.prefetch.borrow_mut())
+    }
 
     /// The changes since the last call, and whether the view must rebuild
     /// everything from the state.

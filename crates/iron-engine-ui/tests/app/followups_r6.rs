@@ -7,7 +7,6 @@ use iron_engine_ui::{
     prelude::*,
     text::{layout::TextLayout, GlyphAtlas},
 };
-use std::collections::HashMap;
 
 #[test]
 fn wide_parent_does_not_undermeasure_capped_error_field() {
@@ -23,7 +22,7 @@ fn wide_parent_does_not_undermeasure_capped_error_field() {
         Vec::new(),
         Vec::new(),
         Vec::new(),
-        HashMap::new(),
+        LayoutBoxes::default(),
     );
     render_widget_tree(
         &mut root,

@@ -113,6 +113,7 @@ fn blur_pad(blur_px: f32) -> u32 {
 
 impl Slot {
     /// A glyph known to have nothing to draw.
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn nothing(frame: u64) -> Self {
         Self {
             glyph: CachedGlyph {

@@ -107,6 +107,17 @@ impl<T> From<&Signal<T>> for Prop<T> {
     }
 }
 
+impl<T: 'static> Prop<T> {
+    /// Marks the signal behind the prop as holding a secret
+    /// ([`Signal::mark_secret`]); other kinds of prop hold no state to
+    /// capture.
+    pub fn mark_secret(&self) {
+        if let Self::Signal(signal) = self {
+            signal.mark_secret();
+        }
+    }
+}
+
 impl<T> Prop<T> {
     /// A prop computed by `f` on every read; reads inside `f` are tracked.
     pub fn derived(f: impl Fn() -> T + 'static) -> Self {
@@ -227,7 +238,14 @@ pub struct Bind<T> {
 impl<T: Clone + PartialEq + 'static> Bind<T> {
     /// Starts tracking `prop`. The current value is considered already applied
     /// by the widget; only later changes become pending.
+    ///
+    /// With the `inspector` feature its effect is recorded at the caller's
+    /// line: through a widget constructor, the line of the app that built the
+    /// widget, the same one [`WidgetId::origin`](crate::core::WidgetId::origin)
+    /// gives.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(prop: Prop<T>) -> Self {
+        let at = std::panic::Location::caller();
         let shared = Rc::new(BindShared {
             last: RefCell::new(None),
             pending: RefCell::new(None),
@@ -239,7 +257,7 @@ impl<T: Clone + PartialEq + 'static> Bind<T> {
         scope.run(|| {
             let shared = shared.clone();
             let source = prop.clone();
-            Effect::new(move || {
+            Effect::new_at(at, move || {
                 let Some(value) = source.try_get() else {
                     return;
                 };
@@ -376,6 +394,7 @@ impl<T: Clone + PartialEq + Default + 'static> Prop<T> {
     /// ```text
     /// let (label, bind) = label.into().into_parts();
     /// ```
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn into_parts(self) -> (T, Option<Bind<T>>) {
         match self {
             Self::Fixed(v) => (v, None),
@@ -409,10 +428,13 @@ pub struct Watch {
 
 impl Watch {
     /// `reads` is run once now and again whenever a signal it read changes.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(reads: impl Fn() + 'static) -> Self {
         Self::from_rc(Rc::new(reads))
     }
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn from_rc(reads: Rc<dyn Fn()>) -> Self {
+        let at = std::panic::Location::caller();
         let shared = Rc::new(WatchShared {
             pending: Cell::new(false),
             wake: RefCell::new(None),
@@ -423,7 +445,7 @@ impl Watch {
         let effect = scope.run(|| {
             let shared = shared.clone();
             let reads = reads.clone();
-            Effect::new(move || {
+            Effect::new_at(at, move || {
                 reads();
                 if shared.live.get() {
                     shared.pending.set(true);

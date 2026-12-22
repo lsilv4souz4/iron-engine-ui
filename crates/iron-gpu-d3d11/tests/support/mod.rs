@@ -1,6 +1,8 @@
 //! The two renderers on textures of one size, and the comparison.
 #![allow(dead_code)] // Each test crate uses its part.
 
+pub mod scenes;
+
 use std::future::Future;
 use std::task::{Context, Poll, Waker};
 

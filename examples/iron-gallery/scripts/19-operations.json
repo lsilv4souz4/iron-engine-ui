@@ -1,0 +1,15 @@
+{
+  "name": "A load followed from the click to the frame that shows its answer",
+  "page": "navigation",
+  "platforms": ["desktop", "android"],
+  "steps": [
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "observe_causality", "arguments": { "action": "start" } },
+    { "tool": "click", "arguments": { "label": "Open message 7" } },
+    { "tool": "wait_for", "arguments": { "label": "Body of message 7, loaded on an executor and handed to the UI thread." } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "observe_causality", "arguments": { "action": "read", "view": "frames", "limit": 3, "expect_finished": true }, "report": true },
+    { "tool": "observe_causality", "arguments": { "action": "stop", "expect_finished": true } },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

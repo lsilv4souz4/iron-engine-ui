@@ -610,6 +610,7 @@ pub(super) fn distinct_values(data: &GridData, dc: usize, limit: usize) -> Vec<S
 }
 
 /// Content of the filter popover of column `dc`.
+#[cfg_attr(feature = "inspector", track_caller)]
 pub(super) fn filter_content(
     data: &GridData,
     dc: usize,
@@ -739,6 +740,7 @@ pub(super) fn filter_content(
 }
 
 /// "Limpar" and "Aplicar" buttons at the end of the filter popover.
+#[cfg_attr(feature = "inspector", track_caller)]
 pub(super) fn finish_filter_content(
     mut col: FlexContainer,
     commands: &CommandQueue,

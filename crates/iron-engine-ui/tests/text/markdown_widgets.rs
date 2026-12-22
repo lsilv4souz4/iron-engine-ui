@@ -3,10 +3,10 @@
 //! modes), GFM round trip and Tab focus in rich text with links.
 
 use crate::support;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use support::*;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -140,8 +140,8 @@ fn typing_in_source_updates_preview_through_dispatch() -> Result<(), String> {
 
 // --------------------------------------------- Md3MarkdownEditor: layout
 
-fn boxes_for(id: WidgetId, width: f32) -> HashMap<WidgetId, LayoutRect> {
-    let mut boxes = HashMap::new();
+fn boxes_for(id: WidgetId, width: f32) -> LayoutBoxes {
+    let mut boxes = LayoutBoxes::default();
     boxes.insert(id, LayoutRect::new(0.0, 0.0, width, 420.0));
     boxes
 }

@@ -26,24 +26,26 @@ impl McpHost for WinitApp {
     // frame records its latency as a real press does.
     fn dispatch_action(&mut self, action: &SemanticAction) -> bool {
         self.observe_injected_action("click");
-        self.dispatch_semantic_action(action)
+        injected("action", || self.dispatch_semantic_action(action))
     }
     fn inject_key(&mut self, key_code: u32, ctrl: bool) -> bool {
         self.observe_injected_action("key");
-        WinitApp::inject_key(self, key_code, ctrl)
+        injected("key", || WinitApp::inject_key(self, key_code, ctrl))
     }
     fn inject_text(&mut self, text: String) -> bool {
         self.observe_injected_action("key");
-        self.inject_text_commit(text)
+        injected("text", || self.inject_text_commit(text))
     }
     fn inject_wheel(&mut self, x: f32, y: f32, dy: f32) -> bool {
         self.observe_injected_action("scroll");
-        WinitApp::inject_wheel(
-            self,
-            iron_engine_core::core::coords::LogicalPoint::new(x, y),
-            0.0,
-            dy,
-        )
+        injected("wheel", || {
+            WinitApp::inject_wheel(
+                self,
+                iron_engine_core::core::coords::LogicalPoint::new(x, y),
+                0.0,
+                dy,
+            )
+        })
     }
     fn request_frame(&mut self) {
         MainContext::request_redraw(self);
@@ -62,6 +64,14 @@ impl McpHost for WinitApp {
             ("dark", Json::Bool(theme.is_dark())),
             ("seed", Json::String(theme.seed_color().to_hex())),
             ("locale", Json::str(theme.locale_tag())),
+            ("profile", Json::str(theme.profile().kind().name())),
+            (
+                "facets",
+                Json::object(
+                    md3_design::Facet::ALL
+                        .map(|facet| (facet.name(), Json::str(theme.profile().get(facet).name()))),
+                ),
+            ),
             ("colors", Json::Object(roles)),
         ])
     }
@@ -112,7 +122,9 @@ impl McpHost for WinitApp {
                     self.observe_injected_action("click");
                 }
                 self.pointer_moved(at);
-                let response = self.pointer_button(input == PointerInput::Press, 0);
+                let press = input == PointerInput::Press;
+                let detail = if press { "press" } else { "release" };
+                let response = injected(detail, || self.pointer_button(press, 0));
                 MainContext::request_redraw(self);
                 response != iron_engine_core::core::widget::EventResponse::Ignored
             }
@@ -140,6 +152,19 @@ impl McpHost for WinitApp {
         if let Some(reduced) = change.reduced_motion {
             self.set_reduced_motion(reduced);
             done.push(format!("reduced_motion={reduced}"));
+        }
+        if change.profile.is_some() || !change.facets.is_empty() {
+            let mut profile = match change.profile.and_then(md3_design::ProfileKind::profile) {
+                Some(profile) => profile,
+                None => md3_design::VisualProfile::from_config(self.theme_manager().config()),
+            };
+            for (facet, kind) in &change.facets {
+                if let Some(from) = kind.profile() {
+                    profile = profile.with_facet_from(*facet, &from);
+                }
+            }
+            self.set_profile(&profile);
+            done.push(format!("profile={}", profile.kind().name()));
         }
         Ok(done.join(", "))
     }
@@ -180,7 +205,8 @@ impl McpHost for WinitApp {
                     self.hold_pointer_for_automation(true);
                 }
                 self.pointer_moved(at);
-                let took = self.pointer_button(press, code)
+                let detail = if press { "press" } else { "release" };
+                let took = injected(detail, || self.pointer_button(press, code))
                     != iron_engine_core::core::widget::EventResponse::Ignored;
                 if !press {
                     self.hold_pointer_for_automation(false);
@@ -193,16 +219,20 @@ impl McpHost for WinitApp {
     }
     fn inject_key_with(&mut self, key_code: u32, mods: KeyModifiers) -> bool {
         self.observe_injected_action("key");
-        WinitApp::inject_key_with(self, key_code, mods.shift, mods.ctrl, mods.alt)
+        injected("key", || {
+            WinitApp::inject_key_with(self, key_code, mods.shift, mods.ctrl, mods.alt)
+        })
     }
     fn inject_wheel_xy(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> bool {
         self.observe_injected_action("scroll");
-        WinitApp::inject_wheel(
-            self,
-            iron_engine_core::core::coords::LogicalPoint::new(x, y),
-            dx,
-            dy,
-        )
+        injected("wheel", || {
+            WinitApp::inject_wheel(
+                self,
+                iron_engine_core::core::coords::LogicalPoint::new(x, y),
+                dx,
+                dy,
+            )
+        })
     }
     fn inject_preedit(&mut self, text: String, cursor: Option<(usize, usize)>) -> bool {
         self.inject_ime_preedit(text, cursor)
@@ -216,7 +246,15 @@ impl McpHost for WinitApp {
             TouchPhase::Cancel => G::Cancelled,
         };
         let at = iron_engine_core::core::coords::LogicalPoint::new(x, y);
-        let took = WinitApp::inject_touch(self, finger, phase, at);
+        let detail = match phase {
+            G::Started => Some("touch_start"),
+            G::Ended => Some("touch_end"),
+            _ => None,
+        };
+        let took = match detail {
+            Some(detail) => injected(detail, || WinitApp::inject_touch(self, finger, phase, at)),
+            None => WinitApp::inject_touch(self, finger, phase, at),
+        };
         MainContext::request_redraw(self);
         took
     }
@@ -251,6 +289,12 @@ impl McpHost for WinitApp {
             .iter()
             .any(|e| e.queued > 0 || e.running > 0);
         Some(WinitApp::is_animating(self) || busy)
+    }
+    fn animating_by(&mut self) -> Vec<String> {
+        WinitApp::animating_by(self)
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
     }
     fn clipboard_text(&mut self) -> Result<String, String> {
         iron_platform_detect::shared()
@@ -344,6 +388,9 @@ impl McpHost for WinitApp {
     fn platform_accessibility(&mut self) -> Option<String> {
         self.platform_accessibility_text()
     }
+    fn platform_accessibility_mismatches(&mut self) -> Option<(usize, Vec<String>)> {
+        WinitApp::platform_accessibility_mismatches(self)
+    }
     fn text_input_state(
         &mut self,
     ) -> Option<Option<iron_engine_core::core::host_bridge::ImeState>> {
@@ -403,6 +450,9 @@ impl McpHost for WinitApp {
     ) -> Option<iron_engine_core::core::accessibility::AccessibilityTree> {
         self.secondary_window_tree(window)
     }
+    fn main_tree(&self) -> Option<iron_engine_core::core::accessibility::AccessibilityTree> {
+        self.accessibility_tree.clone()
+    }
     fn secondary_action(&mut self, window: u64, action: &SemanticAction) -> bool {
         self.dispatch_secondary_action(window, action)
     }
@@ -452,4 +502,25 @@ pub fn install(app: WinitApp, config: McpConfig, hooks: AppHooks) -> WinitApp {
     } = attach::<WinitApp>(handle, config, hooks);
     app.add_semantics_observer(switch, Box::new(move |tree, scale| on_tree(tree, scale)))
         .with_frame_observer(Box::new(move |_| on_frame()))
+}
+
+/// Input the server hands to the app is the user's input: while a
+/// causality recording is on it is one operation, as a real press is in
+/// the host, so its writes, jobs and frame are tied to it.
+fn injected<R>(detail: &'static str, f: impl FnOnce() -> R) -> R {
+    use iron_engine_runtime::conductor::operation as ops;
+    // The app handling it is watched like a real event: a handler that
+    // does not return is a hang.
+    iron_engine_runtime::observe::hang_turn("event", Some(detail));
+    let op = if ops::is_recording() {
+        ops::begin_with("input", Some(detail), std::panic::Location::caller())
+    } else {
+        0
+    };
+    let result = ops::with_current(op, f);
+    iron_engine_runtime::observe::hang_rest();
+    ops::end(op, "handled");
+    // An action sent for the user was handled: the stage of its latency.
+    iron_host_winit::app::note_action_handled();
+    result
 }

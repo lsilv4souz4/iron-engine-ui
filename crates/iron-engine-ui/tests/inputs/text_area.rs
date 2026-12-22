@@ -5,11 +5,11 @@
 
 use crate::support;
 use crate::support::widgets::focus;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use support::*;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_ui::core::accessibility::AccessibilityRole;
@@ -114,7 +114,7 @@ struct Rig {
     overlay_instances: Vec<GpuPrimitiveInstance>,
     overlay_text: Vec<TextDrawCommand>,
     hits: Vec<iron_engine_ui::core::interaction::WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 impl Rig {
@@ -127,7 +127,7 @@ impl Rig {
             overlay_instances: Vec::new(),
             overlay_text: Vec::new(),
             hits: Vec::new(),
-            boxes: HashMap::new(),
+            boxes: LayoutBoxes::default(),
         }
     }
     fn pass(&mut self, root: &mut Box<dyn Widget>) -> LayoutStats {

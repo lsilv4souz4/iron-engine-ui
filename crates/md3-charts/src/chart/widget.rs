@@ -116,6 +116,7 @@ impl Widget for Md3Chart {
         if let Some(p) = self.background(theme, rect, clip) {
             out.push(p);
         }
+        let m = self.metrics.components().chart;
         let s = theme.scheme();
         let geo = self.geo(rect);
         let clip_plot = geo.plot.intersect(clip);
@@ -123,13 +124,13 @@ impl Widget for Md3Chart {
         for (r, i) in &geo.legend {
             // The swatch leads the item, on its right right to left.
             let x = if self.rtl {
-                r.x + r.width - SWATCH_DP
+                r.x + r.width - m.swatch
             } else {
                 r.x
             };
-            let sw = LayoutRect::new(x, r.y + (r.height - SWATCH_DP) * 0.5, SWATCH_DP, SWATCH_DP);
+            let sw = LayoutRect::new(x, r.y + (r.height - m.swatch) * 0.5, m.swatch, m.swatch);
             let radius = if self.kind.is_radial() {
-                SWATCH_DP * 0.5
+                m.swatch * 0.5
             } else {
                 3.0
             };
@@ -197,6 +198,7 @@ impl Widget for Md3Chart {
         theme: &ThemeManager,
         out: &mut Vec<TextDrawCommand>,
     ) {
+        let m = self.metrics.components().chart;
         let s = theme.scheme();
         let geo = self.geo(rect);
         let clip_arr = clip.to_array();
@@ -274,7 +276,7 @@ impl Widget for Md3Chart {
                     .map(|x| x.name.clone())
                     .unwrap_or_default()
             };
-            let x = if self.rtl { r.x } else { r.x + SWATCH_DP + 6.0 };
+            let x = if self.rtl { r.x } else { r.x + m.swatch + 6.0 };
             out.push(TextDrawCommand::styled(
                 name,
                 x,

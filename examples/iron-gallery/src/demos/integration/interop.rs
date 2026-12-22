@@ -14,8 +14,7 @@ use iron_engine_ui::core::widget::Widget;
 use iron_engine_ui::css::values::CssValue;
 use iron_engine_ui::declarative::{load_str, EventKind, Format, Session};
 use iron_engine_ui::prelude::Signal;
-use iron_engine_ui::prelude::{Md3CodeEditor, Md3Text};
-use std::cell::RefCell;
+use iron_engine_ui::prelude::{Md3CodeEditor, Md3Text, StateObserver};
 
 pub const PAGE: Page = Page::new("interop",interop_demo,GallerySection::Components,"Integration","Interoperability","A declarative screen loaded from JSON at run time, with events, navigation and component state.","let screen = load_str(include_str!(\"interop_screen.json\"), Format::Json)?;\nlet session = Session::new(screen);\nsession.set_handler(|event| println!(\"{:?}\", event.kind));\nlet root = session.root_widget();");
 
@@ -30,13 +29,6 @@ const THEME_PATH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/src/demos/integration/interop_theme.json"
 );
-
-thread_local! {
-    /// Sessions of the built pages: the tree only keeps weak references, so
-    /// each session stays alive here (one per page build, like the windows of
-    /// `integration/webview`).
-    static SESSIONS: RefCell<Vec<Session>> = const { RefCell::new(Vec::new()) };
-}
 
 fn describe(event: &iron_engine_ui::declarative::Event) -> String {
     match event.kind {
@@ -58,6 +50,10 @@ pub fn interop_demo() -> Box<dyn Widget> {
     )));
 
     let status = Signal::new(String::from(tr("No event yet.")));
+    // The tree only keeps weak references to the session: the page keeps it
+    // alive, and leaving the page frees it (a list of every session built
+    // kept one more each visit).
+    let mut kept = None;
     match load_str(SCREEN_JSON, Format::Json) {
         Ok(screen) => {
             let session = Session::new(screen);
@@ -68,7 +64,7 @@ pub fn interop_demo() -> Box<dyn Widget> {
             col.add_child(section(tr("Declarative screen"), "", screen_body));
             // Hot reload of the screen and the theme (desktop debug builds).
             crate::platform::watch_declarative(&session, SCREEN_PATH, THEME_PATH);
-            SESSIONS.with(|s| s.borrow_mut().push(session));
+            kept = Some(session);
             col.add_child(Md3Text::from_signal(status));
         }
         Err(error) => {
@@ -87,7 +83,9 @@ pub fn interop_demo() -> Box<dyn Widget> {
             .with_readonly(true)
             .with_height(CssValue::Dp(360.0)),
     ));
-    Box::new(col)
+    Box::new(StateObserver::new(col, move |_| {
+        let _owned = &kept;
+    }))
 }
 
 #[cfg(test)]

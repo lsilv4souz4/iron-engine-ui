@@ -13,6 +13,7 @@ use super::*;
 use iron_components::docking::NativePanelTransfer;
 use iron_engine_core::core::keyboard::KeyCode;
 use iron_engine_core::js::events::EventModifiers;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 
 /// Wheel lines are turned into this many logical pixels.
@@ -80,7 +81,7 @@ pub(super) struct WindowInput<'a> {
     pub root: &'a mut Box<dyn Widget>,
     pub interaction: &'a mut InteractionManager,
     pub hit_boxes: &'a [WidgetHitBox],
-    pub box_map: &'a HashMap<WidgetId, LayoutRect>,
+    pub box_map: &'a LayoutBoxes,
     pub cursor: &'a mut LogicalPoint,
     /// The app's diagnostics collector, told about pointer-move work.
     pub diagnostics: Option<&'a UiDiagnostics>,

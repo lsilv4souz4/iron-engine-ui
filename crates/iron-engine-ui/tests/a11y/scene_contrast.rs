@@ -11,13 +11,12 @@ use iron_engine_ui::{
     prelude::*,
     widgets::{DrawerEntry, Md3NavigationBar, Md3NavigationDrawer, Md3TextField, NavDestination},
 };
-use std::collections::HashMap;
 
 /// The samples of one frame of `root` in the default theme, 800×600.
 fn samples(mut root: Box<dyn Widget>) -> SceneSamples {
     let (mut p, mut t, mut op, mut ot) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut hits: Vec<WidgetHitBox> = Vec::new();
-    let mut boxes = HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     let theme = ThemeManager::default();
     render_widget_tree(
         &mut root,

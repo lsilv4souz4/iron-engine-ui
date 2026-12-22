@@ -430,6 +430,7 @@ impl CssContext {
 }
 
 /// CSS units and values with support for math expressions.
+#[allow(clippy::box_collection)] // Two words in a `Vec` too many, see the size below.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CssValue {
     /// Automatic value, resolved by the layout.
@@ -476,26 +477,52 @@ pub enum CssValue {
     /// resolves to 0 (CSS would give an infinite length, which a layout
     /// cannot use); any non-finite result does too.
     Div(Box<CssValue>, f32),
-    /// Smallest value among the given expressions (`min()`).
-    Min(Vec<CssValue>),
-    /// Largest value among the given expressions (`max()`).
-    Max(Vec<CssValue>),
-    /// Value clamped between a minimum and a maximum, with the preferred one in the middle (`clamp()`).
-    Clamp {
-        /// Lower bound of `clamp()`.
-        min: Box<CssValue>,
-        /// Preferred value of `clamp()`.
-        preferred: Box<CssValue>,
-        /// Upper bound of `clamp()`.
-        max: Box<CssValue>,
-    },
-    /// Sum of two expressions (`calc()`).
-    Add(Box<CssValue>, Box<CssValue>),
-    /// Subtraction of two expressions (`calc()`).
-    Sub(Box<CssValue>, Box<CssValue>),
+    /// Smallest value among the given expressions (`min()`); built by
+    /// [`CssValue::min_of`].
+    Min(Box<Vec<CssValue>>),
+    /// Largest value among the given expressions (`max()`); built by
+    /// [`CssValue::max_of`].
+    Max(Box<Vec<CssValue>>),
+    /// Value clamped between a minimum and a maximum (`clamp()`), as
+    /// `[min, preferred, max]`; built by [`CssValue::clamp`].
+    Clamp(Box<[CssValue; 3]>),
+    /// Sum of two expressions (`calc()`); built by [`CssValue::sum`].
+    Add(Box<[CssValue; 2]>),
+    /// Subtraction of two expressions (`calc()`); built by
+    /// [`CssValue::difference`].
+    Sub(Box<[CssValue; 2]>),
 }
 
+// A style holds about 35 of these and every widget a style: a formula, which
+// few values are, goes to the heap so that the plain ones stay this small.
+const _: () = assert!(std::mem::size_of::<CssValue>() <= 16);
+
 impl CssValue {
+    /// `min(values)`.
+    pub fn min_of(values: Vec<Self>) -> Self {
+        Self::Min(Box::new(values))
+    }
+
+    /// `max(values)`.
+    pub fn max_of(values: Vec<Self>) -> Self {
+        Self::Max(Box::new(values))
+    }
+
+    /// `clamp(min, preferred, max)`.
+    pub fn clamp(min: Self, preferred: Self, max: Self) -> Self {
+        Self::Clamp(Box::new([min, preferred, max]))
+    }
+
+    /// `calc(a + b)`.
+    pub fn sum(a: Self, b: Self) -> Self {
+        Self::Add(Box::new([a, b]))
+    }
+
+    /// `calc(a - b)`.
+    pub fn difference(a: Self, b: Self) -> Self {
+        Self::Sub(Box::new([a, b]))
+    }
+
     /// Evaluates the CSS value in absolute pixels given the context.
     /// A result that is not finite (an out-of-range literal, an overflowing
     /// sum) counts as unresolved, like `auto`, so it never reaches layout.
@@ -561,23 +588,22 @@ impl CssValue {
                     v.map(|v| Some(acc.map_or(v, |m| m.max(v))))
                 })
                 .flatten(),
-            Self::Clamp {
-                min,
-                preferred,
-                max,
-            } => {
+            Self::Clamp(items) => {
+                let [min, preferred, max] = items.as_ref();
                 let min_v = min.resolve_px(ctx)?;
                 let pref_v = preferred.resolve_px(ctx)?;
                 let max_v = max.resolve_px(ctx)?;
                 // CSS: max(MIN, min(VAL, MAX)); MIN wins over a smaller MAX.
                 Some(pref_v.min(max_v).max(min_v))
             }
-            Self::Add(a, b) => {
+            Self::Add(items) => {
+                let [a, b] = items.as_ref();
                 let va = a.resolve_px(ctx)?;
                 let vb = b.resolve_px(ctx)?;
                 Some(va + vb)
             }
-            Self::Sub(a, b) => {
+            Self::Sub(items) => {
+                let [a, b] = items.as_ref();
                 let va = a.resolve_px(ctx)?;
                 let vb = b.resolve_px(ctx)?;
                 Some(va - vb)
@@ -590,13 +616,9 @@ impl CssValue {
         match self {
             Self::Percent(_) => true,
             Self::Mul(a, _) | Self::Div(a, _) => a.contains_percent(),
-            Self::Add(a, b) | Self::Sub(a, b) => a.contains_percent() || b.contains_percent(),
+            Self::Add(items) | Self::Sub(items) => items.iter().any(Self::contains_percent),
             Self::Min(items) | Self::Max(items) => items.iter().any(Self::contains_percent),
-            Self::Clamp {
-                min,
-                preferred,
-                max,
-            } => min.contains_percent() || preferred.contains_percent() || max.contains_percent(),
+            Self::Clamp(items) => items.iter().any(Self::contains_percent),
             _ => false,
         }
     }
@@ -607,19 +629,9 @@ impl CssValue {
         match self {
             Self::Auto | Self::Percent(_) => false,
             Self::Mul(a, _) | Self::Div(a, _) => a.contains_non_percent(),
-            Self::Add(a, b) | Self::Sub(a, b) => {
-                a.contains_non_percent() || b.contains_non_percent()
-            }
+            Self::Add(items) | Self::Sub(items) => items.iter().any(Self::contains_non_percent),
             Self::Min(items) | Self::Max(items) => items.iter().any(Self::contains_non_percent),
-            Self::Clamp {
-                min,
-                preferred,
-                max,
-            } => {
-                min.contains_non_percent()
-                    || preferred.contains_non_percent()
-                    || max.contains_non_percent()
-            }
+            Self::Clamp(items) => items.iter().any(Self::contains_non_percent),
             _ => true,
         }
     }
@@ -641,11 +653,13 @@ impl CssValue {
             Self::Percent(p) => p.is_finite().then_some((*p, 0.0)),
             Self::Mul(a, n) => a.linear(ctx).map(|(p, x)| finite((p * n, x * n))),
             Self::Div(a, n) => a.linear(ctx).map(|(p, x)| finite((p / n, x / n))),
-            Self::Add(a, b) => {
+            Self::Add(items) => {
+                let [a, b] = items.as_ref();
                 let ((pa, xa), (pb, xb)) = (a.linear(ctx)?, b.linear(ctx)?);
                 Some((pa + pb, xa + xb)).filter(|(p, x)| p.is_finite() && x.is_finite())
             }
-            Self::Sub(a, b) => {
+            Self::Sub(items) => {
+                let [a, b] = items.as_ref();
                 let ((pa, xa), (pb, xb)) = (a.linear(ctx)?, b.linear(ctx)?);
                 Some((pa - pb, xa - xb)).filter(|(p, x)| p.is_finite() && x.is_finite())
             }

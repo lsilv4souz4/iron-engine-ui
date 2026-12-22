@@ -3,6 +3,7 @@
 //! Creates the system window via winit 0.30 and initializes the wgpu graphics pipeline,
 //! integrating the reactive MD3 widget tree, the Swash typography engine and the layout engine.
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::collections::HashMap;
 use std::sync::Arc;
 use winit::application::ApplicationHandler;
@@ -39,6 +40,7 @@ mod file_drop;
 mod frame_capture;
 mod gpu;
 mod handler;
+mod headless;
 mod host_errors;
 pub use host_errors::{PanelDockingError, WindowIconError};
 mod idle;
@@ -65,6 +67,7 @@ mod motion_csv;
 mod native_drag;
 mod native_menu;
 mod observe;
+pub use observe::note_action_handled;
 mod page_host;
 mod pre_acquire;
 // Without wgpu its side of the dispatch stays, over types with no value.
@@ -89,6 +92,7 @@ mod window_material;
 
 pub use gpu::GraphicsApi;
 use gpu::*;
+pub use headless::{is_headless, HEADLESS_VARIABLE};
 use input::*;
 use renderer::{
     DeviceOptions, DeviceRequest, DeviceSeed, FrameScene, OpenedDevice, Readback, RenderDevice,
@@ -267,7 +271,7 @@ pub struct SecondaryNativeWindow {
     /// Hit-test boxes from the last layout.
     pub hit_boxes: Vec<WidgetHitBox>,
     /// Layout rectangles by widget id.
-    pub box_map: HashMap<WidgetId, LayoutRect>,
+    pub box_map: LayoutBoxes,
     /// Docking panel shown in this window, if any.
     pub panel_id: Option<iron_engine_core::docking::PanelId>,
     /// Reusable buffer of GPU primitive instances.
@@ -402,8 +406,8 @@ pub struct WinitApp {
     gpu_binding_limit: u32,
     /// `with_graphics_api`; `None` lets the host choose.
     graphics_api: Option<GraphicsApi>,
-    /// The app declared something only wgpu does.
-    needs_wgpu: bool,
+    /// What the app declared it uses that not every backend offers.
+    graphics_needs: GraphicsNeeds,
     /// The warning about a missing wgpu device was given.
     #[cfg(feature = "wgpu")]
     warned_no_wgpu: std::cell::Cell<bool>,
@@ -421,8 +425,15 @@ pub struct WinitApp {
     idle_hook: idle::IdleHook,
     /// PCI ids of the adapter in use, for `memory_report`.
     gpu_adapter: Option<crate::platform::GpuAdapterId>,
-    /// The cache was saved after the first frame of this device.
-    pipeline_cache_saved: bool,
+    /// How many pipelines the cache of this device held when it was last
+    /// saved (`None`: not saved yet); it is saved again when more exist.
+    pipeline_cache_saved: Option<u64>,
+    /// Checksum of the cache last handed to storage, so a save that would
+    /// write the same bytes (the window hid, nothing new) is skipped.
+    pipeline_cache_written: Option<u64>,
+    /// The renderers created on first use that were last noted for the next
+    /// run (`None`: not looked at yet).
+    renderers_noted: Option<u32>,
     /// Where the app's saved state is kept.
     saved_state: saved_state::SavedStateSetup,
     /// Incoming URLs (schemes, single instance, handler).
@@ -579,7 +590,7 @@ pub struct WinitApp {
     /// `window_frame::restore_traversal_scene`).
     scene_split: window_frame::SceneSplit,
     hit_boxes: Vec<WidgetHitBox>,
-    box_map: HashMap<WidgetId, LayoutRect>,
+    box_map: LayoutBoxes,
     last_frame_instant: crate::HostInstant,
     /// When the last scene of the main window was built.
     last_scene_instant: crate::HostInstant,
@@ -666,6 +677,9 @@ pub struct WinitApp {
     main_pending_dt: f32,
     /// Every animating window is waiting on the GPU governor.
     animation_deferred: bool,
+    /// What asked for more frames in the last step, once somebody asked
+    /// ([`WinitApp::animating_by`]).
+    animation_holders: Option<Vec<&'static str>>,
     /// Emit every scene through the retained ordered executor.
     ordered_all_scenes: bool,
     /// Precision of the ordered executor's intermediates.
@@ -843,7 +857,9 @@ impl WinitApp {
             keyboard_ime_open: false,
             idle_hook: Default::default(),
             gpu_adapter: None,
-            pipeline_cache_saved: false,
+            pipeline_cache_saved: None,
+            pipeline_cache_written: None,
+            renderers_noted: None,
             saved_state: Default::default(),
             url_intake: Default::default(),
             preferences_listener: None,
@@ -860,7 +876,7 @@ impl WinitApp {
             gpu_memory_hints: wgpu::MemoryHints::MemoryUsage,
             gpu_binding_limit: renderer::DEFAULT_BINDING_LIMIT,
             graphics_api: None,
-            needs_wgpu: false,
+            graphics_needs: GraphicsNeeds::default(),
             #[cfg(feature = "wgpu")]
             warned_no_wgpu: std::cell::Cell::new(false),
             release_hidden_gpu: false,
@@ -870,7 +886,7 @@ impl WinitApp {
             scene_overlays: Vec::new(),
             scene_split: Default::default(),
             hit_boxes: Vec::with_capacity(256),
-            box_map: HashMap::with_capacity(256),
+            box_map: LayoutBoxes::with_capacity_and_hasher(256, Default::default()),
             last_frame_instant: crate::HostInstant::now(),
             last_scene_instant: crate::HostInstant::now(),
             paced_frame: false,
@@ -915,6 +931,7 @@ impl WinitApp {
             main_refresh: None,
             main_pending_dt: 0.0,
             animation_deferred: false,
+            animation_holders: None,
             ordered_all_scenes: false,
             intermediate_precision: Default::default(),
             hidden_since: None,
@@ -1191,8 +1208,32 @@ impl WinitApp {
         #[cfg(not(target_arch = "wasm32"))]
         {
             event_loop.run_app(&mut self)?;
+            // Dropping the app cancels the work it owned (screens, loads,
+            // GPU start); what does not stop in time is named before the
+            // process ends it.
+            drop(self);
+            report_unfinished_work();
             Ok(())
         }
+    }
+}
+
+/// How long closing the app waits for cancelled jobs to return.
+#[cfg(not(target_arch = "wasm32"))]
+const EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Waits [`EXIT_WAIT`] for the jobs cancelled by the close and names the
+/// ones that did not return: the end of the process cuts them wherever they
+/// are (a file half written, a request half sent).
+#[cfg(not(target_arch = "wasm32"))]
+fn report_unfinished_work() {
+    for job in iron_engine_runtime::conductor::wait_for_cancelled_jobs(EXIT_WAIT) {
+        log_warn!(
+            "[iron-engine-ui] closing: a {} job went on {:.0} ms after its cancel and is cut here: {} (check the token between steps)",
+            job.kind.as_str(),
+            job.cancelled_for.unwrap_or_default().as_secs_f64() * 1000.0,
+            job.origin
+        );
     }
 }
 

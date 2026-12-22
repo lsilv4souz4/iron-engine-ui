@@ -865,7 +865,7 @@ fn focusable_controls_publish_semantics_and_disabled_ones_do_not_react() -> Resu
             vec![],
             vec![],
             vec![],
-            std::collections::HashMap::new(),
+            LayoutBoxes::default(),
         );
         render_widget_tree(
             &mut root,
@@ -934,7 +934,7 @@ fn existing_components_keep_finite_geometry_identity_and_semantics_through_inter
                         vec![],
                         vec![],
                         vec![],
-                        std::collections::HashMap::new(),
+                        LayoutBoxes::default(),
                     );
                     for phase in 0..8 {
                         render_widget_tree(

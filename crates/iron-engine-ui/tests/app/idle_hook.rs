@@ -81,3 +81,44 @@ fn memory_report_lists_each_category() {
     assert_eq!(report.effect_scratch, 0);
     assert_eq!(report.process_gpu, None, "no adapter yet");
 }
+
+/// Widgets that left work for the idle moment are told once the app has no
+/// animation, no frame scheduled and a short time without input.
+#[test]
+fn widgets_waiting_for_idle_are_told_after_a_quiet_moment() {
+    use iron_engine_ui::core::idle;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let mut app = WinitApp::new("idle signal", 320, 240).with_root(FlexContainer::col());
+    let t0 = Instant::now();
+    let ms = Duration::from_millis;
+    assert_eq!(app.poll_idle_signal(t0, false, false), None, "nobody waits");
+    assert!(
+        idle::is_reported(),
+        "the host says it tells its idle moments"
+    );
+
+    let woken = Arc::new(AtomicUsize::new(0));
+    let count = woken.clone();
+    idle::wake_when_idle(Arc::new(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+    }));
+    // An animating iteration is not idle.
+    assert_eq!(app.poll_idle_signal(t0, true, false), None);
+    assert_eq!(woken.load(Ordering::SeqCst), 0);
+    // Right after it: the loop is told when to look again.
+    let due = app.poll_idle_signal(t0 + ms(10), false, false);
+    assert!(due.is_some_and(|d| d > t0 + ms(10) && d <= t0 + ms(200)));
+    assert_eq!(woken.load(Ordering::SeqCst), 0);
+    // Quiet, but a frame is scheduled.
+    assert_eq!(app.poll_idle_signal(t0 + ms(300), false, true), None);
+    assert_eq!(woken.load(Ordering::SeqCst), 0);
+    // Idle: told once.
+    let before = idle::idle_count();
+    assert_eq!(app.poll_idle_signal(t0 + ms(300), false, false), None);
+    assert_eq!(woken.load(Ordering::SeqCst), 1);
+    assert_eq!(idle::idle_count(), before + 1);
+    assert_eq!(app.poll_idle_signal(t0 + ms(400), false, false), None);
+    assert_eq!(idle::idle_count(), before + 1, "nobody waits any more");
+}

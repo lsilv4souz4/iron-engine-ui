@@ -33,16 +33,22 @@ mod executor;
 mod group;
 mod mailbox;
 mod main_conductor;
+pub mod operation;
 mod pool;
 pub mod queue;
+mod registry;
 mod reply;
+mod running;
 mod steal;
 pub mod sync;
 mod test_runtime;
 pub mod timer;
 mod timer_stats;
 
-pub use cancel::{CancellationToken, Cancelled, TaskHandle, TaskScope};
+pub use cancel::{
+    cancellation_stats, CancellationStats, CancellationToken, Cancelled, LateCancel, TaskHandle,
+    TaskScope,
+};
 pub(crate) use clock::system_now;
 pub use clock::{
     advance_time, freeze_time, now as clock_now, resume_time, set_clock, time_controlled,
@@ -58,10 +64,10 @@ pub use executor::{
     block_on, set_local_spawner, spawn_blocking, spawn_blocking_realtime, spawn_blocking_thread,
     spawn_local, LocalSpawner, LocalTask, NoLocalSpawner,
 };
-pub use group::{GroupError, GroupResult, JoinNext, TaskGroup};
-pub use mailbox::{Mailbox, MailboxError, Overflow, RecvTimeoutError};
+pub use group::{GroupError, GroupJoin, GroupResult, GroupTimeout, JoinNext, TaskGroup};
+pub use mailbox::{Mailbox, MailboxError, MailboxStats, Overflow, RecvTimeoutError};
 pub use main_conductor::{
-    current_ui_poster, install_current_ui_poster, set_job_origin_tracking, DrainBudget,
+    current_ui_poster, install_current_ui_poster, set_job_origin_tracking, Coalesced, DrainBudget,
     DrainReport, MainConductor, MainHandle, Priority, UiPoster, WakeNotifier, CLOCK_CHECK_INTERVAL,
     MAX_ITEMS_PER_LISTENER_RUN,
 };
@@ -83,7 +89,9 @@ pub use pool::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use pool::{WATCH_THREAD_NAME, WATCH_TICK};
+pub use registry::{conductors, ended_conductors, ConductorEnd, ConductorInfo, EndReason};
 pub use reply::{Reply, ReplyError, ReplySender};
+pub use running::{running_jobs, wait_for_cancelled_jobs, RunningJob};
 pub use test_runtime::TestRuntime;
 pub use timer::Deadline;
 

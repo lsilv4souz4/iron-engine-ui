@@ -95,11 +95,31 @@ impl<C: ?Sized + 'static> MainConductor<C> {
                         origins.push(origin);
                     }
                 }
-                (envelope.job)(ctx);
+                crate::conductor::operation::with_current(envelope.operation, || {
+                    (envelope.job)(ctx)
+                });
                 report.ran += 1;
             }
         }
         false
+    }
+    /// Runs the earliest timer due at `now`; false when none is.
+    fn run_due_timer(&self, now: Duration, ctx: &mut C, report: &mut DrainReport) -> bool {
+        let Some(timer) = lock(&self.shared.timers).pop_due(now) else {
+            return false;
+        };
+        match run_timer(&self.shared.timers, &self.shared.clock, timer, ctx) {
+            Some(fire) => {
+                report.ran += 1;
+                // Cloned out of the cell: the observer may replace itself.
+                let observer = self.observer.borrow().clone();
+                if let Some(observer) = observer {
+                    observer(&fire);
+                }
+            }
+            None => report.skipped_cancelled += 1,
+        }
+        true
     }
     pub(super) fn drain_rounds(
         &self,
@@ -151,6 +171,8 @@ impl<C: ?Sized + 'static> MainConductor<C> {
                     || ((ran == 1 || ran.is_multiple_of(CLOCK_CHECK_INTERVAL))
                         && clock.now().saturating_sub(start) >= budget.max_time))
         };
+        // Which of the lower sources got a turn (or had nothing waiting).
+        let (mut timers_served, mut listeners_served, mut normal_served) = (false, false, false);
         let mut round = 0;
         'drain: while round < rounds {
             round += 1;
@@ -167,39 +189,56 @@ impl<C: ?Sized + 'static> MainConductor<C> {
             if self.run_lane(&self.shared.urgent, urgent, ctx, &mut report, &spent) {
                 break 'drain;
             }
+            timers_served |= due == 0;
             for _ in 0..due {
                 if spent(&report) {
                     break 'drain;
                 }
-                let Some(timer) = lock(&self.shared.timers).pop_due(now) else {
+                timers_served = true;
+                if !self.run_due_timer(now, ctx, &mut report) {
                     break;
-                };
-                match run_timer(&self.shared.timers, clock, timer, ctx) {
-                    Some(fire) => {
-                        report.ran += 1;
-                        // Cloned out of the cell: the observer may replace itself.
-                        let observer = self.observer.borrow().clone();
-                        if let Some(observer) = observer {
-                            observer(&fire);
-                        }
-                    }
-                    None => report.skipped_cancelled += 1,
                 }
             }
+            listeners_served |= woken == 0;
             for _ in 0..woken {
                 if spent(&report) {
                     break 'drain;
                 }
+                listeners_served = true;
                 let Some(listener) = lock(&self.shared.ready).pop_front() else {
                     break;
                 };
                 listener.run(ctx);
                 report.ran += 1;
             }
-            if self.run_lane(&self.shared.mailbox, available, ctx, &mut report, &spent) {
+            normal_served |= available == 0;
+            let before = report.ran + report.skipped_cancelled;
+            let ended = self.run_lane(&self.shared.mailbox, available, ctx, &mut report, &spent);
+            normal_served |= report.ran + report.skipped_cancelled > before;
+            if ended {
                 break 'drain;
             }
         }
+        // The budget ended on the lanes above: each source it did not reach
+        // gets one turn, so sustained urgent work delays the rest and never
+        // stops it. At most three jobs past the budget.
+        let ran = report.ran;
+        // A drain that found nothing has nobody to be fair to.
+        let cut = report.ran + report.skipped_cancelled > 0;
+        if cut && !timers_served {
+            let _ = self.run_due_timer(clock.now(), ctx, &mut report);
+        }
+        if cut && !listeners_served {
+            let listener = lock(&self.shared.ready).pop_front();
+            if let Some(listener) = listener {
+                listener.run(ctx);
+                report.ran += 1;
+            }
+        }
+        if cut && !normal_served {
+            let _ = self.run_lane(&self.shared.mailbox, 1, ctx, &mut report, &|_| false);
+        }
+        report.past_budget = report.ran - ran;
         drop(reset);
         // One lock of the timer queue for the backlog and the deadline.
         let (due, (next_deadline, dead)) = {

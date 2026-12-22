@@ -31,6 +31,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
+use std::time::Duration;
 
 /// Why a job of a [`TaskGroup`] has no result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +96,8 @@ impl<R> After<R> {
 struct State<R> {
     done: VecDeque<GroupResult<R>>,
     outstanding: usize,
+    /// Spawn indexes not answered yet ([`TaskGroup::running`]).
+    open: Vec<usize>,
     waker: Option<Waker>,
     sink: Option<Sink<R>>,
 }
@@ -125,6 +128,9 @@ impl<R> Shared<R> {
         let after = {
             let mut st = lock(&self.state);
             st.outstanding = st.outstanding.saturating_sub(1);
+            if let Some(at) = st.open.iter().position(|open| *open == id) {
+                st.open.swap_remove(at);
+            }
             match st.sink.take() {
                 None => {
                     st.done.push_back((id, result));
@@ -278,6 +284,7 @@ impl<R: Send + 'static> TaskGroup<R> {
                 state: Mutex::new(State {
                     done: VecDeque::new(),
                     outstanding: 0,
+                    open: Vec::new(),
                     waker: None,
                     sink: None,
                 }),
@@ -308,12 +315,17 @@ impl<R: Send + 'static> TaskGroup<R> {
     ///
     /// Errors: the executor refused the job ([`SpawnError`]); it is not
     /// part of the group then.
+    #[track_caller]
     pub fn spawn(
         &mut self,
         job: impl FnOnce(&CancellationToken) -> R + Send + 'static,
     ) -> Result<usize, SpawnError> {
         let id = self.spawned;
-        lock(&self.shared.state).outstanding += 1;
+        {
+            let mut st = lock(&self.shared.state);
+            st.outstanding += 1;
+            st.open.push(id);
+        }
         let answer = Answer {
             shared: self.shared.clone(),
             id,
@@ -343,6 +355,14 @@ impl<R: Send + 'static> TaskGroup<R> {
     /// Jobs spawned and not answered yet.
     pub fn pending(&self) -> usize {
         lock(&self.shared.state).outstanding
+    }
+    /// Spawn indexes of the jobs not answered yet, in spawn order: the ones
+    /// running and the ones still waiting for a thread. After
+    /// [`cancel`](Self::cancel) the waiting ones answer as the executor
+    /// reaches them, so what stays here is work that has not noticed the
+    /// token yet.
+    pub fn running(&self) -> Vec<usize> {
+        running(&self.shared)
     }
     /// Jobs spawned so far.
     pub fn len(&self) -> usize {
@@ -379,6 +399,57 @@ impl<R: Send + 'static> TaskGroup<R> {
         let (tx, rx) = Reply::channel();
         self.attach_all(Box::new(move |results| tx.send(results)));
         rx
+    }
+    /// Every result in spawn order, as a [`GroupJoin`]: wait for it with a
+    /// time limit, await it, or ask which jobs still run. The jobs go on
+    /// (nothing is cancelled).
+    pub fn join(self) -> GroupJoin<R> {
+        let shared = self.shared.clone();
+        GroupJoin {
+            reply: self.join_all(),
+            shared,
+        }
+    }
+    /// Cancels the group and waits for it to really stop: the answer comes
+    /// once every job returned or was skipped, not when the cancellation was
+    /// asked. A job that ignores the token keeps the join open;
+    /// [`GroupJoin::running`] names it.
+    ///
+    /// ```
+    /// use iron_engine_runtime::conductor::{GroupError, TaskGroup, Traits};
+    /// use std::time::Duration;
+    ///
+    /// let mut group = TaskGroup::new(Traits::io());
+    /// group.spawn(|token| {
+    ///     while !token.is_cancelled() {
+    ///         std::thread::yield_now();
+    ///     }
+    ///     "stopped"
+    /// })?;
+    /// let results = group
+    ///     .cancel_and_join()
+    ///     .wait(Duration::from_secs(10))
+    ///     .map_err(|late| format!("still running: {:?}", late.running))?;
+    /// // The job ran and saw the token, or was skipped before it started.
+    /// assert!(matches!(results[0], Ok("stopped") | Err(GroupError::Cancelled)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn cancel_and_join(self) -> GroupJoin<R> {
+        self.token.cancel();
+        self.join()
+    }
+    /// [`join`](Self::join) that blocks the calling thread for at most
+    /// `limit`. Never on the UI thread.
+    ///
+    /// # Errors
+    ///
+    /// [`GroupTimeout`] when some job did not answer in time: it lists them
+    /// and carries the join, to wait again or cancel.
+    pub fn join_with_deadline(
+        self,
+        limit: Duration,
+    ) -> Result<Vec<Result<R, GroupError>>, GroupTimeout<R>> {
+        self.join().wait(limit)
     }
     /// Like [`join_all`](Self::join_all), then posts `on_main(ctx, results)`
     /// to the UI thread on the [`Priority::Normal`](crate::conductor::Priority::Normal)
@@ -454,6 +525,101 @@ impl<R: Send + 'static> TaskGroup<R> {
         }
     }
 }
+
+fn running<R>(shared: &Shared<R>) -> Vec<usize> {
+    let mut open = lock(&shared.state).open.clone();
+    open.sort_unstable();
+    open
+}
+
+/// The end of a [`TaskGroup`]: every result in spawn order, once all its
+/// jobs answered ([`TaskGroup::join`], [`TaskGroup::cancel_and_join`]).
+/// It is a future, for async code; [`wait`](Self::wait) blocks a thread.
+/// Dropping it leaves the jobs running.
+pub struct GroupJoin<R> {
+    reply: Reply<Vec<Result<R, GroupError>>>,
+    shared: Arc<Shared<R>>,
+}
+
+impl<R> std::fmt::Debug for GroupJoin<R> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GroupJoin")
+            .field("running", &self.running())
+            .finish()
+    }
+}
+
+impl<R> GroupJoin<R> {
+    /// Spawn indexes of the jobs that have not answered yet.
+    pub fn running(&self) -> Vec<usize> {
+        running(&self.shared)
+    }
+    /// Asks the jobs left to stop (again, or for the first time after
+    /// [`TaskGroup::join`]).
+    pub fn cancel(&self) {
+        self.shared.token.cancel();
+    }
+    /// The results when every job already answered, without waiting.
+    pub fn try_take(&self) -> Option<Vec<Result<R, GroupError>>> {
+        self.reply.try_take().and_then(Result::ok)
+    }
+    /// Blocks the calling thread for at most `limit` (counted by this
+    /// thread's [`Clock`](crate::conductor::Clock)). Never on the UI thread.
+    ///
+    /// # Errors
+    ///
+    /// [`GroupTimeout`] when some job did not answer in time.
+    pub fn wait(self, limit: Duration) -> Result<Vec<Result<R, GroupError>>, GroupTimeout<R>> {
+        match self.reply.wait_timeout(limit) {
+            Ok(results) => Ok(results),
+            Err(_) => Err(GroupTimeout {
+                running: self.running(),
+                join: self,
+            }),
+        }
+    }
+}
+
+impl<R> Future for GroupJoin<R> {
+    type Output = Vec<Result<R, GroupError>>;
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        // The sender lives in the group's state until the last job answers,
+        // so the reply is never dropped unanswered.
+        Pin::new(&mut self.reply)
+            .poll(cx)
+            .map(Result::unwrap_or_default)
+    }
+}
+
+/// A [`GroupJoin`] that did not end within its time limit.
+pub struct GroupTimeout<R> {
+    /// Spawn indexes of the jobs that had not answered when the limit
+    /// passed, in spawn order.
+    pub running: Vec<usize>,
+    /// The join, still open: wait again, cancel, or drop it.
+    pub join: GroupJoin<R>,
+}
+
+impl<R> std::fmt::Debug for GroupTimeout<R> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GroupTimeout")
+            .field("running", &self.running)
+            .finish()
+    }
+}
+
+impl<R> std::fmt::Display for GroupTimeout<R> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} job(s) of the group still running: {:?}",
+            self.running.len(),
+            self.running
+        )
+    }
+}
+
+impl<R> std::error::Error for GroupTimeout<R> {}
 
 impl<T: Send + 'static, E: Send + 'static> TaskGroup<Result<T, E>> {
     /// [`cancel_on_failure`](Self::cancel_on_failure) for jobs that answer a

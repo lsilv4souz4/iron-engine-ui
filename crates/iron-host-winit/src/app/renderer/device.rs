@@ -264,7 +264,7 @@ impl WgpuSeed {
             .await;
         }
         let (device, queue) = result.map_err(|e| e.to_string())?;
-        load_pipeline_cache(&device, &adapter.get_info());
+        load_pipeline_cache(&device, &adapter.get_info(), telemetry.as_ref());
         // With a wgpu device, chart canvases go to the GPU
         // (unless the app chooses otherwise).
         iron_engine_core::scene::vector::request_gpu_canvas();
@@ -348,7 +348,11 @@ fn gpu_event_kind(fault: crate::GpuFault) -> iron_engine_core::core::telemetry::
 
 /// Seeds the pipelines of `device` with the cache saved for this adapter, if
 /// the device has `PIPELINE_CACHE`. Call before creating the renderers.
-fn load_pipeline_cache(device: &wgpu::Device, info: &wgpu::AdapterInfo) {
+fn load_pipeline_cache(
+    device: &wgpu::Device,
+    info: &wgpu::AdapterInfo,
+    telemetry: Option<&iron_engine_core::core::telemetry::TelemetryRecorder>,
+) {
     // A device without a cache clears the one of the device before
     // it (a recovery onto another backend), which would keep that device.
     if !device.features().contains(wgpu::Features::PIPELINE_CACHE) {
@@ -360,6 +364,14 @@ fn load_pipeline_cache(device: &wgpu::Device, info: &wgpu::AdapterInfo) {
         return;
     };
     let stored = crate::app::pipeline_cache::read_cache(&key);
+    if let Some(t) = telemetry {
+        let (state, bytes) = match iron_gpu_cache::stored_state(info, stored.as_deref()) {
+            iron_gpu_cache::Stored::Valid(bytes) => ("valid", bytes as u64),
+            iron_gpu_cache::Stored::Refused => ("refused", 0),
+            _ => ("missing", 0),
+        };
+        t.pipeline_cache_loaded(state, bytes);
+    }
     let cache = iron_gpu_cache::create_for(device, stored.as_deref());
     iron_gpu_wgpu::set_pipeline_cache(device, cache);
 }
@@ -421,6 +433,7 @@ impl WgpuOpened {
             ],
             adapter_features: features(self.adapter.features()),
             features: features(self.device.features()),
+            refuses: refusal_names(&iron_gpu_wgpu::CAPABILITIES),
             adapter: info.name,
             vendor_id: info.vendor,
             device_id: info.device,
@@ -582,6 +595,14 @@ impl WgpuDevice {
     /// a hidden app may submit nothing for hours. No wait.
     pub(crate) fn collect_freed(&self) {
         let _ = self.device.poll(wgpu::PollType::Poll);
+    }
+
+    /// The device to compile shaders ahead on, where the graphics API keeps
+    /// no compiled pipelines between runs (Direct3D 12: wgpu has no cache
+    /// to fill there, and every run compiles every shader again).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn shader_warm_up(&self) -> Option<wgpu::Device> {
+        (self.info.backend == wgpu::Backend::Dx12).then(|| self.device.clone())
     }
 
     /// The compiled pipelines to keep for the next run, under their key.

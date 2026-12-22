@@ -35,6 +35,7 @@
 //! Zero work at rest: nothing ticks; data changes arrive through the bind,
 //! scrolling is paint only inside the mounted window.
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -288,6 +289,8 @@ pub struct Md3MessageList {
     /// Row (key) kept under the same pixel while the list is scrolled up.
     pin: Option<(u64, f32)>,
     locale: Option<Locale>,
+    /// Sizes of the theme the measured heights belong to.
+    measured_for: Option<(md3_design::ChatMetrics, md3_design::RichTextMetrics)>,
     height: Option<f32>,
     children: Vec<Box<dyn Widget>>,
     child_node_ids: Vec<NodeId>,
@@ -307,6 +310,7 @@ impl std::fmt::Debug for Md3MessageList {
 
 impl Md3MessageList {
     /// A list of `messages` (fixed, or a signal the app appends to).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(messages: impl Into<Prop<Vec<ChatMessage>>>) -> Self {
         let retained = RetainedContainer::new();
         let (initial, bind) = messages.into().into_parts();
@@ -342,6 +346,7 @@ impl Md3MessageList {
             restore: None,
             pin: None,
             locale: None,
+            measured_for: None,
             height: None,
             children: vec![Box::new(list)],
             child_node_ids: Vec::new(),
@@ -353,6 +358,7 @@ impl Md3MessageList {
 
     /// Inserts the "Unread messages" line before the message with this id
     /// (a signal moves it).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_unread_from(mut self, id: impl Into<Prop<Option<String>>>) -> Self {
         let (initial, bind) = id.into().into_parts();
         self.unread = bind.map(|bind| bind.marking(self.retained.flags().clone(), Dirty::LAYOUT));
@@ -857,6 +863,22 @@ impl Widget for Md3MessageList {
             }
             self.sync_button();
         }
+        // A change of the sizes of the theme changes the height of the rows: the
+        // heights measured under the old ones are dropped (the mounted rows
+        // keep theirs and are measured again below).
+        let sizes = (
+            ctx.ui_metrics.components().chat,
+            ctx.ui_metrics.components().rich_text,
+        );
+        if self.measured_for != Some(sizes) {
+            let first = self.measured_for.is_none();
+            self.measured_for = Some(sizes);
+            if !first {
+                if let Some(list) = self.list_mut() {
+                    list.invalidate();
+                }
+            }
+        }
         if let Some(unread) = self.unread.as_ref().and_then(Bind::take) {
             self.feed.borrow_mut().unread_from = unread;
             self.refresh_rows();
@@ -874,7 +896,7 @@ impl Widget for Md3MessageList {
         let start = engine.slot_cursor();
         self.child_node_ids.clear();
         for child in &mut self.children {
-            let node = child.layout(engine, ctx);
+            let node = child.laid_out(engine, ctx);
             self.child_node_ids.push(node);
         }
         let node = engine
@@ -884,7 +906,7 @@ impl Widget for Md3MessageList {
         self.retained.record(engine, start, node, ctx, &style, key)
     }
 
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         let mut again = false;
         for child in &mut self.children {
             again |= child.prepare_layout(boxes);

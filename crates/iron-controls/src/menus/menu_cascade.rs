@@ -104,6 +104,8 @@ pub(crate) struct MenuMetrics {
     pub label: TypeStyle,
     /// Style of an item's supporting text (M3: body-small).
     pub supporting: TypeStyle,
+    /// Scroll thumb of a long level.
+    pub scroll: md3_design::MenuScrollMetrics,
 }
 
 impl MenuMetrics {
@@ -123,6 +125,7 @@ impl MenuMetrics {
             line_pad: m.padding(8.0),
             label: m.type_style(TypeRole::LabelLarge),
             supporting: m.type_style(TypeRole::BodySmall),
+            scroll: m.components().menu_scroll,
         }
     }
 
@@ -400,34 +403,34 @@ pub(crate) fn scrolled(
 }
 
 /// The scrollbar thumb of a level whose content (`total` dp) is
-/// taller than `rect`: a 4 dp bar inset 2 dp from the end edge (the left
-/// edge in RTL), at least 16 dp tall. `None` when everything fits.
+/// taller than `rect`: a bar of the theme's width, inset from the end edge
+/// (the left edge in RTL), at least the theme's minimum tall. `None` when
+/// everything fits.
 pub(crate) fn scroll_thumb(
     rect: LayoutRect,
     total: f32,
     scroll: f32,
     rtl: bool,
+    sizes: &md3_design::MenuScrollMetrics,
 ) -> Option<LayoutRect> {
-    const WIDTH: f32 = 4.0;
-    const INSET: f32 = 2.0;
-    const MIN_THUMB: f32 = 16.0;
+    let (width, inset, min_thumb) = (sizes.width, sizes.inset, sizes.min_thumb);
     let range = total - rect.height;
     if range.is_nan() || range <= 0.5 || rect.height <= 0.0 {
         return None;
     }
-    let track_h = (rect.height - 2.0 * INSET).max(0.0);
-    let thumb_h = (track_h * rect.height / total).max(MIN_THUMB).min(track_h);
+    let track_h = (rect.height - 2.0 * inset).max(0.0);
+    let thumb_h = (track_h * rect.height / total).max(min_thumb).min(track_h);
     let travel = (track_h - thumb_h).max(0.0);
     let t = (scroll / range).clamp(0.0, 1.0);
     let x = if rtl {
-        rect.x + INSET
+        rect.x + inset
     } else {
-        rect.x + rect.width - INSET - WIDTH
+        rect.x + rect.width - inset - width
     };
     Some(LayoutRect::new(
         x,
-        rect.y + INSET + travel * t,
-        WIDTH,
+        rect.y + inset + travel * t,
+        width,
         thumb_h,
     ))
 }

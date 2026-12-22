@@ -1,6 +1,7 @@
 //! Structure of `Md3CommandPalette` and the widget implementation.
 
 use super::*;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 /// Command palette. See the module.
 ///
@@ -105,6 +106,7 @@ impl Widget for Md3CommandPalette {
         ctx: &CssContext,
     ) -> iron_engine_core::layout::NodeId {
         self.strings = ctx.strings();
+        self.sync_row_height(ctx.ui_metrics.components().palette.row);
         // The modal title and the list label follow the locale (only if they changed).
         let title = self.strings.palette_title;
         self.modal.set_title(title);
@@ -135,7 +137,7 @@ impl Widget for Md3CommandPalette {
             }
         });
         self.sync();
-        self.modal.layout(engine, ctx)
+        self.modal.laid_out(engine, ctx)
     }
     fn children(&self) -> &[Box<dyn Widget>] {
         self.modal.children()
@@ -210,15 +212,15 @@ impl Widget for Md3CommandPalette {
         rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        boxes: &mut HashMap<WidgetId, LayoutRect>,
+        boxes: &mut LayoutBoxes,
     ) {
         self.modal
             .collect_overlay_hit_boxes(rect, clip, hits, boxes);
     }
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         self.modal.update_layout_boxes(boxes);
     }
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         self.modal.prepare_layout(boxes)
     }
     fn dispatch_event_to_target(
@@ -238,11 +240,7 @@ impl Widget for Md3CommandPalette {
         self.sync();
         response
     }
-    fn handle_global_shortcut(
-        &mut self,
-        event: &DomEvent,
-        boxes: &HashMap<WidgetId, LayoutRect>,
-    ) -> EventResponse {
+    fn handle_global_shortcut(&mut self, event: &DomEvent, boxes: &LayoutBoxes) -> EventResponse {
         if !self.is_open() {
             if self.opens(event) {
                 self.open();

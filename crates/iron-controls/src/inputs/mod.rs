@@ -80,6 +80,10 @@ pub fn field_body_height(
     label_inside: bool,
 ) -> f32 {
     let line = if label_inside { 40.0 } else { 24.0 };
-    let padding = if label_inside { 8.0 } else { 16.0 };
+    let padding = if label_inside {
+        8.0
+    } else {
+        metrics.components().field.vertical_padding
+    };
     metrics.row_height(metrics.components().control.field_height, line, padding)
 }

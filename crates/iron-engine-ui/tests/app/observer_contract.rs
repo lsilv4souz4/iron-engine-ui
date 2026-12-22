@@ -2,7 +2,6 @@
 use iron_engine_ui::core::widget::RenderOutput;
 use iron_engine_ui::layout::LayoutEngine;
 use iron_engine_ui::prelude::*;
-use std::collections::HashMap;
 
 fn frame(root: &mut Box<dyn Widget>) {
     let (mut i, mut t, mut oi, mut ot, mut h, mut b) = (
@@ -11,7 +10,7 @@ fn frame(root: &mut Box<dyn Widget>) {
         Vec::new(),
         Vec::new(),
         Vec::new(),
-        HashMap::new(),
+        LayoutBoxes::default(),
     );
     let mut engine = LayoutEngine::new();
     let mut output = RenderOutput::new(&mut i, &mut t, &mut oi, &mut ot, &mut h, &mut b);

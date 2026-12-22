@@ -64,7 +64,13 @@ fn field_column(variant: TextFieldVariant, status: &Label, key: &str) -> FlexCon
         Md3TextField::new(tr("Password"))
             .with_variant(variant)
             .with_trailing_action(TrailingAction::ShowPassword)
-            .with_value("Example123"),
+            // Named, so the page keeps it across a rebuild; a password
+            // field marks its signal secret, so a state capture (MCP
+            // lifecycle list_state) never shows it.
+            .with_value(Signal::named(
+                format!("gallery/inputs/{key}/password"),
+                String::from("Example123"),
+            )),
     );
     col.add_child(Observed::for_text(
         Md3TextField::new(tr("Price"))

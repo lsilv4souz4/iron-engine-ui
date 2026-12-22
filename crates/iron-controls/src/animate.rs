@@ -2,12 +2,13 @@
 //! or your own code can drive them, and a scope undoes everything at once.
 use crate::prelude::*;
 use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
-use iron_engine_core::core::graph::Signal;
+use iron_engine_core::core::graph::{Owner, Signal};
 use iron_engine_core::core::prop::{HostWake, Prop, Watch};
 use iron_engine_core::css::flexbox::{FlexDivStyle, LayoutPosition};
 use iron_engine_core::css::queries::MediaQuery;
 use iron_engine_core::css::values::CssValue;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::LayoutBoxes;
 use iron_engine_core::layout::{LayoutEngine, NodeId};
 use iron_engine_core::scene::transform::Affine2;
 use iron_engine_core::scene::{BoxFilter, BoxMask, GroupEffects, MotionPath, MotionPathPose};
@@ -24,21 +25,29 @@ use std::sync::Arc;
 
 use iron_engine_core::core::widget::FlexContainer;
 
-/// What a group of values shares about the user's motion preference.
+/// What a group of values shares about the user's motion preference, and
+/// the owner of their signals.
 #[derive(Debug)]
 struct MotionEnv {
     reduced: Cell<bool>,
     policy: Cell<ReducedMotion>,
     /// Bumped each time a spatial property jumps and should fade in.
     fade_requests: Signal<u32>,
+    /// Owns the group's signals: they live as long as a value of the group
+    /// does, wherever the values were made. Values made during layout (the
+    /// pieces of an animated text) had no owner and were never freed.
+    owner: Owner,
 }
 
 impl MotionEnv {
     fn new() -> Rc<Self> {
+        let owner = Owner::new();
+        let fade_requests = owner.run(|| Signal::new(0));
         Rc::new(Self {
             reduced: Cell::new(false),
             policy: Cell::new(ReducedMotion::default()),
-            fade_requests: Signal::new(0),
+            fade_requests,
+            owner,
         })
     }
 }
@@ -90,7 +99,8 @@ impl<T: Interpolate + PartialEq + Default + 'static> MotionValue<T> {
     }
 
     fn with_env(value: T, env: Rc<MotionEnv>, spatial: bool) -> Self {
-        Self::from_signal_env(Signal::new(value), env, spatial)
+        let signal = env.owner.run(|| Signal::new(value));
+        Self::from_signal_env(signal, env, spatial)
     }
 
     fn from_signal_env(signal: Signal<T>, env: Rc<MotionEnv>, spatial: bool) -> Self {
@@ -774,11 +784,13 @@ impl Drop for Md3Animated {
 
 impl Md3Animated {
     /// Applies `props` to `content`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(props: MotionProps, content: impl Widget + 'static) -> Self {
         Self::boxed(props, Box::new(content))
     }
 
     /// Applies `props` to a widget that is already boxed.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn boxed(props: MotionProps, content: Box<dyn Widget>) -> Self {
         let retained = Retained::new();
         let (paint_watch, layout_watch) = Self::watches(&props, retained.handle());
@@ -1214,7 +1226,7 @@ impl Widget for Md3Animated {
                 self.note_reduced(reduced);
             }
             self.sync_size();
-            let node = self.container.layout(engine, ctx);
+            let node = self.container.laid_out(engine, ctx);
             self.retained.flags().clear(Dirty::LAYOUT);
             node
         }
@@ -1301,7 +1313,7 @@ impl Widget for Md3Animated {
             self.animating = active;
             active
         }
-        fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+        fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
             // Every layout descendant, not only the semantic ones. A
             // widget such as `Md3DataGrid` reads the boxes of layout children
             // that are not semantic nodes (its header row and body); with the
@@ -1314,7 +1326,7 @@ impl Widget for Md3Animated {
         /// in this frame (`boxes`), not where it was last painted: in a frame
         /// where a scroll and a layout came together, the last paint was before
         /// the scroll and the content was drawn one scroll step behind.
-        fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+        fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
             if let Some(rect) = self.layout_boxes.get(self.id()) {
                 let size_changed = {
                     let old = self.props.measured.replace(rect);
@@ -1784,7 +1796,7 @@ impl Widget for Md3MotionScope {
         self.last_theme = Some((self.dark.get(), self.high_contrast.get()));
         self.scope
             .evaluate(ctx, self.dark.get(), self.high_contrast.get());
-        let node = self.container.layout(engine, ctx);
+        let node = self.container.laid_out(engine, ctx);
         self.retained.flags().clear(Dirty::LAYOUT);
         node
     }
@@ -1808,10 +1820,10 @@ impl Widget for Md3MotionScope {
         self.high_contrast
             .set(theme.contrast() == md3_design::color::ContrastLevel::High);
     }
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         self.container.prepare_layout(boxes)
     }
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         self.container.update_layout_boxes(boxes);
     }
     fn tick(&mut self, dt: f32) -> bool {

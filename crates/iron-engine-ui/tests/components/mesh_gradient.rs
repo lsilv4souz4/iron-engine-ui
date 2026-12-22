@@ -5,7 +5,6 @@ use iron_engine_ui::design::color::Argb;
 use iron_engine_ui::layout::LayoutEngine;
 use iron_engine_ui::prelude::*;
 use iron_engine_ui::render::PaintCommand;
-use std::collections::HashMap;
 
 fn flat(value: u8) -> MeshGradient {
     MeshGradient::new(3, vec![Argb::from_rgb(value, value, value); 9])
@@ -14,7 +13,7 @@ fn flat(value: u8) -> MeshGradient {
 /// Paints the tree; the identity of the scene of its gradient.
 fn draw(root: &mut Box<dyn Widget>) -> (u64, u64) {
     let (mut p, mut t, mut op, mut ot, mut h) = Default::default();
-    let (mut boxes, mut scene, mut overlay) = (HashMap::new(), Vec::new(), Vec::new());
+    let (mut boxes, mut scene, mut overlay) = (LayoutBoxes::default(), Vec::new(), Vec::new());
     let mut out = RenderOutput::new(&mut p, &mut t, &mut op, &mut ot, &mut h, &mut boxes);
     out.scene = Some(&mut scene);
     out.overlay_scene = Some(&mut overlay);

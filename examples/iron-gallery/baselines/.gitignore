@@ -1,0 +1,4 @@
+# Visual baselines of the gallery pages: recorded on this machine by
+# scripts/25-visual-baselines.json (they depend on the GPU and fonts here),
+# kept from run to run but not versioned.
+*.png

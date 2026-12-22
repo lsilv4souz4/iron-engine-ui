@@ -14,7 +14,7 @@
 //! a new version of the same message ([`Md3ChatMessage::set_message`]: state,
 //! reactions, text, time, upload progress) updates them in place.
 
-use std::collections::HashMap;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
@@ -22,7 +22,7 @@ use md3_design::color::Argb;
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
-use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{FlexContainer, Widget, WidgetId};
 use iron_engine_core::css::flexbox::FlexDivStyle;
@@ -37,9 +37,6 @@ use super::model::{AttachmentInfo, ChatMessage, ChatReply, GroupPosition};
 use iron_controls::avatar::{AvatarContent, AvatarSize, Md3Avatar};
 use iron_controls::text::{Md3Text, TextOverflow};
 use iron_controls::widget_kit::expressive_support::shape;
-
-/// Width of the avatar column (dp).
-const AVATAR: f32 = 32.0;
 
 /// The quoted message: a tonal panel with a `primary` bar on the leading side.
 struct QuotePanel {
@@ -59,6 +56,7 @@ impl std::fmt::Debug for QuotePanel {
 }
 
 impl QuotePanel {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn new(reply: &ChatReply) -> Self {
         let children: Vec<Box<dyn Widget>> = vec![
             Box::new(
@@ -115,7 +113,7 @@ impl Widget for QuotePanel {
         let first = engine.slot_cursor();
         self.child_node_ids.clear();
         for child in &mut self.children {
-            let node = child.layout(engine, ctx);
+            let node = child.laid_out(engine, ctx);
             self.child_node_ids.push(node);
         }
         let node = engine
@@ -181,6 +179,10 @@ pub struct Md3ChatMessage {
     styled: Option<(Locale, bool)>,
     time: Option<WidgetId>,
     column: Option<WidgetId>,
+    /// The spacer that stands in for the avatar of a later message of a run.
+    spacer: Option<WidgetId>,
+    /// The metrics of the theme, from the last layout.
+    metrics: UiMetrics,
     assembled: bool,
     children: Vec<Box<dyn Widget>>,
     child_node_ids: Vec<NodeId>,
@@ -199,6 +201,7 @@ impl std::fmt::Debug for Md3ChatMessage {
 
 impl Md3ChatMessage {
     /// The message `message`, alone in its run.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(message: ChatMessage) -> Self {
         Self {
             id: WidgetId::next(),
@@ -212,6 +215,8 @@ impl Md3ChatMessage {
             styled: None,
             time: None,
             column: None,
+            spacer: None,
+            metrics: UiMetrics::default(),
             assembled: false,
             children: Vec::new(),
             child_node_ids: Vec::new(),
@@ -444,14 +449,49 @@ impl Md3ChatMessage {
                 ));
             } else {
                 let mut gap = FlexContainer::row();
-                gap.style = FlexDivStyle::row().with_width(CssValue::Dp(AVATAR));
+                gap.style = FlexDivStyle::row()
+                    .with_width(CssValue::Dp(self.metrics.components().chat.avatar));
                 gap.style.flex_shrink = 0.0;
+                self.spacer = Some(gap.id());
                 children.push(Box::new(gap));
             }
         }
         children.push(Box::new(column));
         self.children = children;
         self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+    }
+
+    /// Gives the spacer the avatar width of the theme in force.
+    fn sync_spacer(&mut self) {
+        let width = CssValue::Dp(self.metrics.components().chat.avatar);
+        let spacer = self.spacer;
+        // Looked at without the mutable access, which counts as a change of
+        // the child: at rest nothing is touched and the frame is skipped.
+        let stale = self.children.iter().any(|child| {
+            Some(child.id()) == spacer
+                && child
+                    .downcast_ref::<FlexContainer>()
+                    .is_some_and(|gap| gap.style.width != width)
+        });
+        if !stale {
+            return;
+        }
+        let mut changed = false;
+        for child in &mut self.children {
+            if spacer.is_none() || Some(child.id()) != spacer {
+                continue;
+            }
+            if let Some(gap) = child.as_any_mut().downcast_mut::<FlexContainer>() {
+                if gap.style.width != width {
+                    gap.style.width = width.clone();
+                    gap.mark_dirty(Dirty::LAYOUT);
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+        }
     }
 
     /// Applies the locale (time text) and the direction (column alignment).
@@ -524,8 +564,10 @@ impl Widget for Md3ChatMessage {
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.locale = ctx.locale;
         self.rtl = ctx.is_rtl();
+        self.metrics = ctx.ui_metrics;
         self.assemble();
         self.restyle();
+        self.sync_spacer();
         let style = self.flex_style();
         let key = RetainedContainer::children_key(&self.children);
         if self.retained.clean(&self.children) {
@@ -536,7 +578,7 @@ impl Widget for Md3ChatMessage {
         let start = engine.slot_cursor();
         self.child_node_ids.clear();
         for child in &mut self.children {
-            let node = child.layout(engine, ctx);
+            let node = child.laid_out(engine, ctx);
             self.child_node_ids.push(node);
         }
         let node = engine
@@ -567,7 +609,7 @@ impl Widget for Md3ChatMessage {
         &mut self.children
     }
 
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         for child in &mut self.children {
             child.update_layout_boxes(boxes);
         }
@@ -598,6 +640,7 @@ mod tests {
         )
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn mounted(mut message: Md3ChatMessage, locale: Locale) -> Md3ChatMessage {
         let mut engine = LayoutEngine::new();
         message.layout(

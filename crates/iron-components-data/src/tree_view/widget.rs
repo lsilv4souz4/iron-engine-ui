@@ -2,6 +2,7 @@
 
 use super::*;
 use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 pub(super) type NodeBool = Rc<dyn Fn(NodeId, bool)>;
 pub(super) type NodeOnly = Rc<dyn Fn(NodeId)>;
@@ -266,7 +267,7 @@ impl Widget for Md3TreeView {
         let children: Vec<iron_engine_core::layout::NodeId> = self
             .list
             .iter_mut()
-            .map(|c| c.layout(engine, ctx))
+            .map(|c| c.laid_out(engine, ctx))
             .collect();
         let node = engine
             .create_flex_node(&style, ctx)
@@ -410,7 +411,7 @@ impl Widget for Md3TreeView {
         EventResponse::Ignored
     }
 
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         self.bounds = boxes.get(&self.id).copied().unwrap_or_default();
         if boxes.contains_key(&self.id) {
             self.boxes_missing = false;

@@ -280,7 +280,7 @@ fn release_in_window(app: &mut WinitApp) {
         0,
         &[],
         &mut root,
-        &HashMap::new(),
+        &LayoutBoxes::default(),
     );
 }
 

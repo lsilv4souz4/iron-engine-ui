@@ -1,7 +1,7 @@
 //! Guard: `cfg(target_os)` may only appear in the per-platform crates
 //! (`iron-platform-<os>`, `iron-webview-<os>`, the Android-only crates) and in
-//! this crate, plus the Android hand-off lines of the winit host
-//! (`is_allowed_line`). Sources (`src/`), manifests and examples of every other
+//! this crate, plus the Android lines of the winit host and of
+//! `iron-thread-store` (`is_allowed_line`). Sources (`src/`), manifests and examples of every other
 //! crate must stay free of it; integration tests (`tests/`) are exempt because
 //! they gate machine-specific assertions, not product behavior.
 
@@ -80,13 +80,16 @@ fn names_a_system(code: &str) -> bool {
             && compact.contains("cfg")
 }
 
-/// The winit host may name Android, and only Android. A
+/// Two crates may name Android, and only Android. `iron-thread-store`: the
+/// kind of per-thread storage is fixed when it compiles, and it sits below
+/// `iron-platform-detect`, so it cannot ask it. The winit host: a
 /// NativeActivity cannot build the event loop without the `AndroidApp` it was
 /// started with, which only winit's Android backend accepts, and the GPU
 /// backend choice (Vulkan, else GL) belongs next to the instance creation.
 fn is_allowed_line(path: &Path, code: &str) -> bool {
     let text = path.to_string_lossy().replace('\\', "/");
-    text.contains("/crates/iron-host-winit/")
+    (text.contains("/crates/iron-host-winit/")
+        || text.ends_with("/crates/iron-thread-store/src/lib.rs"))
         && code.contains("target_os = \"android\"")
         && code.matches("target_os").count() == 1
 }

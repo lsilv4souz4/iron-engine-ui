@@ -21,7 +21,12 @@
 //!   one node and comparison with a kept baseline, `wait_for` (frame by
 //!   frame, no fixed delays), `assert`, `run_script` (one step per frame),
 //!   `set_environment` (theme, locale, direction, motion), `resize_window`,
-//!   `read_logs`, `guardian_report`, `hover` and `drag`.
+//!   `read_logs`, `hover` and `drag`.
+//! * **Several clients on one app:** `inspect_tree` answers the revision of
+//!   the UI's structure; a tool that acts takes it as `if_revision` and is
+//!   refused, with what was mounted or unmounted, when the UI is no longer
+//!   the one the client read. `run_script` with `atomic` writes the app's
+//!   named state back when a step fails.
 //! * **Measuring and improving:** `read_metrics` (everything the app knows
 //!   about itself, with OpenTelemetry names; the resource
 //!   `iron://ui/metrics` is the OTLP/JSON payload), `diagnose` (each problem
@@ -69,6 +74,7 @@
 extern crate iron_wasm_test;
 
 pub mod auth;
+pub mod catalog;
 pub use auth::{LockRefusal, Scope, ScopeSet};
 #[cfg(not(target_arch = "wasm32"))]
 mod client_channels;
@@ -76,6 +82,7 @@ mod client_channels;
 mod http_session;
 #[cfg(not(target_arch = "wasm32"))]
 mod idle_lease;
+mod functions;
 pub mod json;
 mod outbox;
 mod png;
@@ -95,9 +102,10 @@ pub use server::ToolHints;
 pub use server::{
     all_tools, read_only_tools, tool_hints, AppHooks, BackGesture, EnvironmentChange,
     FeedbackReport, FileInput, KeyModifiers, LifecycleEvent, McpCaptureError, McpConfig, McpError,
-    McpHost, McpServer, McpStats, PageState, PointerButton, PointerInput, RecreateHook,
-    SystemChange, TouchPhase, ANIMATION_TOOLS, AUTOMATION_TOOLS, DEFAULT_BASELINE_DIR,
-    DEFAULT_RATE_LIMIT, DEV_TOOLS, SYSTEM_BACK_COMMAND, TESTER_TOOLS, TOOLS, TOOL_HINTS,
+    McpHost, McpServer, McpStats, NavigationState, PageState, PointerButton, PointerInput,
+    RecreateHook, SystemChange, TouchPhase, ANIMATION_TOOLS, AUTOMATION_TOOLS, BASELINE_DIR_VAR,
+    DEFAULT_BASELINE_DIR, DEFAULT_RATE_LIMIT, DEV_TOOLS, NAVIGATION_STATE, STRUCTURE_TOOLS,
+    SYSTEM_BACK_COMMAND, TESTER_TOOLS, TOOLS, TOOL_HINTS,
 };
 pub use server::{
     deliver_token, link_asks_for_mcp, remove_token_file, token_file_path, McpTokenFileError,

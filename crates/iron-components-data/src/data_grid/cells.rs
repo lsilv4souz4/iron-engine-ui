@@ -15,6 +15,7 @@ pub(crate) struct ScrollBand {
 }
 
 impl ScrollBand {
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub(crate) fn new(inner: FlexContainer, offset: Rc<Cell<f32>>) -> Self {
         let mut style = FlexDivStyle::row();
         style.width = CssValue::Dp(0.0);
@@ -62,7 +63,7 @@ impl Widget for ScrollBand {
         let children: Vec<iron_engine_core::layout::NodeId> = self
             .children
             .iter_mut()
-            .map(|c| c.layout(engine, ctx))
+            .map(|c| c.laid_out(engine, ctx))
             .collect();
         let node = engine
             .create_flex_node(&self.style, ctx)
@@ -87,9 +88,9 @@ impl Widget for ScrollBand {
     }
 }
 
-pub(super) fn checkbox_style() -> FlexDivStyle {
+pub(super) fn checkbox_style(data: &GridData) -> FlexDivStyle {
     let mut s = FlexDivStyle::row();
-    s.width = CssValue::Dp(CHECKBOX_COLUMN_DP);
+    s.width = CssValue::Dp(data.col_width(None));
     s.height = CssValue::Percent(100.0);
     s.flex_shrink = 0.0;
     s
@@ -113,6 +114,7 @@ pub struct GridTextCell {
 }
 
 impl GridTextCell {
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub(crate) fn new(text: String, align: CellAlign, style: FlexDivStyle) -> Self {
         Self {
             id: WidgetId::next(),
@@ -184,9 +186,9 @@ impl Widget for GridTextCell {
         }
         let style = self.metrics.type_style(TypeRole::BodyMedium);
         let mut inner = LayoutRect::new(
-            rect.x + CELL_PAD,
+            rect.x + self.metrics.components().data_grid.cell_padding,
             rect.y,
-            (rect.width - 2.0 * CELL_PAD).max(0.0),
+            (rect.width - 2.0 * self.metrics.components().data_grid.cell_padding).max(0.0),
             rect.height,
         );
         if let Some(expanded) = self.chevron {
@@ -199,12 +201,12 @@ impl Widget for GridTextCell {
             out.push(TextDrawCommand::vector_path(
                 path,
                 x,
-                rect.y + (rect.height - CHEVRON_DP) * 0.5,
-                CHEVRON_DP as u32,
+                rect.y + (rect.height - self.metrics.components().data_grid.chevron) * 0.5,
+                self.metrics.components().data_grid.chevron as u32,
                 theme.scheme().on_surface_variant.to_linear_f32_rgba(),
                 clip.intersect(inner).to_array(),
             ));
-            let shift = self.indent + CHEVRON_DP + 4.0;
+            let shift = self.indent + self.metrics.components().data_grid.chevron + 4.0;
             inner = LayoutRect::new(
                 inner.x + shift,
                 inner.y,
@@ -277,7 +279,7 @@ impl VirtualItemProvider for BodyRows {
                     return Box::new(GridTextCell::new(
                         String::new(),
                         CellAlign::Start,
-                        checkbox_style(),
+                        checkbox_style(data),
                     ));
                 };
                 let style = fixed_cell_style(data.col_width(gc));
@@ -285,7 +287,8 @@ impl VirtualItemProvider for BodyRows {
                 let text = data.view_cell_text(index, c, is_first);
                 let cell = GridTextCell::new(text, data.align(c, None), style);
                 Box::new(if is_first {
-                    let mut cell = cell.with_group(g.level as f32 * GROUP_INDENT_DP, g.expanded);
+                    let mut cell =
+                        cell.with_group(g.level as f32 * data.grid_m.group_indent, g.expanded);
                     cell.align = CellAlign::Start;
                     cell
                 } else {
@@ -304,7 +307,7 @@ impl VirtualItemProvider for BodyRows {
             None => Box::new(GridTextCell::new(
                 String::new(),
                 CellAlign::Start,
-                checkbox_style(),
+                checkbox_style(data),
             )),
             Some(c) => {
                 let style = fixed_cell_style(data.col_width(gc));
@@ -314,8 +317,8 @@ impl VirtualItemProvider for BodyRows {
                 match &column.cell {
                     Some(build) => {
                         let mut cell = FlexContainer::new(style).with_child_box(build(row));
-                        cell.style.padding_left = CssValue::Dp(CELL_PAD);
-                        cell.style.padding_right = CssValue::Dp(CELL_PAD);
+                        cell.style.padding_left = CssValue::Dp(data.grid_m.cell_padding);
+                        cell.style.padding_right = CssValue::Dp(data.grid_m.cell_padding);
                         cell.style.justify_content = Some(match data.align(c, Some(row)) {
                             CellAlign::Start => iron_engine_core::layout::JustifyContent::FlexStart,
                             CellAlign::Center => iron_engine_core::layout::JustifyContent::Center,

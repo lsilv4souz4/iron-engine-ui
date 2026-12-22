@@ -53,6 +53,7 @@
 //! a press outside it, or when the anchor loses the focus (to anywhere but
 //! the tooltip).
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -84,6 +85,7 @@ use iron_engine_core::css::values::CssContext;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
 use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
+use md3_design::{ComponentMetrics, TooltipBoxMetrics};
 
 use super::expressive_support::{
     key_code, styled_text_width, with_opacity, ExpressiveSpring, KEY_ESCAPE,
@@ -91,11 +93,8 @@ use super::expressive_support::{
 
 /// Hover or focus time before the tooltip appears (seconds).
 pub const TOOLTIP_SHOW_DELAY: f32 = 0.5;
-/// Distance between anchor and tooltip (dp).
-pub const TOOLTIP_SPACING_DP: f32 = 4.0;
-/// Maximum width of the plain tooltip, in dp.
-pub const PLAIN_TOOLTIP_MAX_WIDTH_DP: f32 = 200.0;
-/// Maximum width of the rich tooltip, in dp.
+/// Maximum width of the rich tooltip in the built-in Material 3 theme, in dp.
+/// The tooltip itself reads the width from the theme's `tooltip_box` group.
 pub const RICH_TOOLTIP_MAX_WIDTH_DP: f32 = 320.0;
 /// The wrap width of a tooltip without a limit (`with_max_width(None)`):
 /// wider than any window, so the text wraps only at its own breaks.
@@ -295,6 +294,8 @@ pub struct Md3TooltipBox {
     suppressed: bool,
     fade: ExpressiveSpring,
     metrics: UiMetrics,
+    /// Theme sizes the popover with actions was last built for.
+    built_with: TooltipBoxMetrics,
     /// Text direction.
     rtl: bool,
     tooltip_id: WidgetId,
@@ -344,11 +345,13 @@ impl std::fmt::Debug for Md3TooltipBox {
 
 impl Md3TooltipBox {
     /// Creates a tooltip anchored to the `anchor` widget with the given content.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(anchor: impl Widget + 'static, content: TooltipContent) -> Self {
         Self::from_box(Box::new(anchor), content)
     }
 
     /// Same as `new`, but takes the anchor widget already in a `Box`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_box(anchor: Box<dyn Widget>, content: TooltipContent) -> Self {
         let rebuild = !content.actions().is_empty();
         Self {
@@ -373,6 +376,7 @@ impl Md3TooltipBox {
             suppressed: false,
             fade: ExpressiveSpring::new(0.0, SpringPreset::FastEffects, 0.001),
             metrics: UiMetrics::default(),
+            built_with: ComponentMetrics::MATERIAL3.tooltip_box,
             rtl: false,
             tooltip_id: WidgetId::next(),
             placed: std::cell::Cell::new(LayoutRect::default()),
@@ -540,7 +544,9 @@ impl Md3TooltipBox {
             .with_trigger(PopoverTrigger::Manual)
             .with_own_controller(self.controller.clone())
             .with_focus_on_open(false)
-            .with_placement(Anchored::TOOLTIP.with_offset(TOOLTIP_SPACING_DP))
+            .with_placement(
+                Anchored::TOOLTIP.with_offset(self.metrics.components().tooltip_box.spacing),
+            )
             .with_max_width(self.effective_max_width())
             .with_style(self.style)
             .with_label(self.content.dialog_label());
@@ -754,7 +760,7 @@ impl Md3TooltipBox {
     /// fit, horizontal axis kept inside). The size is the measured one: a
     /// tooltip is never squeezed, so a viewport narrower than it is ignored.
     fn place(&self, rect: LayoutRect, viewport: LayoutRect, w: f32, h: f32) -> LayoutRect {
-        let rule = Anchored::TOOLTIP.with_offset(TOOLTIP_SPACING_DP);
+        let rule = Anchored::TOOLTIP.with_offset(self.metrics.components().tooltip_box.spacing);
         let mut placed = rule.resolve(rect, (w, h), viewport, self.rtl).rect;
         // `measure` already limits the width; keep the measured size.
         placed.width = w;
@@ -815,6 +821,14 @@ impl Widget for Md3TooltipBox {
             // The springs of the theme (and of a `ThemeScope`).
             self.fade.set_motion(&ctx.motion);
             self.metrics = ctx.ui_metrics;
+            let theme = self.metrics.components().tooltip_box;
+            if self.built_with != theme {
+                // The popover of a tooltip with actions keeps the spacing and
+                // the width it was built with.
+                self.built_with = theme;
+                self.rebuild |= self.has_actions();
+                self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+            }
             self.rtl = ctx.is_rtl();
             if let Some(reduced) = engine.reduced_motion {
                 self.fade.set_reduced_motion(reduced);
@@ -822,7 +836,7 @@ impl Widget for Md3TooltipBox {
             if self.rebuild {
                 self.rebuild_popover();
             }
-            let node = self.child.layout(engine, ctx);
+            let node = self.child.laid_out(engine, ctx);
             // The node is the child's (already retained): nothing here asks for a new layout.
             self.retained.flags().clear(Dirty::LAYOUT);
             node
@@ -984,7 +998,7 @@ impl Widget for Md3TooltipBox {
             rect: LayoutRect,
             clip: LayoutRect,
             hits: &mut Vec<WidgetHitBox>,
-            boxes: &mut std::collections::HashMap<WidgetId, LayoutRect>,
+            boxes: &mut LayoutBoxes,
         ) {
             self.anchor_rect.set(rect);
             self.child.collect_overlay_hit_boxes(rect, clip, hits, boxes);
@@ -1177,9 +1191,9 @@ impl Md3TooltipBox {
         /// plain tooltip and 320 for a rich one; `None` lets the text run on
         /// one line.
         themed field max_width, default |this| if this.is_rich() {
-            RICH_TOOLTIP_MAX_WIDTH_DP
+            this.metrics.components().tooltip_box.rich_max_width
         } else {
-            PLAIN_TOOLTIP_MAX_WIDTH_DP
+            this.metrics.components().tooltip_box.plain_max_width
         }
     );
 }

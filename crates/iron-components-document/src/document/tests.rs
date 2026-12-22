@@ -1,4 +1,5 @@
 use super::*;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 #[test]
 fn typing_enter_undo() {
@@ -269,7 +270,7 @@ fn draw(
                 &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
-                &mut std::collections::HashMap::new(),
+                &mut LayoutBoxes::default(),
             ),
         );
     }

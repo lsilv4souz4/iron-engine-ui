@@ -17,7 +17,7 @@
 //! Accessibility: date and unread markers are a `StaticText` node; typing is
 //! a polite `Status` node. The inner text is presentation.
 
-use std::collections::HashMap;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
@@ -25,7 +25,7 @@ use md3_design::motion::{CalendarDate, SpringPreset, SpringSolver};
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleLive, AccessibleNode};
 use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
-use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
 use iron_engine_core::core::prop::{Bind, Prop};
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::visibility::PaintVisibility;
@@ -40,10 +40,6 @@ use super::model::{chat_date_label, utc_today};
 use iron_controls::text::{Md3Text, TextAlign};
 use iron_controls::widget_kit::expressive_support::shape;
 
-/// Diameter of a typing dot (dp).
-const DOT: f32 = 6.0;
-/// Gap between typing dots (dp).
-const DOT_GAP: f32 = 4.0;
 /// How high a dot jumps (dp).
 const DOT_JUMP: f32 = 4.0;
 /// One bounce cycle of the three dots (s).
@@ -78,7 +74,9 @@ pub struct Md3ChatMarker {
     clock: f32,
     dots: [SpringSolver; 3],
     dots_box: Option<WidgetId>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
+    /// The metrics of the theme, from the last layout.
+    metrics: UiMetrics,
     assembled: bool,
     children: Vec<Box<dyn Widget>>,
     child_node_ids: Vec<NodeId>,
@@ -97,6 +95,7 @@ impl std::fmt::Debug for Md3ChatMarker {
 
 impl Md3ChatMarker {
     /// A marker of the given kind.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(kind: ChatMarkerKind) -> Self {
         let (name, name_value) = match &kind {
             ChatMarkerKind::Typing(name) => {
@@ -119,7 +118,8 @@ impl Md3ChatMarker {
             clock: 0.0,
             dots: [dot(), dot(), dot()],
             dots_box: None,
-            boxes: HashMap::new(),
+            boxes: LayoutBoxes::default(),
+            metrics: UiMetrics::default(),
             assembled: false,
             children: Vec::new(),
             child_node_ids: Vec::new(),
@@ -128,16 +128,19 @@ impl Md3ChatMarker {
     }
 
     /// Day separator for `date`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn date(date: CalendarDate) -> Self {
         Self::new(ChatMarkerKind::Date(date))
     }
 
     /// "Unread messages".
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn unread() -> Self {
         Self::new(ChatMarkerKind::Unread)
     }
 
     /// "{name} is typing…" (the name may be a signal).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn typing(name: impl Into<Prop<String>>) -> Self {
         Self::new(ChatMarkerKind::Typing(name.into()))
     }
@@ -210,8 +213,9 @@ impl Md3ChatMarker {
         let mut children: Vec<Box<dyn Widget>> = Vec::new();
         if matches!(self.kind, ChatMarkerKind::Typing(_)) {
             let mut dots = FlexContainer::row();
-            dots.style.width = CssValue::Dp(3.0 * DOT + 2.0 * DOT_GAP);
-            dots.style.height = CssValue::Dp(DOT + DOT_JUMP);
+            let chat = self.metrics.components().chat;
+            dots.style.width = CssValue::Dp(3.0 * chat.typing_dot + 2.0 * chat.typing_dot_gap);
+            dots.style.height = CssValue::Dp(chat.typing_dot + DOT_JUMP);
             dots.style.flex_shrink = 0.0;
             self.dots_box = Some(dots.id());
             children.push(Box::new(dots));
@@ -219,6 +223,44 @@ impl Md3ChatMarker {
         children.push(Box::new(text));
         self.children = children;
         self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+    }
+
+    /// Gives the box of the dots the size of the theme in force.
+    fn sync_dots_box(&mut self) {
+        let chat = self.metrics.components().chat;
+        let width = CssValue::Dp(3.0 * chat.typing_dot + 2.0 * chat.typing_dot_gap);
+        let height = CssValue::Dp(chat.typing_dot + DOT_JUMP);
+        let Some(target) = self.dots_box else {
+            return;
+        };
+        // Looked at without the mutable access, which counts as a change of
+        // the child: at rest nothing is touched and the frame is skipped.
+        let stale = self.children.iter().any(|child| {
+            child.id() == target
+                && child
+                    .downcast_ref::<FlexContainer>()
+                    .is_some_and(|dots| dots.style.width != width || dots.style.height != height)
+        });
+        if !stale {
+            return;
+        }
+        let mut changed = false;
+        for child in &mut self.children {
+            if child.id() != target {
+                continue;
+            }
+            if let Some(dots) = child.as_any_mut().downcast_mut::<FlexContainer>() {
+                if dots.style.width != width || dots.style.height != height {
+                    dots.style.width = width.clone();
+                    dots.style.height = height.clone();
+                    dots.mark_dirty(Dirty::LAYOUT);
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+        }
     }
 
     fn set_label(&mut self, label: String) {
@@ -304,6 +346,8 @@ impl Widget for Md3ChatMarker {
         if let Some(reduced) = engine.reduced_motion {
             self.set_reduced_motion(reduced);
         }
+        self.metrics = ctx.ui_metrics;
+        self.sync_dots_box();
         if let Some(name) = self.name.as_ref().and_then(Bind::take) {
             self.name_value = name;
             self.locale = None;
@@ -329,7 +373,7 @@ impl Widget for Md3ChatMarker {
         let start = engine.slot_cursor();
         self.child_node_ids.clear();
         for child in &mut self.children {
-            let node = child.layout(engine, ctx);
+            let node = child.laid_out(engine, ctx);
             self.child_node_ids.push(node);
         }
         let node = engine
@@ -343,7 +387,7 @@ impl Widget for Md3ChatMarker {
         !self.name.as_ref().is_some_and(Bind::has_pending) && self.retained.clean(&self.children)
     }
 
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         self.boxes.clear();
         for child in &self.children {
             if let Some(rect) = boxes.get(&child.id()) {
@@ -370,14 +414,18 @@ impl Widget for Md3ChatMarker {
                     return;
                 };
                 let color = scheme.on_surface_variant;
+                let (dot_size, dot_gap) = (
+                    self.metrics.components().chat.typing_dot,
+                    self.metrics.components().chat.typing_dot_gap,
+                );
                 for (i, dot) in self.dots.iter().enumerate() {
-                    let x = area.x + i as f32 * (DOT + DOT_GAP);
+                    let x = area.x + i as f32 * (dot_size + dot_gap);
                     let y = area.y + DOT_JUMP + dot.position.clamp(-DOT_JUMP, DOT_JUMP);
-                    let bounds = LayoutRect::new(x, y, DOT, DOT);
+                    let bounds = LayoutRect::new(x, y, dot_size, dot_size);
                     out.push(shape(
                         bounds,
                         clip,
-                        [DOT * 0.5; 4],
+                        [dot_size * 0.5; 4],
                         color,
                         Argb::TRANSPARENT,
                         0.0,
@@ -481,6 +529,7 @@ mod tests {
     use iron_engine_core::core::graph::Signal;
     use iron_engine_core::core::widget::tick_child;
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn mounted(mut marker: Md3ChatMarker, locale: Locale) -> Md3ChatMarker {
         let mut engine = LayoutEngine::new();
         marker.layout(

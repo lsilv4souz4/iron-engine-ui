@@ -6,7 +6,6 @@
 use crate::support;
 use support::*;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use iron_engine_ui::core::conductor::{HeadlessHost, TestRuntime};
@@ -30,7 +29,7 @@ fn press(chord: &str) -> Result<DomEvent, String> {
 
 fn overlay(w: &dyn Widget, rect: LayoutRect) -> (Vec<GpuPrimitiveInstance>, Vec<TextDrawCommand>) {
     let mut hits = Vec::new();
-    w.collect_overlay_hit_boxes(rect, WINDOW, &mut hits, &mut HashMap::new());
+    w.collect_overlay_hit_boxes(rect, WINDOW, &mut hits, &mut LayoutBoxes::default());
     let theme = ThemeManager::default();
     let (mut prims, mut text) = (Vec::new(), Vec::new());
     w.render_overlay(rect, WINDOW, &theme, &mut prims);

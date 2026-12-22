@@ -7,8 +7,8 @@
 use crate::support::widgets::close;
 use crate::support::widgets::key;
 use iron_engine_ui::core::accessibility::AccessibilityTreeBuild;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_ui::core::accessibility::{
@@ -114,11 +114,11 @@ fn counter() -> (Rc<Cell<u32>>, Rc<Cell<u32>>) {
     (c.clone(), c)
 }
 
-fn draw_tree(root: &mut Box<dyn Widget>, width: f32, height: f32) -> HashMap<WidgetId, LayoutRect> {
+fn draw_tree(root: &mut Box<dyn Widget>, width: f32, height: f32) -> LayoutBoxes {
     let theme = ThemeManager::default();
     let mut engine = LayoutEngine::new();
     let mut hits: Vec<WidgetHitBox> = Vec::new();
-    let mut boxes = HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     render_widget_tree(
         root,
         &mut engine,

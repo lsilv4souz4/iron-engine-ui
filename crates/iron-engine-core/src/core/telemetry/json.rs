@@ -386,6 +386,22 @@ fn gpu_section(w: &mut JsonWriter, s: &Store, max_events: Option<usize>) {
     w.field_int("last_retained_bytes", last.retained_bytes);
     w.field_int("peak_texture_bytes", r.peak_texture);
     w.field_int("last_texture_bytes", last.texture_bytes);
+    // What holds the memory: last and peak bytes of each holder.
+    w.key("by_holder");
+    w.begin_array();
+    for (index, name) in crate::scene::GPU_MEMORY_KIND_NAMES.iter().enumerate() {
+        let now = last.by_kind.get(index).copied().unwrap_or_default();
+        let peak = r.peak_by_kind.get(index).copied().unwrap_or_default();
+        if now == 0 && peak == 0 {
+            continue;
+        }
+        w.begin_object();
+        w.field_str("holder", name);
+        w.field_int("last_bytes", now);
+        w.field_int("peak_bytes", peak);
+        w.end_object();
+    }
+    w.end_array();
     w.key("os");
     w.begin_object();
     w.field_opt_str(
@@ -472,6 +488,18 @@ fn gpu_section(w: &mut JsonWriter, s: &Store, max_events: Option<usize>) {
     }
     w.end_array();
     w.field_int("dropped", r.pipelines_total.saturating_sub(keep as u64));
+    // The cache kept between runs: `stored` null on a device without one.
+    w.key("cache");
+    w.begin_object();
+    w.field_opt_str("stored", r.pipeline_cache_stored.map(|(state, _)| state));
+    w.field_int(
+        "stored_bytes",
+        r.pipeline_cache_stored.map_or(0, |(_, bytes)| bytes),
+    );
+    w.field_int("saves", r.pipeline_cache_saves);
+    w.field_int("saved_bytes", r.pipeline_cache_saved_bytes);
+    w.field_num("collect_max_ms", r.pipeline_cache_collect_max_ms);
+    w.end_object();
     w.end_object();
 
     // Surface.
@@ -667,6 +695,12 @@ fn render_with(s: &Store, pretty: bool, max_events: Option<usize>, context_limit
                 w.string(feature);
             }
             w.end_array();
+            w.key("refuses");
+            w.begin_array();
+            for refusal in &gpu.refuses {
+                w.string(refusal);
+            }
+            w.end_array();
             w.end_object();
         }
         None => w.null(),
@@ -783,6 +817,8 @@ fn render_with(s: &Store, pretty: bool, max_events: Option<usize>, context_limit
     w.end_object();
 
     samples(&mut w, "latency_ms", &s.latency);
+    samples(&mut w, "latency_until_frame_ms", &s.latency_until_frame);
+    samples(&mut w, "latency_in_frame_ms", &s.latency_in_frame);
 
     timers(&mut w, s, now);
     executors(&mut w);
@@ -870,6 +906,23 @@ fn render_with(s: &Store, pretty: bool, max_events: Option<usize>, context_limit
         }
         w.end_array();
         w.field_int("rest_owners_dropped", page.rest_owners_dropped);
+        // Filled while a recording of component times is on.
+        let mut slow: Vec<&super::samples::SlowComponent> = page.slow_components.iter().collect();
+        slow.sort_by_key(|component| std::cmp::Reverse(component.own));
+        w.key("slow_components");
+        w.begin_array();
+        for component in slow {
+            w.begin_object();
+            w.field_str("component", component.component);
+            w.field_str("at", &component.at);
+            w.field_str("phase", component.phase);
+            w.field_int("frames", component.frames);
+            w.field_num("own_ms", ms(component.own));
+            w.field_num("slowest_ms", ms(component.slowest));
+            w.end_object();
+        }
+        w.end_array();
+        w.field_int("slow_components_dropped", page.slow_components_dropped);
         w.field_int(
             "hover_frames_without_paint",
             page.hover_frames_without_paint,

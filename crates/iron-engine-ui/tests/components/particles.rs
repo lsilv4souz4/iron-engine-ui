@@ -5,12 +5,11 @@ use iron_engine_ui::core::widget::RenderOutput;
 use iron_engine_ui::layout::LayoutEngine;
 use iron_engine_ui::prelude::*;
 use iron_engine_ui::render::PaintCommand;
-use std::collections::HashMap;
 
 /// Paints the tree; what it drew, in order: `true` for vectors.
 fn draw(root: &mut Box<dyn Widget>) -> Vec<bool> {
     let (mut p, mut t, mut op, mut ot, mut h) = Default::default();
-    let (mut boxes, mut scene, mut overlay) = (HashMap::new(), Vec::new(), Vec::new());
+    let (mut boxes, mut scene, mut overlay) = (LayoutBoxes::default(), Vec::new(), Vec::new());
     let mut out = RenderOutput::new(&mut p, &mut t, &mut op, &mut ot, &mut h, &mut boxes);
     out.scene = Some(&mut scene);
     out.overlay_scene = Some(&mut overlay);
@@ -109,7 +108,7 @@ fn the_layer_takes_no_press() {
 /// How many places answer to the pointer.
 fn hits(root: &mut Box<dyn Widget>) -> usize {
     let (mut p, mut t, mut op, mut ot, mut h) = Default::default();
-    let mut boxes = HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     let mut out = RenderOutput::new(&mut p, &mut t, &mut op, &mut ot, &mut h, &mut boxes);
     render_widget_tree(
         root,

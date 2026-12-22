@@ -181,10 +181,10 @@ impl Md3DataGrid {
     ) {
         let s = theme.scheme();
         let b = LayoutRect::new(
-            cell.x + (cell.width - CHECK_DP) * 0.5,
-            cell.y + (cell.height - CHECK_DP) * 0.5,
-            CHECK_DP,
-            CHECK_DP,
+            cell.x + (cell.width - self.metrics.components().data_grid.check) * 0.5,
+            cell.y + (cell.height - self.metrics.components().data_grid.check) * 0.5,
+            self.metrics.components().data_grid.check,
+            self.metrics.components().data_grid.check,
         );
         let on = state != AccessibleToggled::False;
         out.push(GpuPrimitiveInstance {

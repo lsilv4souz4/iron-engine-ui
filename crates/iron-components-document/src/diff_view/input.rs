@@ -110,7 +110,7 @@ impl Md3DiffView {
             .find(|(_, c)| x >= c.x && x < c.x + c.width)?;
         let area = model.text_area(column, mode);
         let in_text = x >= area.x && x < area.x + area.width;
-        if max_x > 0.0 && in_text && y >= vp.y + vp.height - HSCROLL_DP {
+        if max_x > 0.0 && in_text && y >= vp.y + vp.height - model.diff().hscroll {
             self.drag = Some(Drag::Thumb {
                 start_x: x,
                 start_scroll: model.hscroll.offset_x(),
@@ -369,7 +369,10 @@ impl Md3DiffView {
         let focused = self.focused_row();
         let (page, vp) = match self.list() {
             Some(list) => {
-                let row = self.model.try_borrow().map_or(ROW_DP, |m| m.row_height());
+                let Ok(model) = self.model.try_borrow() else {
+                    return false;
+                };
+                let row = model.row_height();
                 (
                     (list.viewport().height / row.max(1.0)).max(1.0) as isize,
                     list.viewport(),
@@ -476,7 +479,7 @@ impl Md3DiffView {
 
     /// Scrolls the code sideways so the caret at `pos` is in view.
     fn reveal_caret(&mut self, pane: Pane, pos: TextPos, vp: LayoutRect) {
-        let (x, area) = {
+        let (x, area, margin) = {
             let Ok(model) = self.model.try_borrow() else {
                 return;
             };
@@ -499,10 +502,10 @@ impl Md3DiffView {
             (
                 model.code_x(column, model.mode, layout.width) + caret,
                 model.text_area(column, model.mode),
+                model.diff().padding,
             )
         };
         let dir = self.direction();
-        let margin = PAD_DP;
         if x < area.x + margin {
             self.scroll_x_by(-(area.x + margin - x) * dir);
         } else if x > area.x + area.width - margin {

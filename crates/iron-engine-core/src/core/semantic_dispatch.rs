@@ -26,8 +26,7 @@ use crate::core::interaction::{InteractionManager, WidgetHitBox};
 use crate::core::keyboard::vk;
 use crate::core::widget::{EventResponse, Widget, WidgetId};
 use crate::js::events::{DomEvent, DomEventKind};
-use crate::layout::LayoutRect;
-use std::collections::HashMap;
+use crate::layout::engine::LayoutBoxes;
 
 /// What the shared dispatcher delivers: a [`SemanticAction`], or a text
 /// selection whose offsets depend on the node's text (resolved once the node
@@ -59,8 +58,13 @@ pub fn dispatch_semantic_action(
     root: &mut Box<dyn Widget>,
     manager: &mut InteractionManager,
     hits: &[WidgetHitBox],
-    boxes: &HashMap<WidgetId, LayoutRect>,
+    boxes: &LayoutBoxes,
 ) -> bool {
+    // The widget an assistive technology (or an agent) acted on, for the
+    // operation of that input (nothing while no recording is on).
+    if iron_engine_runtime::conductor::operation::current() != 0 {
+        iron_engine_runtime::conductor::operation::note_widget(action.target().0);
+    }
     dispatch(Request::Action(action), root, manager, hits, boxes)
 }
 
@@ -74,7 +78,7 @@ pub fn dispatch_text_selection(
     root: &mut Box<dyn Widget>,
     manager: &mut InteractionManager,
     hits: &[WidgetHitBox],
-    boxes: &HashMap<WidgetId, LayoutRect>,
+    boxes: &LayoutBoxes,
 ) -> bool {
     dispatch(
         Request::Selection(target, &mut resolve),
@@ -90,7 +94,7 @@ fn dispatch(
     root: &mut Box<dyn Widget>,
     manager: &mut InteractionManager,
     hits: &[WidgetHitBox],
-    boxes: &HashMap<WidgetId, LayoutRect>,
+    boxes: &LayoutBoxes,
 ) -> bool {
     let id = request.target();
     let mut tree = AccessibilityTree::build_from_tree(root.as_ref(), boxes);

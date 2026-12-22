@@ -46,14 +46,6 @@ use iron_controls::widget_kit::expressive_support::{
 
 type ToggleCallback = std::rc::Rc<dyn Fn(bool)>;
 
-/// Width of the collapsed compact rail (icons only), in dp.
-const COMPACT_WIDTH: f32 = 56.0;
-/// Side slack of the indicator in the compact rail, in dp. The focus ring
-/// follows the indicator and must fit entirely inside the rail.
-const COMPACT_INDICATOR_INSET: f32 = 4.0;
-/// Distance between the rail and the destination tooltip, in dp.
-const TOOLTIP_GAP: f32 = 4.0;
-
 /// Side navigation rail.
 pub struct Md3NavigationRail {
     metrics: UiMetrics,
@@ -94,6 +86,7 @@ impl std::fmt::Debug for Md3NavigationRail {
 
 impl Md3NavigationRail {
     /// Creates a rail with an accessible name and destinations, collapsed by default.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(name: impl Into<String>, destinations: Vec<NavDestination>) -> Self {
         Self {
             metrics: UiMetrics::default(),
@@ -306,7 +299,7 @@ impl Md3NavigationRail {
     /// Width of the collapsed state: 96 dp, or 56 dp in the compact rail.
     fn collapsed_width(&self) -> f32 {
         if self.compact {
-            COMPACT_WIDTH
+            self.metrics.components().rail_compact.width
         } else {
             self.sizes().rail_width
         }
@@ -366,10 +359,11 @@ impl Md3NavigationRail {
                 let total = s.bar_indicator_height + s.bar_icon_label_space + line;
                 let ind0 = if self.compact {
                     // Only the indicator, centered, with slack for the focus ring.
-                    let w =
-                        (COMPACT_WIDTH - 2.0 * COMPACT_INDICATOR_INSET).min(s.bar_indicator_width);
+                    let w = (self.metrics.components().rail_compact.width
+                        - 2.0 * self.metrics.components().rail_compact.indicator_inset)
+                        .min(s.bar_indicator_width);
                     LayoutRect::new(
-                        item0.x + (COMPACT_WIDTH - w) * 0.5,
+                        item0.x + (self.metrics.components().rail_compact.width - w) * 0.5,
                         y + (h - s.bar_indicator_height) * 0.5,
                         w,
                         s.bar_indicator_height,
@@ -487,9 +481,9 @@ impl Md3NavigationRail {
         let mut tip = tip.with_max_width(clip.width);
         let b = tip.bounds();
         let x = if self.rtl {
-            rect.x - TOOLTIP_GAP - b.width
+            rect.x - self.metrics.components().rail_compact.tooltip_gap - b.width
         } else {
-            rect.x + rect.width + TOOLTIP_GAP
+            rect.x + rect.width + self.metrics.components().rail_compact.tooltip_gap
         }
         .clamp(clip.x, (clip.x + clip.width - b.width).max(clip.x));
         let y = (item.y + (item.height - b.height) * 0.5)

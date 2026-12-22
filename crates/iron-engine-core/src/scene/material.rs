@@ -164,19 +164,41 @@ impl MaterialUnion {
 }
 
 /// Rows of [`MaterialStyle::detail_uniforms`].
-pub const DETAIL_ROWS: usize = 13;
+pub const DETAIL_ROWS: usize = 17;
 
 /// Optical layer of a glass material. Every
 /// field off (zero) reproduces the plain blurred material.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GlassOptics {
-    /// Lens depth near the edges, dp (0..=24): the backdrop bends along the
-    /// shape normal in a band twice as wide, as light does through a
-    /// curved rim.
+    /// Lens depth near the edges, dp (0..=48): how far the backdrop bends
+    /// along the shape normal, as light does through a curved rim.
     pub lens: f32,
+    /// Width of the curved rim, dp (0..=64). Zero is twice `lens`. A rim
+    /// narrower than the bend shows the backdrop mirrored at the outline.
+    pub lens_width: f32,
+    /// Colors that part in the curved rim (0..=1), as a fraction of the bend:
+    /// red bends more than blue.
+    pub dispersion: f32,
+    /// How much sharper than the body the curved rim is (0..=1). Only shows
+    /// on a material with blur.
+    pub clarity: f32,
+    /// Size at which the backdrop is seen through the body (0.5..=4), 1 being
+    /// its own.
+    pub magnify: f32,
     /// Edge light intensity (0..=1): a thin highlight on the rim facing the
     /// light and a weaker one on the opposite rim.
     pub specular: f32,
+    /// Part of the edge light that shows all around, wherever the light comes
+    /// from (0..=1).
+    pub rim: f32,
+    /// Thin dark line just inside the outline, in the color of the body
+    /// (0..=1). It fades where the light leaves the glass.
+    pub edge_shade: f32,
+    /// Light of the surroundings that spills onto the edge (0..=1).
+    pub spill: f32,
+    /// Light that gathers inside, on the side away from the light, and a
+    /// soft shade on the side that faces it (0..=1).
+    pub volume: f32,
     /// Direction the light comes from, degrees on screen (0 = right, 90 =
     /// down, 225 = top left). One light for the whole window.
     pub light_angle: f32,
@@ -185,6 +207,10 @@ pub struct GlassOptics {
     pub adaptive: f32,
     /// Relative luminance range kept by `adaptive`, `[low, high]` in 0..=1.
     pub luminance_range: [f32; 2],
+    /// How `adaptive` reaches the range (0..=1): 0 limits what is outside it,
+    /// which flattens a picture that is all outside; 1 compresses the whole
+    /// picture into it and keeps its detail and its colors.
+    pub compress: f32,
     /// Dark layer over the backdrop (0..=1); 0.35 for clear glass over a
     /// bright picture.
     pub dim: f32,
@@ -192,19 +218,74 @@ pub struct GlassOptics {
     pub glow: f32,
     /// Centre of the glow, dp from the top-left corner of the material.
     pub glow_center: [f32; 2],
+    /// Drop shadow, drawn by the material around its own shape and never
+    /// under it.
+    pub shadow: GlassShadow,
 }
+
+/// Drop shadow of a glass: it takes the color of the light that went through
+/// the glass.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct GlassShadow {
+    /// Strength, 0..=1. Zero (the default) draws none.
+    pub opacity: f32,
+    /// Blur radius, dp (0..=96).
+    pub radius: f32,
+    /// How far down it falls, dp (-96..=96).
+    pub offset_y: f32,
+    /// Color of the light that went through the glass (0 is black, 1 all of
+    /// it).
+    pub color: f32,
+}
+
+impl GlassShadow {
+    /// How far outside the shape it is drawn, in the unit of the radius.
+    pub fn outset(self) -> f32 {
+        if self.opacity > 0.0 {
+            self.radius * SHADOW_REACH + self.offset_y.abs()
+        } else {
+            0.0
+        }
+    }
+
+    fn valid(self) -> bool {
+        (0.0..=1.0).contains(&self.opacity)
+            && (0.0..=96.0).contains(&self.radius)
+            && (-96.0..=96.0).contains(&self.offset_y)
+            && (0.0..=1.0).contains(&self.color)
+    }
+}
+
+/// Where a shadow ends, in radii from the shape. The shader fades to nothing
+/// there.
+const SHADOW_REACH: f32 = 1.5;
 
 impl Default for GlassOptics {
     fn default() -> Self {
         Self {
             lens: 0.0,
+            lens_width: 0.0,
+            dispersion: 0.0,
+            clarity: 0.0,
+            magnify: 1.0,
             specular: 0.0,
+            rim: 0.0,
+            edge_shade: 0.0,
+            spill: 0.0,
+            volume: 0.0,
             light_angle: 225.0,
             adaptive: 0.0,
             luminance_range: [0.0, 1.0],
+            compress: 0.0,
             dim: 0.0,
             glow: 0.0,
             glow_center: [0.0, 0.0],
+            shadow: GlassShadow {
+                opacity: 0.0,
+                radius: 0.0,
+                offset_y: 0.0,
+                color: 0.0,
+            },
         }
     }
 }
@@ -217,6 +298,51 @@ impl GlassOptics {
             || self.adaptive > 0.0
             || self.dim > 0.0
             || self.glow > 0.0
+            || self.magnify != 1.0
+            || self.edge_shade > 0.0
+            || self.spill > 0.0
+            || self.volume > 0.0
+            || self.shadow.opacity > 0.0
+    }
+
+    /// Width of the curved rim, dp.
+    pub fn rim_band(self) -> f32 {
+        if self.lens_width > 0.0 {
+            self.lens_width
+        } else {
+            self.lens * 2.0
+        }
+    }
+
+    /// This glass on the way to `other`: 0 is this one, 1 the other.
+    pub fn mixed(self, other: Self, t: f32) -> Self {
+        let m = |a: f32, b: f32| a + (b - a) * t;
+        let pair = |a: [f32; 2], b: [f32; 2]| [m(a[0], b[0]), m(a[1], b[1])];
+        Self {
+            lens: m(self.lens, other.lens),
+            lens_width: m(self.rim_band(), other.rim_band()),
+            dispersion: m(self.dispersion, other.dispersion),
+            clarity: m(self.clarity, other.clarity),
+            magnify: m(self.magnify, other.magnify),
+            specular: m(self.specular, other.specular),
+            rim: m(self.rim, other.rim),
+            edge_shade: m(self.edge_shade, other.edge_shade),
+            spill: m(self.spill, other.spill),
+            volume: m(self.volume, other.volume),
+            light_angle: m(self.light_angle, other.light_angle),
+            adaptive: m(self.adaptive, other.adaptive),
+            luminance_range: pair(self.luminance_range, other.luminance_range),
+            compress: m(self.compress, other.compress),
+            dim: m(self.dim, other.dim),
+            glow: m(self.glow, other.glow),
+            glow_center: pair(self.glow_center, other.glow_center),
+            shadow: GlassShadow {
+                opacity: m(self.shadow.opacity, other.shadow.opacity),
+                radius: m(self.shadow.radius, other.shadow.radius),
+                offset_y: m(self.shadow.offset_y, other.shadow.offset_y),
+                color: m(self.shadow.color, other.shadow.color),
+            },
+        }
     }
 
     /// All values finite and within range.
@@ -236,10 +362,27 @@ impl GlassOptics {
         ]
         .iter()
         .all(|v| v.is_finite())
-            && (0.0..=24.0).contains(&self.lens)
-            && [self.specular, self.adaptive, self.dim, self.glow, low, high]
-                .iter()
-                .all(|v| (0.0..=1.0).contains(v))
+            && (0.0..=48.0).contains(&self.lens)
+            && (0.0..=64.0).contains(&self.lens_width)
+            && (0.5..=4.0).contains(&self.magnify)
+            && self.shadow.valid()
+            && [
+                self.specular,
+                self.adaptive,
+                self.dim,
+                self.glow,
+                low,
+                high,
+                self.dispersion,
+                self.clarity,
+                self.rim,
+                self.edge_shade,
+                self.spill,
+                self.volume,
+                self.compress,
+            ]
+            .iter()
+            .all(|v| (0.0..=1.0).contains(v))
             && low <= high
     }
 }
@@ -309,8 +452,17 @@ impl MaterialStyle {
             return;
         }
         self.radius *= intensity;
-        self.glass.lens *= intensity;
-        self.glass.specular *= intensity;
+        let glass = &mut self.glass;
+        for value in [
+            &mut glass.lens,
+            &mut glass.specular,
+            &mut glass.dispersion,
+            &mut glass.edge_shade,
+            &mut glass.spill,
+            &mut glass.volume,
+        ] {
+            *value *= intensity;
+        }
         self.saturation = 1.0 + (self.saturation - 1.0) * intensity;
         self.tint[3] = 1.0 - (1.0 - self.tint[3]) * intensity;
     }
@@ -339,6 +491,15 @@ impl MaterialStyle {
         if let Some(v) = t.specular {
             self.glass.specular = v;
         }
+        if let Some(v) = t.dispersion {
+            self.glass.dispersion = v;
+        }
+        if let Some(v) = t.rim {
+            self.glass.rim = v;
+        }
+        if let Some(v) = t.shadow {
+            self.glass.shadow.opacity = v;
+        }
         if let Some(v) = t.light_angle {
             self.glass.light_angle = v;
         }
@@ -359,25 +520,40 @@ impl MaterialStyle {
             [(c * (text + 0.05) - 0.05).clamp(0.0, 1.0), 1.0]
         };
         let base = Self {
-            radius: 20.0,
+            radius: 10.0,
             corner_radius: 16.0,
             geometry: CornerGeometry::Continuous,
             tint: [
                 surface[0],
                 surface[1],
                 surface[2],
-                if dark { 0.45 } else { 0.35 },
+                if dark { 0.20 } else { 0.16 },
             ],
-            saturation: 1.6,
+            saturation: 1.5,
             refraction: 0.0,
             reduced_transparency: false,
             fallback: [surface[0], surface[1], surface[2]],
             glass: GlassOptics {
-                lens: 8.0,
+                lens: 16.0,
+                lens_width: 14.0,
+                dispersion: 0.12,
+                clarity: 0.7,
+                magnify: 1.0,
                 specular: 0.6,
+                rim: 0.3,
+                edge_shade: 0.2,
+                spill: 0.2,
+                volume: 0.3,
                 light_angle: 225.0,
                 adaptive: 1.0,
                 luminance_range,
+                compress: 1.0,
+                shadow: GlassShadow {
+                    opacity: 0.2,
+                    radius: 16.0,
+                    offset_y: 6.0,
+                    color: 0.35,
+                },
                 ..GlassOptics::default()
             },
             border_width: 0.0,
@@ -389,18 +565,83 @@ impl MaterialStyle {
         match variant {
             GlassVariant::Regular => base,
             GlassVariant::Clear => Self {
-                radius: 3.0,
-                tint: [surface[0], surface[1], surface[2], 0.06],
+                radius: 0.0,
+                tint: [surface[0], surface[1], surface[2], 0.04],
                 saturation: 1.2,
                 glass: GlassOptics {
-                    lens: 10.0,
+                    lens: 24.0,
+                    lens_width: 18.0,
+                    dispersion: 0.2,
                     specular: 0.8,
-                    light_angle: 225.0,
-                    ..GlassOptics::default()
+                    adaptive: 0.0,
+                    luminance_range: [0.0, 1.0],
+                    compress: 0.0,
+                    ..base.glass
                 },
                 ..base
             },
         }
+    }
+
+    /// The clear lens a handle turns into while it is held: a strong bend in
+    /// a narrow rim, no blur and no tint of its own. Lengths are for a handle
+    /// 32 dp tall.
+    pub fn lens(theme: &crate::core::theme::ThemeManager) -> Self {
+        let base = Self::glass(GlassVariant::Clear, theme);
+        Self {
+            radius: 0.0,
+            tint: [0.0; 4],
+            saturation: 1.05,
+            glass: GlassOptics {
+                lens: 18.0,
+                lens_width: 9.5,
+                dispersion: 0.17,
+                specular: 1.0,
+                rim: 0.12,
+                edge_shade: 0.6,
+                spill: 0.0,
+                volume: 0.35,
+                light_angle: base.glass.light_angle,
+                shadow: GlassShadow {
+                    opacity: 0.2,
+                    radius: 9.0,
+                    offset_y: 4.0,
+                    color: 0.8,
+                },
+                ..GlassOptics::default()
+            },
+            ..base
+        }
+    }
+
+    /// The box the material paints for the shape in `rect`: the shape itself
+    /// and its shadow around it. `scale` is the pixels in one dp when `rect`
+    /// is in pixels, 1 otherwise.
+    pub fn painted_rect(&self, rect: LayoutRect, scale: f32) -> LayoutRect {
+        if self.reduced_transparency {
+            return rect;
+        }
+        let out = self.glass.shadow.outset() * scale;
+        LayoutRect::new(
+            rect.x - out,
+            rect.y - out,
+            rect.width + out * 2.0,
+            rect.height + out * 2.0,
+        )
+    }
+
+    /// Corner family as the shader reads it for the shape in `rect`: 0 is a
+    /// circle, 1 the continuous corner. A continuous corner opens into a
+    /// circle as it takes up the whole side, so a bar with round ends is a
+    /// capsule and not a softened box.
+    pub fn corner_flag(&self, rect: LayoutRect, scale: f32) -> f32 {
+        if self.geometry != CornerGeometry::Continuous {
+            return 0.0;
+        }
+        let half = rect.width.min(rect.height) * 0.5;
+        let full = (self.corner_radius * scale / half.max(1e-3)).clamp(0.0, 1.0);
+        let t = ((full - 0.8) / 0.2).clamp(0.0, 1.0);
+        1.0 - t * t * (3.0 - 2.0 * t)
     }
 
     /// Returns the padding in pixels) needed around the rectangle for the blur at `scale`.
@@ -410,12 +651,20 @@ impl MaterialStyle {
         } else {
             (self.radius * scale).min(512.0)
         };
-        let lens = if self.reduced_transparency {
-            0.0
+        // The spilled light is read from the sharp backdrop: it adds nothing to
+        // what the blur reads.
+        let (lens, spill) = if self.reduced_transparency {
+            (0.0, 0.0)
         } else {
-            self.glass.lens * scale
+            let glass = self.glass;
+            let spill = if glass.spill > 0.0 {
+                glass.rim_band() * 0.8 + SPILL_REACH
+            } else {
+                0.0
+            };
+            (glass.lens * (1.0 + glass.dispersion) * scale, spill * scale)
         };
-        (radius * 4.0 + self.refraction * scale + lens + 4.0)
+        ((radius * 4.0 + self.refraction * scale + lens).max(spill) + 4.0)
             .ceil()
             .min(4096.0) as u32
     }
@@ -432,6 +681,32 @@ impl MaterialStyle {
             .saturating_add(mirrored.clamp(0.0, 8192.0).ceil() as u32)
     }
 
+    /// The part of a target of `size` to blur, `[x, y, width, height]` in
+    /// pixels, for the shape in `rect` (its bounds on the target) painted in
+    /// `write`. Only the shape shows the blur: the shadow around it needs the
+    /// sharp backdrop under itself and no padding of its own.
+    pub fn backdrop_area(
+        &self,
+        rect: LayoutRect,
+        write: [u32; 4],
+        size: [u32; 2],
+        scale: f32,
+    ) -> [u32; 4] {
+        let pad = self.backdrop_padding(rect, scale);
+        let axis = |start: u32, length: u32, from: f32, extent: f32, limit: u32| {
+            let end = start.saturating_add(length);
+            let shape_start = (from.floor().max(0.0) as u32).saturating_sub(pad);
+            let shape_end = ((from + extent).ceil().max(0.0) as u32).saturating_add(pad);
+            let low = start.saturating_sub(pad).max(shape_start).min(start);
+            let high = end.saturating_add(pad).min(shape_end).max(end).min(limit);
+            (low, high.saturating_sub(low))
+        };
+        let [x, y, width, height] = write;
+        let (left, across) = axis(x, width, rect.x, rect.width, size[0]);
+        let (top, down) = axis(y, height, rect.y, rect.height, size[1]);
+        [left, top, across, down]
+    }
+
     /// The values the material shader reads for the ramp, the grain, the
     /// mirrored picture and the joined shapes. `rect` is the material's, in
     /// physical pixels; both renderers fill their uniforms from here.
@@ -443,6 +718,27 @@ impl MaterialStyle {
     ) -> [[f32; 4]; DETAIL_ROWS] {
         let mut out = [[0.0; 4]; DETAIL_ROWS];
         let [ramp, info, mirror, rest @ ..] = &mut out;
+        let (rest, optics) = rest.split_at_mut(MAX_UNION_SHAPES + MAX_UNION_SHAPES / 4);
+        if let ([bend, light, shadow, body], false) = (optics, self.reduced_transparency) {
+            let glass = self.glass;
+            let half = rect.width.min(rect.height) * 0.5;
+            // A rim wider than the shape would fold over its middle.
+            let band = (glass.rim_band() * scale).min(half);
+            *bend = [band, glass.dispersion, glass.clarity, glass.magnify];
+            *light = [glass.rim, glass.edge_shade, glass.spill, glass.volume];
+            *shadow = [
+                glass.shadow.opacity,
+                glass.shadow.radius * scale,
+                glass.shadow.offset_y * scale,
+                glass.shadow.color,
+            ];
+            *body = [
+                glass.compress,
+                half,
+                (self.radius * scale * 0.3).min(24.0),
+                0.0,
+            ];
+        }
         let at = |p: [f32; 2]| [rect.x + p[0] * rect.width, rect.y + p[1] * rect.height];
         if let (Some(r), false) = (self.ramp, self.reduced_transparency) {
             let ([fx, fy], [tx, ty]) = (at(r.from), at(r.to));
@@ -535,9 +831,12 @@ impl MaterialStyle {
     }
 }
 
+/// How far past the curved rim the spilled light is read, dp.
+const SPILL_REACH: f32 = 20.0;
+
 #[cfg(test)]
 mod glass_tests {
-    use super::{GlassOptics, MaterialStyle};
+    use super::{GlassOptics, GlassVariant, LayoutRect, MaterialStyle};
 
     #[test]
     fn the_lens_widens_the_backdrop_read_and_reduced_transparency_drops_it() {
@@ -557,5 +856,36 @@ mod glass_tests {
         assert_eq!(reduced.filter_padding(2.0), 4);
         assert!(!GlassOptics::default().is_active());
         assert!(lens.glass.is_active() && lens.valid());
+    }
+
+    #[test]
+    fn only_the_shape_pads_the_blurred_area() {
+        let theme = crate::core::theme::ThemeManager::default();
+        let style = MaterialStyle::glass(GlassVariant::Regular, &theme);
+        let rect = LayoutRect::new(300.0, 200.0, 280.0, 400.0);
+        let pad = style.backdrop_padding(rect, 1.0);
+        // Painted with its shadow, 30 px around: the padding starts at the shape.
+        let painted = [270, 170, 340, 460];
+        assert_eq!(
+            style.backdrop_area(rect, painted, [1280, 800], 1.0),
+            [300 - pad, 200 - pad, 280 + pad * 2, 400 + pad * 2]
+        );
+        // A clip inside the shape pads itself, and the target limits it.
+        let area = style.backdrop_area(rect, [400, 300, 20, 20], [430, 800], 1.0);
+        assert_eq!(area, [400 - pad, 300 - pad, 30 + pad, 20 + pad * 2]);
+        // What is painted is always read, however short the padding.
+        let sharp = MaterialStyle {
+            radius: 0.0,
+            glass: GlassOptics {
+                lens: 0.0,
+                spill: 0.0,
+                ..style.glass
+            },
+            ..style
+        };
+        assert_eq!(
+            sharp.backdrop_area(rect, painted, [1280, 800], 1.0),
+            painted
+        );
     }
 }

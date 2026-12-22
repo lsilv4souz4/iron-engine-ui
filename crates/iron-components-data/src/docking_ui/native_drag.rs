@@ -198,6 +198,7 @@ pub struct NativePanelFrame {
 }
 impl NativePanelFrame {
     /// Creates the handle of a native panel with the title and the content widget.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(title: impl Into<String>, widget: Box<dyn Widget>) -> Self {
         let handle = NativeDockingHandle::new(title);
         let id = handle.id();
@@ -237,7 +238,7 @@ impl Widget for NativePanelFrame {
         self.inner.children_mut()
     }
     fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_core::layout::NodeId {
-        let node = self.inner.layout(e, c);
+        let node = self.inner.laid_out(e, c);
         {
             let children = e.node_children(node);
             if let Some(child) = children.get(1) {
@@ -291,6 +292,7 @@ pub struct NativeDockingHandle {
 }
 impl NativeDockingHandle {
     /// Creates the handle with the given title.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             metrics: Default::default(),

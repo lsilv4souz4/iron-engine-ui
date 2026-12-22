@@ -13,6 +13,7 @@
 //! Both mount only the visible window of the `VirtualList` (plus the overscan); the
 //! screen reader sees virtual nodes with set position.
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -406,6 +407,7 @@ pub struct ItemLabel {
 
 impl ItemLabel {
     /// Creates a display text; `tile` indicates whether it is rendered as a block.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(text: impl Into<String>, tile: bool) -> Self {
         Self {
             id: WidgetId::next(),
@@ -550,8 +552,10 @@ fn wrapper_layout(
         }
     }
     let start = engine.slot_cursor();
-    let children: Vec<iron_engine_core::layout::NodeId> =
-        content.iter_mut().map(|c| c.layout(engine, ctx)).collect();
+    let children: Vec<iron_engine_core::layout::NodeId> = content
+        .iter_mut()
+        .map(|c| c.laid_out(engine, ctx))
+        .collect();
     let parent = engine
         .create_flex_node(&style, ctx)
         .unwrap_or_else(|_| engine.fallback_leaf_node());
@@ -591,6 +595,7 @@ impl std::fmt::Debug for Md3VirtualList {
 
 impl Md3VirtualList {
     /// List over `provider`, with `ListBox`/`ListBoxOption` roles.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(provider: impl VirtualItemProvider + 'static, height: ItemHeight) -> Self {
         Self::from_box(Box::new(provider), height)
     }
@@ -598,6 +603,7 @@ impl Md3VirtualList {
     with_id_builder!();
 
     /// Creates the list from a boxed provider and the item height.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_box(provider: Box<dyn VirtualItemProvider>, height: ItemHeight) -> Self {
         let selection: SharedSelection = Rc::new(RefCell::new(Selection::default()));
         let on_change: OnChange = Rc::new(RefCell::new(None));
@@ -1153,6 +1159,7 @@ impl std::fmt::Debug for Md3VirtualGrid {
 impl Md3VirtualGrid {
     /// Grid over `items`; each row is `item_height` dp and each item at least
     /// `min_item_width` dp wide.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(
         items: impl VirtualItemProvider + 'static,
         item_height: f32,
@@ -1240,6 +1247,7 @@ impl Md3VirtualGrid {
 
     /// Sets the accessible label of the grid (builder): a fixed text or a
     /// signal the grid follows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(mut self, label: impl Into<Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         self.label = label;
@@ -1542,7 +1550,7 @@ impl Widget for Md3VirtualGrid {
         _visit: &mut dyn FnMut(&'a dyn Widget) -> std::ops::ControlFlow<()>,
     ) {
     }
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         let width = self
             .content
             .first()
@@ -1763,7 +1771,7 @@ impl Widget for Md3VirtualGrid {
                 child.dispatch_event_to_target(target, event, rect)
             })
     }
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         if let Some(child) = self.content.first_mut() {
             child.update_layout_boxes(boxes);
         }

@@ -1,6 +1,7 @@
 //! Rendering, layout, lookup and dispatch over the widget tree.
 
 use super::*;
+use crate::layout::engine::LayoutBoxes;
 
 /// Collection of rendering output buffers (SDF primitives, text commands and hit boxes).
 pub struct RenderOutput<'a> {
@@ -22,7 +23,7 @@ pub struct RenderOutput<'a> {
     /// Hit boxes, in paint order.
     pub hit_boxes: &'a mut Vec<WidgetHitBox>,
     /// Layout rectangle of each widget.
-    pub box_map: &'a mut HashMap<WidgetId, LayoutRect>,
+    pub box_map: &'a mut LayoutBoxes,
     /// Retained paint of the previous frame; `None` paints every widget.
     pub paint_cache: Option<&'a mut crate::core::paint_cache::PaintCache>,
     /// Raised paint of the open stacking contexts of this walk.
@@ -37,7 +38,7 @@ impl<'a> RenderOutput<'a> {
         overlay_instances: &'a mut Vec<GpuPrimitiveInstance>,
         overlay_text: &'a mut Vec<TextDrawCommand>,
         hit_boxes: &'a mut Vec<WidgetHitBox>,
-        box_map: &'a mut HashMap<WidgetId, LayoutRect>,
+        box_map: &'a mut LayoutBoxes,
     ) -> Self {
         Self {
             ordered_effects_only: false,
@@ -194,7 +195,7 @@ pub fn tick_child(widget: &mut dyn Widget, dt: f32) -> bool {
         // A tick may have moved the widget's visual state (even the one that
         // ends the animation), so its retained paint is stale.
         if widget.paints_self() {
-            flags.mark(Dirty::PAINT);
+            flags.mark_ticked();
         }
         if !active {
             flags.settle_tick();
@@ -286,6 +287,7 @@ pub fn find_mounted_widget(root: &dyn Widget, id: WidgetId) -> Option<&dyn Widge
 /// ([`Widget::children_mut`]); `root` itself is never taken, and detached
 /// semantic children that [`find_widget`] reaches are not either. `None`
 /// when no owned descendant has that id; `placeholder` runs only on a hit.
+#[cfg_attr(feature = "inspector", track_caller)]
 pub fn take_widget(
     root: &mut dyn Widget,
     id: WidgetId,
@@ -360,6 +362,24 @@ pub fn render_widget_tree(
     screen_height: f32,
     output: &mut RenderOutput<'_>,
 ) -> NodeId {
+    let size = (screen_width, screen_height);
+    let node = render_window(root, engine, ctx, theme, size, output);
+    // Only what is kept between frames can be old.
+    #[cfg(feature = "inspector")]
+    if super::paint_check::checking() && output.paint_cache.is_some() {
+        super::paint_check::check(root.as_ref(), node, engine, theme, size, output);
+    }
+    node
+}
+
+fn render_window(
+    root: &mut Box<dyn Widget>,
+    engine: &mut LayoutEngine,
+    ctx: &CssContext,
+    theme: &ThemeManager,
+    (screen_width, screen_height): (f32, f32),
+    output: &mut RenderOutput<'_>,
+) -> NodeId {
     // Widgets painting without a CssContext read the window scale here.
     crate::css::values::set_frame_scale_factor(ctx.scale_factor);
     // The theme's family/weight/optical sizing drive the text shaper. A
@@ -401,6 +421,7 @@ pub fn render_widget_tree(
         None
     };
     engine.last_layout_ms = 0.0;
+    engine.last_layout_parts = crate::layout::LayoutParts::default();
     let root_node = match reused {
         Some(node) => {
             engine.stabilization = crate::layout::engine::LayoutStabilization {
@@ -529,52 +550,24 @@ pub fn render_widget_tree(
         scene.clear();
     }
 
-    let screen_rect = LayoutRect::new(0.0, 0.0, screen_width, screen_height);
     let inactive_scene = if ordered { None } else { output.scene.take() };
     let inactive_overlays = if ordered {
         None
     } else {
         output.overlay_scene.take()
     };
-    // One numbered paint pass per real walk; a widget the walk
-    // never reaches (culled by its parent) reads as not visible afterwards.
-    FLOATING_OVERLAY.with(|f| f.set(false));
-    MODAL_OVERLAYS.with(|m| m.borrow_mut().clear());
-    crate::core::visibility::begin_paint_pass(engine.id());
-    // The outside-press watches are rebuilt by every walk, like the hit boxes.
-    crate::core::interaction::outside_press::begin_walk(root.id());
-    // The window is the outermost stacking context: what is raised
-    // outside any other lands at the end of the base layer.
-    // The buffers of the stack live in the paint cache between frames.
-    output.swap_raised_with_cache();
-    {
-        let mut window = RaisedScope::new(&mut *output, true);
-        render_widget_recursive(
-            root.as_ref(),
-            root_node,
-            engine,
-            Point { x: 0.0, y: 0.0 },
-            (screen_rect, screen_rect),
-            theme,
-            &mut window,
-            (None, false),
-        );
-    }
-    output.swap_raised_with_cache();
-    crate::core::visibility::end_paint_pass();
-    crate::core::interaction::outside_press::end_walk();
-    raise_modal_overlays(output);
+    walk_window(
+        root.as_ref(),
+        root_node,
+        engine,
+        theme,
+        (screen_width, screen_height),
+        output,
+        flat_cache,
+    );
     if !ordered {
         output.scene = inactive_scene;
         output.overlay_scene = inactive_overlays;
-    }
-    let flag = theme.corner_geometry().shader_flag();
-    // With retained paint the base instances were fixed when generated (copied
-    // ones already carry the flag), so only the overlay is walked.
-    let fix_base = !flat_cache;
-    let base: &mut [GpuPrimitiveInstance] = if fix_base { output.instances } else { &mut [] };
-    for instance in base.iter_mut().chain(output.overlay_instances.iter_mut()) {
-        instance.inherit_corner_geometry(flag);
     }
     if let Some(scene) = &mut output.scene {
         crate::scene::paint::resolve_geometry(scene, theme);
@@ -604,6 +597,56 @@ pub fn render_widget_tree(
     // A frame was really painted (skipped frames returned above): age the text caches.
     crate::text::layout::TextLayout::end_frame();
     root_node
+}
+
+/// The paint walk of a whole window over the layout the engine holds, into
+/// empty buffers.
+pub(super) fn walk_window(
+    root: &dyn Widget,
+    root_node: NodeId,
+    engine: &LayoutEngine,
+    theme: &ThemeManager,
+    (screen_width, screen_height): (f32, f32),
+    output: &mut RenderOutput<'_>,
+    retained: bool,
+) {
+    let screen_rect = LayoutRect::new(0.0, 0.0, screen_width, screen_height);
+    // One numbered paint pass per real walk; a widget the walk
+    // never reaches (culled by its parent) reads as not visible afterwards.
+    FLOATING_OVERLAY.with(|f| f.set(false));
+    MODAL_OVERLAYS.with(|m| m.borrow_mut().clear());
+    crate::core::visibility::begin_paint_pass(engine.id());
+    // The outside-press watches are rebuilt by every walk, like the hit boxes.
+    crate::core::interaction::outside_press::begin_walk(root.id());
+    // The window is the outermost stacking context: what is raised
+    // outside any other lands at the end of the base layer.
+    // The buffers of the stack live in the paint cache between frames.
+    output.swap_raised_with_cache();
+    {
+        let mut window = RaisedScope::new(&mut *output, true);
+        render_widget_recursive(
+            root,
+            root_node,
+            engine,
+            Point { x: 0.0, y: 0.0 },
+            (screen_rect, screen_rect),
+            theme,
+            &mut window,
+            PaintLink::default(),
+        );
+    }
+    output.swap_raised_with_cache();
+    crate::core::visibility::end_paint_pass();
+    crate::core::interaction::outside_press::end_walk();
+    raise_modal_overlays(output);
+    let flag = theme.corner_geometry().shader_flag();
+    // With retained paint the base instances were fixed when generated (copied
+    // ones already carry the flag), so only the overlay is walked.
+    let fix_base = !retained;
+    let base: &mut [GpuPrimitiveInstance] = if fix_base { output.instances } else { &mut [] };
+    for instance in base.iter_mut().chain(output.overlay_instances.iter_mut()) {
+        instance.inherit_corner_geometry(flag);
+    }
 }
 
 /// Resolve a complete tree without painting or advancing time. Also used for MDI subtrees.
@@ -690,12 +733,17 @@ pub fn layout_widget_tree_in(
     let mut root_node;
     // The engine's map, with the room the last layout left in it.
     let mut geometry = std::mem::take(&mut engine.geometry);
+    let mut clock = crate::layout::engine::PartClock::start();
     engine.stabilization = crate::layout::engine::LayoutStabilization::default();
     engine.embedded.clear();
     engine.set_direction(ctx.is_rtl());
+    // Gone if this layout fails: the map it leaves is no longer whole.
+    let mut collected = engine.collected.take();
     loop {
+        engine.still_contents = 0;
+        moved_boxes::forget();
         engine.begin_pass(Some(ctx.ui_metrics));
-        root_node = root.layout(engine, ctx);
+        root_node = root.laid_out(engine, ctx);
         // The system areas pad the slot the root sits in, so every
         // rectangle below (paint, hit test, accessibility) comes out offset.
         let [top, right, bottom, left] = if engine.covers_safe_area() {
@@ -754,6 +802,7 @@ pub fn layout_widget_tree_in(
             root_node
         };
         engine.stabilization.solves += 1;
+        clock.end(|parts| &mut parts.build);
         if engine
             .compute_layout(target, screen_width, screen_height)
             .is_err()
@@ -762,16 +811,39 @@ pub fn layout_widget_tree_in(
             engine.geometry = geometry;
             return root_node;
         }
-        geometry.clear();
-        collect_layout_geometry(
-            root.as_ref(),
-            root_node,
-            engine,
-            Point { x: 0.0, y: 0.0 },
-            &mut geometry,
-            false,
-        );
-        if !root.prepare_layout(&geometry) {
+        clock.end(|parts| &mut parts.solve);
+        // What the last layout left holds but for what changed since. Not in
+        // a second pass: a widget laid out in the first one has not been
+        // handed its box, and here it is no longer among those laid out.
+        let last = collected
+            .take()
+            .filter(|_| engine.stabilization.solves == 1);
+        let since = last.as_ref().map(moved_boxes::Collected::run);
+        let moved = last.and_then(|last| {
+            moved_boxes::move_boxes(root.as_ref(), root_node, engine, &mut geometry, last)
+        });
+        if moved.is_some() {
+            engine.note_boxes_moved();
+        }
+        collected = Some(moved.unwrap_or_else(|| {
+            geometry.clear();
+            let mut found = moved_boxes::Collected::new(root.id(), root_node, engine);
+            collect_layout_geometry(
+                root.as_ref(),
+                root_node,
+                engine,
+                Point { x: 0.0, y: 0.0 },
+                &mut geometry,
+                &mut found,
+                since,
+                false,
+            );
+            found
+        }));
+        clock.end(|parts| &mut parts.geometry);
+        let settled = !root.prepare_layout(&geometry);
+        clock.end(|parts| &mut parts.prepare);
+        if settled {
             engine.stabilization.converged = true;
             break;
         }
@@ -783,22 +855,31 @@ pub fn layout_widget_tree_in(
         }
     }
     root.update_layout_boxes(&geometry);
+    clock.end(|parts| &mut parts.boxes);
+    engine.last_layout_parts = clock.parts();
     engine.embedded.clear();
     root.collect_layout_diagnostics(&mut engine.embedded);
     engine.geometry = geometry;
+    engine.collected = collected;
 
     root_node
 }
 
+/// The boxes of `widget` and below. What nothing happened to since the layout
+/// `since` is not visited after it (see [`moved_boxes`]).
+#[allow(clippy::too_many_arguments)]
 fn collect_layout_geometry(
     widget: &dyn Widget,
     node: NodeId,
-    engine: &LayoutEngine,
+    engine: &mut LayoutEngine,
     origin: Point,
-    boxes: &mut HashMap<WidgetId, LayoutRect>,
+    boxes: &mut LayoutBoxes,
+    found: &mut moved_boxes::Collected,
+    since: Option<u32>,
     shared: bool,
 ) {
     let rect = engine.get_layout_rect(node, origin).unwrap_or_default();
+    found.visit(widget);
     if boxes.insert(widget.id(), rect).is_some() && !shared {
         report_duplicate_id(widget.id());
     }
@@ -820,7 +901,11 @@ fn collect_layout_geometry(
                 },
             )
         };
-        collect_layout_geometry(child.as_ref(), node, engine, origin, boxes, wrapped);
+        if let Some(since) = since.filter(|_| !wrapped) {
+            moved_boxes::pass_over(child.as_ref(), node, since, engine);
+        }
+        let child = child.as_ref();
+        collect_layout_geometry(child, node, engine, origin, boxes, found, since, wrapped);
     }
 }
 
@@ -867,7 +952,7 @@ fn outside_clip(rect: LayoutRect, clip: LayoutRect) -> bool {
 /// the wrapper's id, and the wrapper's layout node is the child's own (see
 /// [`Widget::visit_children`]), so walks reuse that node and origin instead
 /// of descending to the node's first child.
-fn shares_node(widget: &dyn Widget, child: &dyn Widget) -> bool {
+pub(super) fn shares_node(widget: &dyn Widget, child: &dyn Widget) -> bool {
     child.id() == widget.id()
 }
 
@@ -930,6 +1015,17 @@ fn report_duplicate_id(id: WidgetId) {
     }
 }
 
+/// What a widget is painted under.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PaintLink<'a> {
+    /// Marks of the nearest retained widget above.
+    flags: Option<&'a DirtyFlags>,
+    /// Something above is transformed or composited as a group.
+    transformed: bool,
+    /// Whose record in the paint cache is the one of the widget right above.
+    above: Option<crate::core::paint_cache::Owner>,
+}
+
 // The link to the parent is threaded with the walk, next to the clip.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_widget_recursive(
@@ -940,7 +1036,37 @@ pub(crate) fn render_widget_recursive(
     clipping: (LayoutRect, LayoutRect),
     theme: &ThemeManager,
     output: &mut RenderOutput<'_>,
-    link: (Option<&DirtyFlags>, bool),
+    link: PaintLink<'_>,
+) -> bool {
+    #[cfg(feature = "inspector")]
+    {
+        use super::timing;
+        if timing::recording() {
+            return timing::scope(
+                timing::Phase::Paint,
+                || (widget.id(), widget.widget_type_name()),
+                || {
+                    render_widget_untimed(
+                        widget, node, engine, origin, clipping, theme, output, link,
+                    )
+                },
+            );
+        }
+    }
+    render_widget_untimed(widget, node, engine, origin, clipping, theme, output, link)
+}
+
+/// [`render_widget_recursive`] without the time of the component recorded.
+#[allow(clippy::too_many_arguments)]
+fn render_widget_untimed(
+    widget: &dyn Widget,
+    node: NodeId,
+    engine: &LayoutEngine,
+    origin: Point,
+    clipping: (LayoutRect, LayoutRect),
+    theme: &ThemeManager,
+    output: &mut RenderOutput<'_>,
+    link: PaintLink<'_>,
 ) -> bool {
     let paint_flags = widget.dirty_flags();
     engine.note_painted(paint_flags.is_some_and(|f| f.is_dirty(Dirty::PAINT | Dirty::TEXT)));
@@ -963,7 +1089,17 @@ pub(crate) fn render_widget_recursive(
     // Marks below this widget tell the nearest retained ancestor, and a
     // clean subtree painted whole last frame, in the same place, is copied
     // whole (instances, text, hit boxes, rectangles) without walking it.
-    let (parent_flags, transformed_above) = link;
+    let PaintLink {
+        flags: parent_flags,
+        transformed: transformed_above,
+        above,
+    } = link;
+    let id = widget.id();
+    let level = match above {
+        Some((above, level)) if above == id => level.saturating_add(1),
+        _ => 0,
+    };
+    let owner = (id, level);
     // An effect group is composited as a whole, like a transform:
     // its subtree is never copied piecemeal from the flat paint cache.
     let under_transform = transformed_above || transformed || effects.is_some();
@@ -974,9 +1110,9 @@ pub(crate) fn render_widget_recursive(
         !under_transform && output.scene.is_none() && output.overlay_scene.is_none();
     if subtree_cacheable && paint_flags.is_some_and(|f| !f.subtree_dirty()) {
         if let Some(cache) = output.paint_cache.as_deref_mut() {
-            if let Some(entry) = cache.reusable_subtree(widget.id(), rect, clip) {
+            if let Some(entry) = cache.reusable_subtree(owner, rect, clip) {
                 cache.copy_subtree(
-                    widget.id(),
+                    owner,
                     entry,
                     output.instances,
                     output.text_commands,
@@ -984,6 +1120,20 @@ pub(crate) fn render_widget_recursive(
                     output.box_map,
                 );
                 return true;
+            }
+            // Out of sight before and after a move (a scroll): nothing in it
+            // drew and nothing will, so only its boxes move.
+            if let Some((entry, bounds)) = cache.quiet_subtree(owner, rect) {
+                if paint_culling() && outside_clip(bounds, clip) {
+                    cache.move_subtree(
+                        owner,
+                        entry,
+                        (rect, bounds, clip),
+                        output.hit_boxes,
+                        output.box_map,
+                    );
+                    return true;
+                }
             }
         }
     }
@@ -997,6 +1147,10 @@ pub(crate) fn render_widget_recursive(
         .paint_cache
         .as_deref()
         .map_or(0, crate::core::paint_cache::PaintCache::box_log_len);
+    let drawn_start = output
+        .paint_cache
+        .as_deref()
+        .map_or(0, crate::core::paint_cache::PaintCache::drawn);
     let hit_start = output.hit_boxes.len();
     let watch_start = crate::core::interaction::outside_press::walk_len();
     // A transformed subtree records its boxes in a map of its own,
@@ -1048,10 +1202,15 @@ pub(crate) fn render_widget_recursive(
     if !culled && retainable && !paint_flags.is_some_and(|f| f.is_dirty(Dirty::PAINT | Dirty::TEXT))
     {
         if let Some(cache) = output.paint_cache.as_deref_mut() {
-            if let Some((instances, text)) = cache.reusable(widget.id(), rect, clip) {
+            if let Some((instances, text)) = cache.reusable(owner, rect, clip) {
                 cache.copy_range((output.instances, instances), (output.text_commands, text));
                 reused = true;
             }
+        }
+    }
+    if !culled {
+        if let Some(cache) = output.paint_cache.as_deref_mut() {
+            cache.note_drawn();
         }
     }
     if !reused {
@@ -1064,17 +1223,17 @@ pub(crate) fn render_widget_recursive(
     if let Some(flags) = paint_flags {
         flags.clear(Dirty::PAINT | Dirty::TEXT);
     }
-    if retainable {
+    // What was not drawn has nothing to copy next time.
+    if retainable && !culled {
         if let Some(cache) = output.paint_cache.as_deref_mut() {
             cache.record(
-                widget.id(),
+                owner,
                 rect,
                 clip,
                 p_start..output.instances.len(),
                 t_start..output.text_commands.len(),
                 !reused,
             );
-            debug_assert!(!culled || p_start == output.instances.len());
         }
     }
     // Reused paint already carries the flag it was stamped with. The flag is
@@ -1124,7 +1283,11 @@ pub(crate) fn render_widget_recursive(
             (widget_clip, viewport),
             theme,
             &mut scope,
-            (paint_flags.or(parent_flags), under_transform),
+            PaintLink {
+                flags: paint_flags.or(parent_flags),
+                transformed: under_transform,
+                above: Some(owner),
+            },
         );
     }
 
@@ -1213,13 +1376,14 @@ pub(crate) fn render_widget_recursive(
     if subtree_whole {
         if let Some(cache) = output.paint_cache.as_deref_mut() {
             cache.record_subtree(
-                widget.id(),
+                owner,
                 rect,
                 clip,
                 subtree_instances..output.instances.len(),
                 subtree_text..output.text_commands.len(),
-                hit_start..output.hit_boxes.len(),
+                (hit_start, output.hit_boxes),
                 box_start..cache.box_log_len(),
+                drawn_start,
             );
         }
     }
@@ -1420,7 +1584,7 @@ pub(crate) fn child_clip(
 /// [`DomEvent::through`](crate::js::events::DomEvent::through).
 pub fn place_hit_boxes(matrix: crate::scene::Affine2, clip: LayoutRect, hits: &mut [WidgetHitBox]) {
     if matrix != crate::scene::Affine2::IDENTITY {
-        transform_geometry(matrix.into(), clip, hits, &mut HashMap::new(), None);
+        transform_geometry(matrix.into(), clip, hits, &mut LayoutBoxes::default(), None);
     }
 }
 
@@ -1428,7 +1592,7 @@ pub(crate) fn transform_geometry(
     place: crate::scene::Projective2,
     clip: LayoutRect,
     hits: &mut [WidgetHitBox],
-    boxes: &mut HashMap<WidgetId, LayoutRect>,
+    boxes: &mut LayoutBoxes,
     // Boxes to leave untouched; None transforms every box in `boxes`.
     existing: Option<&std::collections::HashSet<WidgetId>>,
 ) {
@@ -1622,6 +1786,7 @@ pub fn floating_overlay_painted() -> bool {
 mod take_widget_tests {
     use super::*;
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn leaf() -> FlexContainer {
         FlexContainer::new(FlexDivStyle::default())
     }
@@ -1671,7 +1836,7 @@ mod env_tests {
 
     struct Frame {
         engine: LayoutEngine,
-        boxes: HashMap<WidgetId, LayoutRect>,
+        boxes: LayoutBoxes,
     }
 
     impl Frame {
@@ -1709,7 +1874,7 @@ mod env_tests {
         let mut root: Box<dyn Widget> = Box::new(col);
         let mut frame = Frame {
             engine: LayoutEngine::new(),
-            boxes: HashMap::new(),
+            boxes: LayoutBoxes::default(),
         };
         let mine = || {
             iron_engine_runtime::observe::faults()
@@ -1733,7 +1898,7 @@ mod env_tests {
         }
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
             match self.0.first_mut() {
-                Some(child) => child.layout(engine, ctx),
+                Some(child) => child.laid_out(engine, ctx),
                 None => engine.fallback_leaf_node(),
             }
         }
@@ -1770,7 +1935,7 @@ mod env_tests {
         let mut root: Box<dyn Widget> = Box::new(col);
         let mut frame = Frame {
             engine: LayoutEngine::new(),
-            boxes: HashMap::new(),
+            boxes: LayoutBoxes::default(),
         };
         frame.draw(&mut root);
         let inner_box = frame.boxes.get(&inner_id).copied().unwrap_or_default();
@@ -1823,7 +1988,7 @@ mod env_tests {
         let mut root: Box<dyn Widget> = Box::new(root_column);
         let mut f = Frame {
             engine: LayoutEngine::new(),
-            boxes: HashMap::new(),
+            boxes: LayoutBoxes::default(),
         };
         f.engine.set_safe_area([24.0, 0.0, 48.0, 0.0]);
         f.draw(&mut root);
@@ -1890,7 +2055,7 @@ mod culled_count_tests {
         }
         let mut root: Box<dyn Widget> = Box::new(col);
         let mut engine = LayoutEngine::new();
-        let mut boxes: HashMap<WidgetId, LayoutRect> = HashMap::new();
+        let mut boxes: LayoutBoxes = LayoutBoxes::default();
         let (mut p, mut t, mut op, mut ot, mut hits) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let mut cache = crate::core::paint_cache::PaintCache::new();

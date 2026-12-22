@@ -5,8 +5,10 @@
 //! Content, Rainbow, FruitSalad, Monochrome) and four contrast levels
 //! (Reduced, Standard, Medium, High) applied to all text roles.
 //!
-//! The chroma constants and hue rotation follow the variants of the Material
-//! Color Utilities; the tones per contrast level are an in-house linear
+//! The chroma constants follow the variants of the Material Color Utilities
+//! (2021 values). The hue rotation does too, except in Expressive and Vibrant,
+//! which rotate by a fixed angle instead of one per band of hue, and in the
+//! tertiary of Fidelity and Content, 60 degrees from the source. The tones per contrast level are an in-house linear
 //! interpolation, not an exact copy of the MCU curves.
 
 use crate::color::hct::Hct;

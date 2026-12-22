@@ -266,7 +266,7 @@ fn request(siting: ChromaSiting, texture: TextureHandle, status: Option<Signal<S
 
 /// The three modes side by side, at half size.
 fn comparison() -> FlexContainer {
-    let mut row = FlexContainer::row();
+    let mut row = crate::demos::common::wrap_row(0.0);
     for siting in SITINGS {
         let blank = vec![0u8; (WIDTH * ZOOM * HEIGHT * ZOOM * 4) as usize];
         let Ok(texture) = TextureHandle::create(WIDTH * ZOOM, HEIGHT * ZOOM, blank) else {
@@ -326,9 +326,11 @@ pub fn video_yuv_demo() -> Box<dyn Widget> {
         col.add_child(section(
             tr("Frame converted on the GPU (enlarged)"),
             "",
-            Md3Image::new(ImageSource::Texture(texture))
-                .with_size((WIDTH * ZOOM) as f32, (HEIGHT * ZOOM) as f32)
-                .with_alt(tr("Converted synthetic YUV frame")),
+            crate::demos::common::wide(
+                Md3Image::new(ImageSource::Texture(texture))
+                    .with_size((WIDTH * ZOOM) as f32, (HEIGHT * ZOOM) as f32)
+                    .with_alt(tr("Converted synthetic YUV frame")),
+            ),
         ));
         request(ChromaSiting::Left, texture, Some(status));
         col.add_child(section(

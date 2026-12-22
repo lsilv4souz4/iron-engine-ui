@@ -21,6 +21,11 @@ impl WinitApp {
     /// lifecycle observer.
     pub(super) fn note_phase(&mut self, phase: iron_engine_runtime::guardian::AppPhase) {
         iron_engine_runtime::guardian::app_phase(phase);
+        // Out of the foreground the system may stop the app: no hang there.
+        iron_engine_runtime::observe::set_hang_active(matches!(
+            phase,
+            iron_engine_runtime::guardian::AppPhase::Foreground
+        ));
         if self.lifecycle_phase.replace(phase) != Some(phase) {
             if let Some(observer) = &mut self.lifecycle_observer {
                 observer(phase);
@@ -45,7 +50,7 @@ impl WinitApp {
             self.height = size.height;
             self.lifecycle.resize(size.width, size.height);
             self.lifecycle
-                .update_visibility(win.is_minimized(), win.is_visible());
+                .update_visibility(win.is_minimized(), super::headless::shown(win));
             if active && !self.lifecycle.is_active() {
                 self.save_pipeline_cache();
                 // In the background the system may end the process.
@@ -77,8 +82,10 @@ impl WinitApp {
             sec.width = size.width;
             sec.height = size.height;
             sec.lifecycle.resize(size.width, size.height);
-            sec.lifecycle
-                .update_visibility(sec.window.is_minimized(), sec.window.is_visible());
+            sec.lifecycle.update_visibility(
+                sec.window.is_minimized(),
+                super::headless::shown(&sec.window),
+            );
             if active && !sec.lifecycle.is_active() {
                 sec.touch_router.clear();
                 sec.surface.park(self.gpu.as_ref());
@@ -130,7 +137,7 @@ impl WinitApp {
             released = true;
             true
         };
-        let hidden = |window: &Window| window.is_visible() == Some(false);
+        let hidden = |window: &Window| super::headless::shown(window) == Some(false);
         let main = self.surface.is_open() && self.window.as_deref().is_some_and(hidden);
         if due(main, &mut self.hidden_since) {
             self.surface.close();
@@ -161,7 +168,7 @@ impl WinitApp {
     /// The main window exists and no window of the app is on screen.
     /// A minimized window counts as on screen.
     pub(super) fn every_window_hidden(&self) -> bool {
-        let hidden = |window: &Window| window.is_visible() == Some(false);
+        let hidden = |window: &Window| super::headless::shown(window) == Some(false);
         self.window.as_deref().is_some_and(hidden)
             && self.secondary_windows.values().all(|w| hidden(&w.window))
     }
@@ -225,7 +232,7 @@ impl WinitApp {
                 .unwrap_or(super::window_input::system_scale(win.scale_factor()));
             self.lifecycle.resize(size.width, size.height);
             self.lifecycle
-                .update_visibility(win.is_minimized(), win.is_visible());
+                .update_visibility(win.is_minimized(), super::headless::shown(win));
         }
         for secondary in self.secondary_windows.values_mut() {
             secondary.lifecycle.resume();
@@ -237,7 +244,7 @@ impl WinitApp {
             secondary.lifecycle.resize(size.width, size.height);
             secondary.lifecycle.update_visibility(
                 secondary.window.is_minimized(),
-                secondary.window.is_visible(),
+                super::headless::shown(&secondary.window),
             );
         }
         self.restore_native_surfaces();
@@ -265,6 +272,10 @@ impl WinitApp {
 
     /// Records whether the window is occluded by other windows.
     pub fn set_native_occluded(&mut self, id: WindowId, occluded: bool) {
+        // A window never shown is never covered.
+        if super::headless::is_headless() {
+            return;
+        }
         if occluded {
             self.gpu_governor.cancel_waiter(id.into());
         }

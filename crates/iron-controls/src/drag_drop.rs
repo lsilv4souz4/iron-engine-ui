@@ -137,6 +137,7 @@ impl std::fmt::Debug for Md3DragSource {
 impl Md3DragSource {
     /// Wraps `content`. Without [`with_data`](Self::with_data) nothing can
     /// be dragged.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(content: impl Widget + 'static) -> Self {
         Self {
             container: FlexContainer::col().with_child(content),
@@ -438,7 +439,7 @@ impl Widget for Md3DragSource {
         }
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
             self.strings = ctx.strings();
-            let node = self.container.layout(engine, ctx);
+            let node = self.container.laid_out(engine, ctx);
             self.retained.flags().clear(Dirty::LAYOUT);
             node
         }
@@ -581,6 +582,7 @@ impl std::fmt::Debug for Md3DropTarget {
 
 impl Md3DropTarget {
     /// Wraps `content`. It takes nothing until a payload type is named.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(content: impl Widget + 'static) -> Self {
         Self {
             container: FlexContainer::col().with_child(content),
@@ -916,7 +918,7 @@ impl Widget for Md3DropTarget {
         }
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
             self.strings = ctx.strings();
-            let node = self.container.layout(engine, ctx);
+            let node = self.container.laid_out(engine, ctx);
             self.retained.flags().clear(Dirty::LAYOUT);
             node
         }

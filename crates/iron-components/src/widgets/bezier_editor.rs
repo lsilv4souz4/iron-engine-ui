@@ -30,13 +30,14 @@
 //!   thumbnails below the square; clicking (or Enter/Space) applies the curve and
 //!   calls `on_commit`. The thumbnail equal to the current value is marked.
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
 
 use md3_design::motion::CubicBezier;
+use md3_design::BezierEditorMetrics;
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 use iron_engine_core::core::dirty::{Dirty, Retained};
@@ -61,22 +62,11 @@ use super::expressive_support::{
     is_activation_key, key_code, shape, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_UP,
 };
 
-/// Default side of the unit square, in dp.
-const DEFAULT_SIZE: f32 = 200.0;
-/// Radius of the drawn (and dragged) handle.
-const HANDLE_RADIUS: f32 = 8.0; // geometry: bezier handle
-const HANDLE_PRESSED_RADIUS: f32 = 11.0; // geometry: bezier handle
 /// Arrow step (Shift: ten times).
 const KEY_STEP: f32 = 0.01;
-/// Width of the preview track, on the right of the square.
-const PREVIEW_TRACK: f32 = 32.0;
 /// Seconds of the dot going from 0 to 1, and held at the end before restarting.
 const PREVIEW_MOVE: f32 = 1.2;
 const PREVIEW_HOLD: f32 = 0.6;
-/// Preset thumbnail: minimum width, height and spacing between them.
-const PRESET_WIDTH: f32 = 64.0;
-const PRESET_HEIGHT: f32 = 56.0;
-const PRESET_GAP: f32 = 8.0;
 /// Thumbnail label, in points.
 const PRESET_LABEL_PT: u32 = 11;
 
@@ -99,7 +89,8 @@ pub struct Md3BezierEditor {
     /// `[x1, y1, x2, y2]`.
     value: [f32; 4],
     y_range: (f32, f32),
-    size: f32,
+    /// Side set by the app; `None` follows the theme.
+    size: Option<f32>,
     active: usize,
     dragging: bool,
     /// Difference between the handle and the pointer at the moment it was grabbed.
@@ -128,7 +119,7 @@ pub struct Md3BezierEditor {
 }
 
 /// Width, height, value, range, theme revision and disabled state.
-type SceneKey = ([u32; 8], u64, bool);
+type SceneKey = ([u32; 8], u64, bool, [u32; 5]);
 
 impl std::fmt::Debug for Md3BezierEditor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -146,6 +137,7 @@ impl std::fmt::Debug for Md3BezierEditor {
 
 impl Md3BezierEditor {
     /// Editor with the CSS `ease` curve, `cubic-bezier(0.25, 0.1, 0.25, 1)`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             motion_seen: Default::default(),
@@ -158,7 +150,7 @@ impl Md3BezierEditor {
             disabled_bind: None,
             value: [0.25, 0.1, 0.25, 1.0],
             y_range: (-0.5, 1.5),
-            size: DEFAULT_SIZE,
+            size: None,
             active: 0,
             dragging: false,
             grab: (0.0, 0.0),
@@ -182,6 +174,7 @@ impl Md3BezierEditor {
     /// Turns on the motion preview: a dot runs along the curve in a loop and a
     /// marker on a track on the right shows the same position. Fixed or
     /// reactive value (a switch can turn it on and off).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_preview(mut self, preview: impl Into<Prop<bool>>) -> Self {
         let (value, bind) = preview.into().into_parts();
         self.preview = value;
@@ -228,15 +221,15 @@ impl Md3BezierEditor {
     pub fn preset_rect(&self, rect: LayoutRect, index: usize) -> LayoutRect {
         let p = self.plot_rect(rect);
         let n = self.presets.len().max(1) as f32;
-        let width = ((p.width + PREVIEW_TRACK * f32::from(u8::from(self.preview))
-            - PRESET_GAP * (n - 1.0))
+        let width = ((p.width + self.theme().preview_track * f32::from(u8::from(self.preview))
+            - self.theme().preset_gap * (n - 1.0))
             / n)
-            .max(PRESET_WIDTH.min(self.touch()));
+            .max(self.theme().preset_width.min(self.touch()));
         LayoutRect::new(
-            p.x + index as f32 * (width + PRESET_GAP),
-            rect.y + rect.height - PRESET_HEIGHT,
+            p.x + index as f32 * (width + self.theme().preset_gap),
+            rect.y + rect.height - self.theme().preset_height,
             width,
-            PRESET_HEIGHT,
+            self.theme().preset_height,
         )
     }
 
@@ -248,7 +241,7 @@ impl Md3BezierEditor {
         if self.presets.is_empty() {
             0.0
         } else {
-            PRESET_HEIGHT + PRESET_GAP
+            self.theme().preset_height + self.theme().preset_gap
         }
     }
 
@@ -308,7 +301,7 @@ impl Md3BezierEditor {
     /// Side of the unit square in dp (default 200, minimum 96).
     pub fn with_size(mut self, size: f32) -> Self {
         if size.is_finite() {
-            self.size = size.max(96.0);
+            self.size = Some(size.max(96.0));
         }
         self
     }
@@ -366,7 +359,11 @@ impl Md3BezierEditor {
     /// Area of the `0..=1` square x `y` range inside the widget.
     pub fn plot_rect(&self, rect: LayoutRect) -> LayoutRect {
         let m = self.margin();
-        let track = if self.preview { PREVIEW_TRACK } else { 0.0 };
+        let track = if self.preview {
+            self.theme().preview_track
+        } else {
+            0.0
+        };
         LayoutRect::new(
             rect.x + m,
             rect.y + m,
@@ -402,11 +399,21 @@ impl Md3BezierEditor {
         LayoutRect::new(cx - t * 0.5, cy - t * 0.5, t, t)
     }
 
+    /// Theme sizes of the editor, as of the last layout.
+    fn theme(&self) -> BezierEditorMetrics {
+        self.metrics.components().bezier_editor
+    }
+
+    /// Side of the unit square: the app's, or the theme's.
+    fn size(&self) -> f32 {
+        self.size.unwrap_or(self.theme().size)
+    }
+
     fn touch(&self) -> f32 {
         self.metrics
             .components()
             .touch_target
-            .max(HANDLE_PRESSED_RADIUS * 2.0)
+            .max(self.theme().handle_pressed * 2.0)
     }
 
     fn margin(&self) -> f32 {
@@ -524,7 +531,7 @@ impl Md3BezierEditor {
         c.stroke_path(&curve, &style, &VectorPaint::Solid(curve_color));
         // Preview track: progress from 0 to 1 on the same scale as the square.
         if self.preview {
-            let track_x = p.x + p.width + PREVIEW_TRACK * 0.5;
+            let track_x = p.x + p.width + self.theme().preview_track * 0.5;
             c.stroke_line((track_x, y0), (track_x, y1), 2.0, guide);
         }
         // Thumbnails: background and curve of each preset (the border and label go in the
@@ -552,6 +559,7 @@ impl Md3BezierEditor {
 
     fn scene_key(&self, rect: LayoutRect, theme: &ThemeManager) -> SceneKey {
         let [a, b, c, d] = self.value;
+        let m = self.theme();
         (
             [
                 rect.width.to_bits(),
@@ -565,6 +573,13 @@ impl Md3BezierEditor {
             ],
             theme.revision(),
             self.disabled,
+            [
+                m.preview_track.to_bits(),
+                m.preset_width.to_bits(),
+                m.preset_height.to_bits(),
+                m.preset_gap.to_bits(),
+                m.handle_pressed.to_bits(),
+            ],
         )
     }
 }
@@ -606,15 +621,19 @@ impl Widget for Md3BezierEditor {
         self.strings = ctx.strings();
         let m = self.margin() * 2.0;
         let (lo, hi) = self.y_range;
-        let track = if self.preview { PREVIEW_TRACK } else { 0.0 };
+        let track = if self.preview {
+            self.theme().preview_track
+        } else {
+            0.0
+        };
         let mut style = FlexDivStyle::col()
-            .with_width(CssValue::Dp(self.size + m + track))
+            .with_width(CssValue::Dp(self.size() + m + track))
             .with_height(CssValue::Dp(
-                self.size * (hi - lo) + m + self.presets_height(),
+                self.size() * (hi - lo) + m + self.presets_height(),
             ));
         style.flex_shrink = 0.0;
         let key = iron_engine_core::layout::engine::layout_key(&(
-            self.size.to_bits(),
+            self.size().to_bits(),
             lo.to_bits(),
             hi.to_bits(),
             self.preview,
@@ -679,7 +698,7 @@ impl Widget for Md3BezierEditor {
         if let Some((t, y)) = self.preview_point() {
             let (px, py) = self.point_of(rect, t, y);
             let plot = self.plot_rect(rect);
-            let track_x = plot.x + plot.width + PREVIEW_TRACK * 0.5;
+            let track_x = plot.x + plot.width + self.theme().preview_track * 0.5;
             for (cx, r) in [(px, 5.0), (track_x, 7.0)] {
                 out.push(shape(
                     LayoutRect::new(cx - r, py - r, r * 2.0, r * 2.0),
@@ -695,9 +714,9 @@ impl Widget for Md3BezierEditor {
             let (cx, cy) = self.handle_center(rect, handle);
             let pressed = self.dragging && self.active == handle;
             let r = if pressed {
-                HANDLE_PRESSED_RADIUS
+                self.theme().handle_pressed
             } else {
-                HANDLE_RADIUS
+                self.theme().handle
             };
             if self.focused && self.active == handle && !self.disabled {
                 let ring = r + 4.0;
@@ -790,7 +809,7 @@ impl Widget for Md3BezierEditor {
         rect: LayoutRect,
         clip: LayoutRect,
         hit_boxes: &mut Vec<WidgetHitBox>,
-        box_map: &mut HashMap<WidgetId, LayoutRect>,
+        box_map: &mut LayoutBoxes,
     ) {
         self.last_rect.set(rect);
         for (handle, id) in self.handle_ids.iter().enumerate() {

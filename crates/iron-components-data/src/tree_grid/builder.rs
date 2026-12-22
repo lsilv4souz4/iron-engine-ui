@@ -7,6 +7,7 @@ use iron_engine_core::core::prop::{Bind, Prop};
 impl Md3TreeGrid {
     /// Treegrid with `columns`; the column with id `tree_column` is the tree one
     /// (the first, if the id does not exist).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(
         columns: Vec<Column>,
         tree_column: &str,
@@ -18,6 +19,7 @@ impl Md3TreeGrid {
     with_id_builder!();
 
     /// Like [`Md3TreeGrid::new`], with the provider already boxed.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_box(
         columns: Vec<Column>,
         tree_column: &str,
@@ -101,6 +103,7 @@ impl Md3TreeGrid {
 
     /// Accessible name of the grid, announced by screen readers: a fixed
     /// text or a signal the grid follows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(mut self, label: impl Into<Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         self.label = label;
@@ -152,6 +155,7 @@ impl Md3TreeGrid {
     /// Expanded nodes: a list, or a writable signal that receives the user's
     /// expansions (as in `Md3TreeView`). A list is applied once; a signal is
     /// applied now and again on each change of its value.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_expanded(mut self, expanded: impl Into<Prop<Vec<NodeId>>>) -> Self {
         let (value, bind) = expanded.into().into_parts();
         self.expanded_bind = bind.map(|b| b.marking(self.retained.handle(), Dirty::LAYOUT));

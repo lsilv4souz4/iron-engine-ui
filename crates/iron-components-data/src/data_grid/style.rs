@@ -2,23 +2,29 @@
 
 use super::*;
 
-/// Flex style of a column of width `width` (`Auto` uses `auto`).
-pub(crate) fn column_style(width: Option<ColumnWidth>, auto: f32) -> FlexDivStyle {
+/// Flex style of `column` (`Auto` uses `auto`). No column is narrower than its
+/// minimum: where they do not all fit, the fixed ones give the room (a
+/// flexible column got what was left, which on a phone was nothing).
+pub(crate) fn column_style(column: Option<&Column>, auto: f32) -> FlexDivStyle {
     {
+        let min = column.map_or(0.0, |c| c.min_width.max(0.0));
         let mut s = FlexDivStyle::row();
         s.height = CssValue::Percent(100.0);
-        s.min_width = CssValue::Dp(0.0);
-        s.flex_shrink = 0.0;
+        s.flex_shrink = 1.0;
         s.align_items = Some(iron_engine_core::layout::AlignItems::Center);
-        match width {
-            Some(ColumnWidth::Fixed(w)) => s.width = CssValue::Dp(w.max(0.0)),
+        s.min_width = CssValue::Dp(min);
+        match column.map(|c| c.width) {
+            Some(ColumnWidth::Fixed(w)) => {
+                s.width = CssValue::Dp(w.max(0.0));
+                s.min_width = CssValue::Dp(min.min(w.max(0.0)));
+            }
             Some(ColumnWidth::Flex(f)) => {
                 s.width = CssValue::Dp(0.0);
                 s.flex_grow = f.max(0.0);
-                s.flex_shrink = 1.0;
             }
             Some(ColumnWidth::Auto) | None => {
                 s.width = CssValue::Dp(auto);
+                s.min_width = CssValue::Dp(min.min(auto));
             }
         }
         s

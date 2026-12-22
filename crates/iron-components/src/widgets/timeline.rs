@@ -10,7 +10,7 @@
 //! `Alternate` alternates the sides, with the axis in the center. The content block sits
 //! right below the header of its event and on the same side of the axis (in
 //! `Alternate`, half the width, as in MD3; in `Left`/`Right`, the full
-//! width of that side), `TEXT_GAP_DP` from the axis. Horizontal: events
+//! width of that side), the theme's text gap from the axis. Horizontal: events
 //! run from left to right, with the text above the axis and the content below
 //! (`align` does not apply).
 //!
@@ -18,7 +18,7 @@
 //! set size) and label = title + time. `tick` is forwarded to the
 //! event contents and only requests a frame when one of them does.
 
-use std::collections::HashMap;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 use iron_engine_core::layout::NodeId;
 
@@ -34,17 +34,10 @@ use iron_engine_core::locale::{Locale, UiStrings};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use iron_engine_core::text::layout::TextLayout;
 
+use md3_design::TimelineMetrics;
+
 use super::rtl_support::mirrored;
 
-/// Height of each event header (dp).
-pub const TIMELINE_HEADER_DP: f32 = 72.0;
-/// Width of each event in the horizontal timeline (dp).
-pub const TIMELINE_COLUMN_DP: f32 = 160.0;
-const MARKER_DP: f32 = 20.0;
-const MARKER_CY_DP: f32 = 12.0;
-const CONNECTOR_DP: f32 = 2.0;
-const EDGE_DP: f32 = 16.0;
-const TEXT_GAP_DP: f32 = 24.0;
 const ICON_DP: u32 = 14;
 
 /// Side of the text and content relative to the axis (vertical).
@@ -195,7 +188,7 @@ impl Widget for TimelineSlot {
         let kids: Vec<NodeId> = self
             .content
             .iter_mut()
-            .map(|c| c.layout(engine, ctx))
+            .map(|c| c.laid_out(engine, ctx))
             .collect();
         let node = engine
             .create_flex_node(&style, ctx)
@@ -279,6 +272,7 @@ impl std::fmt::Debug for Md3Timeline {
 
 impl Md3Timeline {
     /// Creates a timeline with the given events.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(events: Vec<TimelineEvent>) -> Self {
         let n = events.len();
         let mut headers = Vec::with_capacity(n);
@@ -328,6 +322,7 @@ impl Md3Timeline {
 
     /// List label for screen readers: a fixed text or a signal the timeline
     /// follows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(
         mut self,
         name: impl Into<iron_engine_core::core::prop::Prop<String>>,
@@ -378,6 +373,11 @@ impl Md3Timeline {
         left != self.rtl
     }
 
+    /// Theme sizes of the timeline, as of the last layout.
+    fn theme(&self) -> TimelineMetrics {
+        self.metrics.components().timeline
+    }
+
     fn content_size(&self, i: usize) -> (f32, f32) {
         self.content_of
             .get(i)
@@ -394,7 +394,7 @@ impl Md3Timeline {
                 let mut y = rect.y;
                 (0..self.len())
                     .map(|i| {
-                        let h = TIMELINE_HEADER_DP + self.content_size(i).1;
+                        let h = self.theme().header + self.content_size(i).1;
                         let r = LayoutRect::new(rect.x, y, rect.width, h);
                         y += h;
                         r
@@ -406,11 +406,11 @@ impl Md3Timeline {
             TimelineOrientation::Horizontal => mirrored(
                 (0..self.len())
                     .map(|i| {
-                        let h = TIMELINE_HEADER_DP + self.content_size(i).1;
+                        let h = self.theme().header + self.content_size(i).1;
                         LayoutRect::new(
-                            rect.x + i as f32 * TIMELINE_COLUMN_DP,
+                            rect.x + i as f32 * self.theme().column,
                             rect.y,
-                            TIMELINE_COLUMN_DP,
+                            self.theme().column,
                             h,
                         )
                     })
@@ -430,19 +430,24 @@ impl Md3Timeline {
                 // The spine is on the side opposite the text.
                 let spine = match (self.align, self.rtl) {
                     (TimelineAlign::Left, false) | (TimelineAlign::Right, true) => {
-                        rect.x + rect.width - EDGE_DP
+                        rect.x + rect.width - self.theme().edge
                     }
-                    (TimelineAlign::Right, false) | (TimelineAlign::Left, true) => rect.x + EDGE_DP,
+                    (TimelineAlign::Right, false) | (TimelineAlign::Left, true) => {
+                        rect.x + self.theme().edge
+                    }
                     (TimelineAlign::Alternate, _) => rect.x + rect.width / 2.0,
                 };
-                let centers = items.iter().map(|r| (spine, r.y + MARKER_CY_DP)).collect();
+                let centers = items
+                    .iter()
+                    .map(|r| (spine, r.y + self.theme().marker_center))
+                    .collect();
                 (spine, centers)
             }
             TimelineOrientation::Horizontal => {
-                let line = rect.y + MARKER_CY_DP;
+                let line = rect.y + self.theme().marker_center;
                 let centers = items
                     .iter()
-                    .map(|r| (r.x + TIMELINE_COLUMN_DP / 2.0, line))
+                    .map(|r| (r.x + self.theme().column / 2.0, line))
                     .collect();
                 (line, centers)
             }
@@ -479,9 +484,9 @@ impl Md3Timeline {
                     let style = self.metrics.type_style(role);
                     let w = TextLayout::shape_styled(&text, &style).width;
                     let x = if left {
-                        spine - TEXT_GAP_DP - w
+                        spine - self.theme().text_gap - w
                     } else {
-                        spine + TEXT_GAP_DP
+                        spine + self.theme().text_gap
                     };
                     out.push((text, x, item.y + dy, role, sec));
                 }
@@ -499,7 +504,7 @@ impl Md3Timeline {
                 .into_iter()
                 .flatten()
                 .collect();
-                let cx = item.x + TIMELINE_COLUMN_DP / 2.0;
+                let cx = item.x + self.theme().column / 2.0;
                 for (text, dy, role, sec) in lines {
                     let style = self.metrics.type_style(role);
                     let w = TextLayout::shape_styled(&text, &style).width;
@@ -531,6 +536,7 @@ impl Widget for Md3Timeline {
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.metrics = ctx.ui_metrics;
+        let t = self.metrics.components().timeline;
         self.rtl = ctx.is_rtl();
         // The default label follows the locale; the user's label wins. Rewritten only if changed.
         self.strings = ctx.strings();
@@ -555,17 +561,17 @@ impl Widget for Md3Timeline {
         } as f32;
         if horizontal {
             // The row runs from the right in RTL: the trailing room is on the left.
-            let trailing = CssValue::Dp(trailing * TIMELINE_COLUMN_DP);
+            let trailing = CssValue::Dp(trailing * t.column);
             if self.rtl {
                 outer.padding_left = trailing;
             } else {
                 outer.padding_right = trailing;
             }
-            outer.min_height = CssValue::Dp(TIMELINE_HEADER_DP);
+            outer.min_height = CssValue::Dp(t.header);
         } else {
             // The vertical timeline fills its container (its sides split it).
             outer.width = CssValue::Percent(100.0);
-            outer.padding_bottom = CssValue::Dp(trailing * TIMELINE_HEADER_DP);
+            outer.padding_bottom = CssValue::Dp(trailing * t.header);
         }
         let key = RetainedContainer::children_key(&self.children);
         if self.retained.clean(&self.children) {
@@ -590,15 +596,15 @@ impl Widget for Md3Timeline {
             let spec = if horizontal {
                 // The columns of the skipped events come before the slot:
                 // on its left in LTR, on its right in RTL.
-                let skip = CssValue::Dp((skipped - 1) as f32 * TIMELINE_COLUMN_DP);
+                let skip = CssValue::Dp((skipped - 1) as f32 * t.column);
                 let (right, left) = if self.rtl {
                     (skip, CssValue::Dp(0.0))
                 } else {
                     (CssValue::Dp(0.0), skip)
                 };
                 SlotSpec {
-                    margin: [CssValue::Dp(TIMELINE_HEADER_DP), right, left],
-                    width: Some(TIMELINE_COLUMN_DP),
+                    margin: [CssValue::Dp(t.header), right, left],
+                    width: Some(t.column),
                     gap_left: false,
                     gap: 0.0,
                 }
@@ -609,7 +615,7 @@ impl Widget for Md3Timeline {
                 // gap next to the spine.
                 let spine_side = match self.align {
                     TimelineAlign::Alternate => CssValue::Percent(50.0),
-                    _ => CssValue::Dp(EDGE_DP),
+                    _ => CssValue::Dp(t.edge),
                 };
                 let (right, left_m) = if left {
                     (spine_side, CssValue::Dp(0.0))
@@ -617,14 +623,10 @@ impl Widget for Md3Timeline {
                     (CssValue::Dp(0.0), spine_side)
                 };
                 SlotSpec {
-                    margin: [
-                        CssValue::Dp(skipped as f32 * TIMELINE_HEADER_DP),
-                        right,
-                        left_m,
-                    ],
+                    margin: [CssValue::Dp(skipped as f32 * t.header), right, left_m],
                     width: None,
                     gap_left: !left,
-                    gap: TEXT_GAP_DP,
+                    gap: t.text_gap,
                 }
             };
             let Some(child) = self.children.get_mut(k) else {
@@ -633,7 +635,7 @@ impl Widget for Md3Timeline {
             if let Some(slot) = child.as_any_mut().downcast_mut::<TimelineSlot>() {
                 slot.spec = spec;
             }
-            kids.push(child.layout(engine, ctx));
+            kids.push(child.laid_out(engine, ctx));
             last = Some(i);
         }
         let node = engine
@@ -672,7 +674,7 @@ impl Widget for Md3Timeline {
         active
     }
 
-    fn update_layout_boxes(&mut self, box_map: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, box_map: &LayoutBoxes) {
         for (k, child) in self.children.iter_mut().enumerate() {
             if let Some(r) = box_map.get(&child.id()) {
                 if let Some(size) = self.child_sizes.get_mut(k) {
@@ -719,15 +721,18 @@ impl Widget for Md3Timeline {
                 continue;
             };
             let seg = match self.orientation {
-                TimelineOrientation::Vertical => {
-                    LayoutRect::new(a.0 - CONNECTOR_DP / 2.0, a.1, CONNECTOR_DP, b.1 - a.1)
-                }
+                TimelineOrientation::Vertical => LayoutRect::new(
+                    a.0 - self.theme().connector / 2.0,
+                    a.1,
+                    self.theme().connector,
+                    b.1 - a.1,
+                ),
                 // In RTL the next marker is to the left.
                 TimelineOrientation::Horizontal => LayoutRect::new(
                     a.0.min(b.0),
-                    a.1 - CONNECTOR_DP / 2.0,
+                    a.1 - self.theme().connector / 2.0,
                     (b.0 - a.0).abs(),
-                    CONNECTOR_DP,
+                    self.theme().connector,
                 ),
             };
             push(instances, seg, line, 0.0);
@@ -735,12 +740,12 @@ impl Widget for Md3Timeline {
         let primary = s.primary.to_linear_f32_rgba();
         for (cx, cy) in centers {
             let r = LayoutRect::new(
-                cx - MARKER_DP / 2.0,
-                cy - MARKER_DP / 2.0,
-                MARKER_DP,
-                MARKER_DP,
+                cx - self.theme().marker / 2.0,
+                cy - self.theme().marker / 2.0,
+                self.theme().marker,
+                self.theme().marker,
             );
-            push(instances, r, primary, MARKER_DP / 2.0);
+            push(instances, r, primary, self.theme().marker / 2.0);
         }
     }
 

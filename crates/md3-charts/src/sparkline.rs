@@ -11,7 +11,8 @@ use crate::plot::{
 };
 use crate::scale::LinearScale;
 
-/// Default height (dp).
+/// Default height (dp) of the built-in look. The widget reads the theme's
+/// `ChartMetrics::sparkline`; a height given by the app wins.
 pub const SPARKLINE_HEIGHT: f32 = 32.0;
 
 /// Sparkline data (evenly spaced values). A non-finite value is a gap in
@@ -85,6 +86,7 @@ impl Sparkline {
 
 impl Md3Plot<Sparkline> {
     /// Sparkline with the name used as the title.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn sparkline(name: impl Into<String>, values: Vec<f64>) -> Self {
         let name = name.into();
         Self::new(Sparkline::new(name.clone(), values)).with_title(name)
@@ -104,8 +106,8 @@ impl PlotSpec for Sparkline {
         false
     }
 
-    fn default_height(&self) -> f32 {
-        SPARKLINE_HEIGHT
+    fn default_height(&self, chart: &md3_design::ChartMetrics) -> f32 {
+        chart.sparkline
     }
 
     fn dims(&self) -> (usize, usize) {

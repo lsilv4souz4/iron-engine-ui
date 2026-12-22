@@ -150,7 +150,7 @@ impl Widget for LiveHeight {
         c: &CssContext,
     ) -> iron_engine_ui::layout::NodeId {
         self.inner.style.height = CssValue::Dp(self.height.get());
-        self.inner.layout(e, c)
+        self.inner.laid_out(e, c)
     }
     fn set_wakeup_notifier(&mut self, wakeup: std::sync::Arc<dyn Fn() + Send + Sync>) {
         self.inner.set_wakeup_notifier(wakeup);

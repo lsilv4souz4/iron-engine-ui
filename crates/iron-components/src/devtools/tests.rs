@@ -2,6 +2,7 @@ use super::theme_export::{export_css, export_json, export_rust, ThemeSpec};
 use super::*;
 use crate::widgets::Md3Text;
 use iron_engine_core::core::widget::FlexContainer;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use md3_design::color::{ContrastLevel, Variant};
 
 fn key(key_code: u32, shift: bool, ctrl: bool) -> DomEvent {
@@ -13,10 +14,10 @@ fn key(key_code: u32, shift: bool, ctrl: bool) -> DomEvent {
     })
 }
 
-fn app() -> (Md3Inspector, HashMap<WidgetId, LayoutRect>) {
+fn app() -> (Md3Inspector, LayoutBoxes) {
     let a = Md3Text::new("a");
     let b = Md3Text::new("b");
-    let mut boxes = HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     boxes.insert(a.id(), LayoutRect::new(10.0, 10.0, 50.0, 20.0));
     boxes.insert(b.id(), LayoutRect::new(10.0, 40.0, 50.0, 20.0));
     let root = FlexContainer::col().with_child(a).with_child(b);
@@ -82,7 +83,7 @@ fn every_panel_renders_text_when_open_and_nothing_when_closed() {
     assert!(!prims.is_empty());
 }
 
-fn open_animations() -> (Md3Inspector, HashMap<WidgetId, LayoutRect>) {
+fn open_animations() -> (Md3Inspector, LayoutBoxes) {
     let (mut inspector, boxes) = app();
     inspector.toggle(&boxes);
     while inspector.panel() != Some(InspectorPanel::Animations) {
@@ -147,7 +148,7 @@ fn animations_panel_scrubs_with_the_pointer_and_draws_the_bar() {
     let (mut inspector, _) = open_animations();
     let theme = ThemeManager::default();
     let rect = LayoutRect::new(0.0, 0.0, 800.0, 600.0);
-    let (mut hits, mut boxes) = (Vec::new(), HashMap::new());
+    let (mut hits, mut boxes) = (Vec::new(), LayoutBoxes::default());
     inspector.collect_overlay_hit_boxes(rect, rect, &mut hits, &mut boxes);
     let hit = hits.iter().find(|h| h.z_layer == u32::MAX).unwrap().clone();
     let at = |f: f32| hit.rect.x + hit.rect.width * f;
@@ -192,7 +193,7 @@ fn animations_panel_scrubs_with_the_pointer_and_draws_the_bar() {
         p.bounds[1] == hit.rect.y && p.bounds[2] < hit.rect.width * 0.26 && p.bounds[2] > 1.0
     });
     assert!(filled.is_some(), "the played part of the bar is drawn");
-    let (mut hits, mut boxes) = (Vec::new(), HashMap::new());
+    let (mut hits, mut boxes) = (Vec::new(), LayoutBoxes::default());
     inspector.panel_step(1);
     inspector.collect_overlay_hit_boxes(rect, rect, &mut hits, &mut boxes);
     assert!(

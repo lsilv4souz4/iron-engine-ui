@@ -30,10 +30,11 @@ pub(super) fn thumb(
     out: &mut Vec<GpuPrimitiveInstance>,
     cx: f32,
     cy: f32,
+    radius: f32,
     fill: Argb,
     clip: LayoutRect,
 ) {
-    let outer = THUMB_RADIUS + 1.0;
+    let outer = radius + 1.0;
     out.push(shape(
         LayoutRect::new(cx - outer, cy - outer, outer * 2.0, outer * 2.0),
         clip,
@@ -43,14 +44,9 @@ pub(super) fn thumb(
         1.0,
     ));
     out.push(shape(
-        LayoutRect::new(
-            cx - THUMB_RADIUS,
-            cy - THUMB_RADIUS,
-            THUMB_RADIUS * 2.0,
-            THUMB_RADIUS * 2.0,
-        ),
+        LayoutRect::new(cx - radius, cy - radius, radius * 2.0, radius * 2.0),
         clip,
-        THUMB_RADIUS,
+        radius,
         fill,
         Argb::from_rgb(255, 255, 255),
         3.0,

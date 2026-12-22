@@ -218,6 +218,10 @@ struct Client {
 
 impl Client {
     fn new() -> Result<Self, McpError> {
+        Self::with_hooks(AppHooks::default())
+    }
+
+    fn with_hooks(hooks: AppHooks) -> Result<Self, McpError> {
         let profile = SecurityProfile {
             mcp_allowed: true,
             ..SecurityProfile::default()
@@ -236,7 +240,7 @@ impl Client {
             _turn: SERIAL
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
-            server: McpServer::new(config, AppHooks::default()),
+            server: McpServer::new(config, hooks),
             host: FakeHost::default(),
             tree,
             replies: Rc::default(),
@@ -323,6 +327,20 @@ fn the_clock_freezes_advances_with_animations_and_resumes() -> Result<(), McpErr
     assert_eq!(
         iron_engine_core::time::Instant::now(),
         before + Duration::from_millis(500)
+    );
+    // Nothing is measured with a clock that stands still: it said so only
+    // after a batch without end.
+    let (r, _) = c.call(
+        "compare_metrics",
+        args(&[
+            ("action", Json::str("measure")),
+            ("filter", Json::str("signals")),
+        ]),
+    );
+    assert!(
+        is_error(&r) && text(&r).contains("stands still"),
+        "{}",
+        text(&r)
     );
     let (r, _) = c.call("clock", args(&[("action", Json::str("status"))]));
     assert!(text(&r).contains("frozen"), "{}", text(&r));
@@ -802,37 +820,61 @@ fn animations_are_listed_moved_and_paused_through_the_tools() -> Result<(), McpE
 
     let by_name = || Json::str("timeline");
     let (r, _) = c.call(
-        "animation_seek",
-        args(&[("name", by_name()), ("time", Json::Number(0.5))]),
+        "animation_control",
+        args(&[
+            ("action", Json::str("seek")),
+            ("name", by_name()),
+            ("time", Json::Number(0.5)),
+        ]),
     );
     assert!(!is_error(&r), "{}", text(&r));
     assert_eq!(value.get(), 25.0);
     let (r, _) = c.call(
-        "animation_seek",
-        args(&[("name", by_name()), ("progress", Json::Number(0.5))]),
+        "animation_control",
+        args(&[
+            ("action", Json::str("seek")),
+            ("name", by_name()),
+            ("progress", Json::Number(0.5)),
+        ]),
     );
     assert!(!is_error(&r), "{}", text(&r));
     assert_eq!(value.get(), 50.0);
     let (r, _) = c.call(
-        "animation_seek",
-        args(&[("name", by_name()), ("label", Json::str("end"))]),
+        "animation_control",
+        args(&[
+            ("action", Json::str("seek")),
+            ("name", by_name()),
+            ("label", Json::str("end")),
+        ]),
     );
     assert!(!is_error(&r), "{}", text(&r));
     assert_eq!(value.get(), 100.0);
     let (r, _) = c.call(
-        "animation_seek",
-        args(&[("name", by_name()), ("label", Json::str("nothing"))]),
+        "animation_control",
+        args(&[
+            ("action", Json::str("seek")),
+            ("name", by_name()),
+            ("label", Json::str("nothing")),
+        ]),
     );
     assert!(is_error(&r));
     let (r, _) = c.call(
-        "animation_seek",
-        args(&[("name", Json::str("other")), ("time", Json::Number(0.0))]),
+        "animation_control",
+        args(&[
+            ("action", Json::str("seek")),
+            ("name", Json::str("other")),
+            ("time", Json::Number(0.0)),
+        ]),
     );
     assert!(is_error(&r), "unknown name");
 
     let (r, _) = c.call(
-        "animation_speed",
-        args(&[("name", by_name()), ("scale", Json::Number(3.0))]),
+        "animation_control",
+        args(&[
+            ("action", Json::str("speed")),
+            ("name", by_name()),
+            ("scale", Json::Number(3.0)),
+        ]),
     );
     assert!(!is_error(&r), "{}", text(&r));
     let (r, _) = c.call("animation_list", args(&[]));
@@ -842,21 +884,30 @@ fn animations_are_listed_moved_and_paused_through_the_tools() -> Result<(), McpE
         .map(<[Json]>::to_vec)
         .unwrap_or_default();
     assert_eq!(all[0].get("speed").and_then(Json::as_f64), Some(3.0));
-    let (r, _) = c.call("animation_speed", args(&[("scale", Json::Number(-1.0))]));
+    let (r, _) = c.call(
+        "animation_control",
+        args(&[
+            ("action", Json::str("speed")),
+            ("scale", Json::Number(-1.0)),
+        ]),
+    );
     assert!(is_error(&r));
 
-    let (r, _) = c.call("animation_pause", args(&[]));
+    let (r, _) = c.call("animation_control", args(&[("action", Json::str("pause"))]));
     assert!(!is_error(&r), "{}", text(&r));
     assert!(md3_design::motion::animations_paused());
     let frames = c.host.frame_requests;
-    let (r, _) = c.call("animation_pause", args(&[("paused", Json::Bool(false))]));
+    let (r, _) = c.call(
+        "animation_control",
+        args(&[("action", Json::str("resume"))]),
+    );
     assert!(!is_error(&r), "{}", text(&r));
     assert!(!md3_design::motion::animations_paused());
     assert!(c.host.frame_requests > frames, "resuming asks for a frame");
 
     let (r, _) = c.call(
-        "animation_pause",
-        args(&[("name", by_name()), ("paused", Json::Bool(false))]),
+        "animation_control",
+        args(&[("action", Json::str("resume")), ("name", by_name())]),
     );
     assert!(!is_error(&r), "{}", text(&r));
     assert!(scope.is_busy());
@@ -867,9 +918,11 @@ fn animations_are_listed_moved_and_paused_through_the_tools() -> Result<(), McpE
 fn animation_tools_have_scopes_and_schemas() {
     for name in [
         "animation_list",
-        "animation_seek",
-        "animation_speed",
-        "animation_pause",
+        "animation_control",
+        "inspect_reactive",
+        "inspect_conductors",
+        "observe_causality",
+        "inspect_cleanup",
     ] {
         assert!(iron_mcp::all_tools().any(|(n, _, _)| *n == name), "{name}");
     }
@@ -878,5 +931,292 @@ fn animation_tools_have_scopes_and_schemas() {
         .any(|t| t == "animation_list"));
     assert!(!iron_mcp::read_only_tools()
         .iter()
-        .any(|t| t == "animation_seek"));
+        .any(|t| t == "animation_control"));
+}
+
+/// The structure tools read what the engine keeps: they answer at once,
+/// without asking the app for a frame, and also as steps of a script.
+#[test]
+fn structure_tools_answer_at_once_and_inside_a_script() -> Result<(), McpError> {
+    use iron_engine_core::core::graph::{Computed, Effect, Owner, Signal};
+    let mut c = Client::new()?;
+    let owner = Owner::new();
+    let (count, _keep) = owner.run(|| {
+        let count = Signal::named("automation.test.count", 1);
+        let double = Computed::new(move || count.get() * 2);
+        let effect = Effect::new(move || {
+            let _ = double.get();
+        });
+        (count, (double, effect))
+    });
+    let before = c.host.frame_requests;
+
+    let (r, frames) = c.call("inspect_reactive", args(&[]));
+    assert!(!is_error(&r), "{}", text(&r));
+    assert_eq!(frames, 0, "answered without a frame");
+    assert!(
+        field(&r)
+            .get("totals")
+            .and_then(|t| t.get("signals"))
+            .and_then(Json::as_u64)
+            >= Some(1)
+    );
+
+    let (r, _) = c.call(
+        "inspect_reactive",
+        args(&[
+            ("view", Json::str("trace")),
+            ("name", Json::str("automation.test.count")),
+        ]),
+    );
+    let consumers = field(&r)
+        .get("consumers")
+        .and_then(Json::as_array)
+        .map_or(0, <[Json]>::len);
+    assert_eq!(consumers, 2, "{}", text(&r));
+
+    let (r, _) = c.call("observe_causality", args(&[("action", Json::str("start"))]));
+    assert!(!is_error(&r), "{}", text(&r));
+    count.set(5);
+    let (r, frames) = c.call("observe_causality", args(&[("action", Json::str("stop"))]));
+    assert_eq!(frames, 0);
+    let totals = field(&r).get("totals").cloned().unwrap_or(Json::Null);
+    assert_eq!(totals.get("writes").and_then(Json::as_u64), Some(1));
+    assert_eq!(totals.get("computed_runs").and_then(Json::as_u64), Some(1));
+    assert_eq!(totals.get("effect_runs").and_then(Json::as_u64), Some(1));
+    assert!(text(&r).contains("automation.test.count"), "{}", text(&r));
+
+    let (r, _) = c.call("inspect_conductors", args(&[]));
+    assert!(field(&r).get("findings").is_some(), "{}", text(&r));
+    let (r, _) = c.call("inspect_cleanup", args(&[]));
+    assert!(field(&r).get("held_by_label").is_some(), "{}", text(&r));
+    assert!(field(&r).get("reactive").is_some(), "{}", text(&r));
+    assert_eq!(c.host.frame_requests, before, "no frame was asked for");
+
+    // The same tools as steps of a script.
+    let steps = Json::Array(vec![
+        Json::object([
+            ("tool", Json::str("inspect_cleanup")),
+            ("arguments", args(&[("action", Json::str("mark"))])),
+        ]),
+        Json::object([
+            ("tool", Json::str("inspect_cleanup")),
+            (
+                "arguments",
+                args(&[
+                    ("action", Json::str("verify")),
+                    ("expect_clean", Json::Bool(true)),
+                ]),
+            ),
+        ]),
+    ]);
+    let (r, _) = c.call("run_script", args(&[("steps", steps)]));
+    assert!(!is_error(&r), "{}", text(&r));
+    Ok(())
+}
+
+/// The app's state through `lifecycle`: a capture, a change, the difference
+/// by name and the capture written back. The text of a password field never
+/// leaves the app, not even after the page is built again.
+#[test]
+fn the_state_is_saved_compared_and_restored_without_secrets() -> Result<(), McpError> {
+    use iron_engine_core::core::graph::{Owner, Signal};
+    let mut c = Client::new()?;
+    let owner = Owner::new();
+    let (filter, password, field) = owner.run(|| {
+        let filter = Signal::named("r91.filter", "all".to_owned());
+        let password = Signal::named("r91.password", "hunter2".to_owned());
+        let field =
+            iron_components::widgets::Md3PasswordField::new("Password").with_value(password);
+        (filter, password, field)
+    });
+    let (r, _) = c.call("lifecycle", args(&[("action", Json::str("save_state"))]));
+    assert!(!is_error(&r), "{}", text(&r));
+    let saved = text(&r);
+    assert!(saved.contains("\"r91.filter\":\"all\""), "{saved}");
+    assert!(
+        !saved.contains("hunter2"),
+        "a password never leaves: {saved}"
+    );
+    assert!(saved.contains("\"kept_out\":[\"r91.password\""), "{saved}");
+
+    filter.set("unread".to_owned());
+    let (r, _) = c.call("lifecycle", args(&[("action", Json::str("diff_state"))]));
+    let diff = text(&r);
+    assert!(
+        diff.contains("{\"from\":\"all\",\"name\":\"r91.filter\",\"to\":\"unread\"}"),
+        "{diff}"
+    );
+    assert!(
+        diff.contains("\"same\":false") && !diff.contains("hunter2"),
+        "{diff}"
+    );
+
+    let (r, _) = c.call("lifecycle", args(&[("action", Json::str("restore_state"))]));
+    assert!(!is_error(&r), "{}", text(&r));
+    assert_eq!(filter.get(), "all", "the capture is written back");
+    let (r, _) = c.call("lifecycle", args(&[("action", Json::str("diff_state"))]));
+    assert!(text(&r).contains("\"same\":true"), "{}", text(&r));
+
+    // A state written by the agent, with a value that no longer decodes.
+    let count = owner.run(|| Signal::named("r91.count", 1_i32));
+    let (r, _) = c.call(
+        "lifecycle",
+        args(&[
+            ("action", Json::str("restore_state")),
+            (
+                "state",
+                Json::object([
+                    ("r91.count", Json::Number(5.0)),
+                    ("r91.filter", Json::str("starred")),
+                    ("r91.later", Json::str("x")),
+                ]),
+            ),
+        ]),
+    );
+    assert!(!is_error(&r), "{}", text(&r));
+    assert_eq!((count.get(), filter.get()), (5, "starred".to_owned()));
+    assert!(text(&r).contains("\"pending\":1"), "{}", text(&r));
+    let (r, _) = c.call(
+        "lifecycle",
+        args(&[
+            ("action", Json::str("restore_state")),
+            ("state", Json::object([("r91.count", Json::str("five"))])),
+        ]),
+    );
+    assert!(
+        text(&r).contains("\"mismatched\":[\"r91.count\"]"),
+        "{}",
+        text(&r)
+    );
+
+    // The page is built again: the new signal of that name stays secret.
+    drop(field);
+    drop(owner);
+    let again = Owner::new();
+    let _password_again = again.run(|| Signal::named("r91.password", "x".to_owned()));
+    let (r, _) = c.call("lifecycle", args(&[("action", Json::str("list_state"))]));
+    let listed = text(&r);
+    assert!(
+        listed.contains("\"kept_out\":[\"r91.password\""),
+        "{listed}"
+    );
+    let _ = password;
+
+    let (r, _) = c.call(
+        "lifecycle",
+        args(&[
+            ("action", Json::str("diff_state")),
+            ("from", Json::str("nothing")),
+        ]),
+    );
+    assert!(is_error(&r) && text(&r).contains("no state saved as nothing"));
+    Ok(())
+}
+
+/// The navigation is part of the state: kept by `save_state`, a change
+/// for `diff_state`, and `restore_state` goes back to it through the app's
+/// hook. A text the app refuses is named as mismatched.
+#[test]
+fn the_navigation_is_kept_and_restored_with_the_state() -> Result<(), McpError> {
+    let place = Rc::new(RefCell::new("/inbox".to_owned()));
+    let (reading, writing) = (place.clone(), place.clone());
+    let hooks = AppHooks {
+        navigation_state: Some(iron_mcp::NavigationState {
+            capture: Rc::new(move || Some(reading.borrow().clone())),
+            restore: Rc::new(move |text: &str| {
+                let known = text.starts_with('/');
+                if known {
+                    *writing.borrow_mut() = text.to_owned();
+                }
+                known
+            }),
+        }),
+        ..AppHooks::default()
+    };
+    let mut c = Client::with_hooks(hooks)?;
+    let (r, _) = c.call("lifecycle", args(&[("action", Json::str("save_state"))]));
+    assert!(
+        text(&r).contains("\"@navigation\":\"/inbox\""),
+        "{}",
+        text(&r)
+    );
+
+    *place.borrow_mut() = "/inbox/7".to_owned();
+    let (r, _) = c.call("lifecycle", args(&[("action", Json::str("diff_state"))]));
+    assert!(
+        text(&r).contains("{\"from\":\"/inbox\",\"name\":\"@navigation\",\"to\":\"/inbox/7\"}"),
+        "{}",
+        text(&r)
+    );
+
+    let (r, _) = c.call("lifecycle", args(&[("action", Json::str("restore_state"))]));
+    assert!(!is_error(&r), "{}", text(&r));
+    assert_eq!(*place.borrow(), "/inbox", "the app went back");
+    assert!(text(&r).contains("\"restored\":1"), "{}", text(&r));
+    // Already there: the app is not asked to go back (it would build its
+    // screens again for nothing).
+    let (r, _) = c.call("lifecycle", args(&[("action", Json::str("restore_state"))]));
+    assert!(text(&r).contains("\"restored\":0"), "{}", text(&r));
+
+    let (r, _) = c.call(
+        "lifecycle",
+        args(&[
+            ("action", Json::str("restore_state")),
+            (
+                "state",
+                Json::object([(iron_mcp::NAVIGATION_STATE, Json::str("not a place"))]),
+            ),
+        ]),
+    );
+    assert!(
+        text(&r).contains("\"mismatched\":[\"@navigation\"]"),
+        "{}",
+        text(&r)
+    );
+    assert_eq!(*place.borrow(), "/inbox", "a refused text changes nothing");
+    Ok(())
+}
+
+/// A recording keeps the state it started from, and `run_script` writes it
+/// back before the first step: a defect is replayed from where it was seen
+/// without redoing the steps that led there.
+#[test]
+fn a_recorded_script_starts_from_its_state() -> Result<(), McpError> {
+    use iron_engine_core::core::graph::{Owner, Signal};
+    let mut c = Client::new()?;
+    let owner = Owner::new();
+    let tab = owner.run(|| Signal::named("r91.tab", 2_u32));
+    let (r, _) = c.call("record", args(&[("action", Json::str("start"))]));
+    assert!(!is_error(&r), "{}", text(&r));
+    let (r, _) = c.call("record", args(&[("action", Json::str("stop"))]));
+    let recorded = Json::parse(&text(&r)).unwrap_or(Json::Null);
+    let state = recorded.get("state").cloned().unwrap_or(Json::Null);
+    assert_eq!(
+        state.get("r91.tab").and_then(Json::as_str),
+        Some("2"),
+        "{recorded:?}"
+    );
+
+    tab.set(5);
+    let (r, _) = c.call(
+        "run_script",
+        args(&[
+            ("state", state),
+            (
+                "steps",
+                Json::Array(vec![Json::object([
+                    ("tool", Json::str("lifecycle")),
+                    (
+                        "arguments",
+                        Json::object([("action", Json::str("list_state"))]),
+                    ),
+                ])]),
+            ),
+        ]),
+    );
+    assert!(!is_error(&r), "{}", text(&r));
+    assert_eq!(tab.get(), 2, "the script started from the recorded state");
+    drop(owner);
+    Ok(())
 }

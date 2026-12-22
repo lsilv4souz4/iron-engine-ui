@@ -26,9 +26,10 @@ impl Widget for Preview {
         false
     }
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        let size = ctx.ui_metrics.components().spectrum.preview;
         let mut style = FlexDivStyle::col()
-            .with_width(CssValue::Dp(PREVIEW))
-            .with_height(CssValue::Dp(PREVIEW));
+            .with_width(CssValue::Dp(size))
+            .with_height(CssValue::Dp(size));
         style.flex_shrink = 0.0;
         let key = iron_engine_core::layout::engine::layout_key(&"preview");
         if let Some(node) = self.retained.recall(engine, ctx, &style, key) {

@@ -64,6 +64,7 @@ impl From<SpawnError> for std::io::Error {
 /// assert_eq!(sum.recv_timeout(Duration::from_secs(5)), Ok(5050));
 /// # Ok::<(), iron_engine_runtime::conductor::SpawnError>(())
 /// ```
+#[track_caller]
 pub fn spawn_with<R: Send + 'static>(
     traits: Traits,
     job: impl FnOnce() -> R + Send + 'static,
@@ -81,6 +82,7 @@ impl crate::conductor::TaskScope {
     ///
     /// A skipped job answers [`ReplyError::Dropped`](crate::conductor::ReplyError::Dropped);
     /// `then` runs in every case.
+    #[track_caller]
     pub fn spawn<R: Send + 'static>(
         &self,
         traits: Traits,
@@ -97,6 +99,7 @@ impl crate::conductor::TaskScope {
 /// the reply resolves as [`ReplyError::Dropped`](crate::conductor::ReplyError::Dropped)
 /// and `then` still runs. A job already running is not interrupted; check
 /// the token inside it between steps.
+#[track_caller]
 pub fn spawn_with_token<R: Send + 'static>(
     traits: Traits,
     token: CancellationToken,
@@ -133,6 +136,7 @@ pub fn spawn_with_token<R: Send + 'static>(
 /// assert_eq!(ui.thumbnails, 1);
 /// # Ok::<(), iron_engine_runtime::conductor::SpawnError>(())
 /// ```
+#[track_caller]
 pub fn spawn_with_main<C: ?Sized + 'static, R: Send + 'static>(
     traits: Traits,
     main: &MainHandle<C>,
@@ -152,6 +156,7 @@ pub fn spawn_with_main<C: ?Sized + 'static, R: Send + 'static>(
 
 /// Wraps `job` and `then` for `pool`. The reply resolves before `then` runs,
 /// whether the job answered, panicked, was cancelled or was refused.
+#[track_caller]
 pub(crate) fn submit_to<R: Send + 'static>(
     pool: &Arc<Pool>,
     traits: Traits,
@@ -171,6 +176,11 @@ pub(crate) fn submit_to<R: Send + 'static>(
         then: Then(Some(then)),
     };
     let origin = std::any::type_name_of_val(&job);
+    let kind = pool.config.kind;
+    // One operation per job while a recording is on: it runs current on
+    // the worker, so what the job posts to the UI thread carries it.
+    let (op, owned) = crate::conductor::operation::begin_job();
+    let owned_op = if owned { op } else { 0 };
     let run: Run = Box::new(move || {
         super::cooperative::note_origin(origin);
         // Declared first, dropped last: the reply resolves before `then`.
@@ -178,10 +188,31 @@ pub(crate) fn submit_to<R: Send + 'static>(
         let _then = then;
         let tx = tx;
         if token.as_ref().is_some_and(CancellationToken::is_cancelled) {
+            crate::conductor::operation::end(owned_op, "cancelled");
             drop(tx);
             return Outcome::Cancelled;
         }
-        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)) {
+        crate::conductor::operation::job_started(op);
+        // Named in `running_jobs` while it runs.
+        let running = crate::conductor::running::Running::start(origin, kind, token.as_ref());
+        let outcome = crate::conductor::operation::with_current(op, || {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(job))
+        });
+        drop(running);
+        crate::conductor::operation::job_ended(op);
+        crate::conductor::operation::end(
+            owned_op,
+            if outcome.is_ok() {
+                "completed"
+            } else {
+                "panicked"
+            },
+        );
+        // It ran to the end although its token was cancelled meanwhile.
+        if let Some(past) = token.as_ref().and_then(CancellationToken::cancelled_for) {
+            crate::conductor::cancel::note_late_cancel(origin, past);
+        }
+        match outcome {
             Ok(value) => {
                 tx.send(value);
                 Outcome::Completed
@@ -191,6 +222,9 @@ pub(crate) fn submit_to<R: Send + 'static>(
             Err(_) => Outcome::Panicked,
         }
     });
-    pool.submit(traits.priority, traits.sequence, run)?;
+    if let Err(error) = pool.submit(traits.priority, traits.sequence, run) {
+        crate::conductor::operation::end(owned_op, "rejected");
+        return Err(error);
+    }
     Ok(rx)
 }

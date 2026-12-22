@@ -22,8 +22,8 @@
 #[macro_use]
 extern crate iron_wasm_test;
 
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -350,7 +350,7 @@ fn back_walks_the_page_history_before_the_route() {
     assert_eq!(page.backs.get(), 2);
 
     // The router's own back keys and buttons ask the page first too.
-    let boxes = HashMap::new();
+    let boxes = LayoutBoxes::default();
     s.view.handle_global_shortcut(&key(0x25, true), &boxes); // Alt+Left
     s.view.handle_global_shortcut(&key(0xA6, false), &boxes); // BrowserBack
     assert_eq!(page.backs.get(), 4);

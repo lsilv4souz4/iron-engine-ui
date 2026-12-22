@@ -142,8 +142,14 @@ impl Widget for Md3DocumentEditor {
             theme, &page, r, eff, 1.0,
         ));
         if self.find.open {
-            let bar = LayoutRect::new(r.x, r.y, r.width, self.find.height());
-            self.find.render(bar, eff, theme, out);
+            let bar = LayoutRect::new(
+                r.x,
+                r.y,
+                r.width,
+                self.find.height(&self.metrics.components().find_bar),
+            );
+            self.find
+                .render(bar, eff, theme, &self.metrics.components().find_bar, out);
         }
         let view = self.text_view(r);
         let vclip = eff.intersect(LayoutRect::new(
@@ -310,7 +316,12 @@ impl Widget for Md3DocumentEditor {
         let s = theme.scheme();
         let eff = clip.intersect(r);
         if self.find.open {
-            let bar = LayoutRect::new(r.x, r.y, r.width, self.find.height());
+            let bar = LayoutRect::new(
+                r.x,
+                r.y,
+                r.width,
+                self.find.height(&self.metrics.components().find_bar),
+            );
             self.find
                 .render_text(bar, eff, theme, self.strings, &self.metrics, out);
         }
@@ -419,11 +430,24 @@ impl Widget for Md3DocumentEditor {
                     }
                     self.focused = true;
                     self.suppress_click = false;
-                    if self.find.open && event.client_y < r.y + self.find.height() {
-                        let bar = LayoutRect::new(r.x, r.y, r.width, self.find.height());
+                    if self.find.open
+                        && event.client_y
+                            < r.y + self.find.height(&self.metrics.components().find_bar)
+                    {
+                        let bar = LayoutRect::new(
+                            r.x,
+                            r.y,
+                            r.width,
+                            self.find.height(&self.metrics.components().find_bar),
+                        );
                         // A click moves the caret of the field: no whole-field selection.
                         self.find.all_selected = false;
-                        let action = self.find.click(bar, event.client_x, event.client_y);
+                        let action = self.find.click(
+                            bar,
+                            &self.metrics.components().find_bar,
+                            event.client_x,
+                            event.client_y,
+                        );
                         self.find_action(action);
                         self.suppress_click = true;
                         return EventResponse::Consumed;

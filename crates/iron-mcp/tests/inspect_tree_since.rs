@@ -3,8 +3,8 @@
 //! lines added (+), removed (-) and changed (~) come back, in the text
 //! format of `inspect_tree`.
 //!
-//! The first test pins the text and JSON output without the new parameters
-//! (recorded before the change). To record again after an intended change:
+//! The first test pins the text and JSON output without those parameters
+//! (the revision line included). To record again after an intended change:
 //! `IRON_BLESS=1 cargo test -p iron-mcp --test inspect_tree_since`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -205,8 +205,12 @@ fn is_tool_error(reply: &Json) -> bool {
     )
 }
 
+/// The lines of the tree or of its changes. The last line of every answer
+/// names the revision of the structure (`revision N`); it is left out here.
 fn lines(text: &str) -> Vec<&str> {
-    text.lines().collect()
+    text.lines()
+        .filter(|line| !line.starts_with("revision "))
+        .collect()
 }
 
 /// Keeps `before` as "last", then asks for the change against it with `after`.

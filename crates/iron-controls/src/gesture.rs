@@ -653,6 +653,9 @@ struct ObserverInner {
     callbacks: RefCell<ObserverCallbacks>,
     wake: RefCell<Option<HostWake>>,
     scroll: RefCell<Option<ScrollLink>>,
+    /// The marks of the areas it hears through: what it is told of from
+    /// outside (a scroll) must reach their `tick`.
+    areas: RefCell<Vec<Weak<DirtyFlags>>>,
 }
 
 /// One place to hear about wheel, touch, mouse and scrolling, all with the same
@@ -701,6 +704,7 @@ impl GestureObserver {
             callbacks: RefCell::default(),
             wake: RefCell::new(None),
             scroll: RefCell::new(None),
+            areas: RefCell::default(),
         }))
     }
 
@@ -760,43 +764,53 @@ impl GestureObserver {
 
     info_callback!(
         /// Called on moving up past the tolerance (builder).
-        with_on_up, up
+        with_on_up,
+        up
     );
     info_callback!(
         /// Called on moving down past the tolerance (builder).
-        with_on_down, down
+        with_on_down,
+        down
     );
     info_callback!(
         /// Called on moving left past the tolerance (builder).
-        with_on_left, left
+        with_on_left,
+        left
     );
     info_callback!(
         /// Called on moving right past the tolerance (builder).
-        with_on_right, right
+        with_on_right,
+        right
     );
     info_callback!(
         /// Called on every movement, from any source (builder).
-        with_on_change, change
+        with_on_change,
+        change
     );
     info_callback!(
         /// Called on every movement of a pressed pointer (builder).
-        with_on_drag, drag
+        with_on_drag,
+        drag
     );
     info_callback!(
         /// Called on every wheel movement (builder).
-        with_on_wheel, wheel
+        with_on_wheel,
+        wheel
     );
     info_callback!(
         /// Called on pressing (builder).
-        with_on_press, press
+        with_on_press,
+        press
     );
     info_callback!(
         /// Called on letting go (builder).
-        with_on_release, release
+        with_on_release,
+        release
     );
     info_callback!(
         /// Called when the pointer moves without being pressed (builder).
-        with_on_hover, hover
+        with_on_hover,
+        hover
     );
 
     /// Called once movement has stopped for the stop delay (builder).
@@ -808,10 +822,16 @@ impl GestureObserver {
 
     /// The widget that feeds this observer from `content` and everything in it.
     pub fn view(&self, content: impl Widget + 'static) -> Md3GestureArea {
+        let retained = Retained::new();
+        let marks = Rc::new(retained.handle());
+        let mut areas = self.0.areas.borrow_mut();
+        areas.retain(|area| area.strong_count() > 0);
+        areas.push(Rc::downgrade(&marks));
         Md3GestureArea {
             container: FlexContainer::col().with_child(content),
             observer: self.clone(),
-            retained: Retained::new(),
+            retained,
+            _marks: marks,
         }
     }
 
@@ -939,7 +959,16 @@ impl GestureObserver {
             if fired[1] { 0.0 } else { y },
         ]);
         if self.0.callbacks.borrow().stop.is_some() {
-            self.0.waiting.set(Some(self.0.stop_delay.get()));
+            if self
+                .0
+                .waiting
+                .replace(Some(self.0.stop_delay.get()))
+                .is_none()
+            {
+                for area in self.0.areas.borrow().iter().filter_map(Weak::upgrade) {
+                    area.mark(Dirty::TICK);
+                }
+            }
             let wake = self.0.wake.borrow().clone();
             if let Some(wake) = wake {
                 wake();
@@ -977,6 +1006,8 @@ pub struct Md3GestureArea {
     container: FlexContainer,
     observer: GestureObserver,
     retained: Retained,
+    /// The same marks, as the observer knows them.
+    _marks: Rc<DirtyFlags>,
 }
 
 impl Md3GestureArea {
@@ -1023,9 +1054,14 @@ impl Widget for Md3GestureArea {
             false
         }
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
-            let node = self.container.layout(engine, ctx);
+            let node = self.container.laid_out(engine, ctx);
             self.retained.flags().clear(Dirty::LAYOUT);
             node
+        }
+        /// It only wraps its content, so a clean row that holds one is
+        /// still copied whole.
+        fn paint_subtree_cacheable(&self) -> bool {
+            self.container.paint_subtree_cacheable()
         }
         fn render(
             &self,

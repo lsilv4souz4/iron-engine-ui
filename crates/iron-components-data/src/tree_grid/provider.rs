@@ -46,8 +46,10 @@ impl VirtualItemProvider for TreeGridRows {
                 // node id (the row index changes with every expansion).
                 let mut cell = FlexContainer::new(style)
                     .with_child_box(build(usize::try_from(node).unwrap_or(usize::MAX)));
-                cell.style.padding_left = CssValue::Dp(CELL_PAD);
-                cell.style.padding_right = CssValue::Dp(CELL_PAD);
+                cell.style.padding_left =
+                    CssValue::Dp(s.metrics.components().data_grid.cell_padding);
+                cell.style.padding_right =
+                    CssValue::Dp(s.metrics.components().data_grid.cell_padding);
                 cell.style.justify_content = Some(match cols.align(&s, node, c) {
                     CellAlign::Start => iron_engine_core::layout::JustifyContent::FlexStart,
                     CellAlign::Center => iron_engine_core::layout::JustifyContent::Center,

@@ -13,6 +13,8 @@ use iron_engine_core::core::widget::WidgetId;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+#[path = "app_state.rs"]
+mod app_state;
 #[path = "automation.rs"]
 mod automation;
 #[path = "dev.rs"]
@@ -21,6 +23,12 @@ mod dev;
 mod diagnose;
 #[path = "metrics.rs"]
 mod metrics;
+#[path = "metrics_stats.rs"]
+mod metrics_stats;
+#[path = "operations.rs"]
+mod operations;
+#[path = "structure.rs"]
+mod structure;
 #[path = "tester.rs"]
 mod tester;
 pub use tester::SYSTEM_BACK_COMMAND;
@@ -55,6 +63,8 @@ pub(crate) use chord::typed_text;
 mod label_tests;
 #[path = "server/listen.rs"]
 mod listen;
+#[path = "server/revision.rs"]
+mod revision;
 #[path = "server/target.rs"]
 mod target;
 #[path = "server/tree_diff.rs"]
@@ -89,6 +99,9 @@ struct Pending {
     quiet: u32,
     /// The call already ran and now waits (`clock advance`).
     started: bool,
+    /// `if_revision` was checked when the call began: the frames it waits
+    /// after that are its own.
+    revision_checked: bool,
     /// Frames a realistic click has held the button down (`None`: not pressed yet).
     held: Option<u32>,
     /// Whether a widget took the press of that click. A press nobody takes
@@ -96,6 +109,8 @@ struct Pending {
     press_took: bool,
     /// When this wait started (real time: see `dev::time_floor`).
     since: Option<iron_engine_core::time::Instant>,
+    /// The rounds of `compare_metrics measure`, one operation per frame.
+    measurement: Option<Box<operations::Measurement>>,
     /// The transport's handle on this request (0: none); a transport that
     /// gives up cancels it by this number.
     ticket: u64,
@@ -165,6 +180,9 @@ pub struct McpServer {
     /// Trees kept by `inspect_tree` when a client gives `baseline`, for `since`
     /// (at most `tree_diff::MAX_BASELINES`). Empty unless a client asks.
     tree_baselines: Vec<(String, iron_engine_core::inspector::Snapshot)>,
+    /// The revision of the UI's structure (`if_revision`). Nothing is
+    /// computed until a client asks for a revision or gives one.
+    revisions: revision::Revisions,
     lock: SessionLock,
     /// Captures kept by `capture_screenshot` for `capture_compare`.
     baselines: Vec<(String, dev::Image)>,
@@ -311,8 +329,16 @@ impl McpServer {
                 .audit
                 .record(AuditKind::McpCallDenied, DIALOG_AUTOMATION_RESTART);
         }
-        let baseline_dir = (desktop && config.scopes.contains(Scope::Environment))
-            .then(|| std::path::PathBuf::from(DEFAULT_BASELINE_DIR));
+        // `IRON_MCP_BASELINES` names a folder that outlives `target/`, for
+        // baselines a project keeps from run to run.
+        let baseline_dir = (desktop && config.scopes.contains(Scope::Environment)).then(|| {
+            std::env::var_os(BASELINE_DIR_VAR)
+                .filter(|dir| !dir.is_empty())
+                .map_or_else(
+                    || std::path::PathBuf::from(DEFAULT_BASELINE_DIR),
+                    std::path::PathBuf::from,
+                )
+        });
         Self {
             config,
             hooks,
@@ -326,6 +352,7 @@ impl McpServer {
             inert_pass: false,
             idle_baseline: None,
             tree_baselines: Vec::new(),
+            revisions: revision::Revisions::default(),
             lock: SessionLock::new(config_ttl, config_rate),
             baselines: Vec::new(),
             baseline_ignored: Vec::new(),
@@ -505,7 +532,16 @@ impl McpServer {
             .into_iter()
             .partition(|p| matches(&p.request, p.ticket, p.channel));
         self.pending = kept;
-        for pending in gone {
+        for mut pending in gone {
+            // An atomic script that did not reach its end is undone.
+            if let Some(script) = pending.script.as_mut() {
+                if self.undo_script(host, script).is_some() {
+                    self.config.audit.record(
+                        AuditKind::McpCall,
+                        "atomic script cancelled: state restored",
+                    );
+                }
+            }
             // A realistic click cancelled with its button down lets go.
             if pending.held.is_some() {
                 // A script holds the button in one of its steps: those are
@@ -721,10 +757,20 @@ impl McpServer {
                 // `inspect_idle` reads counters only. Answered now,
                 // without the frame a deferred call asks for, it measures
                 // the app and not its own request.
-                if name == "inspect_idle" {
+                // The structure tools read what the engine keeps: a frame
+                // asked for them would show up in what they report.
+                if name == "inspect_idle" || structure::is_structure_tool(&name) {
                     let args = params.get("arguments").cloned().unwrap_or(Json::Null);
                     host.note_inert_request();
-                    let out = self.inspect(host, &name, &args);
+                    let out = if name == "inspect_idle" {
+                        self.inspect(host, &name, &args)
+                    } else if structure::reads_tree(&name, &args) {
+                        // The tree as the host has it now: no frame asked.
+                        let tree = self.tree.clone().or_else(|| host.main_tree());
+                        structure::call(&name, &args, tree.as_ref())
+                    } else {
+                        structure::call(&name, &args, None)
+                    };
                     let content = match out {
                         Ok(text) => text_content(text, false),
                         Err(text) => text_content(text, true),
@@ -805,9 +851,11 @@ impl McpServer {
             script,
             quiet: 0,
             started: false,
+            revision_checked: false,
             held: None,
             press_took: false,
             since: None,
+            measurement: None,
             ticket,
             era,
             channel: self.request_channel(),
@@ -840,6 +888,7 @@ impl McpServer {
     pub fn on_frame_end(&mut self) {
         self.frame += 1;
         self.stats.frames_seen += 1;
+        self.state.metrics.note_core();
     }
 
     /// The last [`process_pending`](Self::process_pending) only ran
@@ -935,7 +984,7 @@ impl McpServer {
     }
 
     fn instructions(&self) -> String {
-        format!("Iron Engine UI app. Read iron://ui/accessibility-tree to find nodes (stable ids for this run, and a label path), then use the tools by id or label. Prefer wait_for over fixed delays, assert to check, run_script for a whole flow, capture_screenshot/capture_compare for visuals, diagnose for what is wrong and compare_metrics to prove a change made it better. Passwords are always masked. Granted scopes: {}.", self.config.scopes.names().join(", "))
+        format!("Iron Engine UI app. Read iron://ui/accessibility-tree to find nodes (stable ids for this run, and a label path), then use the tools by id or label. When another client or the user may act on the same app, give the revision inspect_tree answered as if_revision to the tools that act: a call decided on a UI that changed is refused with what changed. Prefer wait_for over fixed delays, assert to check, run_script for a whole flow (atomic to undo it if a step fails), capture_screenshot/capture_compare for visuals, diagnose for what is wrong and compare_metrics to prove a change made it better. Passwords are always masked. Granted scopes: {}.", self.config.scopes.names().join(", "))
     }
 
     fn tools_list(&self) -> Json {
@@ -985,6 +1034,11 @@ impl McpServer {
                 "application/json",
             ),
             (URI_COMMANDS, "Commands of the app", "application/json"),
+            (
+                crate::catalog::URI_CATALOG,
+                "Component catalog (index; iron://ui/catalog/<name> for one)",
+                "application/json",
+            ),
         ];
         if self.config.allow_capture && self.config.scopes.contains(Scope::Capture) {
             items.push((URI_CAPTURE, "Window capture", "image/png"));
@@ -1091,9 +1145,23 @@ impl McpServer {
                     ])]),
                 )]))
             }
-            _ => Err(ResourceError::NotFound(format!(
-                "unknown or unavailable resource {uri}"
-            ))),
+            crate::catalog::URI_CATALOG => Ok(text("application/json", crate::catalog::index())),
+            _ => match uri
+                .strip_prefix(crate::catalog::URI_CATALOG)
+                .and_then(|rest| rest.strip_prefix('/'))
+            {
+                Some(name) => crate::catalog::entry(name)
+                    .map(|body| text("application/json", body))
+                    .ok_or_else(|| {
+                        ResourceError::NotFound(format!(
+                            "no component named {name} in the catalog (see {})",
+                            crate::catalog::URI_CATALOG
+                        ))
+                    }),
+                None => Err(ResourceError::NotFound(format!(
+                    "unknown or unavailable resource {uri}"
+                ))),
+            },
         }
     }
 
@@ -1185,7 +1253,27 @@ impl McpServer {
     ) -> Result<String, String> {
         match name {
             "inspect_tree" | "inspect_audit" | "inspect_pick" | "inspect_idle" => {
-                self.inspect(host, name, args)
+                let out = self.inspect(host, name, args)?;
+                // The tree and the node under a point say which structure
+                // they are of: a tool that acts takes it as `if_revision`.
+                let of_tree = name == "inspect_pick"
+                    || (name == "inspect_tree"
+                        && !matches!(
+                            args.get("view").and_then(Json::as_str),
+                            Some("timing" | "paint_check" | "functions")
+                        ));
+                Ok(match self.revision().filter(|_| of_tree) {
+                    Some(revision) => revision::with_revision(out, revision),
+                    None => out,
+                })
+            }
+            "inspect_reactive" | "inspect_conductors" | "observe_causality" | "inspect_cleanup" => {
+                let tree = if structure::reads_tree(name, args) {
+                    self.tree.clone().or_else(|| host.main_tree())
+                } else {
+                    None
+                };
+                structure::call(name, args, tree.as_ref())
             }
             "wait_for_frame" => Ok(format!("frame {}", self.frame)),
             "read_value" => {
@@ -1411,18 +1499,37 @@ impl McpServer {
                     Err(format!("command {id} is unknown or disabled"))
                 }
             }
-            "observe_snapshot" => Ok(observe_snapshot_json()),
+            "observe_snapshot" => {
+                let out = observe_snapshot_json();
+                Ok(match self.revision() {
+                    Some(revision) => revision::with_revision(out, revision),
+                    None => out,
+                })
+            }
             "observe_trace" => Ok(iron_engine_runtime::observe::global().to_chrome_trace()),
             "observe_control" => {
                 let observer = iron_engine_runtime::observe::global();
                 if let Some(on) = args.get("enabled").and_then(Json::as_bool) {
                     observer.set_enabled(on);
+                    // While recording, a watch thread tells when the UI
+                    // thread stops answering (read_faults lists the hangs).
+                    iron_engine_runtime::observe::watch_hangs(on);
+                }
+                if let Some(limit) = args.get("hang_ms") {
+                    let ms = limit
+                        .as_u64()
+                        .filter(|ms| (10..=60_000).contains(ms))
+                        .ok_or("hang_ms is a whole number of milliseconds, from 10 to 60000")?;
+                    iron_engine_runtime::observe::set_hang_limit(std::time::Duration::from_millis(
+                        ms,
+                    ));
                 }
                 if let Some(on) = args.get("tracing").and_then(Json::as_bool) {
                     observer.set_tracing(on);
                 }
                 if args.get("reset").and_then(Json::as_bool) == Some(true) {
                     observer.reset();
+                    iron_engine_runtime::observe::clear_hangs();
                 }
                 // A new phase of the telemetry resource too.
                 if args.get("reset_telemetry").and_then(Json::as_bool) == Some(true)
@@ -1564,10 +1671,36 @@ impl McpServer {
                 _ => Err("action must be \"start\" or \"stop\"".to_owned()),
             };
         }
+        // The time of each component is not about the tree of one frame.
+        if name == "inspect_tree" {
+            match args.get("view").map(Json::as_str) {
+                None | Some(Some("tree")) => {}
+                Some(Some("timing")) => return structure::component_timing(args),
+                Some(Some("paint_check")) => return structure::paint_check(args),
+                Some(Some("functions")) => return crate::functions::function_map(args),
+                Some(_) => return Err(
+                    "view must be \"tree\" (default), \"timing\", \"paint_check\" or \"functions\""
+                        .to_owned(),
+                ),
+            }
+        }
         let tree = self.tree.as_ref().ok_or("no frame yet")?;
-        let snapshot = Snapshot::capture(tree);
+        let mut snapshot = Snapshot::capture(tree);
         match name {
             "inspect_tree" => {
+                if let Some(file) = args.get("created_in") {
+                    let file = file
+                        .as_str()
+                        .filter(|f| !f.is_empty())
+                        .ok_or("created_in is part of a file path (a string)")?;
+                    snapshot = snapshot.created_in(file);
+                    if snapshot.nodes.is_empty() {
+                        return Err(format!(
+                            "no widget on screen was created in a file whose path has \"{file}\" \
+                             (the app needs the inspector feature for widget origins)"
+                        ));
+                    }
+                }
                 let since = args.get("since").and_then(Json::as_str);
                 let keep = args.get("baseline").and_then(Json::as_str);
                 if args.get("since").is_some() && since.is_none() {
@@ -1595,6 +1728,29 @@ impl McpServer {
                     Some(samples) => audit_scene(&snapshot, &samples, config),
                     None => audit(&snapshot, config),
                 };
+                // A gate for scripts: a finding this severe fails the call.
+                let gate = match args.get("fail_on").and_then(Json::as_str) {
+                    None => None,
+                    Some("error") => Some(iron_engine_core::inspector::Severity::Error),
+                    Some("warning") => Some(iron_engine_core::inspector::Severity::Warning),
+                    Some(other) => {
+                        return Err(format!("unknown fail_on {other}: use error or warning"))
+                    }
+                };
+                if let Some(gate) = gate {
+                    let failing = report
+                        .findings
+                        .iter()
+                        .filter(|f| f.severity >= gate)
+                        .count();
+                    if failing > 0 {
+                        return Err(format!(
+                            "{failing} finding(s) at {} or worse:\n{}",
+                            gate.as_str(),
+                            report.to_text()
+                        ));
+                    }
+                }
                 Ok(if json {
                     report.to_json()
                 } else if report.findings.is_empty() {
@@ -1642,6 +1798,29 @@ impl McpServer {
 
     fn resolve(&self, args: &Json) -> Result<&AccessibleNode, String> {
         self.resolve_as(args, false)
+    }
+
+    /// The revision of the structure on screen (`None`: no frame yet).
+    fn revision(&mut self) -> Option<u64> {
+        self.tree.as_ref().map(|tree| self.revisions.of(tree))
+    }
+
+    /// `if_revision` of a call: `Err` is the refusal when the UI's
+    /// structure is no longer the one the client decided on. A call that
+    /// does not give it is never refused.
+    pub(super) fn check_revision(&mut self, args: &Json) -> Result<(), String> {
+        let Some(given) = args.get("if_revision").filter(|v| !matches!(v, Json::Null)) else {
+            return Ok(());
+        };
+        let given = given
+            .as_u64()
+            .ok_or("if_revision is the revision number inspect_tree gave")?;
+        let current = self.revision().ok_or("no frame yet")?;
+        if given == current {
+            Ok(())
+        } else {
+            Err(self.revisions.stale(given))
+        }
     }
 
     /// [`resolve`](Self::resolve) for a tool that acts on the node (click,

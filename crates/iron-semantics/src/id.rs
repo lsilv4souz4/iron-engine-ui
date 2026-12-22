@@ -90,6 +90,12 @@ impl WidgetId {
     pub const FIRST_COUNTED: u64 = 1 << 32;
     /// Allocates a new widget id: process-unique from the global counter, or
     /// derived from the key path inside a [`keyed`] scope.
+    ///
+    /// With the `inspector` feature the id also remembers where it was
+    /// asked for ([`origin`](Self::origin)): the widget constructors of the
+    /// component crates pass their caller through, so that is the line of
+    /// the app that built the widget.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn next() -> Self {
         LOCAL_ALLOCATED.with(|n| n.set(n.get().wrapping_add(1)));
         let keyed = KEY_SCOPES.with(|s| {
@@ -99,10 +105,13 @@ impl WidgetId {
                 id
             })
         });
-        match keyed {
+        let id = match keyed {
             Some(id) => Self(id | KEYED_BIT),
             None => Self(NEXT_WIDGET_ID.fetch_add(1, Ordering::Relaxed)),
-        }
+        };
+        #[cfg(feature = "inspector")]
+        origins::note(id, std::panic::Location::caller());
+        id
     }
     /// A stable id from a key alone (for `with_id`). The same key gives
     /// the same id on every call; it never equals a counted id.
@@ -119,5 +128,171 @@ impl WidgetId {
     /// elsewhere never reach this host's tree without a job on its own thread.
     pub fn allocated() -> u64 {
         LOCAL_ALLOCATED.with(std::cell::Cell::get)
+    }
+
+    /// The line of code that created the widget with this id, on the thread
+    /// that created it: the app's line when the constructor passes its caller
+    /// through, else the library line that asked for the id. `None` without
+    /// the `inspector` feature, for ids written by hand or derived with
+    /// [`from_key`](Self::from_key), and for ids forgotten by
+    /// [`keep_widget_origins`].
+    pub fn origin(self) -> Option<&'static std::panic::Location<'static>> {
+        #[cfg(feature = "inspector")]
+        {
+            origins::get(self)
+        }
+        #[cfg(not(feature = "inspector"))]
+        {
+            None
+        }
+    }
+}
+
+/// Forgets the origin of ids that are not live any more, so the book stays
+/// in proportion to the widgets on screen. `live` says whether an id is in
+/// use (a host passes its layout boxes); `live_count` is how many are.
+/// Cheap when there is nothing to do: the book is only walked once it holds
+/// more than twice the live ids plus a margin, and ids created since the last
+/// walk are kept whatever `live` says (a widget built but not laid out yet).
+/// A no-op without the `inspector` feature.
+pub fn keep_widget_origins(live_count: usize, live: impl Fn(WidgetId) -> bool) {
+    #[cfg(feature = "inspector")]
+    origins::keep(live_count, live);
+    #[cfg(not(feature = "inspector"))]
+    let _ = (live_count, live);
+}
+
+/// How many widget origins this thread remembers (0 without the
+/// `inspector` feature).
+pub fn widget_origins_kept() -> usize {
+    #[cfg(feature = "inspector")]
+    {
+        origins::len()
+    }
+    #[cfg(not(feature = "inspector"))]
+    {
+        0
+    }
+}
+
+#[cfg(feature = "inspector")]
+mod origins {
+    use super::WidgetId;
+    use std::collections::HashMap;
+    use std::panic::Location;
+
+    /// Ids kept above the live count before the book is walked.
+    const MARGIN: usize = 4096;
+
+    /// Ids are spread by the counter or by the key hash already: one
+    /// multiply mixes them enough, at a fraction of the default hasher's cost.
+    #[derive(Default)]
+    struct IdHasher(u64);
+
+    impl std::hash::Hasher for IdHasher {
+        fn finish(&self) -> u64 {
+            self.0
+        }
+        fn write(&mut self, bytes: &[u8]) {
+            for &b in bytes {
+                self.0 = (self.0.rotate_left(8) ^ u64::from(b)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            }
+        }
+        fn write_u64(&mut self, id: u64) {
+            self.0 = (id ^ (id >> 29)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        }
+    }
+
+    type Ids<V> = HashMap<u64, V, std::hash::BuildHasherDefault<IdHasher>>;
+
+    #[derive(Default)]
+    struct Book {
+        /// Id → (where it was created, the walk it was created after).
+        at: Ids<(&'static Location<'static>, u64)>,
+        /// Walks done so far.
+        walks: u64,
+    }
+
+    iron_thread_store::thread_store! {
+        static BOOK: std::cell::RefCell<Option<Book>> = const { std::cell::RefCell::new(None) };
+    }
+
+    pub(super) fn note(id: WidgetId, at: &'static Location<'static>) {
+        let _ = BOOK.try_with(|book| {
+            let mut book = book.borrow_mut();
+            let book = book.get_or_insert_with(Book::default);
+            let walk = book.walks;
+            book.at.insert(id.0, (at, walk));
+        });
+    }
+
+    pub(super) fn get(id: WidgetId) -> Option<&'static Location<'static>> {
+        BOOK.try_with(|book| {
+            book.borrow()
+                .as_ref()
+                .and_then(|book| book.at.get(&id.0).map(|(at, _)| *at))
+        })
+        .ok()
+        .flatten()
+    }
+
+    pub(super) fn keep(live_count: usize, live: impl Fn(WidgetId) -> bool) {
+        let _ = BOOK.try_with(|book| {
+            let mut book = book.borrow_mut();
+            let Some(book) = book.as_mut() else {
+                return;
+            };
+            if book.at.len() <= live_count.saturating_mul(2).saturating_add(MARGIN) {
+                return;
+            }
+            let walk = book.walks;
+            book.at
+                .retain(|id, (_, created)| *created == walk || live(WidgetId(*id)));
+            book.walks = walk.wrapping_add(1);
+        });
+    }
+
+    pub(super) fn len() -> usize {
+        BOOK.try_with(|book| book.borrow().as_ref().map_or(0, |book| book.at.len()))
+            .unwrap_or(0)
+    }
+}
+
+#[cfg(all(test, feature = "inspector"))]
+mod origin_tests {
+    use super::*;
+
+    /// The id remembers the line that asked for it.
+    #[test]
+    fn an_id_remembers_where_it_was_made() {
+        let id = WidgetId::next();
+        let line = line!() - 1;
+        let at = id.origin();
+        assert_eq!(at.map(|at| at.line()), Some(line));
+        assert!(at.is_some_and(|at| at.file().ends_with("id.rs")), "{at:?}");
+        assert_eq!(WidgetId(7).origin(), None, "an id written by hand has none");
+    }
+
+    /// The book forgets ids no window lays out once it outgrows them, but
+    /// never the ones made since its last walk.
+    #[test]
+    fn the_book_keeps_the_live_ids_and_forgets_the_rest() {
+        let live = WidgetId::next();
+        let gone: Vec<WidgetId> = (0..5000).map(|_| WidgetId::next()).collect();
+        // Nothing walked yet: the ids made since the last walk all stay.
+        keep_widget_origins(1, |id| id == live);
+        assert!(gone.iter().all(|id| id.origin().is_some()));
+        // A new one made now, then a second walk.
+        let young = WidgetId::next();
+        let more: Vec<WidgetId> = (0..5000).map(|_| WidgetId::next()).collect();
+        keep_widget_origins(1, |id| id == live);
+        assert!(live.origin().is_some(), "a live id keeps its origin");
+        assert!(gone.iter().all(|id| id.origin().is_none()));
+        assert!(young.origin().is_some() && more.iter().all(|id| id.origin().is_some()));
+        assert!(
+            widget_origins_kept() <= 5002 + 1,
+            "{}",
+            widget_origins_kept()
+        );
     }
 }

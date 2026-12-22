@@ -3,6 +3,7 @@
 use super::*;
 use iron_controls::widget_kit::expressive_support::baseline_offset;
 use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 impl Widget for Md3ToastHost {
     fn focus_ring_of(
@@ -131,7 +132,7 @@ impl Widget for Md3ToastHost {
         let start = engine.slot_cursor();
         let mut children = Vec::with_capacity(self.content.len());
         for child in &mut self.content {
-            children.push(child.layout(engine, ctx));
+            children.push(child.laid_out(engine, ctx));
         }
         let node = engine
             .create_flex_node(&style, ctx)
@@ -140,7 +141,7 @@ impl Widget for Md3ToastHost {
         self.retained.record(engine, start, node, ctx, &style, key)
     }
 
-    fn update_layout_boxes(&mut self, box_map: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, box_map: &LayoutBoxes) {
         if let Some(r) = box_map.get(&self.id) {
             if *r != self.last_rect.get() {
                 self.last_rect.set(*r);
@@ -337,7 +338,7 @@ impl Widget for Md3ToastHost {
         rect: LayoutRect,
         clip: LayoutRect,
         hit_boxes: &mut Vec<WidgetHitBox>,
-        box_map: &mut HashMap<WidgetId, LayoutRect>,
+        box_map: &mut LayoutBoxes,
     ) {
         for v in self.views.iter().filter(|v| !v.leaving) {
             let t = self.toast_rect(rect, v);
@@ -400,11 +401,7 @@ impl Widget for Md3ToastHost {
         EventResponse::Ignored
     }
 
-    fn handle_global_shortcut(
-        &mut self,
-        event: &DomEvent,
-        boxes: &HashMap<WidgetId, LayoutRect>,
-    ) -> EventResponse {
+    fn handle_global_shortcut(&mut self, event: &DomEvent, boxes: &LayoutBoxes) -> EventResponse {
         if let DomEventKind::KeyDown {
             key_code: TOAST_FOCUS_KEY,
             ctrl: false,

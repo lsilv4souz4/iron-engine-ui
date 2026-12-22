@@ -21,6 +21,7 @@ extern crate iron_wasm_test;
 
 mod common;
 
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -109,7 +110,7 @@ fn going_back_gives_focus_to_where_the_user_was() {
     // navigated from it.
     let second = ids.borrow()["Cameras"][1];
     let mut manager = InteractionManager::new();
-    manager.set_keyboard_focus(Some(second), &mut root, &HashMap::new());
+    manager.set_keyboard_focus(Some(second), &mut root, &LayoutBoxes::default());
     assert_eq!(focused_widget_now(), Some(second));
     router.push(Route::Camera { id: 1 });
     layout(&mut root);

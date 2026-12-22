@@ -29,9 +29,12 @@ pub(super) struct Control {
     /// Virtual nodes of the square: saturation and brightness.
     part_ids: [WidgetId; 2],
     scene: RefCell<Option<(SceneKey, VectorHandle)>>,
+    /// Sizes of the theme, synced in layout.
+    metrics: UiMetrics,
 }
 
 impl Control {
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub(super) fn new(part: Part, shared: Shared) -> Self {
         let fixed = shared.borrow().fixed;
         let id = |key: &str| fixed.map_or_else(WidgetId::next, |p| WidgetId::from_key((p.0, key)));
@@ -50,6 +53,7 @@ impl Control {
             changed_since_focus: false,
             part_ids: [id(&format!("{name}-x")), id(&format!("{name}-y"))],
             scene: RefCell::new(None),
+            metrics: UiMetrics::default(),
         }
     }
 
@@ -83,13 +87,14 @@ impl Control {
 
     /// Track of the bars: inset so the marker fits at the ends.
     fn track(&self, r: LayoutRect) -> LayoutRect {
+        let sizes = self.metrics.components().spectrum;
         match self.part {
             Part::Square => r,
             _ => LayoutRect::new(
-                r.x + THUMB_RADIUS + 1.0,
-                r.y + (r.height - TRACK_HEIGHT) * 0.5,
-                (r.width - 2.0 * (THUMB_RADIUS + 1.0)).max(1.0),
-                TRACK_HEIGHT,
+                r.x + sizes.thumb_radius + 1.0,
+                r.y + (r.height - sizes.track_height) * 0.5,
+                (r.width - 2.0 * (sizes.thumb_radius + 1.0)).max(1.0),
+                sizes.track_height,
             ),
         }
     }
@@ -237,7 +242,7 @@ impl Control {
                 );
             }
             Part::Hue => {
-                path.round_rect(track, TRACK_HEIGHT * 0.5);
+                path.round_rect(track, self.metrics.components().spectrum.track_height * 0.5);
                 let stops = (0..=6)
                     .map(|i| {
                         let (r, g, b) = hsv_to_rgb(Hsv {
@@ -259,7 +264,7 @@ impl Control {
             }
             Part::Alpha => {
                 let s = theme.scheme();
-                path.round_rect(track, TRACK_HEIGHT * 0.5);
+                path.round_rect(track, self.metrics.components().spectrum.track_height * 0.5);
                 c.save();
                 c.clip_path(&path);
                 c.fill_rect(track, canvas_color(s.surface));
@@ -356,7 +361,7 @@ impl Widget for Control {
         let radius = if self.part == Part::Square {
             8.0
         } else {
-            TRACK_HEIGHT * 0.5
+            self.metrics.components().spectrum.track_height * 0.5
         };
         iron_engine_core::core::widget::FocusRing::Shape {
             rect: self.track(rect),
@@ -366,10 +371,12 @@ impl Widget for Control {
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.shared.borrow_mut().strings = ctx.strings();
+        self.metrics = ctx.ui_metrics;
+        let sizes = self.metrics.components().spectrum;
         let height = if self.part == Part::Square {
-            SQUARE_HEIGHT
+            sizes.square_height
         } else {
-            BAR_HEIGHT
+            sizes.bar_height
         };
         let mut style = FlexDivStyle::col()
             .with_width(CssValue::Percent(100.0))
@@ -414,7 +421,14 @@ impl Widget for Control {
                 core.argb(),
             ),
         };
-        thumb(out, cx, cy, fill, clip);
+        thumb(
+            out,
+            cx,
+            cy,
+            self.metrics.components().spectrum.thumb_radius,
+            fill,
+            clip,
+        );
     }
 
     fn requires_ordered_paint(&self) -> bool {

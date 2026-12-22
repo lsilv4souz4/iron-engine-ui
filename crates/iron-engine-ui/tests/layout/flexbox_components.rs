@@ -2,6 +2,7 @@
 
 use iron_engine_ui::core::{SpringTrack, ThemeManager};
 use iron_engine_ui::css::CssContext;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::layout::LayoutEngine;
 
 use iron_engine_ui::widgets::{
@@ -392,7 +393,7 @@ fn test_reactive_widget_tree_layout_and_render() {
     let mut overlay_instances = Vec::new();
     let mut overlay_text = Vec::new();
     let mut hit_boxes = Vec::new();
-    let mut box_map = std::collections::HashMap::new();
+    let mut box_map = LayoutBoxes::default();
     let mut output = iron_engine_ui::core::widget::RenderOutput::new(
         &mut instances,
         &mut text_commands,
@@ -494,7 +495,7 @@ fn test_iron_gallery_exact_tree_layout() {
     let mut overlay_instances = Vec::new();
     let mut overlay_text = Vec::new();
     let mut hit_boxes = Vec::new();
-    let mut box_map = std::collections::HashMap::new();
+    let mut box_map = LayoutBoxes::default();
     let mut output = iron_engine_ui::core::widget::RenderOutput::new(
         &mut instances,
         &mut text_commands,

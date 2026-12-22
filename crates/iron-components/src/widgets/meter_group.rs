@@ -34,18 +34,8 @@ use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::locale::{Locale, NumberFormat, UiStrings};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use iron_engine_core::text::layout::TextLayout;
+use md3_design::MeterMetrics;
 
-/// Track thickness (dp).
-pub const METER_TRACK_DP: f32 = 8.0;
-/// Separation between neighboring segments (dp).
-pub const METER_SEGMENT_GAP_DP: f32 = 2.0;
-/// Length of the vertical track (dp).
-pub const METER_VERTICAL_LEN_DP: f32 = 160.0;
-const ROW_DP: f32 = 24.0;
-const LEGEND_GAP_DP: f32 = 12.0;
-const LEGEND_COL_DP: f32 = 200.0;
-const DOT_DP: f32 = 8.0;
-const DOT_TEXT_GAP_DP: f32 = 16.0;
 const ICON_DP: u32 = 16;
 
 /// Color of a segment, by theme role.
@@ -219,6 +209,7 @@ impl std::fmt::Debug for Md3MeterGroup {
 
 impl Md3MeterGroup {
     /// Creates the group from the given meters.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(meters: Vec<Meter>) -> Self {
         let n = meters.len();
         let strings = UiStrings::of(Locale::default());
@@ -244,6 +235,7 @@ impl Md3MeterGroup {
 
     /// Group label for screen readers: a fixed text or a signal the group
     /// follows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(
         mut self,
         name: impl Into<iron_engine_core::core::prop::Prop<String>>,
@@ -339,6 +331,11 @@ impl Md3MeterGroup {
         palette.tone(if index.is_multiple_of(2) { near } else { far })
     }
 
+    /// Theme sizes of the meter, as of the last layout.
+    fn theme(&self) -> MeterMetrics {
+        self.metrics.components().meter
+    }
+
     fn has_legend(&self) -> bool {
         self.label_position != MeterLabelPosition::None && !self.meters.is_empty()
     }
@@ -368,35 +365,55 @@ impl Md3MeterGroup {
         let (track, legend) = match self.orientation {
             MeterOrientation::Horizontal => {
                 let legend_h = if legend_on {
-                    LEGEND_GAP_DP + rows as f32 * ROW_DP
+                    self.theme().legend_gap + rows as f32 * self.theme().row
                 } else {
                     0.0
                 };
                 let (track_y, legend_y) = match self.label_position {
                     MeterLabelPosition::Start => (rect.y + legend_h, rect.y),
-                    _ => (rect.y, rect.y + METER_TRACK_DP + LEGEND_GAP_DP),
+                    _ => (
+                        rect.y,
+                        rect.y + self.theme().track + self.theme().legend_gap,
+                    ),
                 };
-                let track = LayoutRect::new(rect.x, track_y, rect.width, METER_TRACK_DP);
+                let track = LayoutRect::new(rect.x, track_y, rect.width, self.theme().track);
                 let legend = (0..rows)
                     .map(|i| {
-                        LayoutRect::new(rect.x, legend_y + i as f32 * ROW_DP, rect.width, ROW_DP)
+                        LayoutRect::new(
+                            rect.x,
+                            legend_y + i as f32 * self.theme().row,
+                            rect.width,
+                            self.theme().row,
+                        )
                     })
                     .collect::<Vec<_>>();
                 (track, legend)
             }
             MeterOrientation::Vertical => {
                 let track_x = match self.label_position {
-                    MeterLabelPosition::Start => rect.x + LEGEND_COL_DP + LEGEND_GAP_DP,
+                    MeterLabelPosition::Start => {
+                        rect.x + self.theme().legend_column + self.theme().legend_gap
+                    }
                     _ => rect.x,
                 };
-                let track = LayoutRect::new(track_x, rect.y, METER_TRACK_DP, METER_VERTICAL_LEN_DP);
+                let track = LayoutRect::new(
+                    track_x,
+                    rect.y,
+                    self.theme().track,
+                    self.theme().vertical_length,
+                );
                 let legend_x = match self.label_position {
                     MeterLabelPosition::Start => rect.x,
-                    _ => track_x + METER_TRACK_DP + LEGEND_GAP_DP,
+                    _ => track_x + self.theme().track + self.theme().legend_gap,
                 };
                 let legend = (0..rows)
                     .map(|i| {
-                        LayoutRect::new(legend_x, rect.y + i as f32 * ROW_DP, LEGEND_COL_DP, ROW_DP)
+                        LayoutRect::new(
+                            legend_x,
+                            rect.y + i as f32 * self.theme().row,
+                            self.theme().legend_column,
+                            self.theme().row,
+                        )
                     })
                     .collect::<Vec<_>>();
                 (track, legend)
@@ -418,12 +435,12 @@ impl Md3MeterGroup {
             .map(|(i, f)| {
                 let full = f * length;
                 let lead = if i > 0 {
-                    (METER_SEGMENT_GAP_DP / 2.0) as f64
+                    (self.theme().segment_gap / 2.0) as f64
                 } else {
                     0.0
                 };
                 let tail = if i + 1 < n {
-                    (METER_SEGMENT_GAP_DP / 2.0) as f64
+                    (self.theme().segment_gap / 2.0) as f64
                 } else {
                     0.0
                 };
@@ -454,18 +471,19 @@ impl Md3MeterGroup {
         match self.orientation {
             MeterOrientation::Horizontal => {
                 let legend_h = if self.has_legend() {
-                    LEGEND_GAP_DP + rows * ROW_DP
+                    self.theme().legend_gap + rows * self.theme().row
                 } else {
                     0.0
                 };
-                style.height = CssValue::Dp(METER_TRACK_DP + legend_h);
+                style.height = CssValue::Dp(self.theme().track + legend_h);
             }
             MeterOrientation::Vertical => {
-                style.height = CssValue::Dp(METER_VERTICAL_LEN_DP.max(rows * ROW_DP));
+                style.height =
+                    CssValue::Dp(self.theme().vertical_length.max(rows * self.theme().row));
                 style.width = CssValue::Dp(if self.has_legend() {
-                    METER_TRACK_DP + LEGEND_GAP_DP + LEGEND_COL_DP
+                    self.theme().track + self.theme().legend_gap + self.theme().legend_column
                 } else {
-                    METER_TRACK_DP
+                    self.theme().track
                 });
             }
         }
@@ -475,6 +493,9 @@ impl Md3MeterGroup {
 }
 
 impl Widget for Md3MeterGroup {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     fn id(&self) -> WidgetId {
         self.id
     }
@@ -550,7 +571,7 @@ impl Widget for Md3MeterGroup {
                 notch_data: [0.0; 4],
             });
         };
-        let radius = METER_TRACK_DP / 2.0;
+        let radius = self.theme().track / 2.0;
         push(
             instances,
             geo.track,
@@ -565,9 +586,14 @@ impl Widget for Md3MeterGroup {
             push(instances, *seg, color, radius);
         }
         for (i, row) in geo.legend.iter().enumerate() {
-            let dot = LayoutRect::new(row.x, row.y + (ROW_DP - DOT_DP) / 2.0, DOT_DP, DOT_DP);
+            let dot = LayoutRect::new(
+                row.x,
+                row.y + (self.theme().row - self.theme().dot) / 2.0,
+                self.theme().dot,
+                self.theme().dot,
+            );
             let color = self.segment_color(theme, i).to_linear_f32_rgba();
-            push(instances, dot, color, DOT_DP / 2.0);
+            push(instances, dot, color, self.theme().dot / 2.0);
         }
     }
 
@@ -590,19 +616,19 @@ impl Widget for Md3MeterGroup {
             let Some(m) = self.meters.get(i) else {
                 continue;
             };
-            let mut x = row.x + DOT_DP + DOT_TEXT_GAP_DP;
+            let mut x = row.x + self.theme().dot + self.theme().dot_text_gap;
             if let Some(path) = m.icon {
                 out.push(TextDrawCommand::icon(
                     path,
-                    row.x + DOT_DP + 4.0,
-                    row.y + (ROW_DP - ICON_DP as f32) / 2.0,
+                    row.x + self.theme().dot + 4.0,
+                    row.y + (self.theme().row - ICON_DP as f32) / 2.0,
                     ICON_DP,
                     s.on_surface_variant.to_linear_f32_rgba(),
                     clip_arr,
                 ));
                 x += ICON_DP as f32 + 8.0;
             }
-            let baseline = row.y + ROW_DP / 2.0 + baseline_offset(label.size);
+            let baseline = row.y + self.theme().row / 2.0 + baseline_offset(label.size);
             out.push(TextDrawCommand::styled(
                 m.label.clone(),
                 x,
@@ -613,7 +639,7 @@ impl Widget for Md3MeterGroup {
             ));
             let text = self.value_text(m.value);
             let w = TextLayout::shape_styled(&text, &value).width;
-            let vb = row.y + ROW_DP / 2.0 + baseline_offset(value.size);
+            let vb = row.y + self.theme().row / 2.0 + baseline_offset(value.size);
             out.push(TextDrawCommand::styled(
                 text,
                 row.x + row.width - w,

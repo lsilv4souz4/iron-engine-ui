@@ -4,14 +4,18 @@
 //! [`ScrollState`] shared with the view passes the threshold (400 dp by
 //! default) and that, when activated, asks the view to go to `(0, 0)`.
 //!
-//! No subscription and no timer. The `ScrollState` is a shared
-//! state (without a revision or callback), so the button reads it in the frame's `tick`:
-//! the host only calls `tick` once per frame, and a frame happens every time
-//! the view scrolls (scrolling is paint). `tick` returns `true` only while
+//! No timer. The button reads the `ScrollState` in the frame's `tick`: the
+//! host only calls `tick` once per frame, and a frame happens every time the
+//! view scrolls (scrolling is paint). It is told when the offset crosses the
+//! threshold, so that its `tick` runs then wherever it is. `tick` returns
+//! `true` only while
 //! the spring is moving; at rest it returns `false` and no frame is requested by it.
 //! The back-to-top request is applied on the view's next measure, which with
 //! scrolling is never "clean" for the retained layout, so the click triggers the
 //! next measure.
+use std::cell::Cell;
+use std::rc::Rc;
+
 use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{EventResponse, Widget, WidgetId};
@@ -34,12 +38,14 @@ pub const DEFAULT_THRESHOLD: f32 = 400.0;
 /// Scale of the hidden button; it grows to 1.0 with the spring.
 const HIDDEN_SCALE: f32 = 0.6;
 
-#[derive(Debug)]
 /// "Back to top" button that appears with a spring after the scroll threshold.
 pub struct Md3ScrollToTop {
     content: Vec<Box<dyn Widget>>,
     state: ScrollState,
-    threshold: f32,
+    threshold: Rc<Cell<f32>>,
+    /// Told when the offset crosses the threshold: the button may be in the
+    /// content that scrolls, which is not asked again just because it moved.
+    _crossed: Rc<dyn Fn()>,
     spring: SpringSolver,
     reduced: bool,
     /// Text table of the last layout (pt-BR before the first one).
@@ -50,29 +56,55 @@ pub struct Md3ScrollToTop {
     laid_collapsed: bool,
 }
 
+impl std::fmt::Debug for Md3ScrollToTop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Md3ScrollToTop")
+            .field("threshold", &self.threshold.get())
+            .field("progress", &self.progress())
+            .finish_non_exhaustive()
+    }
+}
+
 impl Md3ScrollToTop {
     /// `state` is the same state given to the view with `with_state`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(state: ScrollState) -> Self {
         let target = state.clone();
         let strings = UiStrings::of(Locale::default());
         let fab = Md3Fab::regular(ARROW_UP, strings.back_to_top)
             .with_on_click(move || target.request_scroll_to(0.0, 0.0));
+        let retained = RetainedContainer::new();
+        let threshold = Rc::new(Cell::new(DEFAULT_THRESHOLD));
+        let crossed: Rc<dyn Fn()> = {
+            let (flags, threshold) = (retained.flags().clone(), threshold.clone());
+            // `true` so that the first scroll always tells: the page may be
+            // scrolled already.
+            let (state, past) = (state.clone(), Cell::new(true));
+            Rc::new(move || {
+                let now = state.offset() > threshold.get();
+                if past.replace(now) != now {
+                    flags.mark(Dirty::TICK);
+                }
+            })
+        };
+        state.observe(&crossed);
         Self {
             content: vec![Box::new(fab)],
             state,
-            threshold: DEFAULT_THRESHOLD,
+            threshold,
+            _crossed: crossed,
             spring: SpringSolver::new(0.0, SpringPreset::DefaultSpatial),
             reduced: false,
             strings,
-            retained: RetainedContainer::new(),
+            retained,
             laid_collapsed: true,
         }
     }
 
     /// Vertical offset, in dp, from which the button appears.
-    pub fn with_threshold(mut self, px: f32) -> Self {
+    pub fn with_threshold(self, px: f32) -> Self {
         if px.is_finite() && px >= 0.0 {
-            self.threshold = px;
+            self.threshold.set(px);
             self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
         }
         self
@@ -80,7 +112,7 @@ impl Md3ScrollToTop {
 
     /// Offset threshold, in dp, from which the button appears.
     pub fn threshold(&self) -> f32 {
-        self.threshold
+        self.threshold.get()
     }
 
     /// `true` when the button is (almost) fully visible and activatable.
@@ -104,7 +136,7 @@ impl Md3ScrollToTop {
     }
 
     fn target(&self) -> f32 {
-        if self.state.offset() > self.threshold {
+        if self.state.offset() > self.threshold.get() {
             1.0
         } else {
             0.0
@@ -136,7 +168,7 @@ impl Widget for Md3ScrollToTop {
             self.retained.clean(&self.content)
         }
     }
-    /// The offset lives in a shared `ScrollState` (no mark): idle only when the spring
+    /// Idle only when the spring
     /// rests on the target the current offset asks for.
     fn tick_idle(&self) -> bool {
         !self.retained.flags().needs_tick()
@@ -203,7 +235,7 @@ impl Widget for Md3ScrollToTop {
                 .unwrap_or_else(|_| engine.fallback_leaf_node())
         } else {
             match self.content.first_mut() {
-                Some(child) => child.layout(engine, ctx),
+                Some(child) => child.laid_out(engine, ctx),
                 None => engine.fallback_leaf_node(),
             }
         };

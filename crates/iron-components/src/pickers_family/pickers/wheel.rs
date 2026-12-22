@@ -22,8 +22,6 @@ pub type DateWheelChangeCallback = Arc<dyn Fn(CalendarDate)>;
 /// Time-change callback of a [`Md3TimeWheel`]: `(hours 0..23, minutes)`.
 pub type TimeWheelChangeCallback = Arc<dyn Fn(u32, u32)>;
 
-/// Height of each row, in dp.
-const ROW_H: f32 = 40.0;
 /// Visible rows (the middle one is the chosen one).
 const VISIBLE_ROWS: usize = 5;
 /// Minimum distance, in dp, for a touch to become a drag.
@@ -37,8 +35,9 @@ use iron_controls::widget_kit::expressive_support::{
     KEY_DOWN, KEY_END, KEY_HOME, KEY_LEFT, KEY_PAGE_DOWN, KEY_PAGE_UP, KEY_RIGHT, KEY_UP,
 };
 
-fn wheel_height() -> f32 {
-    ROW_H * VISIBLE_ROWS as f32
+/// Height of the wheel for rows of `row_height` dp.
+fn wheel_height(row_height: f32) -> f32 {
+    row_height * VISIBLE_ROWS as f32
 }
 
 fn quad(
@@ -112,6 +111,7 @@ impl Default for Md3Wheel {
 
 impl Md3Wheel {
     /// Creates a wheel with the texts `items`, with the first one chosen.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(items: Vec<String>) -> Self {
         Self {
             id: WidgetId::next(),
@@ -139,6 +139,7 @@ impl Md3Wheel {
 
     /// Accessible label of the wheel: a fixed text or a signal the wheel
     /// follows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(
         mut self,
         label: impl Into<iron_engine_core::core::prop::Prop<String>>,
@@ -258,13 +259,18 @@ impl Md3Wheel {
         rect.y + rect.height * 0.5
     }
 
-    fn band(rect: LayoutRect) -> [f32; 4] {
+    /// Height of each row, from the theme.
+    fn row_height(&self) -> f32 {
+        self.metrics.components().wheel.row_height
+    }
+
+    fn band(&self, rect: LayoutRect) -> [f32; 4] {
         let inset = 4.0_f32.min(rect.width * 0.25);
         [
             rect.x + inset,
-            Self::center_y(rect) - ROW_H * 0.5,
+            Self::center_y(rect) - self.row_height() * 0.5,
             (rect.width - inset * 2.0).max(0.0),
-            ROW_H,
+            self.row_height(),
         ]
     }
 
@@ -315,7 +321,7 @@ impl Md3Wheel {
             [0.0; 4]
         };
         out.push(quad(
-            Self::band(rect),
+            self.band(rect),
             clip.intersect(rect),
             12.0,
             s.secondary_container.to_linear_f32_rgba(),
@@ -353,7 +359,7 @@ impl Md3Wheel {
                 *a *= fade * fade.max(0.35);
             }
             let w = TextLayout::shape_styled(text, style).width;
-            let y = cy + offset * ROW_H;
+            let y = cy + offset * self.row_height();
             out.push(TextDrawCommand::styled(
                 text.clone(),
                 rect.x + (rect.width - w) * 0.5,
@@ -468,7 +474,7 @@ impl Md3Wheel {
                     drag.moved = true;
                 }
                 if drag.moved {
-                    let mut pos = drag.start_pos - dy / ROW_H;
+                    let mut pos = drag.start_pos - dy / self.row_height();
                     if !self.cyclic {
                         let last = self.len().saturating_sub(1) as f32;
                         pos = pos.clamp(-OVERSCROLL, last + OVERSCROLL);
@@ -486,7 +492,7 @@ impl Md3Wheel {
                 if drag.moved {
                     self.commit_to(self.spring.position.round() as i64, true);
                 } else {
-                    let row = ((*y - Self::center_y(rect)) / ROW_H).round() as i64;
+                    let row = ((*y - Self::center_y(rect)) / self.row_height()).round() as i64;
                     if row != 0 {
                         self.step_by(row);
                     }
@@ -512,25 +518,34 @@ impl Md3Wheel {
     }
 }
 
-/// Node of a wheel or a row of wheels. The height is a constant, so the style
-/// (with the minimum width) is the whole layout key.
+/// Node of a wheel or a row of wheels. The height comes from the theme, which
+/// the retained layout already tracks, so the style (with the minimum width)
+/// is the whole layout key.
 fn wheel_layout(
     engine: &mut LayoutEngine,
     ctx: &CssContext,
     min_width: f32,
     retained: &mut Retained,
 ) -> NodeId {
+    let row_height = ctx.ui_metrics.components().wheel.row_height;
     let mut style = FlexDivStyle::col().with_width(CssValue::Percent(100.0));
     style.min_width = CssValue::Dp(min_width);
     style.flex_shrink = 0.0;
-    if let Some(node) = retained.recall(engine, ctx, &style, 0) {
+    if let Some(node) = retained.recall(engine, ctx, &style, u64::from(row_height.to_bits())) {
         return node;
     }
     let start = engine.slot_cursor();
     let node = engine
-        .create_height_measured_node(&style, ctx, |_| wheel_height())
+        .create_height_measured_node(&style, ctx, move |_| wheel_height(row_height))
         .unwrap_or_else(|_| engine.fallback_leaf_node());
-    retained.record(engine, start, node, ctx, &style, 0)
+    retained.record(
+        engine,
+        start,
+        node,
+        ctx,
+        &style,
+        u64::from(row_height.to_bits()),
+    )
 }
 
 impl Widget for Md3Wheel {
@@ -915,6 +930,7 @@ impl std::fmt::Debug for Md3DateWheel {
 impl Md3DateWheel {
     /// Creates the picker at date `date` (years 1900 to 2100, pt-BR conventions until
     /// the layout reads the interface locale, or until [`with_locale`](Self::with_locale)).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(date: CalendarDate) -> Self {
         let mut me = Self {
             id: WidgetId::next(),
@@ -1354,6 +1370,7 @@ impl Default for Md3TimeWheel {
 
 impl Md3TimeWheel {
     /// Creates the picker at hour `hours_24` (0 to 23) and `minutes` (0 to 59), in 24 h.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(hours_24: u32, minutes: u32) -> Self {
         let mut me = Self {
             id: WidgetId::next(),
@@ -1677,6 +1694,8 @@ impl Widget for Md3TimeWheel {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
+    /// Row height of the built-in theme.
+    const ROW_H: f32 = md3_design::ComponentMetrics::MATERIAL3.wheel.row_height;
     use super::*;
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -1686,7 +1705,7 @@ mod tests {
             x: 0.0,
             y: 0.0,
             width: 120.0,
-            height: wheel_height(),
+            height: wheel_height(ROW_H),
         }
     }
 
@@ -1952,7 +1971,7 @@ mod tests {
             x: 0.0,
             y: 0.0,
             width: 300.0,
-            height: wheel_height(),
+            height: wheel_height(ROW_H),
         }
     }
 

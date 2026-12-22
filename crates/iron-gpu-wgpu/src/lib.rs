@@ -26,6 +26,23 @@
 #[macro_use]
 extern crate iron_wasm_test;
 
+/// What this backend offers, under the contract of
+/// [`backend_contract`](iron_engine_core::scene::backend_contract): all of
+/// it. It is the reference the other backends are compared with. Zero-copy
+/// video needs a Vulkan device (Android, or Windows with the `vulkan`
+/// feature of the host), and GPU timing needs timestamp queries.
+pub const CAPABILITIES: iron_engine_core::scene::backend_contract::BackendCapabilities =
+    iron_engine_core::scene::backend_contract::BackendCapabilities {
+        name: "wgpu",
+        vector_layers: true,
+        gpu_textures: true,
+        device_access: true,
+        zero_copy_video: true,
+        partial_repaint: true,
+        extended_range: true,
+        gpu_timing: true,
+    };
+
 /// Monotonic instant used by the GPU budget code: `std::time::Instant` on
 /// native targets and the portable clock on wasm32, where `std` would panic.
 #[cfg(not(target_arch = "wasm32"))]
@@ -44,7 +61,7 @@ pub use admission::{
 };
 pub use iron_engine_core::scene::instance;
 pub use iron_engine_core::scene::material::{
-    GlassOptics, GlassVariant, MaterialStyle, GLASS_CLEAR_DIM, GLASS_TEXT_CONTRAST,
+    GlassOptics, GlassShadow, GlassVariant, MaterialStyle, GLASS_CLEAR_DIM, GLASS_TEXT_CONTRAST,
 };
 pub use iron_engine_core::scene::paint as scene;
 pub use iron_engine_core::scene::transform;
@@ -186,6 +203,102 @@ pub fn clear_pipeline_cache() {
     if let Ok(mut slot) = PIPELINE_CACHE.lock() {
         *slot = None;
     }
+}
+
+/// The renderers created on first use, by the name their creation time is
+/// reported under. Bit `i` of [`LAZY_USED`] is the renderer `i`.
+#[cfg(feature = "wgpu")]
+const LAZY_RENDERERS: [&str; 3] = ["vector", "external_texture", "material_blur"];
+
+#[cfg(feature = "wgpu")]
+static LAZY_USED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Held while [`warm_shaders`] compiles.
+#[cfg(all(feature = "wgpu", not(target_arch = "wasm32")))]
+static WARMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Notes that the app needed the renderer `name` ([`warm_shaders`] does not
+/// count as needing it). Called right before the renderer is created: when
+/// its shaders are being compiled ahead at this moment, it waits for them
+/// instead of compiling the same shaders a second time next to them.
+#[cfg(feature = "wgpu")]
+pub(crate) fn note_lazy_renderer(name: &str) {
+    if let Some(bit) = LAZY_RENDERERS.iter().position(|known| *known == name) {
+        LAZY_USED.fetch_or(1 << bit, std::sync::atomic::Ordering::Relaxed);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    drop(WARMING.lock());
+}
+
+#[cfg(feature = "wgpu")]
+/// The renderers this process created on first use (vector scenes, app
+/// textures, materials), as a set that only grows: a host compares it
+/// with the last value it saw, and asks [`lazy_renderer_names`] for the
+/// names when it changed.
+pub fn lazy_renderers_used() -> u32 {
+    LAZY_USED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(feature = "wgpu")]
+/// The names in a set of [`lazy_renderers_used`]. A host keeps them for the
+/// next run, and gives them to [`warm_shaders`] where the graphics API keeps
+/// no compiled pipelines between runs.
+pub fn lazy_renderer_names(used: u32) -> Vec<&'static str> {
+    LAZY_RENDERERS
+        .iter()
+        .enumerate()
+        .filter(|(bit, _)| used & (1 << bit) != 0)
+        .map(|(_, name)| *name)
+        .collect()
+}
+
+#[cfg(all(feature = "wgpu", not(target_arch = "wasm32")))]
+/// Compiles on `device` the shaders of the renderers in `names` (names of
+/// [`lazy_renderer_names`]; any other is ignored), so that the first screen
+/// that needs one does not wait for the compiler. Meant for a thread other
+/// than the one that draws.
+///
+/// It helps where compiling is the cost and nothing keeps the result
+/// between runs: on Direct3D 12 the first vector scene waited about 480 ms
+/// on the frame that drew it, and with the shaders compiled ahead it waits
+/// about 5 ms. The device keeps the compiled shaders, whatever the format
+/// of the pipelines made from them; the renderers made here are dropped.
+/// A renderer the app creates while this runs waits for it to end.
+pub fn warm_shaders(device: &wgpu::Device, names: &[&str]) {
+    let _warming = WARMING.lock();
+    let warm = |name: &&str| match *name {
+        "vector" => VectorRenderer::warm(device),
+        "external_texture" => TextureRenderer::warm(device),
+        "material_blur" => MaterialComposer::warm(device),
+        _ => {}
+    };
+    // The renderers at the same time: together they take what the slowest
+    // one takes.
+    if iron_engine_core::core::conductor::compute::par_for_each(names, 1, warm).is_err() {
+        names.iter().for_each(warm);
+    }
+}
+
+#[cfg(feature = "wgpu")]
+static PIPELINES_IN_CACHE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[cfg(feature = "wgpu")]
+/// How many pipelines this process compiled with the pipeline cache set.
+/// A host that saved the cache saves it again when this grows: the effect
+/// pipelines are created on first use, long after the first frame.
+pub fn pipelines_compiled_with_cache() -> u64 {
+    PIPELINES_IN_CACHE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(feature = "wgpu")]
+/// The cache a pipeline being created compiles with, counted in
+/// [`pipelines_compiled_with_cache`].
+pub(crate) fn cache_for_new_pipeline(device: &wgpu::Device) -> Option<wgpu::PipelineCache> {
+    let cache = pipeline_cache(device);
+    if cache.is_some() {
+        PIPELINES_IN_CACHE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    cache
 }
 
 #[cfg(feature = "wgpu")]

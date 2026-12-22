@@ -233,6 +233,8 @@ pub fn attach<H: McpHost + 'static>(
             })
         }),
         on_frame: Box::new(|| {
+            // The causality recording cuts its events at each frame.
+            iron_engine_core::core::graph::note_frame();
             RUNTIME.with(|slot| {
                 let Ok(mut slot) = slot.try_borrow_mut() else {
                     return;
@@ -285,6 +287,9 @@ fn mcp_job(
                 .and_then(|slot| slot.as_ref().map(|rt| rt.cast))
         });
         if let Some(host) = cast.and_then(|cast| cast(ctx)) {
+            // The server's own work is not the app's: the hang watch stops
+            // counting here. An action it sends counts again (`injected`).
+            iron_engine_runtime::observe::hang_rest();
             f(host);
         }
     }

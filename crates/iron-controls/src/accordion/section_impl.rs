@@ -4,6 +4,7 @@ use super::*;
 
 impl ExpansionSection {
     /// A collapsed section with `title` over `child`, in the given look.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(look: ExpansionLook, title: String, child: Box<dyn Widget>) -> Self {
         let body_id = WidgetId::next();
         let header = ExpansionHeader::new(look, title.clone(), body_id);
@@ -116,6 +117,7 @@ impl ExpansionSection {
     }
 
     /// Binds the expanded state to `expanded`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_expanded_prop(mut self, expanded: Prop<bool>) -> Self {
         let (value, bind) = expanded.into_parts();
         self.expanded_bind = bind.map(|b| b.marking(self.retained.handle(), Dirty::LAYOUT));

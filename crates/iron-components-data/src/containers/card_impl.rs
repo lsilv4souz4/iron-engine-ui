@@ -4,6 +4,7 @@ use super::*;
 
 impl Md3Card {
     /// Creates a card with the given variant.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(variant: CardVariant) -> Self {
         Self {
             variant,
@@ -44,6 +45,7 @@ impl Md3Card {
     /// A static themed container (background by theme role, rounded
     /// corners, children, no hover lift): the "div with background" of the
     /// library. Example: `Md3Card::surface(ColorRole::SurfaceContainerHigh)`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn surface(role: md3_design::ColorRole) -> Self {
         Self::new(CardVariant::Filled)
             .with_color_role(role)

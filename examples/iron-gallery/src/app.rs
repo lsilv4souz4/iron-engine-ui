@@ -22,6 +22,7 @@ use crate::{
 };
 use iron_engine_ui::design::presets::ThemePreset;
 use iron_engine_ui::design::MotionPolicy;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::prelude::motion::{MotionController, SpringPreset};
 use iron_engine_ui::prelude::{
     batch, keyed, restore_named_on_rebuild, snapshot_named, untrack, Affine2, Md3FailureBoundary,
@@ -443,7 +444,7 @@ impl Widget for PageSlot {
         self.inner.retains_paint()
     }
     fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_ui::layout::NodeId {
-        self.inner.layout(e, c)
+        self.inner.laid_out(e, c)
     }
     fn render(
         &self,
@@ -958,6 +959,9 @@ impl GalleryApp {
             // Taken now, after the keys of this frame reached the old demo.
             let state = snapshot_named();
             restore_named_on_rebuild(&state);
+        } else if restored {
+            // From zero: the page is read from its top again.
+            self.page_scroll_state(s.telemetry_page()).store(0.0, 0.0);
         }
         self.nav.on_page.set(s.page().is_some());
         let mut shell = FlexContainer::col();
@@ -2521,7 +2525,7 @@ impl Widget for GalleryApp {
             self.compact = compact;
             self.rebuild();
         }
-        self.root.layout(e, c)
+        self.root.laid_out(e, c)
     }
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
         self.watch.set_wake(wake.clone());
@@ -2590,11 +2594,7 @@ impl Widget for GalleryApp {
     /// Global shortcuts (and the side mouse buttons, which the host
     /// sends as the browser Back and Forward keys) reach the router's view
     /// also while the page list covers it.
-    fn handle_global_shortcut(
-        &mut self,
-        event: &DomEvent,
-        boxes: &HashMap<WidgetId, LayoutRect>,
-    ) -> EventResponse {
+    fn handle_global_shortcut(&mut self, event: &DomEvent, boxes: &LayoutBoxes) -> EventResponse {
         let response = self.root.handle_global_shortcut(event, boxes);
         if response != EventResponse::Ignored {
             return response;

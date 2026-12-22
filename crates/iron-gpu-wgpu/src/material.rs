@@ -131,6 +131,8 @@ pub struct MaterialComposer {
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     pipeline: wgpu::RenderPipeline,
+    /// The passes that blur the backdrop.
+    blur: wgpu::RenderPipeline,
     present: wgpu::RenderPipeline,
     budget: u64,
     /// Scene, blur and opacity storage format (one of INTERMEDIATE_FORMATS).
@@ -144,6 +146,14 @@ type PassBindingKey = (
 );
 /// Bounded like the parameter cache; a blur chain uses at most 13 passes.
 const PASS_BINDING_CAPACITY: usize = 48;
+/// Which shader a pass runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PassKind {
+    Blur,
+    Glass,
+    Present,
+}
+
 #[derive(Debug, Clone)]
 struct MaterialBindings {
     bindings: wgpu::BindGroup,
@@ -228,12 +238,12 @@ struct Params {
     glass_a: [f32; 4],
     /// Glass: dim, glow, glow centre (same units as `bounds`).
     glass_b: [f32; 4],
-    /// Glass: lens band, luminance low, luminance high, scale (same units as
+    /// Glass: unused, luminance low, luminance high, scale (same units as
     /// the corner radius).
     glass_c: [f32; 4],
     /// Border: linear RGBA (its width in pixels is `extra.y`).
     border: [f32; 4],
-    /// `MaterialStyle::detail_uniforms`: ramp, grain, mirror, joined shapes.
+    /// `MaterialStyle::detail_uniforms`: ramp, grain, mirror, joined shapes, optics.
     detail: [[f32; 4]; DETAIL_ROWS],
     inverse_x: [f32; 4],
     inverse_y: [f32; 4],
@@ -294,9 +304,22 @@ impl MaterialComposer {
                 format: intermediate,
             });
         }
+        crate::note_lazy_renderer("material_blur");
         validated(device, || {
             Self::create(device, output, size, budget_bytes, memory, intermediate)
         })?
+    }
+
+    /// Compiles the shaders of the composer on `device` and drops it: a
+    /// composer of one pixel, whose textures are gone with it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn warm(device: &wgpu::Device) {
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let memory = GpuMemoryTracker::default();
+        let made = validated(device, || {
+            Self::create(device, format, [1, 1], u64::MAX, memory, format)
+        });
+        drop(made);
     }
     fn create(
         device: &wgpu::Device,
@@ -362,7 +385,7 @@ impl MaterialComposer {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let make = |shader: &wgpu::ShaderModule, format| {
+        let make = |shader: &wgpu::ShaderModule, entry, format| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("Material pass"),
                 layout: Some(&pipeline_layout),
@@ -374,7 +397,7 @@ impl MaterialComposer {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: shader,
-                    entry_point: Some("fs"),
+                    entry_point: Some(entry),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
@@ -386,11 +409,12 @@ impl MaterialComposer {
                 depth_stencil: None,
                 multisample: Default::default(),
                 multiview_mask: None,
-                cache: crate::pipeline_cache(device).as_ref(),
+                cache: crate::cache_for_new_pipeline(device).as_ref(),
             })
         };
         let started = crate::HostInstant::now();
-        let pipeline = make(&shader, intermediate);
+        let pipeline = make(&shader, "fs", intermediate);
+        let blur = make(&shader, "fs_blur", intermediate);
         let material_ms = super::pipeline::elapsed_ms(started);
         let started = crate::HostInstant::now();
         // The present is a plain per-pixel copy. Running it through the
@@ -400,7 +424,7 @@ impl MaterialComposer {
             label: Some("Material present shader"),
             source: wgpu::ShaderSource::Wgsl(PRESENT_SHADER.into()),
         });
-        let present = make(&present_shader, output);
+        let present = make(&present_shader, "fs", output);
         let present_ms = super::pipeline::elapsed_ms(started);
         let started = crate::HostInstant::now();
         let clear_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -451,7 +475,7 @@ impl MaterialComposer {
             depth_stencil: None,
             multisample: Default::default(),
             multiview_mask: None,
-            cache: crate::pipeline_cache(device).as_ref(),
+            cache: crate::cache_for_new_pipeline(device).as_ref(),
         });
         let clear_ms = super::pipeline::elapsed_ms(started);
         let timing = |name, shader_ms, pipeline_ms| super::pipeline::PipelineTiming {
@@ -493,6 +517,7 @@ impl MaterialComposer {
                 ..Default::default()
             }),
             pipeline,
+            blur,
             present,
             budget: budget_bytes,
         })
@@ -1055,7 +1080,7 @@ impl MaterialComposer {
                 clips: [[[0.0; 4]; 3]; 32],
             },
             Some(layer.region),
-            false,
+            PassKind::Glass,
         );
     }
     /// Replace viewport storage on resize; zero-size/suspended windows should
@@ -1088,8 +1113,9 @@ impl MaterialComposer {
         views: [&wgpu::TextureView; 3],
         params: Params,
         scissor: Option<[u32; 4]>,
-        present: bool,
+        kind: PassKind,
     ) {
+        let present = kind == PassKind::Present;
         let [source, original, destination] = views;
         // Immutable bounded parameter cache: safe even before earlier encoders submit.
         let cached = if present {
@@ -1124,7 +1150,7 @@ impl MaterialComposer {
                     }
                 };
                 bindings.buffer.track(encoder);
-                return self.encode_pass(encoder, destination, &bindings, offset, scissor, present);
+                return self.encode_pass(encoder, destination, &bindings, offset, scissor, kind);
             }
         }
         let bindings = if let Some(bindings) = cached {
@@ -1159,7 +1185,7 @@ impl MaterialComposer {
                 });
                 if let Some(bindings) = cached {
                     bindings.buffer.track(encoder);
-                    return self.encode_pass(encoder, destination, &bindings, 0, scissor, present);
+                    return self.encode_pass(encoder, destination, &bindings, 0, scissor, kind);
                 }
             }
             let bindings = self.create_bindings(device, source, original, &buffer);
@@ -1171,7 +1197,7 @@ impl MaterialComposer {
             bindings
         };
         bindings.buffer.track(encoder);
-        self.encode_pass(encoder, destination, &bindings, 0, scissor, present);
+        self.encode_pass(encoder, destination, &bindings, 0, scissor, kind);
     }
     /// A bind group of a material pass over `buffer`'s first parameters
     /// (offset by the pass's dynamic offset).
@@ -1238,8 +1264,9 @@ impl MaterialComposer {
         bindings: &MaterialBindings,
         offset: u64,
         scissor: Option<[u32; 4]>,
-        present: bool,
+        kind: PassKind,
     ) {
+        let present = kind == PassKind::Present;
         // An unscissored present overwrites every output pixel with
         // blending off, so the swapchain's undefined contents are not loaded.
         let load = if present && scissor.is_none() {
@@ -1260,10 +1287,10 @@ impl MaterialComposer {
             })],
             ..Default::default()
         });
-        pass.set_pipeline(if present {
-            &self.present
-        } else {
-            &self.pipeline
+        pass.set_pipeline(match kind {
+            PassKind::Present => &self.present,
+            PassKind::Blur => &self.blur,
+            PassKind::Glass => &self.pipeline,
         });
         // Offsets fit u32: a slot holds PARAM_SLOT_PASSES strides.
         pass.set_bind_group(0, &bindings.bindings, &[offset as u32]);
@@ -1357,7 +1384,7 @@ impl MaterialComposer {
         let to_rect =
             |r: [f32; 4]| iron_engine_core::layout::LayoutRect::new(r[0], r[1], r[2], r[3]);
         let mut region = matrix
-            .bounds(to_rect(rect))
+            .bounds(style.painted_rect(to_rect(rect), scale))
             .intersect(matrix.bounds(to_rect(clip)));
         for c in clips {
             region = region.intersect(
@@ -1382,12 +1409,10 @@ impl MaterialComposer {
             ((radius + 1.0).log2().ceil() as usize).clamp(1, 6)
         };
         // Generous filter support includes up/down footprint and refraction.
-        let pad = style.backdrop_padding(matrix.bounds(to_rect(rect)), scale);
-        let origin = [left.saturating_sub(pad), top.saturating_sub(pad)];
-        let size = [
-            right.saturating_add(pad).min(width) - origin[0],
-            bottom.saturating_add(pad).min(height) - origin[1],
-        ];
+        let write = [left, top, right - left, bottom - top];
+        let [x, y, across, down] =
+            style.backdrop_area(matrix.bounds(to_rect(rect)), write, [width, height], scale);
+        let (origin, size) = ([x, y], [across, down]);
         let mut sizes = vec![size];
         let mut previous = size;
         for _ in 0..count {
@@ -1457,7 +1482,7 @@ impl MaterialComposer {
             settings: [
                 0.0,
                 style.corner_radius * scale,
-                style.geometry.shader_flag(),
+                style.corner_flag(to_rect(rect), scale),
                 style.saturation,
             ],
             extra: [
@@ -1469,7 +1494,7 @@ impl MaterialComposer {
             border: style.border_color,
             detail: style.detail_uniforms(to_rect(rect), scale, union),
             glass_a: [
-                (style.glass.lens * scale).min(96.0),
+                (style.glass.lens * scale).min(256.0),
                 style.glass.specular,
                 style.glass.light_angle.to_radians(),
                 style.glass.adaptive,
@@ -1481,7 +1506,7 @@ impl MaterialComposer {
                 rect[1] + style.glass.glow_center[1] * scale,
             ],
             glass_c: [
-                style.glass.lens * scale * 2.0,
+                0.0,
                 style.glass.luminance_range[0],
                 style.glass.luminance_range[1],
                 scale,
@@ -1499,7 +1524,7 @@ impl MaterialComposer {
                 [source, &snapshot.view, &levels[index].view],
                 params,
                 None,
-                false,
+                PassKind::Blur,
             );
         }
         params.settings[0] = 1.0;
@@ -1510,7 +1535,7 @@ impl MaterialComposer {
                 [&levels[index + 1].view, &snapshot.view, &levels[index].view],
                 params,
                 None,
-                false,
+                PassKind::Blur,
             );
         }
         params.settings[0] = 2.0;
@@ -1530,8 +1555,8 @@ impl MaterialComposer {
             encoder,
             [blur, &snapshot.view, &self.scene.view],
             params,
-            Some([left, top, right - left, bottom - top]),
-            false,
+            Some(write),
+            PassKind::Glass,
         );
         Ok(())
     }
@@ -1569,7 +1594,7 @@ impl MaterialComposer {
                 clips: [[[0.0; 4]; 3]; 32],
             },
             None,
-            true,
+            PassKind::Present,
         );
         Ok(())
     }
@@ -1611,6 +1636,7 @@ struct SceneClip { inverse_x:vec4<f32>, inverse_y:vec4<f32>, rect:vec4<f32> }
 struct Params { bounds:vec4<f32>,crop:vec4<f32>,tint:vec4<f32>,settings:vec4<f32>,extra:vec4<f32>,
 glass_a:vec4<f32>,glass_b:vec4<f32>,glass_c:vec4<f32>,border:vec4<f32>,
 ramp:vec4<f32>,detail:vec4<f32>,mirror:vec4<f32>,shapes:array<vec4<f32>,8>,radii:array<vec4<f32>,2>,
+bend:vec4<f32>,edge_light:vec4<f32>,shadow:vec4<f32>,body:vec4<f32>,
 inverse_x:vec4<f32>,inverse_y:vec4<f32>,local_clip:vec4<f32>,clip_info:vec4<f32>,clips:array<SceneClip,32> }
 @group(0) @binding(0) var source:texture_2d<f32>;
 @group(0) @binding(1) var original:texture_2d<f32>;
@@ -1623,30 +1649,84 @@ struct Vertex { @builtin(position) position:vec4<f32>, @location(0) uv:vec2<f32>
     vertex.position=vec4<f32>(xy*vec2<f32>(2.0,-2.0)+vec2<f32>(-1.0,1.0),0.0,1.0);vertex.uv=xy;return vertex;
 }
 fn sample_at(uv:vec2<f32>)->vec4<f32> {return textureSampleLevel(source,linear_sampler,clamp(uv,vec2<f32>(0.0),vec2<f32>(1.0)),0.0);}
-fn corner_distance(point:vec2<f32>,rect:vec4<f32>,corner:f32)->f32 {
+// Distance to a rounded box (x) and the way out of it (yz).
+fn corner_field(point:vec2<f32>,rect:vec4<f32>,corner:f32)->vec3<f32> {
     let half_size=rect.zw*0.5;
     let r=clamp(corner,0.0,min(half_size.x,half_size.y));
-    let q=abs(point-rect.xy-half_size)-half_size+vec2<f32>(r);
+    let from_center=point-rect.xy-half_size;
+    let side=select(vec2<f32>(-1.0),vec2<f32>(1.0),from_center>=vec2<f32>(0.0));
+    let q=abs(from_center)-half_size+vec2<f32>(r);
     let v=max(q,vec2<f32>(0.0));
-    if (u.settings.z<0.5) {return min(max(q.x,q.y),0.0)+length(v)-r;}
     let scale=max(v.x,v.y);
-    if (scale<1e-6) {return min(max(q.x,q.y),0.0)-r;}
-    let n=v/scale;let n2=n*n;let norm=sqrt(sqrt(dot(n2,n2)));
-    return (scale*norm-r)/max(length(n2*n)/(norm*norm*norm),1e-6);
+    if (scale<1e-6) {
+        let out=select(vec2<f32>(0.0,side.y),vec2<f32>(side.x,0.0),q.x>q.y);
+        return vec3<f32>(min(max(q.x,q.y),0.0)-r,out);
+    }
+    if (u.settings.z<0.01) {let l=length(v);return vec3<f32>(l-r,side*v/l);}
+    let n=v/scale;let n2=n*n;
+    if (u.settings.z>0.99) {
+        let norm=sqrt(sqrt(dot(n2,n2)));let slope=n2*n;let steep=max(length(slope),1e-6);
+        return vec3<f32>((scale*norm-r)/max(steep/(norm*norm*norm),1e-6),side*slope/steep);
+    }
+    // Between a continuous corner and a circle.
+    let e=2.0+2.0*u.settings.z;
+    let norm=pow(pow(n.x,e)+pow(n.y,e),1.0/e);
+    let slope=vec2<f32>(pow(n.x,e-1.0),pow(n.y,e-1.0));let steep=max(length(slope),1e-6);
+    return vec3<f32>((scale*norm-r)/max(steep/pow(norm,e-1.0),1e-6),side*slope/steep);
 }
 // Joined shapes: a smooth minimum makes the neck between close ones, and the
 // box around them all keeps the sum from swelling past their own sides.
-fn shape_distance(point:vec2<f32>)->f32 {
-    let box=corner_distance(point,u.bounds,u.settings.y);
+fn shape_field(point:vec2<f32>)->vec3<f32> {
+    let box=corner_field(point,u.bounds,u.settings.y);
     let count=u32(u.detail.z);
     if (count==0u) {return box;}
-    var joined=corner_distance(point,u.shapes[0],u.radii[0].x);
+    var joined=corner_field(point,u.shapes[0],u.radii[0].x);
     for (var i=1u;i<count;i=i+1u) {
-        let next=corner_distance(point,u.shapes[i],u.radii[i/4u][i%4u]);
-        let h=max(u.detail.w-abs(joined-next),0.0)/u.detail.w;
-        joined=min(joined,next)-h*h*u.detail.w*0.25;
+        let next=corner_field(point,u.shapes[i],u.radii[i/4u][i%4u]);
+        let apart=joined.x-next.x;
+        let h=max(u.detail.w-abs(apart),0.0)/u.detail.w;
+        let share=0.5+0.5*clamp(apart/u.detail.w,-1.0,1.0);
+        joined=vec3<f32>(min(joined.x,next.x)-h*h*u.detail.w*0.25,mix(joined.yz,next.yz,share));
     }
-    return max(joined,box);
+    if (box.x>joined.x) {return box;}
+    return joined;
+}
+// How far in the backdrop is read at a depth under the outline: the profile
+// of a round bevel, full at the edge and nothing where the body is flat.
+fn lens_at(depth:f32)->f32 {
+    let t=clamp(depth/max(u.bend.x,1e-3),0.0,1.0);
+    return u.glass_a.x*(1.0-sqrt(max(1.0-(1.0-t)*(1.0-t),0.0)));
+}
+fn bell(x:f32)->f32 {return exp(-x*x);}
+// The sharp backdrop over a wide disc, for light with no detail of its own.
+fn wide_light(position:vec2<f32>,reach:f32)->vec3<f32> {
+    var sum=vec4<f32>(0.0);
+    for (var i=0u;i<12u;i=i+1u) {
+        let angle=f32(i)*2.3999632;
+        let at=position+vec2<f32>(cos(angle),sin(angle))*sqrt((f32(i)+0.5)/12.0)*reach;
+        sum=sum+textureSampleLevel(original,linear_sampler,clamp((at-u.crop.xy)/u.crop.zw,vec2<f32>(0.0),vec2<f32>(1.0)),0.0);
+    }
+    return sum.rgb/max(sum.a,1e-6);
+}
+fn vivid(color:vec3<f32>,amount:f32)->vec3<f32> {
+    return clamp(mix(vec3<f32>(dot(color,vec3<f32>(0.2126,0.7152,0.0722))),color,amount),vec3<f32>(0.0),vec3<f32>(1.0));
+}
+// The curved rim: sixteen reads along the bend, each with its share of red,
+// green and blue, spread over the width a pixel covers there and over a small
+// disc, so the colors part and nothing steps.
+fn curved_rim(uv:vec2<f32>,out:vec2<f32>,depth:f32,soft:f32)->vec4<f32> {
+    var sum=vec3<f32>(0.0);var share=vec3<f32>(0.0);var alpha=0.0;
+    for (var i=0u;i<16u;i=i+1u) {
+        let t=(f32(i)+0.5)/16.0;
+        let within=(f32((i*5u+2u)%16u)+0.5)/16.0-0.5;
+        let weight=max(vec3<f32>(1.0)-abs(vec3<f32>(t)-vec3<f32>(0.0,0.5,1.0))*1.9,vec3<f32>(0.0));
+        let along=lens_at(max(depth+within,0.0))*(1.0+u.bend.y*(1.0-2.0*t))+within;
+        let angle=f32((i*7u)%16u)*2.3999632;
+        let disc=vec2<f32>(cos(angle),sin(angle))*sqrt((f32((i*11u)%16u)+0.5)/16.0)*soft;
+        let read=textureSampleLevel(original,linear_sampler,clamp(uv+(disc-out*along)/u.crop.zw,vec2<f32>(0.0),vec2<f32>(1.0)),0.0);
+        sum=sum+read.rgb*weight;share=share+weight;alpha=alpha+read.a/16.0;
+    }
+    return vec4<f32>(sum/share,alpha);
 }
 // Strength of a progressive material at a point: 1 where it starts, 0 where
 // it ends.
@@ -1681,18 +1761,22 @@ fn edge_width(p: vec2<f32>, b: vec2<f32>, d: f32) -> f32 {
     return max(select(smooth_width, straight, d <= max(e.x, e.y) + 1e-3), 1e-4);
 }
 
-@fragment fn fs(vertex:Vertex)->@location(0) vec4<f32> {
+// The blur, halving (0) and doubling (1). Apart from the glass: it covers the
+// most pixels and needs none of its registers.
+@fragment fn fs_blur(vertex:Vertex)->@location(0) vec4<f32> {
     let mode=u.settings.x;
     let pixel=1.0/vec2<f32>(textureDimensions(source));
     let uv=vertex.uv;
-    if (mode>3.5) {let at=vec2<i32>(vertex.position.xy-u.crop.xy);return mix(textureLoad(original,at,0),textureLoad(source,at,0),u.settings.y);}
-    if (mode>2.5) {return sample_at(uv);}
     if (mode<0.5) {
         return (sample_at(uv)*4.0+sample_at(uv+pixel*vec2<f32>(-1.0,-1.0))+sample_at(uv+pixel*vec2<f32>(1.0,-1.0))+sample_at(uv+pixel*vec2<f32>(-1.0,1.0))+sample_at(uv+pixel*vec2<f32>(1.0,1.0)))/8.0;
     }
-    if (mode<1.5) {
-        return (sample_at(uv+pixel*vec2<f32>(-2.0,0.0))+sample_at(uv+pixel*vec2<f32>(2.0,0.0))+sample_at(uv+pixel*vec2<f32>(0.0,-2.0))+sample_at(uv+pixel*vec2<f32>(0.0,2.0))+2.0*(sample_at(uv+pixel*vec2<f32>(-1.0,-1.0))+sample_at(uv+pixel*vec2<f32>(1.0,-1.0))+sample_at(uv+pixel*vec2<f32>(-1.0,1.0))+sample_at(uv+pixel*vec2<f32>(1.0,1.0))))/12.0;
-    }
+    return (sample_at(uv+pixel*vec2<f32>(-2.0,0.0))+sample_at(uv+pixel*vec2<f32>(2.0,0.0))+sample_at(uv+pixel*vec2<f32>(0.0,-2.0))+sample_at(uv+pixel*vec2<f32>(0.0,2.0))+2.0*(sample_at(uv+pixel*vec2<f32>(-1.0,-1.0))+sample_at(uv+pixel*vec2<f32>(1.0,-1.0))+sample_at(uv+pixel*vec2<f32>(-1.0,1.0))+sample_at(uv+pixel*vec2<f32>(1.0,1.0))))/12.0;
+}
+@fragment fn fs(vertex:Vertex)->@location(0) vec4<f32> {
+    let mode=u.settings.x;
+    let uv=vertex.uv;
+    if (mode>3.5) {let at=vec2<i32>(vertex.position.xy-u.crop.xy);return mix(textureLoad(original,at,0),textureLoad(source,at,0),u.settings.y);}
+    if (mode>2.5) {return sample_at(uv);}
     let position=vertex.position.xy;
     let world=vec3<f32>(position,1.0);
     let local=vec2<f32>(dot(u.inverse_x.xyz,world),dot(u.inverse_y.xyz,world));
@@ -1703,20 +1787,40 @@ fn edge_width(p: vec2<f32>, b: vec2<f32>, d: f32) -> f32 {
         if (c.rect.z<=0.0 || c.rect.w<=0.0 || any(p<c.rect.xy) || any(p>=c.rect.xy+c.rect.zw)) {discard;}
     }
     let local_uv=(position-u.crop.xy)/u.crop.zw;
-    let distance=shape_distance(local);
-    let gradient=vec2<f32>(dpdx(distance),dpdy(distance));
+    let field=shape_field(local);
+    let distance=field.x;
     let half_box=u.bounds.zw*0.5;
     let edge=edge_width(local-u.bounds.xy-half_box,half_box,distance);
     let coverage=clamp(0.5-distance/edge,0.0,1.0);
-    let normal=gradient/max(length(gradient),1e-4);
+    // The way out of the shape, on the screen.
+    let turned=field.y*u.inverse_x.xy+field.z*u.inverse_y.xy;
+    let normal=turned/max(length(turned),1e-6);
+    var before=textureSampleLevel(original,linear_sampler,local_uv,0.0);
+    if (coverage<1.0 && u.shadow.x>0.0) {
+        // The shadow, in the color of the light that crossed the glass.
+        let away=shape_field(local-vec2<f32>(0.0,u.shadow.z)).x;
+        let reach=max(u.shadow.y,1e-3);
+        let dark=u.shadow.x*(1.0-smoothstep(1.1*reach,1.5*reach,away))/(1.0+exp(away/(reach*0.38)));
+        if (dark>0.002) {
+            var light=vec3<f32>(0.0);
+            if (u.shadow.w>0.0) {
+                let through=vivid(wide_light(position-normal*(max(distance,0.0)+u.body.y*0.9),u.body.y),2.0);
+                light=through*through*u.shadow.w;
+            }
+            before=vec4<f32>(mix(before.rgb,light,dark),before.a+dark*(1.0-before.a));
+        }
+    }
+    if (coverage<=0.0) {return before;}
     var offset=normal*u.extra.x*exp(-abs(distance)/max(u.settings.y,1.0))/u.crop.zw;
     // Glass lens: inside a rim band twice the lens depth, the backdrop is read
     // further in, with a circular bevel profile (full bend at the edge).
     let inside=max(-distance,0.0);
-    if (u.glass_a.x>0.0) {
-        let t=clamp(inside/max(u.glass_c.x,1e-3),0.0,1.0);
-        let bend=1.0-sqrt(max(1.0-(1.0-t)*(1.0-t),0.0));
-        offset=offset-normal*u.glass_a.x*bend/u.crop.zw;
+    let bend=select(0.0,lens_at(inside),u.glass_a.x>0.0);
+    offset=offset-normal*bend/u.crop.zw;
+    if (u.bend.w>0.0 && u.bend.w!=1.0) {
+        let middle=u.bounds.xy+u.bounds.zw*0.5-local;
+        let grow=(1.0-1.0/u.bend.w)/max(dot(u.inverse_x.xy,u.inverse_x.xy),1e-12);
+        offset=offset+(middle.x*u.inverse_x.xy+middle.y*u.inverse_y.xy)*grow/u.crop.zw;
     }
     let strength=ramp_at(local);
     var tint=vec4<f32>(u.tint.rgb,u.tint.a*strength);
@@ -1726,13 +1830,28 @@ fn edge_width(p: vec2<f32>, b: vec2<f32>, d: f32) -> f32 {
     else if (u.mirror.x>0.5) {offset.x=offset.x+grown*(u.mirror.y-local.x)/u.crop.z;}
     var blurred:vec4<f32>;
     if (u.detail.x>0.0 && strength<1.0) {blurred=progressive(local_uv+offset,strength);}
-    else {blurred=sample_at(local_uv+offset);}
+    else {
+        blurred=sample_at(local_uv+offset);
+        let curved=1.0-smoothstep(0.8*u.bend.x,u.bend.x,inside);
+        if (bend>0.0 && curved>0.0 && strength>=1.0 && u.bend.y+u.bend.z>0.0) {
+            let part=normal*bend*u.bend.y/u.crop.zw;
+            blurred.r=sample_at(local_uv+offset-part).r;
+            blurred.b=sample_at(local_uv+offset+part).b;
+            // Without blur the whole rim is read sharp; with it, only the
+            // edge, which gives way to the body.
+            let sharp=select(curved,u.bend.z*(1.0-smoothstep(0.1*u.bend.x,0.9*u.bend.x,inside)),u.body.z>0.0);
+            if (sharp>0.0) {
+                let flat=local_uv+offset+normal*bend/u.crop.zw;
+                blurred=mix(blurred,curved_rim(flat,normal,inside,u.body.z),sharp);
+            }
+        }
+    }
     let rgb=blurred.rgb/max(blurred.a,1e-6);
     let gray=dot(rgb,vec3<f32>(0.2126,0.7152,0.0722));
     let vibrant=clamp(mix(vec3<f32>(gray),rgb,mix(1.0,u.settings.w,strength)),vec3<f32>(0.0),vec3<f32>(1.0));
     let alpha=tint.a+blurred.a*(1.0-tint.a);
     var result=vec4<f32>(tint.rgb*tint.a+vibrant*blurred.a*(1.0-tint.a),alpha);
-    if (u.glass_a.y>0.0 || u.glass_a.w>0.0 || u.glass_b.x>0.0 || u.glass_b.y>0.0 || (u.extra.y>0.0 && u.border.a>0.0)) {
+    if (any(u.edge_light>vec4<f32>(0.0)) || u.glass_a.y>0.0 || u.glass_a.w>0.0 || u.glass_b.x>0.0 || u.glass_b.y>0.0 || (u.extra.y>0.0 && u.border.a>0.0)) {
         var color=result.rgb/max(result.a,1e-6);
         // Adaptation: keep the luminance inside the theme range (legible text).
         if (u.glass_a.w>0.0) {
@@ -1740,6 +1859,7 @@ fn edge_width(p: vec2<f32>, b: vec2<f32>, d: f32) -> f32 {
             let wanted=clamp(y,u.glass_c.y,u.glass_c.z);
             var adapted=vec3<f32>(wanted);
             if (y>1e-4) {adapted=clamp(color*(wanted/y),vec3<f32>(0.0),vec3<f32>(1.0));}
+            adapted=mix(adapted,vec3<f32>(u.glass_c.y)+clamp(color,vec3<f32>(0.0),vec3<f32>(1.0))*(u.glass_c.z-u.glass_c.y),u.body.x);
             color=mix(color,adapted,u.glass_a.w*strength);
         }
         color=color*(1.0-u.glass_b.x*strength);
@@ -1750,13 +1870,36 @@ fn edge_width(p: vec2<f32>, b: vec2<f32>, d: f32) -> f32 {
             color=mix(color,u.border.rgb,line);
             result.a=result.a+line*(1.0-result.a);
         }
-        // Edge light: one window-wide light; a weaker reflection opposite.
+        // The light in the body and on its edge: one window-wide light.
+        let light=vec2<f32>(cos(u.glass_a.z),sin(u.glass_a.z));
+        let facing=max(dot(normal,light),0.0);
+        let opposite=max(dot(normal,-light),0.0);
+        let dp=max(u.glass_c.w,1.0);
+        if (u.edge_light.w>0.0) {
+            let near=1.0-smoothstep(0.0,max(min(u.body.y*0.95,34.0*dp),1.0),inside);
+            color=color*(1.0-0.25*u.edge_light.w*near*near*facing);
+            color=mix(color,vec3<f32>(1.0),0.22*u.edge_light.w*near*near*opposite);
+        }
+        if (u.edge_light.z>0.0) {
+            let spill=u.edge_light.z*exp(-inside/max(u.bend.x*0.8,1.0));
+            if (spill>0.008) {
+                color=mix(color,vivid(wide_light(position+normal*(u.bend.x*0.8+6.0*dp),14.0*dp),1.4),spill);
+            }
+        }
+        if (u.edge_light.y>0.0) {
+            let line=bell(max(inside-0.18*dp,0.0)/max(0.4*dp,0.7))*(1.0-0.92*smoothstep(0.1,0.8,opposite));
+            if (line>0.01) {
+                let body=vivid(wide_light(position-normal*u.body.y,u.body.y*0.8),2.0);
+                color=mix(color,body*0.2,u.edge_light.y*line);
+            }
+        }
+        // A fine bright line that fades softly into the body: strong where
+        // the light arrives, weaker where it leaves, and a part all around.
         if (u.glass_a.y>0.0) {
-            let light=vec2<f32>(cos(u.glass_a.z),sin(u.glass_a.z));
-            let rim=1.0-smoothstep(0.0,1.5*max(u.glass_c.w,1.0),inside);
-            let facing=max(dot(normal,light),0.0);
-            let opposite=max(dot(normal,-light),0.0);
-            let shine=u.glass_a.y*rim*(facing*facing+0.35*opposite*opposite);
+            let width=max(0.8*dp,0.9);
+            let line=0.55*bell((inside-width*0.55)/(width*0.68))+0.45*exp(-inside/(width*2.6));
+            let turn=min(pow(facing,1.6)+0.5*pow(opposite,1.2),1.0);
+            let shine=u.glass_a.y*line*mix(turn,1.0,u.edge_light.x);
             color=color+(vec3<f32>(1.0)-color)*clamp(shine,0.0,1.0);
         }
         // Interaction light: soft radial glow around the press point.
@@ -1774,7 +1917,6 @@ fn edge_width(p: vec2<f32>, b: vec2<f32>, d: f32) -> f32 {
         let noise=fract((mixed.x+mixed.y)*mixed.x)-0.5;
         result=vec4<f32>(clamp(result.rgb+vec3<f32>(noise*u.detail.y*0.12*strength*result.a),vec3<f32>(0.0),vec3<f32>(result.a)),result.a);
     }
-    let before=textureSampleLevel(original,linear_sampler,local_uv,0.0);
     return mix(before,result,coverage);
 }
 "#;

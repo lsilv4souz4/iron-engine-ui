@@ -3,6 +3,7 @@
 #![allow(clippy::indexing_slicing)]
 use iron_engine_core::docking::DockZone;
 use iron_engine_ui::core::accessibility::AccessibilityTreeBuild;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::{
     core::{
@@ -13,7 +14,7 @@ use iron_engine_ui::{
     layout::LayoutEngine,
     prelude::*,
 };
-use std::{cell::Cell, collections::HashMap, rc::Rc};
+use std::{cell::Cell, rc::Rc};
 #[derive(Default)]
 struct Frame {
     p: Vec<GpuPrimitiveInstance>,
@@ -21,7 +22,7 @@ struct Frame {
     overlay: Vec<GpuPrimitiveInstance>,
     ot: Vec<TextDrawCommand>,
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 impl Frame {
     fn draw(&mut self, root: &mut Box<dyn Widget>) {

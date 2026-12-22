@@ -115,6 +115,11 @@ impl<T> Reply<T> {
     /// [`TestRuntime`](crate::conductor::TestRuntime). A timeout too large to represent
     /// waits without limit.
     pub fn recv_timeout(self, timeout: Duration) -> Result<T, ReplyError> {
+        self.wait_timeout(timeout)
+    }
+    /// [`recv_timeout`](Self::recv_timeout) that keeps the reply: after
+    /// [`ReplyError::Timeout`] the answer can still be waited for again.
+    pub fn wait_timeout(&self, timeout: Duration) -> Result<T, ReplyError> {
         let clock = Clock::current();
         let deadline = clock.deadline_after(timeout);
         if let Clock::Virtual(virtual_clock) = &clock {
@@ -153,7 +158,7 @@ impl<T> Reply<T> {
     /// clock's advance both unpark it (an unpark before the park is kept, so
     /// no wake-up is lost). Needs no `T: Send`.
     fn recv_virtual(
-        self,
+        &self,
         clock: &VirtualClock,
         deadline: Option<Duration>,
     ) -> Result<T, ReplyError> {

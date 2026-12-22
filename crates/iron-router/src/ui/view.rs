@@ -1,13 +1,14 @@
 //! [`RouterView`]: the widget that shows the router's screens.
 
-use std::cell::Cell;
-use std::collections::HashMap;
+use iron_engine_ui::layout::engine::LayoutBoxes;
+use std::cell::{Cell, RefCell};
 use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 
 use iron_engine_ui::core::accessibility::{announce, AccessibilityRole, AccessibleLive};
 use iron_engine_ui::core::animation::InteractiveTransition;
 use iron_engine_ui::core::dirty::{Dirty, DirtyFlags};
-use iron_engine_ui::core::graph::Owner;
+use iron_engine_ui::core::graph::{on_cleanup, use_context, Owner};
 use iron_engine_ui::core::interaction::{focused_widget_now, request_focus_after_layout};
 use iron_engine_ui::core::keyboard::{KeyChord, KeyCode};
 use iron_engine_ui::core::theme::{TextDirection, ThemeManager};
@@ -22,9 +23,10 @@ use iron_engine_ui::locale::{fill, Locale};
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::prelude::motion::{MotionController, SpringPreset};
 use iron_engine_ui::prelude::{
-    Affine2, ButtonVariant, Md3Button, Md3Text, Md3Transform, TransformPose, TypeRole,
+    Affine2, ButtonVariant, Md3Button, Md3Text, Md3Transform, ScrollState, TransformPose, TypeRole,
 };
 
+use super::async_screen::{AsyncScreens, LoadErrorFn, PendingFn, ScreenEnv};
 use super::transition::{settle, Running, ScreenFrame, ScreenTransition};
 use super::{Router, Wake};
 use crate::navigator::{BackGesture, NavCause, NavOutcome};
@@ -46,6 +48,42 @@ type UpdateFn<R> = Box<dyn Fn(&R, &mut dyn Widget)>;
 type TransitionFn<R> = Box<dyn Fn(&R) -> ScreenTransition>;
 type TitleFn<R> = Box<dyn Fn(&R) -> String>;
 type NotFoundFn = Box<dyn Fn(&str) -> Box<dyn Widget>>;
+
+/// The scroll states the screens asked for, by entry and name. They
+/// outlive the screens: an entry whose screen is built again finds its own.
+type KeptScrolls = Rc<RefCell<Vec<(EntryId, String, ScrollState)>>>;
+
+/// What [`entry_scroll`] reads from the owner of the screen being built.
+#[derive(Clone)]
+struct ScrollScope {
+    entry: EntryId,
+    kept: KeptScrolls,
+}
+
+/// The scroll state of the entry whose screen is being built, for the
+/// scrolling view `name` of that screen (`Scroll::with_state`, a list's
+/// state). The [`RouterView`] keeps it for as long as the navigation
+/// remembers the entry: when its screen is built again (Forward after
+/// Back, or a hidden screen that was dropped for the budget of
+/// [`RouterView::with_hidden_limit`]) the view opens where the user left
+/// it. Two entries of the same route do not share it.
+///
+/// Called anywhere else, it answers a state of its own that nothing keeps.
+pub fn entry_scroll(name: &str) -> ScrollState {
+    let Some(scope) = use_context::<ScrollScope>() else {
+        return ScrollState::new();
+    };
+    let mut kept = scope.kept.borrow_mut();
+    if let Some((_, _, state)) = kept
+        .iter()
+        .find(|(entry, kept_name, _)| *entry == scope.entry && kept_name == name)
+    {
+        return state.clone();
+    }
+    let state = ScrollState::new();
+    kept.push((scope.entry, name.to_owned(), state.clone()));
+    state
+}
 
 /// One mounted entry.
 struct Mounted {
@@ -140,10 +178,18 @@ pub struct RouterView<R: Routable, Ctx: 'static = ()> {
     reduced: bool,
     rtl: bool,
     keep_hidden: usize,
+    /// Scroll states of the entries ([`entry_scroll`]).
+    scrolls: KeptScrolls,
     gesture: bool,
     started: bool,
     wake: Option<Wake>,
     shows: u64,
+    /// The routes whose data loads off the UI thread.
+    async_screens: Option<AsyncScreens<R>>,
+    /// Shown while such a route loads.
+    pending: Option<PendingFn<R>>,
+    /// Shown when its load failed.
+    load_error: Option<LoadErrorFn<R>>,
 }
 
 impl<R: Routable, Ctx: 'static> std::fmt::Debug for RouterView<R, Ctx> {
@@ -333,10 +379,14 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
             reduced: false,
             rtl: false,
             keep_hidden: Self::DEFAULT_HIDDEN_LIMIT,
+            scrolls: Rc::default(),
             gesture: false,
             started: false,
             wake: None,
             shows: 0,
+            async_screens: None,
+            pending: None,
+            load_error: None,
         };
         view.key = Self::hash_key(&"iron-router");
         view
@@ -365,6 +415,59 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
     pub fn with_title(mut self, title: impl Fn(&R) -> String + 'static) -> Self {
         self.title = Some(Box::new(title));
         self
+    }
+
+    /// Screens whose data loads off the UI thread. For the routes `when`
+    /// accepts, `load` runs on a worker and `screen` builds the screen with
+    /// what it returned; the other routes keep the builder of
+    /// [`RouterView::new`]. The load starts when the screen is first shown
+    /// (a screen kept under another does not load), or ahead with
+    /// [`Router::prefetch`]. While it runs the screen shows
+    /// [`with_pending`](Self::with_pending), but only for a load that takes
+    /// longer than a moment; an `Err` (or a panic) shows
+    /// [`with_load_error`](Self::with_load_error). A navigation that drops
+    /// the entry drops its load.
+    ///
+    /// One group of async screens per view: a second call replaces the
+    /// first. On `wasm32` without threads the load runs on the UI thread.
+    pub fn with_async_screen<T, E>(
+        mut self,
+        when: impl Fn(&R) -> bool + 'static,
+        load: impl Fn(&R) -> Result<T, E> + Send + Sync + 'static,
+        screen: impl Fn(&R, T) -> Box<dyn Widget> + 'static,
+    ) -> Self
+    where
+        R: Send + Sync,
+        T: Send + 'static,
+        E: std::fmt::Display,
+    {
+        self.async_screens = Some(AsyncScreens::new(when, load, screen));
+        self
+    }
+
+    /// What an async screen shows while its data loads. Without it the
+    /// screen stays empty until the data comes.
+    pub fn with_pending(mut self, pending: impl Fn(&R) -> Box<dyn Widget> + 'static) -> Self {
+        self.pending = Some(Rc::new(pending));
+        self
+    }
+
+    /// What an async screen shows when its load failed: the route, the
+    /// message and a [`DeferRetry`](iron_engine_ui::widgets::DeferRetry)
+    /// that loads again. Without it the view shows the library's own page:
+    /// a title, the message and a button that loads again.
+    pub fn with_load_error(
+        mut self,
+        error: impl Fn(&R, &str, iron_engine_ui::widgets::DeferRetry) -> Box<dyn Widget> + 'static,
+    ) -> Self {
+        self.load_error = Some(Rc::new(error));
+        self
+    }
+
+    /// How many loads asked for ahead ([`Router::prefetch`]) wait for
+    /// their screen.
+    pub fn prefetched(&self) -> usize {
+        self.async_screens.as_ref().map_or(0, |a| (a.waiting)())
     }
 
     /// The page shown in place of the screens when the page address matches
@@ -458,6 +561,12 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
         self.mounted.len()
     }
 
+    /// Scroll states kept for the entries ([`entry_scroll`]): diagnostics
+    /// and tests.
+    pub fn kept_scrolls(&self) -> usize {
+        self.scrolls.borrow().len()
+    }
+
     /// The widget id of an entry's screen, while it is mounted.
     pub fn screen_id(&self, entry: EntryId) -> Option<WidgetId> {
         self.mounted
@@ -507,16 +616,40 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
     }
 
     /// The screen of an entry: an embedded web page, or the app's.
-    fn build(&self, entry: &Entry<R>) -> Box<dyn Widget> {
+    /// `scope` is the entry's owner, when the screen has one.
+    fn build(&self, entry: &Entry<R>, scope: Option<&Owner>) -> Box<dyn Widget> {
         let screen = &self.screen;
         let router = &self.router;
-        keyed((self.key, entry.id().get()), || {
+        let key = (self.key, entry.id().get());
+        keyed(key, || {
             #[cfg(feature = "webview")]
             if let Some(page) = router.embed(entry) {
                 return page;
             }
             let _ = router;
-            screen(entry.route())
+            let route = entry.route();
+            match self.async_screens.as_ref().filter(|a| (a.when)(route)) {
+                Some(parts) => {
+                    // What the app's screen creates when its data comes
+                    // belongs to the entry, like a screen built now.
+                    let content = Rc::new(scope.map_or_else(Owner::new, Owner::child));
+                    if scope.is_some() {
+                        let keep = Rc::clone(&content);
+                        on_cleanup(move || drop(keep));
+                    }
+                    (parts.build)(
+                        route,
+                        ScreenEnv {
+                            content,
+                            key,
+                            pending: self.pending.as_ref(),
+                            error: self.load_error.as_ref(),
+                            locale: self.locale,
+                        },
+                    )
+                }
+                None => screen(route),
+            }
         })
     }
 
@@ -525,12 +658,16 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
         let scope = self.owner.child();
         scope.provide(entry.route().clone());
         scope.provide(entry.id());
+        scope.provide(ScrollScope {
+            entry: entry.id(),
+            kept: Rc::clone(&self.scrolls),
+        });
         scope
     }
 
     fn mount(&mut self, entry: &Entry<R>) {
         let scope = self.entry_scope(entry);
-        let mut widget = scope.run(|| self.build(entry));
+        let mut widget = scope.run(|| self.build(entry, Some(&scope)));
         if let Some(wake) = &self.wake {
             widget.set_wakeup_notifier(wake.clone());
         }
@@ -812,9 +949,11 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
                 mounted.scope.clear();
                 mounted.scope.provide(entry.route().clone());
                 mounted.scope.provide(entry.id());
-                mounted.scope.run(|| self.build(entry))
+                mounted
+                    .scope
+                    .run(|| self.build(entry, Some(&mounted.scope)))
             }
-            None => self.build(entry),
+            None => self.build(entry, None),
         };
         let id = built.id();
         let Some(mounted) = self.mounted.iter_mut().find(|m| m.entry == entry.id()) else {
@@ -887,6 +1026,11 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
     /// an app that fills screens before its layout calls it first.
     pub fn sync(&mut self) {
         self.router.drain();
+        for route in self.router.take_prefetch() {
+            if let Some(parts) = self.async_screens.as_ref().filter(|a| (a.when)(&route)) {
+                (parts.prefetch)(&route, self.wake.as_ref());
+            }
+        }
         let (changes, mut rebuild) = self.router.take_changes();
         if !self.started {
             rebuild = true;
@@ -942,6 +1086,16 @@ impl<R: Routable, Ctx: 'static> RouterView<R, Ctx> {
         }) else {
             return;
         };
+        // Scroll states stay while Back or Forward can show their entry.
+        if !self.scrolls.borrow().is_empty() {
+            let router = &self.router;
+            self.scrolls.borrow_mut().retain(|(id, _, _)| {
+                live.contains(id)
+                    || router
+                        .read(|nav| nav.state().remembers(*id))
+                        .unwrap_or(true)
+            });
+        }
         // Whatever the state no longer has goes (a missed diff, a restore).
         let gone: Vec<EntryId> = self
             .mounted
@@ -1230,7 +1384,7 @@ impl<R: Routable, Ctx: 'static> Widget for RouterView<R, Ctx> {
         if let Some(running) = &mut self.running {
             running.reveal.set_motion(&ctx.motion);
         }
-        self.stage.layout(engine, ctx)
+        self.stage.laid_out(engine, ctx)
     }
     fn render(
         &self,
@@ -1259,6 +1413,9 @@ impl<R: Routable, Ctx: 'static> Widget for RouterView<R, Ctx> {
             }
         }
         self.stage.set_wakeup_notifier(wake.clone());
+        if let Some(parts) = &self.async_screens {
+            (parts.host)(&wake);
+        }
         self.wake = Some(wake);
     }
     fn set_reduced_motion(&mut self, reduced: bool) {
@@ -1330,11 +1487,7 @@ impl<R: Routable, Ctx: 'static> Widget for RouterView<R, Ctx> {
         Self::took(&outcome)
     }
     /// The screens first; then Alt+Left and Alt+Right walk the timeline.
-    fn handle_global_shortcut(
-        &mut self,
-        event: &DomEvent,
-        boxes: &HashMap<WidgetId, LayoutRect>,
-    ) -> EventResponse {
+    fn handle_global_shortcut(&mut self, event: &DomEvent, boxes: &LayoutBoxes) -> EventResponse {
         let response = self.stage.handle_global_shortcut(event, boxes);
         if response != EventResponse::Ignored {
             return response;

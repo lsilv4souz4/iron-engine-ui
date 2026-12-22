@@ -136,6 +136,7 @@ impl Gauge {
 
 impl Md3Plot<Gauge> {
     /// Gauge with label, value and `min..max` scale.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn gauge(label: impl Into<String>, value: f64, min: f64, max: f64) -> Self {
         Self::new(Gauge::new(label, value, min, max))
     }
@@ -163,7 +164,7 @@ impl PlotSpec for Gauge {
         true
     }
 
-    fn default_height(&self) -> f32 {
+    fn default_height(&self, _chart: &md3_design::ChartMetrics) -> f32 {
         220.0
     }
 

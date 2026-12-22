@@ -28,11 +28,12 @@ use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use crate::widget_kit::expressive_support::{shape, styled_text_width};
 
-/// Small badge diameter (dp).
+/// Small badge diameter (dp) of the built-in look; the badge itself uses the
+/// theme's `badge` group.
 pub const BADGE_SMALL_DP: f32 = 6.0;
-/// Large badge height and minimum width (dp).
+/// Large badge height and minimum width (dp) of the built-in look.
 pub const BADGE_LARGE_DP: f32 = 16.0;
-/// Horizontal padding of the large badge (dp).
+/// Horizontal padding of the large badge (dp) of the built-in look.
 pub const BADGE_PADDING_DP: f32 = 4.0;
 /// Default largest count shown before "+".
 pub const BADGE_DEFAULT_MAX: u32 = 999;
@@ -64,11 +65,13 @@ pub struct Md3BadgedBox {
 
 impl Md3BadgedBox {
     /// Wraps `child` with the given badge.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(child: impl Widget + 'static, badge: BadgeContent) -> Self {
         Self::from_box(Box::new(child), badge)
     }
 
     /// Wraps the widget in a box with the given badge.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_box(child: Box<dyn Widget>, badge: BadgeContent) -> Self {
         Self {
             child,
@@ -150,12 +153,13 @@ impl Md3BadgedBox {
         }
         let a = self.anchor(rect);
         let right = a.x + a.width;
+        let sizes = self.metrics.components().badge;
         Some(match self.badge_text() {
-            None => LayoutRect::new(right - 6.0, a.y, BADGE_SMALL_DP, BADGE_SMALL_DP),
+            None => LayoutRect::new(right - sizes.small, a.y, sizes.small, sizes.small),
             Some(text) => {
                 let style = self.metrics.type_style(TypeRole::LabelSmall);
-                let h = BADGE_LARGE_DP.max(style.line_height);
-                let w = (styled_text_width(&text, &style) + BADGE_PADDING_DP * 2.0).max(h);
+                let h = sizes.large.max(style.line_height);
+                let w = (styled_text_width(&text, &style) + sizes.padding * 2.0).max(h);
                 LayoutRect::new(right - 12.0, a.y - h + 14.0, w, h)
             }
         })
@@ -197,7 +201,7 @@ impl Widget for Md3BadgedBox {
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_engine_core::layout::NodeId {
             self.metrics = ctx.ui_metrics;
             self.strings = ctx.strings();
-            let node = self.child.layout(engine, ctx);
+            let node = self.child.laid_out(engine, ctx);
             self.retained.flags().clear(Dirty::LAYOUT);
             node
         }

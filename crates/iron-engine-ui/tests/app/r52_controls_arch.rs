@@ -175,7 +175,7 @@ impl Widget for LayoutProbe {
             ctx: &iron_engine_ui::css::values::CssContext,
         ) -> iron_engine_ui::layout::NodeId {
             self.layouts.set(self.layouts.get() + 1);
-            self.inner.layout(engine, ctx)
+            self.inner.laid_out(engine, ctx)
         }
         fn retained_layout(&self) -> bool {
             self.inner.retained_layout()

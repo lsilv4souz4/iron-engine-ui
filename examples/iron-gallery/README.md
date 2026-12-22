@@ -1,10 +1,23 @@
 # Iron Gallery
 
-The showcase of [Iron Engine UI](../../README.md): one live page per component, built with the public API only. Each page has the example, the code, the keyboard notes and, on many, a Playground that generates the code as the properties change.
+The showcase of [Iron Engine UI](https://github.com/lsilv4souz4/iron-engine-ui): one live page per component, built with the public API only. Each page has the example, the code, the keyboard notes and, on many, a Playground that generates the code as the properties change.
 
-## Run
+Pages worth a first look: **Visual profiles** (one app, four characters, and any mixture), **Glass**, **Deferred loading**, **Data grid** and the screen transitions.
 
-On the desktop, from the workspace root:
+## Try it
+
+Without installing anything, in a recent Chrome or Edge: <https://lsilv4souz4.github.io/iron-engine-ui/>.
+
+On your machine (Rust 1.90 or later; Windows is the tested desktop system):
+
+```powershell
+cargo install iron-gallery --locked
+iron-gallery
+```
+
+## Run from the repository
+
+What follows needs a clone of the [repository](https://github.com/lsilv4souz4/iron-engine-ui). On the desktop, from the workspace root:
 
 ```powershell
 cargo run -p iron-gallery
@@ -17,7 +30,7 @@ sh tools/build-web.sh
 node tools/serve-web.mjs
 ```
 
-Then open `http://localhost:8080/`. A link can go straight to a page: `?page=<id>` on the web and `--page=<id>` on the desktop. The ids are in [`src/registry.rs`](src/registry.rs).
+Then open `http://localhost:8080/`. A link can go straight to a page: `?page=<id>` on the web and `--page=<id>` on the desktop. The ids are in [`src/registry.rs`](https://github.com/lsilv4souz4/iron-engine-ui/blob/main/examples/iron-gallery/src/registry.rs).
 
 The published copy runs at <https://lsilv4souz4.github.io/iron-engine-ui/>. `sh tools/build-pages.sh` assembles it in `target/pages` after `tools/build-web.sh`: the page declares its subfolder in `<meta name="iron-router-base">` (as `?router-base=` does), and `404.html` repeats the page so a direct link to a route opens the gallery. To check it locally: `node tools/serve-web.mjs 8773 target/pages --base=/iron-engine-ui`.
 
@@ -43,4 +56,4 @@ Two Desktop shortcuts (**Iron Gallery - Tests** and **Iron Gallery Web**) are cr
 - `scripts/`: `iron test` scripts. The eight visitor tasks are in `scripts/tasks/`.
 - `--idle-probe=N --page=<id>`: measures the idle work of a page.
 - `--mcp-http`: exposes the local MCP server the scripts use.
-- Telemetry: `target/telemetry/`, summarized by `node tools/telemetry-report.mjs`.
+- Telemetry: `target/telemetry/`, summarized by `node tools/telemetry-report.mjs`. An installed copy keeps it in the user data folder. It is a local file: nothing is sent anywhere, and `--no-telemetry` turns it off.

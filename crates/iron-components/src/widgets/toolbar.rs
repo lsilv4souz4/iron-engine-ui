@@ -19,8 +19,8 @@
 //! the keys (Escape closes). `Toolbar` role with an active descendant; items are
 //! `Button` (`toggled` on the toggles).
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
@@ -204,9 +204,6 @@ pub struct ToolbarArrangement {
 type ActionCallback = Rc<dyn Fn(usize)>;
 type ToggleCallback = Rc<dyn Fn(usize, bool)>;
 
-const TEXT_PADDING: f32 = 12.0;
-const SEPARATOR_WIDTH: f32 = 1.0;
-
 /// Docked toolbar with overflow into a menu.
 pub struct Md3Toolbar {
     /// The motion policy last taken from the layout engine.
@@ -257,6 +254,7 @@ impl std::fmt::Debug for Md3Toolbar {
 
 impl Md3Toolbar {
     /// `name` is the accessible name of the bar.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(name: impl Into<String>) -> Self {
         let selection = Rc::new(RefCell::new(None));
         let overflow_label = UiStrings::of(Locale::default()).more_options.to_string();
@@ -496,11 +494,13 @@ impl Md3Toolbar {
 
     fn item_width(&self, item: &ToolbarItem) -> f32 {
         match item.kind {
-            ToolbarItemKind::Separator => SEPARATOR_WIDTH,
+            ToolbarItemKind::Separator => self.metrics.components().toolbar_item.separator_width,
             ToolbarItemKind::Icon(_) | ToolbarItemKind::Toggle(..) => self.touch(),
             ToolbarItemKind::Button => {
                 let label = self.metrics.type_style(TypeRole::LabelLarge);
-                (styled_text_width(&item.label, &label) + 2.0 * TEXT_PADDING).max(self.touch())
+                (styled_text_width(&item.label, &label)
+                    + 2.0 * self.metrics.components().toolbar_item.text_padding)
+                    .max(self.touch())
             }
         }
     }
@@ -808,7 +808,7 @@ impl Widget for Md3Toolbar {
             return node;
         }
         // The menu only needs the metrics (its node stays out of the tree).
-        let _ = self.menu.layout(engine, ctx);
+        let _ = self.menu.laid_out(engine, ctx);
         let start = engine.slot_cursor();
         let node = engine
             .create_flex_node(&style, ctx)
@@ -869,7 +869,12 @@ impl Widget for Md3Toolbar {
         for (i, r) in a.rects.iter().enumerate() {
             let (fill, content) = self.item_colors(s, &theme.state_layers(), i);
             if self.entries.get(i).is_some_and(|e| e.item.is_separator()) {
-                let line = LayoutRect::new(r.x, r.y, SEPARATOR_WIDTH, r.height);
+                let line = LayoutRect::new(
+                    r.x,
+                    r.y,
+                    self.metrics.components().toolbar_item.separator_width,
+                    r.height,
+                );
                 out.push(shape(line, inner, [0.0; 4], content, none, 0.0));
                 continue;
             }
@@ -1096,7 +1101,7 @@ impl Widget for Md3Toolbar {
         rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        boxes: &mut HashMap<WidgetId, LayoutRect>,
+        boxes: &mut LayoutBoxes,
     ) {
         self.last_rect.set(rect);
         let Some(r) = self.arrange(rect).overflow else {

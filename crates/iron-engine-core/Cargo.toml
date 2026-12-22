@@ -42,9 +42,12 @@ docking-persistence = ["dep:serde", "dep:serde_json"]
 # Off by default, so a release build carries none of it; a build made for
 # tests turns it on to rebuild a page with its session state.
 dev-state = []
-# Tree snapshots, audit and idle reports (`inspector`), for the in-app
-# inspector and the MCP server. Off by default.
-inspector = []
+# Tree snapshots, audit and idle reports (`inspector`), and the reactive
+# graph seen from outside (`core::graph::inspect`: nodes, owners and the
+# causality recording), for the in-app inspector and the MCP server. Off by
+# default: the graph then keeps none of that bookkeeping. With it, every
+# widget id also remembers the line of code that created the widget.
+inspector = ["iron-semantics/inspector"]
 
 [[test]]
 name = "pngsuite"
@@ -77,16 +80,16 @@ name = "image_fuzz"
 required-features = ["image-png"]
 
 [dependencies]
-iron-thread-store = { version = "0.5.0", path = "../iron-thread-store" }
-md3-design = { version = "0.5.0", path = "../md3-design" }
-md3-icons = { version = "0.5.0", path = "../md3-icons", default-features = false }
-md3-fonts = { version = "0.5.0", path = "../md3-fonts", default-features = false }
-iron-engine-runtime = { version = "0.5.0", path = "../iron-engine-runtime" }
-iron-semantics = { version = "0.5.0", path = "../iron-semantics" }
+iron-thread-store = { version = "0.6.0", path = "../iron-thread-store" }
+md3-design = { version = "0.6.0", path = "../md3-design" }
+md3-icons = { version = "0.6.0", path = "../md3-icons", default-features = false }
+md3-fonts = { version = "0.6.0", path = "../md3-fonts", default-features = false }
+iron-engine-runtime = { version = "0.6.0", path = "../iron-engine-runtime" }
+iron-semantics = { version = "0.6.0", path = "../iron-semantics" }
 # Only for `impl From<InvariantError> for UiError`; the widget tree knows nothing about docking.
 
 # Layout & typography (all pure Rust, wasm-clean)
-iron-layout = { version = "0.5.0", path = "../iron-layout" }
+iron-layout = { version = "0.6.0", path = "../iron-layout" }
 swash = "0.2.10"
 fontdb = { version = "0.24.0", default-features = false, features = ["std"] }
 unicode-segmentation = "1.13.3"

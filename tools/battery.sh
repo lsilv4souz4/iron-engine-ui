@@ -97,16 +97,24 @@ counts() {
 }
 
 # step <name> <log> <command...>: runs the command, logs it, adds a row.
+# A step that runs past this many seconds is stopped and fails: a test that
+# hangs must not hold the battery for hours. The slowest step takes about
+# 20 minutes; IRON_BATTERY_STEP_LIMIT changes the limit.
+STEP_LIMIT=${IRON_BATTERY_STEP_LIMIT:-2400}
+
 step() {
   name=$1; log="$OUT/$2.log"; shift 2
   echo "== $name"
   t0=$(date +%s)
-  "$@" > "$log" 2>&1
+  timeout --kill-after=30 "$STEP_LIMIT" "$@" > "$log" 2>&1
   code=$?
   secs=$(( $(date +%s) - t0 ))
   set -- $(counts "$log")
   passed=$1 failed=$2 ignored=$3
-  if [ "$code" -eq 0 ]; then result=ok; else result="**FAILED** (exit $code)"; FAILED=1; fi
+  if [ "$code" -eq 0 ]; then result=ok
+  elif [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
+    result="**FAILED** (stopped after $STEP_LIMIT s; the last test named in the log hangs)"; FAILED=1
+  else result="**FAILED** (exit $code)"; FAILED=1; fi
   if [ "$passed" -eq 0 ] && [ "$failed" -eq 0 ]; then passed="—" failed="—" ignored="—"; fi
   echo "| $name | $result | $passed | $failed | $ignored | ${secs} s |" >> "$SUMMARY"
   echo "   $result ($secs s)"
@@ -157,7 +165,10 @@ else
   # of the run (`iron test` gives the launched app its own; the user's saved
   # profile, capture protection on, refused the captures). Only Android ran
   # them before, and an MCP wait that hung on the desktop went unseen.
-  step "desktop (gallery scripts)" desktop sh -c 'cargo build -q --release -p iron-gallery && cargo run -q --release -p iron-engine-cli -- test examples/iron-gallery/scripts --launch target/release/iron-gallery.exe --platform desktop --report "$1"' _ "$OUT"
+  # Every page passes the accessibility, fault and cleanup checks
+  # (24-every-page) and looks as its baseline (25-visual-baselines), kept in
+  # examples/iron-gallery/baselines from run to run (outside target/).
+  step "desktop (gallery scripts)" desktop env IRON_MCP_BASELINES="$PWD/examples/iron-gallery/baselines" sh -c 'cargo build -q --release -p iron-gallery && cargo run -q --release -p iron-engine-cli -- test examples/iron-gallery/scripts --launch target/release/iron-gallery.exe --platform desktop --report "$1"' _ "$OUT"
 fi
 # The checks of the old GitHub workflow.
 step "features: facade without defaults" feat-facade cargo test -p iron-engine-ui --no-default-features
@@ -166,6 +177,7 @@ step "features: host without defaults (Direct3D 11 alone)" feat-host cargo test 
 step "features: facade with Direct3D 11 alone" feat-facade-d3d11 cargo clippy -p iron-engine-ui --lib --no-default-features --features window-host,native-accessibility,font-geist,font-roboto,image-png,docking,components-data,components-media,inspector,mcp -- -D warnings
 step "features: renderer contracts without wgpu" feat-gpu-contracts cargo test -p iron-gpu-wgpu --lib --no-default-features
 step "features: icons, every font" feat-icons-all cargo test -p md3-icons --all-features
+step "features: per-thread values in the one table (as on Android)" feat-thread-store cargo test -p iron-thread-store --features single-key
 step "features: icons, no font" feat-icons-none cargo test -p md3-icons --no-default-features
 step "features: every feature of every crate" feat-all bash tools/check-features.sh
 step "docs (no warnings)" docs env RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps

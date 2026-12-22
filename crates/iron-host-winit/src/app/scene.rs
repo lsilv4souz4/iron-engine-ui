@@ -2,6 +2,7 @@
 
 use super::*;
 use iron_engine_core::core::accessibility::AccessibilityTreeBuild;
+use iron_engine_core::layout::engine::LayoutBoxes;
 // Four RGBA viewport payloads plus upload allowance; an admission heuristic,
 // not a bound on arbitrary widget scenes or physical driver allocations.
 pub(super) fn estimate_frame_bytes(width: u32, height: u32) -> u64 {
@@ -95,6 +96,11 @@ pub(super) fn note_host_redraw(id: WindowId) {
     });
 }
 
+/// The windows with a redraw the host asked for and not yet served.
+pub(super) fn pending_host_redraws() -> Vec<WindowId> {
+    HOST_REDRAWS.with(|pending| pending.borrow().clone())
+}
+
 /// Takes the host's pending request for `id`: `false` means this
 /// `RedrawRequested` came from the system alone (Windows sends `WM_PAINT`
 /// while a window is dragged by its title bar, for example).
@@ -130,7 +136,7 @@ pub(super) fn system_redraw_is_redundant(
 }
 
 /// Order-independent signature of the mounted widget ids of one layout.
-pub(super) fn tree_signature(boxes: &HashMap<WidgetId, LayoutRect>) -> u64 {
+pub(super) fn tree_signature(boxes: &LayoutBoxes) -> u64 {
     boxes.keys().fold(boxes.len() as u64, |acc, id| {
         acc.wrapping_add(id.0.wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(17))
     })
@@ -193,6 +199,7 @@ impl WinitApp {
             [&self.text_commands, &self.overlay_text],
             [base[0], base[1], base[2]],
         )
+        .with_unread_areas(&self.scene_commands)
     }
 
     /// The ordered paint commands of the main window's last frame (with the
@@ -284,6 +291,14 @@ impl WinitApp {
         );
         let scene_ms = iron_engine_runtime::observe::now_ms() - started;
         let layout_ms = self.layout_engine.last_layout_ms;
+        let parts = self.layout_engine.last_layout_parts;
+        iron_engine_runtime::observe::global().layout_parts([
+            parts.build,
+            parts.solve,
+            parts.geometry,
+            parts.prepare,
+            parts.boxes,
+        ]);
         self.observe
             .add_scene(layout_ms, (scene_ms - layout_ms).max(0.0));
         // Read right away: secondary windows paint on this thread too.
@@ -323,6 +338,18 @@ impl WinitApp {
         // Also when a scroll moved boxes without a layout.
         if !layout_reused || self.paint_cache.boxes_moved() {
             root.update_layout_boxes(&self.box_map);
+        }
+        // Where each widget was created stays known while some window lays
+        // it out; the book is only walked once it outgrows them.
+        #[cfg(feature = "inspector")]
+        if !layout_reused {
+            let windows = &self.secondary_windows;
+            let live =
+                self.box_map.len() + windows.values().map(|w| w.box_map.len()).sum::<usize>();
+            iron_engine_core::core::widget::keep_widget_origins(live, |id| {
+                self.box_map.contains_key(&id)
+                    || windows.values().any(|w| w.box_map.contains_key(&id))
+            });
         }
         // The maximize button moved (snap layouts on Windows 11).
         Self::sync_title_bar_regions(
@@ -676,9 +703,15 @@ impl WinitApp {
     /// frame later, and no test could see it. Now the redraw runs the
     /// pending visit first, here, so the two orders are one. While an
     /// animation runs the loop already ticks before each redraw, paced by the
-    /// display, and this does nothing.
+    /// display, and this does nothing. Unless the visit was skipped while the
+    /// window waited for its turn: the frame of that turn owes it. Painted
+    /// without it, with another frame asked for at once (an MCP wait, a frame
+    /// that takes longer than a refresh), the window went back to the queue
+    /// before the loop could tick, and the animation advanced one step in
+    /// twenty.
     pub fn tick_before_paint(&mut self, now: crate::HostInstant) {
-        if self.main_tick_pending && !self.was_animating {
+        let owed = self.main_pending_dt > 0.0;
+        if self.main_tick_pending && (!self.was_animating || owed) {
             let _ = self.step_frame_with_now(now);
         }
         self.hold_theme_colors();
@@ -760,8 +793,10 @@ impl WinitApp {
 
         let mut animating = false;
         let mut deferred = false;
+        let mut host_holds: Vec<&'static str> = Vec::new();
         if self.theme_fade.advance(&mut self.theme_manager, dt) {
             animating = true;
+            host_holds.push("the passage to the new theme colors");
             self.redraw_invalidated = true;
             if let Some(t) = &self.telemetry {
                 t.note_cause(iron_engine_core::core::telemetry::FrameCause::Animation);
@@ -787,6 +822,7 @@ impl WinitApp {
         for (manager, window) in main.into_iter().chain(secondary) {
             if manager.tick_focus_ring(dt) {
                 animating = true;
+                host_holds.push("the focus ring");
                 self.redraw_invalidated = true;
                 if self.painting != Some(window.id()) {
                     request_redraw(window, &self.diagnostics);
@@ -875,6 +911,7 @@ impl WinitApp {
         self.observe.add_tick(tick_ms);
         if self.tick_observe_hud(dt) {
             animating = true;
+            host_holds.push("the performance panel");
             self.main_tick_pending = true;
             self.redraw_invalidated = true;
             if let Some(win) = &self.window {
@@ -938,7 +975,7 @@ impl WinitApp {
                 }
             }
         }
-        self.telemetry_tick_owners();
+        self.telemetry_tick_owners(&host_holds, host_ticked || !deferred);
         if let Some(d) = &self.diagnostics {
             let after = iron_engine_core::core::dirty::tick_counters();
             d.host_tick(
@@ -1023,7 +1060,7 @@ impl WinitApp {
     pub fn with_flat_damage(mut self, enabled: bool) -> Self {
         self.surface
             .set_partial_repaint(flat_damage_for(enabled), self.gpu.as_ref());
-        self.needs_wgpu |= enabled;
+        self.graphics_needs.partial_repaint |= enabled;
         self
     }
 

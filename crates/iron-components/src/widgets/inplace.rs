@@ -64,6 +64,7 @@ impl std::fmt::Debug for Md3Inplace {
 
 impl Md3Inplace {
     /// Creates the widget with the displayed text.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(display_text: impl Into<String>) -> Self {
         let mut this = Self {
             content: Vec::new(),
@@ -188,7 +189,7 @@ impl Widget for Md3Inplace {
         }
         let start = engine.slot_cursor();
         let node = match self.content.first_mut() {
-            Some(child) => child.layout(engine, ctx),
+            Some(child) => child.laid_out(engine, ctx),
             None => engine.fallback_leaf_node(),
         };
         self.retained.record(engine, start, node, ctx, &style, key)
@@ -290,7 +291,7 @@ impl Widget for DisplayButton {
             self.template = template;
             self.label = fill(template, &[&self.text]);
         }
-        self.inner.layout(engine, ctx)
+        self.inner.laid_out(engine, ctx)
     }
 
     fn render(

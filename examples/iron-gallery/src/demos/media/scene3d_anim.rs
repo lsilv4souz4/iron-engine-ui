@@ -68,11 +68,14 @@ pub fn section() -> FlexContainer {
             );
             col.add_child(buttons);
             col.add_child(
-                Md3Scene3D::new(SceneHandle::new(scene), camera, host_gpu())
-                    .with_player(player)
-                    .with_size(W, H)
-                    .with_label(tr("Coral tentacle on a stone base, animated by a skeleton"))
-                    .with_hint(tr("Arrows rotate, + and - zoom, Home frames the scene")),
+                crate::demos::common::wide(
+                    Md3Scene3D::new(SceneHandle::new(scene), camera, host_gpu())
+                        .with_player(player)
+                        .with_size(W, H)
+                        .with_label(tr("Coral tentacle on a stone base, animated by a skeleton"))
+                        .with_hint(tr("Arrows rotate, + and - zoom, Home frames the scene")),
+                )
+                .with_label(tr("Coral tentacle on a stone base, animated by a skeleton")),
             );
         }
         Err(error) => col.add_child(Label::new(if is_pt() {

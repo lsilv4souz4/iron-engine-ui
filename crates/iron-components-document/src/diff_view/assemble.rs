@@ -190,7 +190,7 @@ impl Md3DiffView {
     }
 
     /// Mounts the toolbar and the list once, at the first layout.
-    pub(super) fn assemble(&mut self, strings: &'static UiStrings) {
+    pub(super) fn assemble(&mut self, strings: &'static UiStrings, metrics: &UiMetrics) {
         if self.assembled {
             return;
         }
@@ -221,7 +221,7 @@ impl Md3DiffView {
             }
             self.children.push(Box::new(bar));
         }
-        let row_height = self.model.try_borrow().map_or(ROW_DP, |m| m.row_height());
+        let row_height = Model::row_height_in(metrics);
         let commands = self.commands.clone();
         let mut list = VirtualList::new(
             RowProvider {

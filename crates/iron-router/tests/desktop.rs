@@ -20,8 +20,8 @@ extern crate iron_wasm_test;
 
 mod common;
 
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -65,7 +65,7 @@ fn browser_back_and_forward_walk_the_timeline() {
     let router = Router::new(Navigator::builder(Route::Cameras, ()).build());
     let mut view = RouterView::new(router.clone(), screen);
     layout(&mut view);
-    let boxes = HashMap::new();
+    let boxes = LayoutBoxes::default();
     assert_eq!(
         view.handle_global_shortcut(&key(KeyCode::BrowserBack.vk()), &boxes),
         EventResponse::Ignored,

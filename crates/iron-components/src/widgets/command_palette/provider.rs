@@ -19,7 +19,7 @@ impl VirtualItemProvider for PaletteProvider {
             .unwrap_or(index as u64)
     }
     fn estimate_height(&self, _: usize) -> f32 {
-        PALETTE_ROW_DP
+        self.state.borrow().row
     }
     fn build(&mut self, index: usize) -> Box<dyn Widget> {
         let mut row = PaletteRowWidget {

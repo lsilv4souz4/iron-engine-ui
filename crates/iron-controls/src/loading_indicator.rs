@@ -17,6 +17,7 @@
 use std::cell::Cell;
 
 use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
+use iron_engine_core::core::metrics::UiMetrics;
 use iron_engine_core::core::visibility::PaintVisibility;
 use iron_engine_core::locale::{Locale, UiStrings};
 use std::rc::Rc;
@@ -35,9 +36,10 @@ use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use crate::widget_kit::expressive_support::{centered, shape};
 
-/// Container size of the loading indicator (dp).
+/// Container size of the loading indicator (dp) in the built-in look. The
+/// component itself uses the theme's `loading` group.
 pub const LOADING_CONTAINER_DP: f32 = 48.0;
-/// Size of the morphing shape (dp).
+/// Size of the morphing shape (dp) in the built-in look.
 pub const LOADING_ACTIVE_DP: f32 = 38.0;
 /// Seconds per shape morph.
 pub const LOADING_MORPH_SECONDS: f32 = 0.65;
@@ -183,10 +185,14 @@ pub struct Md3LoadingIndicator {
     /// Marks and retained-layout annotation (leaf).
     retained: Retained,
     strings: &'static UiStrings,
+    /// Metrics of the last layout; the sizes of the container and of the
+    /// shape come from the theme.
+    metrics: UiMetrics,
 }
 
 impl Md3LoadingIndicator {
     /// Indeterminate indicator; `label` is the accessible name.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<String>) -> Self {
         let mut indicator = Self {
             id: WidgetId::next(),
@@ -201,6 +207,7 @@ impl Md3LoadingIndicator {
             shared: None,
             retained: Retained::new(),
             strings: UiStrings::of(Locale::default()),
+            metrics: UiMetrics::default(),
         };
         indicator.refresh_path();
         indicator
@@ -209,6 +216,7 @@ impl Md3LoadingIndicator {
     with_id_builder!();
 
     /// Determinate indicator: circle → SoftBurst as `progress` goes 0 → 1.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn determinate(label: impl Into<String>, progress: f32) -> Self {
         let mut indicator = Self::new(label);
         indicator.set_progress(progress);
@@ -342,6 +350,9 @@ impl Md3LoadingIndicator {
 }
 
 impl Widget for Md3LoadingIndicator {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     // Its `render` records whether it is on screen.
     fn renders_out_of_sight(&self) -> bool {
         true
@@ -379,14 +390,19 @@ impl Widget for Md3LoadingIndicator {
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.strings = ctx.strings();
+        if self.metrics != ctx.ui_metrics {
+            self.metrics = ctx.ui_metrics;
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
+        let container = self.metrics.components().loading.container;
         if let Some(reduced) = engine.reduced_motion {
             self.set_reduced_motion(reduced);
         }
         let mut style = FlexDivStyle::center()
-            .with_width(CssValue::Dp(LOADING_CONTAINER_DP))
-            .with_height(CssValue::Dp(LOADING_CONTAINER_DP));
-        style.min_width = CssValue::Dp(LOADING_CONTAINER_DP);
-        style.min_height = CssValue::Dp(LOADING_CONTAINER_DP);
+            .with_width(CssValue::Dp(container))
+            .with_height(CssValue::Dp(container));
+        style.min_width = CssValue::Dp(container);
+        style.min_height = CssValue::Dp(container);
         style.flex_shrink = 0.0;
         if let Some(node) = self.retained.recall(engine, ctx, &style, 0) {
             return node;
@@ -408,11 +424,12 @@ impl Widget for Md3LoadingIndicator {
         self.visibility.note(rect, clip);
         let (container, _) = self.colors(theme);
         if container.a() > 0 {
-            let c = centered(rect, LOADING_CONTAINER_DP, LOADING_CONTAINER_DP);
+            let side = self.metrics.components().loading.container;
+            let c = centered(rect, side, side);
             out.push(shape(
                 c,
                 clip,
-                [LOADING_CONTAINER_DP * 0.5; 4],
+                [side * 0.5; 4],
                 container,
                 Argb::TRANSPARENT,
                 0.0,
@@ -428,11 +445,12 @@ impl Widget for Md3LoadingIndicator {
         out: &mut Vec<TextDrawCommand>,
     ) {
         let (_, color) = self.colors(theme);
-        let size = LOADING_ACTIVE_DP as u32;
+        let active = self.metrics.components().loading.active;
+        let size = active as u32;
         out.push(TextDrawCommand::vector_path(
             self.path.clone(),
-            rect.x + (rect.width - LOADING_ACTIVE_DP) * 0.5,
-            rect.y + (rect.height - LOADING_ACTIVE_DP) * 0.5,
+            rect.x + (rect.width - active) * 0.5,
+            rect.y + (rect.height - active) * 0.5,
             size,
             color.to_linear_f32_rgba(),
             clip.intersect(rect).to_array(),

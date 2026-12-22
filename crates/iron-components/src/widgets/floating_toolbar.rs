@@ -170,6 +170,7 @@ impl std::fmt::Debug for Md3FloatingToolbar {
 
 impl Md3FloatingToolbar {
     /// `name` is the toolbar's accessible name.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(name: impl Into<String>, actions: Vec<ToolbarAction>) -> Self {
         let focus = actions.iter().position(|a| !a.disabled).unwrap_or(0);
         Self {

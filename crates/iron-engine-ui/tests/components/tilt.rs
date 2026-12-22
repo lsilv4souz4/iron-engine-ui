@@ -4,17 +4,17 @@ use iron_engine_ui::core::accessibility::{AccessibilityRole, AccessibleNode};
 use iron_engine_ui::core::interaction::{InteractionManager, WidgetHitBox};
 use iron_engine_ui::core::widget::{walk_semantic, RenderOutput};
 use iron_engine_ui::js::events::{DomEvent, DomEventKind};
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::layout::LayoutEngine;
 use iron_engine_ui::prelude::*;
 use iron_engine_ui::render::PaintCommand;
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 #[derive(Default)]
 struct Frame {
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
     scene: Vec<PaintCommand>,
 }
 

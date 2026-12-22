@@ -42,6 +42,8 @@ mod leaks;
 mod list_signal;
 #[path = "perf/markdown_rest_r70.rs"]
 mod markdown_rest_r70;
+#[path = "perf/moved_rows.rs"]
+mod moved_rows;
 #[path = "perf/progress.rs"]
 mod progress;
 #[path = "perf/repaint_reasons.rs"]

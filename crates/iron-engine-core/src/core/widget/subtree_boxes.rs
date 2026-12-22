@@ -17,13 +17,14 @@
 //! methods name the moment they are for.
 
 use super::{Widget, WidgetId};
+use crate::layout::engine::LayoutBoxes;
 use crate::layout::engine::LayoutRect;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 /// The boxes of a wrapper's content, as the layout collected them.
 #[derive(Debug, Default)]
 pub struct SubtreeBoxes {
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 impl SubtreeBoxes {
@@ -35,12 +36,12 @@ impl SubtreeBoxes {
     /// In `prepare_layout`: keeps, from the boxes of the frame, those of
     /// `content` and of everything under it (layout children and the semantic
     /// children a widget hosts outside `children()`).
-    pub fn collect(&mut self, content: &dyn Widget, frame: &HashMap<WidgetId, LayoutRect>) {
+    pub fn collect(&mut self, content: &dyn Widget, frame: &LayoutBoxes) {
         fn walk(
             widget: &dyn Widget,
-            frame: &HashMap<WidgetId, LayoutRect>,
+            frame: &LayoutBoxes,
             seen: &mut HashSet<WidgetId>,
-            out: &mut HashMap<WidgetId, LayoutRect>,
+            out: &mut LayoutBoxes,
         ) {
             if !seen.insert(widget.id()) {
                 return;
@@ -74,7 +75,7 @@ impl SubtreeBoxes {
     pub fn update_content(
         &self,
         owner: WidgetId,
-        frame: &HashMap<WidgetId, LayoutRect>,
+        frame: &LayoutBoxes,
         painted: LayoutRect,
         content: &mut dyn Widget,
     ) {
@@ -127,7 +128,7 @@ mod tests {
     #[derive(Debug)]
     struct Keeps {
         inner: FlexContainer,
-        got: HashMap<WidgetId, LayoutRect>,
+        got: LayoutBoxes,
     }
 
     impl Widget for Keeps {
@@ -139,7 +140,7 @@ mod tests {
             engine: &mut crate::layout::LayoutEngine,
             ctx: &crate::css::values::CssContext,
         ) -> crate::layout::NodeId {
-            self.inner.layout(engine, ctx)
+            self.inner.laid_out(engine, ctx)
         }
         fn render(
             &self,
@@ -149,15 +150,16 @@ mod tests {
             _: &mut Vec<crate::scene::GpuPrimitiveInstance>,
         ) {
         }
-        fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+        fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
             self.got = boxes.clone();
         }
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn content() -> Keeps {
         Keeps {
             inner: FlexContainer::col(),
-            got: HashMap::new(),
+            got: LayoutBoxes::default(),
         }
     }
 
@@ -170,12 +172,12 @@ mod tests {
         let owner = content.id();
         let laid_out = LayoutRect::new(10.0, 100.0, 200.0, 50.0);
         let mut boxes = SubtreeBoxes::new();
-        boxes.collect(&content, &HashMap::from([(owner, laid_out)]));
+        boxes.collect(&content, &LayoutBoxes::from_iter([(owner, laid_out)]));
         let scrolled = LayoutRect::new(10.0, 60.0, 200.0, 50.0);
         let last_paint = laid_out;
         boxes.update_content(
             owner,
-            &HashMap::from([(owner, scrolled)]),
+            &LayoutBoxes::from_iter([(owner, scrolled)]),
             last_paint,
             &mut content,
         );
@@ -190,11 +192,16 @@ mod tests {
         let owner = content.id();
         let laid_out = LayoutRect::new(10.0, 100.0, 200.0, 50.0);
         let mut boxes = SubtreeBoxes::new();
-        boxes.collect(&content, &HashMap::from([(owner, laid_out)]));
+        boxes.collect(&content, &LayoutBoxes::from_iter([(owner, laid_out)]));
         let painted = LayoutRect::new(10.0, 70.0, 200.0, 50.0);
-        boxes.update_content(owner, &HashMap::new(), painted, &mut content);
+        boxes.update_content(owner, &LayoutBoxes::default(), painted, &mut content);
         assert_eq!(content.got.get(&owner), Some(&painted));
-        boxes.update_content(owner, &HashMap::new(), LayoutRect::default(), &mut content);
+        boxes.update_content(
+            owner,
+            &LayoutBoxes::default(),
+            LayoutRect::default(),
+            &mut content,
+        );
         assert_eq!(content.got.get(&owner), Some(&laid_out));
     }
 
@@ -206,7 +213,7 @@ mod tests {
         let owner = content.id();
         let laid_out = LayoutRect::new(0.0, 100.0, 200.0, 50.0);
         let mut boxes = SubtreeBoxes::new();
-        boxes.collect(&content, &HashMap::from([(owner, laid_out)]));
+        boxes.collect(&content, &LayoutBoxes::from_iter([(owner, laid_out)]));
         let painted = LayoutRect::new(0.0, 20.0, 200.0, 50.0);
         let fallback = LayoutRect::new(1.0, 2.0, 3.0, 4.0);
         assert_eq!(boxes.at_paint(owner, owner, painted, fallback), painted);

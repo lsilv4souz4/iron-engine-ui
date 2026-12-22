@@ -20,7 +20,9 @@ pub mod grid_container;
 pub mod host_bridge;
 pub mod host_window;
 pub mod hot_state;
+pub mod defer_stats;
 pub mod id_hash;
+pub mod idle;
 pub mod interaction;
 pub mod keyboard;
 pub mod metrics;
@@ -32,6 +34,7 @@ pub mod prop;
 pub mod reactive;
 pub mod render_diagnostics;
 pub use iron_engine_runtime::reentrancy;
+pub mod operation;
 pub mod resource;
 pub mod saved_state;
 pub mod scroll_controller;
@@ -56,8 +59,8 @@ pub use cursor::{CursorIcon, WidgetCursor};
 pub use dirty::{Dirty, DirtyFlags, Retained, RetainedContainer};
 pub use error::{UiError, UiResult};
 pub use graph::{
-    batch, restore_named, snapshot_named, untrack, Computed, DisposableSubscription, Effect, Owner,
-    Signal, StateCodec, StateSnapshot,
+    batch, is_secret_named, restore_named, snapshot_named, untrack, Computed,
+    DisposableSubscription, Effect, Owner, Signal, StateCodec, StateSnapshot,
 };
 pub use grid_container::GridContainer;
 pub use host_window::HostWindowId;

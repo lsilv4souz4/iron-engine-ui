@@ -3,6 +3,7 @@
 use super::*;
 use iron_engine_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
 use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 /// Master Workspace widget that hosts the entire docking layout.
 #[derive(Debug)]
@@ -107,11 +108,7 @@ impl Widget for DockWorkspaceView {
         }
         found
     }
-    fn handle_global_shortcut(
-        &mut self,
-        event: &DomEvent,
-        boxes: &HashMap<WidgetId, LayoutRect>,
-    ) -> EventResponse {
+    fn handle_global_shortcut(&mut self, event: &DomEvent, boxes: &LayoutBoxes) -> EventResponse {
         self.marking(|view| {
             if let Some(response) = view.history_shortcut(event) {
                 return response;
@@ -180,14 +177,14 @@ impl Widget for DockWorkspaceView {
         }
         let start = engine.slot_cursor();
         let child_node = if let Some(root) = self.tree_widget.first_mut() {
-            root.layout(engine, ctx)
+            root.laid_out(engine, ctx)
         } else {
             engine.fallback_leaf_node()
         };
 
         for win in &mut self.floating_windows {
             // Minimized chrome still receives current metrics; its content stays suspended.
-            let _ = win.layout(engine, ctx);
+            let _ = win.laid_out(engine, ctx);
         }
 
         // Own container of DockWorkspaceView: fills 100% of the available area
@@ -210,7 +207,7 @@ impl Widget for DockWorkspaceView {
         self.retained.record(engine, start, node, ctx, &probe, key)
     }
 
-    fn update_layout_boxes(&mut self, box_map: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, box_map: &LayoutBoxes) {
         if let Some(r) = box_map.get(&self.id) {
             self.last_rect = *r;
             for win in &mut self.floating_windows {
@@ -241,7 +238,7 @@ impl Widget for DockWorkspaceView {
         rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        boxes: &mut HashMap<WidgetId, LayoutRect>,
+        boxes: &mut LayoutBoxes,
     ) {
         // The places of a keyboard move are boxes of the frame (no hit box:
         // the pointer never lands on them).
@@ -513,11 +510,7 @@ impl DockWorkspaceView {
             DomEventKind::PointerUp { .. } | DomEventKind::PointerCancel
         )
     }
-    fn global_shortcut_inner(
-        &mut self,
-        event: &DomEvent,
-        boxes: &HashMap<WidgetId, LayoutRect>,
-    ) -> EventResponse {
+    fn global_shortcut_inner(&mut self, event: &DomEvent, boxes: &LayoutBoxes) -> EventResponse {
         if let DomEventKind::KeyDown {
             ctrl: true,
             key_code,

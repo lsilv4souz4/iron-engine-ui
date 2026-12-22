@@ -630,10 +630,17 @@ impl TreeShared {
 
     pub(crate) fn row_height(&self) -> f32 {
         let label = self.metrics.type_style(TypeRole::BodyLarge).line_height;
-        (TREE_ROW_DP + self.metrics.density().vertical_adjustment()).max(label + 16.0)
+        (self.metrics.components().tree.row + self.metrics.density().vertical_adjustment())
+            .max(label + 16.0)
+    }
+
+    /// Side of the chevron, checkbox and icon in a row (the theme's).
+    pub(crate) fn glyph(&self) -> f32 {
+        self.metrics.components().tree.glyph
     }
 
     pub(crate) fn content_x(&self, row: &FlatRow) -> f32 {
-        ROW_PAD + (row.level.saturating_sub(1)) as f32 * self.indent
+        self.metrics.components().tree.row_padding
+            + (row.level.saturating_sub(1)) as f32 * self.indent
     }
 }

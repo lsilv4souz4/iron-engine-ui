@@ -15,7 +15,7 @@ extern crate iron_wasm_test;
 
 mod common;
 
-use std::collections::HashMap;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 
 use common::{Route, Tab};
 use iron_engine_ui::core::theme::{TextDirection, ThemeManager};
@@ -74,7 +74,7 @@ impl App {
 
     fn draw(&mut self) {
         let (mut p, mut t, mut op, mut ot, mut h) = Default::default();
-        let (mut scene, mut overlay, mut boxes) = (Vec::new(), Vec::new(), HashMap::new());
+        let (mut scene, mut overlay, mut boxes) = (Vec::new(), Vec::new(), LayoutBoxes::default());
         let mut out = RenderOutput::new(&mut p, &mut t, &mut op, &mut ot, &mut h, &mut boxes);
         out.scene = Some(&mut scene);
         out.overlay_scene = Some(&mut overlay);

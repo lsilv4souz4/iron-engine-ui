@@ -16,8 +16,8 @@
 //! button and appear; with reduced motion they appear ready.
 //! Accessibility: button with `expanded` and virtual `MenuItem` items.
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
@@ -178,6 +178,7 @@ impl Md3FabMenu {
     }
 
     /// `name` is the button's accessible name; `icon` is the closed icon.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(name: impl Into<String>, icon: &'static str, items: Vec<FabMenuItem>) -> Self {
         let owner = Owner::new();
         Self {
@@ -1150,7 +1151,7 @@ impl Widget for Md3FabMenu {
         rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        _: &mut HashMap<WidgetId, LayoutRect>,
+        _: &mut LayoutBoxes,
     ) {
         self.anchor.set(rect);
         self.viewport.set(clip);
@@ -1305,6 +1306,7 @@ impl Widget for Md3FabMenu {
 mod tests {
     use super::*;
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn menu() -> Md3FabMenu {
         Md3FabMenu::new(
             "Create",

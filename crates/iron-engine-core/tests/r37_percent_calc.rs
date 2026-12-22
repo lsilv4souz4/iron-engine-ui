@@ -149,13 +149,10 @@ fn mixing_a_percentage_with_another_unit_is_refused() {
 #[test]
 fn a_hand_built_mix_is_never_resolved_against_the_window() {
     let ctx = window();
-    let sub = CssValue::Sub(
-        Box::new(CssValue::Percent(100.0)),
-        Box::new(CssValue::Dp(16.0)),
-    );
+    let sub = CssValue::difference(CssValue::Percent(100.0), CssValue::Dp(16.0));
     assert_eq!(sub.to_length(&ctx), Length::Auto);
     assert_eq!(sub.to_length_or_zero(&ctx), Length::Points(0.0));
-    let min = CssValue::Min(vec![CssValue::Percent(100.0), CssValue::Dp(300.0)]);
+    let min = CssValue::min_of(vec![CssValue::Percent(100.0), CssValue::Dp(300.0)]);
     assert_eq!(min.to_length(&ctx), Length::Auto);
     assert_eq!(min.resolve_px(&ctx), None);
     assert_eq!(CssValue::Percent(50.0).resolve_px(&ctx), None);

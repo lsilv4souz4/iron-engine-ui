@@ -45,6 +45,8 @@ pub(super) struct ToolState {
     pub(super) metrics: super::metrics::MetricsState,
     /// The temporary files of `drop_files` not let go of yet, by client.
     pub(super) stashed: Vec<(u64, String)>,
+    /// The captures of `lifecycle save_state`, by name.
+    pub(super) states: super::app_state::SavedStates,
 }
 
 /// The password fields the server has seen in the frames it built.
@@ -200,6 +202,7 @@ impl McpServer {
             None => {
                 // Caches of the frames, shared by every client.
                 self.tree = None;
+                self.revisions.forget_structures();
                 self.frame_image = None;
                 self.state.stashed.clear();
                 crate::runtime::release_stashed_files();
@@ -298,6 +301,10 @@ pub(super) struct Script {
     /// The step in hand passed the lock (it is not counted again for each
     /// frame it waits).
     authorized: bool,
+    /// `atomic`: all the steps, or the app's state as it was.
+    atomic: bool,
+    /// The state taken before the first step of an atomic script.
+    undo: Option<iron_engine_core::core::graph::StateSnapshot>,
 }
 
 impl Script {
@@ -318,23 +325,49 @@ impl Script {
             return None;
         }
         let args = params.get("arguments");
-        let steps = args
+        let mut steps = args
             .and_then(|a| a.get("steps"))
             .and_then(Json::as_array)
             .map(<[Json]>::to_vec)
             .unwrap_or_default();
+        // A script that starts from a state (as `record` gives it) writes it
+        // back first, as a step of its own: it passes the same
+        // authorization as a direct `lifecycle restore_state`.
+        if let Some(state) = args
+            .and_then(|a| a.get("state"))
+            .filter(|s| !matches!(s, Json::Null))
+        {
+            steps.insert(0, start_from(state.clone()));
+        }
+        let atomic = args.and_then(|a| a.get("atomic")).and_then(Json::as_bool) == Some(true);
         Some(Self {
             steps,
             next: 0,
             log: Vec::new(),
-            stop_on_error: args
-                .and_then(|a| a.get("stop_on_error"))
-                .and_then(Json::as_bool)
-                .unwrap_or(true),
+            // An atomic script ends at its first failure: what follows
+            // would run on a state about to be written back.
+            stop_on_error: atomic
+                || args
+                    .and_then(|a| a.get("stop_on_error"))
+                    .and_then(Json::as_bool)
+                    .unwrap_or(true),
             failed: false,
             authorized: false,
+            atomic,
+            undo: None,
         })
     }
+}
+
+/// The step that writes a script's starting state back.
+pub(super) fn start_from(state: Json) -> Json {
+    Json::object([
+        ("tool", Json::str("lifecycle")),
+        (
+            "arguments",
+            Json::object([("action", Json::str("restore_state")), ("state", state)]),
+        ),
+    ])
 }
 
 fn answer(result: Result<Out, String>) -> Json {
@@ -437,6 +470,13 @@ impl McpServer {
         args: &Json,
         mut pending: Pending,
     ) -> Option<(Json, Reply)> {
+        // `if_revision` is about the UI the call found: checked once, before
+        // anything is done, and not again for each frame the call waits.
+        if !std::mem::replace(&mut pending.revision_checked, true) {
+            if let Err(why) = self.check_revision(args) {
+                return Some((answer(Err(why)), pending.reply));
+            }
+        }
         if name == "run_script" {
             return self.step_script(host, pending);
         }
@@ -552,6 +592,11 @@ impl McpServer {
                 self.clock_check(host, pending)
                     .map(|result| result.map(Out::Text))
             }
+            "compare_metrics" if args.get("action").and_then(Json::as_str) == Some("measure") => {
+                let result = self.measure_step(args, &mut pending.measurement)?;
+                self.note_agent_call(name, args);
+                Some(result.map(Out::Text))
+            }
             "wait_for_idle" => self
                 .idle_check(host, args, pending)
                 .map(|result| result.map(Out::Text)),
@@ -578,6 +623,7 @@ impl McpServer {
             // The next step of a script starts from nothing.
             pending.quiet = 0;
             pending.since = None;
+            pending.measurement = None;
             pending.started = false;
             pending.held = None;
             pending.press_took = false;
@@ -660,6 +706,27 @@ impl McpServer {
                     if let Some(file) = self.baseline_file(name)?.filter(|f| f.is_file()) {
                         let image = load_png(&file)?;
                         self.baselines.push((name.to_owned(), image));
+                    } else if args.get("record_missing").and_then(Json::as_bool) == Some(true) {
+                        // The first run of a fixed baseline: this capture
+                        // becomes it, and the next runs compare with it.
+                        let png =
+                            crate::png::encode_rgba(current.width, current.height, &current.rgba)?;
+                        let mut note = format!("no baseline {name:?} yet: recorded this capture");
+                        if let Some(file) = self.baseline_file(name)? {
+                            match save_png(&file, &png) {
+                                Ok(()) => note.push_str(&format!(" to {}", file.display())),
+                                Err(why) => note.push_str(&format!(" in memory only ({why})")),
+                            }
+                        }
+                        if self.baselines.len() >= MAX_BASELINES {
+                            self.baselines.remove(0);
+                        }
+                        self.baselines.push((name.to_owned(), current));
+                        if args.get("ignore").is_some() {
+                            self.baseline_ignored.retain(|(n, _)| n != name);
+                            self.baseline_ignored.push((name.to_owned(), ignored));
+                        }
+                        return Ok(Out::Text(note));
                     }
                 }
                 let (_, base) =
@@ -697,14 +764,42 @@ impl McpServer {
                             .ok_or_else(|| format!("unknown locale {tag}"))?,
                     ),
                 };
+                let factory = |name: &str| {
+                    md3_design::ProfileKind::from_name(name)
+                        .filter(|kind| kind.profile().is_some())
+                        .ok_or_else(|| {
+                            format!(
+                                "unknown profile {name}: MD3Default, MD3Glass, MD3Crisp or MD3Minimal"
+                            )
+                        })
+                };
+                let profile = match args.get("profile").and_then(Json::as_str) {
+                    None => None,
+                    Some(name) => Some(factory(name)?),
+                };
+                let mut facets = Vec::new();
+                if let Some(Json::Object(entries)) = args.get("facets") {
+                    for (name, value) in entries {
+                        let facet = md3_design::Facet::from_name(name)
+                            .ok_or_else(|| format!("unknown facet {name}"))?;
+                        let from = value
+                            .as_str()
+                            .ok_or_else(|| format!("facet {name} takes a profile name"))?;
+                        facets.push((facet, factory(from)?));
+                    }
+                }
                 let change = EnvironmentChange {
                     dark: flag("dark"),
                     locale,
                     rtl: flag("rtl"),
                     reduced_motion: flag("reduced_motion"),
+                    profile,
+                    facets,
                 };
                 if change == EnvironmentChange::default() {
-                    return Err("give dark, locale, rtl or reduced_motion".to_owned());
+                    return Err(
+                        "give dark, locale, rtl, reduced_motion, profile or facets".to_owned()
+                    );
                 }
                 let done = host.set_environment(&change)?;
                 host.request_frame();
@@ -725,7 +820,6 @@ impl McpServer {
                 }
             }
             "read_logs" => Ok(Out::Text(read_logs(args))),
-            "guardian_report" => Ok(Out::Text(guardian_report())),
             "hover" => {
                 let (x, y) = self.screen_point(args)?;
                 act(
@@ -801,6 +895,23 @@ impl McpServer {
                 pending.reply,
             ));
         }
+        // An atomic script takes the app's state before its first step.
+        // Writing it back is what `lifecycle restore_state` does, so the
+        // client must be allowed that tool.
+        if script.atomic && script.undo.is_none() && script.next == 0 && !script.authorized {
+            if !self.config.is_allowed("lifecycle") {
+                return Some((
+                    text_content(
+                        "atomic needs the lifecycle tool, which this client is not allowed: a failed step is undone with what lifecycle restore_state does. Nothing was done",
+                        true,
+                    ),
+                    pending.reply,
+                ));
+            }
+            script.undo = Some(super::app_state::capture(
+                self.hooks.navigation_state.as_ref(),
+            ));
+        }
         let index = script.next;
         let step = script.steps.get(index).cloned().unwrap_or(Json::Null);
         let tool = step
@@ -813,7 +924,11 @@ impl McpServer {
         let allowed = if script.authorized {
             Ok(())
         } else {
-            self.authorize_step(&tool)
+            match self.authorize_step(&tool) {
+                // A step can give `if_revision` of its own.
+                Ok(()) => self.check_revision(&args),
+                refused => refused,
+            }
         };
         let result = match allowed {
             Err(why) => Err(why),
@@ -845,17 +960,42 @@ impl McpServer {
         ]));
         script.next += 1;
         if script.next >= script.steps.len() || (script.failed && script.stop_on_error) {
-            let text = Json::object([
-                ("passed", Json::Bool(!script.failed)),
-                ("steps", Json::Array(script.log)),
-            ])
-            .to_text();
+            let mut fields = vec![("passed", Json::Bool(!script.failed))];
+            if script.failed {
+                if let Some(report) = self.undo_script(host, &mut script) {
+                    fields.push(("rolled_back", report));
+                }
+            }
+            fields.push(("steps", Json::Array(script.log)));
+            let text = Json::object(fields).to_text();
             return Some((text_content(text, script.failed), pending.reply));
         }
         pending.script = Some(script);
         self.requeue(host, &mut pending, false);
         self.pending.push(pending);
         None
+    }
+
+    /// Writes back the state an atomic script took before its first step
+    /// (`None`: not atomic, or nothing taken yet). What the steps did
+    /// outside the app's named state is not undone.
+    pub(super) fn undo_script(
+        &mut self,
+        host: &mut dyn McpHost,
+        script: &mut Script,
+    ) -> Option<Json> {
+        let undo = script.undo.take()?;
+        let report = super::app_state::write_back(&undo, self.hooks.navigation_state.as_ref());
+        host.request_frame();
+        Some(Json::object([
+            ("state", report),
+            (
+                "note",
+                Json::str(
+                    "the app's named state (signals with a name and the navigation) is as it was before the first step. Not undone: unnamed state, secrets, and what a step did outside the app (a file written, a request sent)",
+                ),
+            ),
+        ]))
     }
 
     /// A script step passes the same checks as a direct call.
@@ -1024,12 +1164,18 @@ impl McpServer {
             .clamp(1, IDLE_FRAMES.1);
         pending.quiet = if animating { 0 } else { pending.quiet + 1 };
         let frames = pending.waited + 1;
+        // Late enough that an ordinary wait costs nothing.
+        let by = if animating && u64::from(frames) * 2 >= max {
+            host.animating_by()
+        } else {
+            Vec::new()
+        };
         if pending.quiet >= need {
             Some(Ok(format!("settled after {frames} frame(s)")))
         } else if wait_over(pending, args, u64::from(frames), max, IDLE_FRAMES.0) {
             Some(Err(format!(
                 "still animating after {frames} frame(s); held by: {}{}",
-                idle_holds().join("; "),
+                idle_holds(by).join("; "),
                 cap_note(args)
             )))
         } else {
@@ -1351,7 +1497,8 @@ fn read_logs(args: &Json) -> String {
     .to_text()
 }
 
-fn guardian_report() -> String {
+/// The guardian's report, the base of `inspect_cleanup`.
+pub(super) fn guardian_report_json() -> Json {
     let report = iron_engine_runtime::guardian::report();
     let held = report
         .held_by_label
@@ -1389,7 +1536,6 @@ fn guardian_report() -> String {
         ("purges_total", Json::Number(report.purges_total as f64)),
         ("caches", super::caches_json(&report.caches)),
     ])
-    .to_text()
 }
 
 impl McpServer {
@@ -1646,7 +1792,7 @@ fn reveal_step(
 /// `wait_for_idle` that gave up: the animations playing, and the queues of the
 /// compute and I/O executors with work (the host counts both as "animating").
 /// What is left, the host's own, is said as such.
-fn idle_holds() -> Vec<String> {
+fn idle_holds(by: Vec<String>) -> Vec<String> {
     let mut holds: Vec<String> = md3_design::motion::list_animations(false)
         .into_iter()
         .filter(|a| a.state.name() == "playing")
@@ -1671,6 +1817,7 @@ fn idle_holds() -> Vec<String> {
             ));
         }
     }
+    holds.extend(by);
     if holds.is_empty() {
         holds.push(
             "the host owes a frame (a settle frame, a timer or an animation outside the registry)"

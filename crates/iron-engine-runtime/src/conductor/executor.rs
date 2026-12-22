@@ -200,6 +200,7 @@ struct Answer<R, G: FnOnce()> {
 /// thread, and the reply is already resolved when this returns. Use it only
 /// for short jobs there (the browser callers are `localStorage` writes);
 /// asynchronous work belongs in [`spawn_local`].
+#[track_caller]
 pub fn spawn_blocking<R: Send + 'static>(
     name: &str,
     job: impl FnOnce() -> R + Send + 'static,
@@ -241,6 +242,7 @@ pub fn spawn_blocking<R: Send + 'static>(
 /// behind any queue at all uses [`spawn_blocking_thread`].
 ///
 /// On `wasm32` the job runs inline, like [`spawn_blocking`].
+#[track_caller]
 pub fn spawn_blocking_realtime<R: Send + 'static>(
     name: &str,
     job: impl FnOnce() -> R + Send + 'static,

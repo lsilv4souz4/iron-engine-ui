@@ -25,6 +25,10 @@ EXCLUDE = [
     "*RELATORIO*.md",
     "docs",
     "benchmarks",
+    # Measuring tools of the development machine.
+    "tools/function-map",
+    "tools/function-map.sh",
+    "tools/measure-version.sh",
     # Portuguese stays local: everything published is in English.
     "*.pt-BR.md",
     "*/*.pt-BR.md",

@@ -1,6 +1,7 @@
 //! Reproducible CPU probe, not input-to-photon or GPU presentation measurement.
 // Test/example code: an out-of-range index fails the test, it is not a user-facing crash.
 #![allow(clippy::indexing_slicing)]
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::{
     core::{
@@ -10,7 +11,7 @@ use iron_engine_ui::{
     layout::LayoutEngine,
     prelude::*,
 };
-use std::{collections::HashMap, time::Instant};
+use std::time::Instant;
 #[derive(Default)]
 struct Frame {
     engine: LayoutEngine,
@@ -19,7 +20,7 @@ struct Frame {
     op: Vec<GpuPrimitiveInstance>,
     ot: Vec<TextDrawCommand>,
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 impl Frame {
     fn draw(&mut self, root: &mut Box<dyn Widget>, atlas: &mut iron_engine_ui::text::GlyphAtlas) {

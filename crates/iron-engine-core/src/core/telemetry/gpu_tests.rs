@@ -506,11 +506,21 @@ fn session_gpu_lists_limits_and_features() {
         limits: vec![("max_texture_dimension_2d".into(), 8192)],
         adapter_features: vec!["TIMESTAMP_QUERY".into()],
         features: vec!["TIMESTAMP_QUERY".into()],
+        refuses: vec!["vector_layers".into()],
         ..Default::default()
     });
     let json = t.to_json();
     assert!(validator::validate(&json).is_ok(), "{json}");
     assert!(json.contains("\"max_texture_dimension_2d\": 8192"));
+    let refuses = json.split("\"refuses\": [").nth(1).unwrap_or_default();
+    assert!(
+        refuses
+            .split(']')
+            .next()
+            .unwrap_or_default()
+            .contains("\"vector_layers\""),
+        "{json}"
+    );
     let session = json.split("\"lifecycle_ms\"").next().unwrap_or_default();
     let features = session.split("\"features\": [").nth(1).unwrap_or_default();
     assert!(
@@ -531,4 +541,38 @@ fn gpu_records_need_a_frame_or_an_event_and_nothing_happens_at_rest() {
     let before = t.to_json();
     assert_eq!(t.record_count(), 0);
     assert!(before.contains("\"frames_rendered\": 0"));
+}
+
+#[test]
+fn gpu_memory_is_split_by_what_holds_it_with_its_peak() {
+    let mib = 1024 * 1024;
+    let held = |images: u64, atlas: u64| {
+        let mut by_kind = [0; crate::scene::GPU_MEMORY_KINDS];
+        by_kind[1] = atlas * mib;
+        by_kind[6] = images * mib;
+        TelemetryGpuMemory {
+            tracking: true,
+            live_bytes: (images + atlas) * mib,
+            texture_bytes: images * mib,
+            by_kind,
+            os_status: "disabled",
+            ..Default::default()
+        }
+    };
+    let t = TelemetryRecorder::new("test", "0");
+    memory_frame(&t, held(40, 4));
+    memory_frame(&t, held(10, 4));
+    let json = t.to_json();
+    assert!(validator::validate(&json).is_ok(), "{json}");
+    let compact: String = json.split_whitespace().collect();
+    assert!(
+        compact.contains(&format!(
+            "{{\"holder\":\"image_textures\",\"last_bytes\":{},\"peak_bytes\":{}}}",
+            10 * mib,
+            40 * mib
+        )),
+        "{json}"
+    );
+    assert!(compact.contains("\"holder\":\"glyph_atlas\""), "{json}");
+    assert!(!compact.contains("\"holder\":\"vertex_buffers\""), "{json}");
 }

@@ -66,6 +66,7 @@
 //! gallery, the animated pattern).
 
 use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -80,6 +81,7 @@ use iron_engine_core::core::accessibility::{
 use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
 use iron_engine_core::core::interaction::{KeyboardFocusScope, WidgetHitBox};
 use iron_engine_core::core::keyboard::KeyCode;
+use iron_engine_core::core::metrics::UiMetrics;
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::visibility::PaintVisibility;
 use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
@@ -796,8 +798,6 @@ pub const PREVIEW_MAX_ZOOM: f32 = 32.0;
 pub const PREVIEW_ZOOM_STEP: f32 = 1.25;
 /// Pan of one arrow press (dp).
 pub const PREVIEW_PAN_STEP: f32 = 48.0;
-const PREVIEW_MARGIN: f32 = 48.0;
-const CLOSE_SIZE: f32 = 40.0;
 
 /// Zoom mode of the preview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -838,6 +838,9 @@ pub struct Md3Image {
     pub id: WidgetId,
     preview_id: WidgetId,
     strings: &'static UiStrings,
+    /// Metrics of the last layout; the margin and the close button of the
+    /// preview come from the theme.
+    metrics: UiMetrics,
     /// The candidates (a plain source is one `1x` candidate).
     sources: ImageSet,
     /// Index of the shown candidate in `sources`.
@@ -887,6 +890,7 @@ pub struct Md3Image {
 
 impl Md3Image {
     /// Creates an image widget from `source` (a single `1x` candidate).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(source: ImageSource) -> Self {
         Self::with_sources(ImageSet::from(source))
     }
@@ -894,12 +898,14 @@ impl Md3Image {
     /// Creates an image widget that shows the candidate of `sources`
     /// that fits the screen density ([`ImageSet::select`]), choosing again
     /// when the scale factor changes. An empty set shows the placeholder.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_sources(sources: ImageSet) -> Self {
         let density = Self::first_density(&sources);
         Self {
             id: WidgetId::next(),
             preview_id: WidgetId::next(),
             strings: UiStrings::of(Locale::default()),
+            metrics: UiMetrics::default(),
             sources,
             chosen: Cell::new(0),
             density: Cell::new(density),
@@ -1313,8 +1319,9 @@ impl Md3Image {
         let Some((iw, ih)) = self.image_size() else {
             return 1.0;
         };
-        let w = (viewport.width - 2.0 * PREVIEW_MARGIN).max(1.0);
-        let h = (viewport.height - 2.0 * PREVIEW_MARGIN).max(1.0);
+        let margin = self.metrics.components().image_preview.margin;
+        let w = (viewport.width - 2.0 * margin).max(1.0);
+        let h = (viewport.height - 2.0 * margin).max(1.0);
         (w / iw)
             .min(h / ih)
             .clamp(PREVIEW_MIN_ZOOM, PREVIEW_MAX_ZOOM)
@@ -1364,12 +1371,13 @@ impl Md3Image {
         )
     }
 
-    fn close_rect(viewport: LayoutRect) -> LayoutRect {
+    fn close_rect(&self, viewport: LayoutRect) -> LayoutRect {
+        let size = self.metrics.components().image_preview.close;
         LayoutRect::new(
-            viewport.x + viewport.width - CLOSE_SIZE - 16.0,
+            viewport.x + viewport.width - size - 16.0,
             viewport.y + 16.0,
-            CLOSE_SIZE,
-            CLOSE_SIZE,
+            size,
+            size,
         )
     }
 
@@ -1458,7 +1466,7 @@ impl Md3Image {
             }
             DomEventKind::Click => {
                 let (x, y) = (event.client_x, event.client_y);
-                if Self::close_rect(v).contains_point(x, y)
+                if self.close_rect(v).contains_point(x, y)
                     || !self.preview_image_rect(v).contains_point(x, y)
                 {
                     self.close_preview();
@@ -1496,6 +1504,9 @@ impl Drop for Md3Image {
 }
 
 impl Widget for Md3Image {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     // Its `render` records whether it is on screen.
     fn renders_out_of_sight(&self) -> bool {
         true
@@ -1551,6 +1562,10 @@ impl Widget for Md3Image {
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.strings = ctx.strings();
+        if self.metrics != ctx.ui_metrics {
+            self.metrics = ctx.ui_metrics;
+            self.retained.mark(Dirty::PAINT | Dirty::TEXT);
+        }
         self.layout_viewport_width.set(ctx.viewport_width);
         self.repick(ctx.scale_factor);
         let style = if let Some(style) = &self.layout_style {
@@ -1707,11 +1722,11 @@ impl Widget for Md3Image {
         self.viewport.set(clip);
         out.push(crate::widget_kit::overlay_core::scrim(clip, 0.86));
         let s = theme.scheme();
-        let close = Self::close_rect(clip);
+        let close = self.close_rect(clip);
         out.push(GpuPrimitiveInstance {
             bounds: close.to_array(),
             clip_bounds: clip.to_array(),
-            corner_radii: [CLOSE_SIZE * 0.5; 4],
+            corner_radii: [close.width * 0.5; 4],
             bg_color: s.surface_container_highest.to_linear_f32_rgba(),
             ..Default::default()
         });
@@ -1728,11 +1743,11 @@ impl Widget for Md3Image {
             return;
         }
         let s = theme.scheme();
-        let close = Self::close_rect(clip);
+        let close = self.close_rect(clip);
         out.push(TextDrawCommand::icon(
             md3_icons::Md3IconPaths::CLOSE,
-            close.x + 8.0,
-            close.y + 8.0,
+            close.x + (close.width - 24.0) * 0.5,
+            close.y + (close.height - 24.0) * 0.5,
             24,
             s.on_surface.to_linear_f32_rgba(),
             close.to_array(),
@@ -1753,7 +1768,7 @@ impl Widget for Md3Image {
         _: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        _: &mut HashMap<WidgetId, LayoutRect>,
+        _: &mut LayoutBoxes,
     ) {
         if !self.preview.open {
             return;
@@ -1784,11 +1799,7 @@ impl Widget for Md3Image {
         false
     }
 
-    fn handle_global_shortcut(
-        &mut self,
-        _: &DomEvent,
-        _: &HashMap<WidgetId, LayoutRect>,
-    ) -> EventResponse {
+    fn handle_global_shortcut(&mut self, _: &DomEvent, _: &LayoutBoxes) -> EventResponse {
         if self.preview.open {
             EventResponse::Consumed
         } else {

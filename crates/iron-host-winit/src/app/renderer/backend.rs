@@ -111,6 +111,12 @@ impl RenderDevice {
         }
     }
 
+    #[cfg(all(feature = "wgpu", not(target_arch = "wasm32")))]
+    /// The device to compile shaders ahead on, where that pays off.
+    pub(crate) fn shader_warm_up(&self) -> Option<wgpu::Device> {
+        self.wgpu().and_then(WgpuDevice::shader_warm_up)
+    }
+
     #[cfg(feature = "wgpu")]
     /// The device itself, for an app that draws on it: only wgpu's.
     pub(crate) fn context(&self) -> Option<iron_gpu_wgpu::GpuContext> {
@@ -538,6 +544,10 @@ impl WindowSurface {
     /// The frame may be drawn now; otherwise it is put aside until the
     /// window's turn comes.
     pub(crate) fn ask_turn(&mut self, now: crate::HostInstant) -> bool {
+        // Never presented, a window waits for no display.
+        if crate::app::is_headless() {
+            return true;
+        }
         let signal = self.frame_signal();
         self.turn_mut().ask(signal, now)
     }

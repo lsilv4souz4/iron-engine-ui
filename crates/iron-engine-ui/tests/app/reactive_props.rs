@@ -471,7 +471,7 @@ fn graph_binding_costs_no_more_host_work_than_the_legacy_signal() {
 }
 
 /// Only the dependent widget's text is prepared again: the 20 static lines
-/// hit the shaping/wrapping caches, the changed line misses once.
+/// hit the shaping cache, the changed line misses once.
 #[test]
 fn only_the_dependent_text_is_prepared_again() {
     use iron_engine_ui::text::layout::TextLayout;
@@ -504,12 +504,9 @@ fn only_the_dependent_text_is_prepared_again() {
         1,
         "exactly one text shaped again: {unchanged:?} -> {after:?}"
     );
-    // The new text is wrapped at the widths the layout probes (at most two).
-    assert!(after.wrap_misses - unchanged.wrap_misses <= 2);
-    assert!(
-        after.wrap_hits > unchanged.wrap_hits,
-        "static lines hit the cache"
-    );
+    // It fits in one line, which its shaping tells: nothing is wrapped.
+    assert_eq!(after.wrap_misses, unchanged.wrap_misses);
+    assert!(after.hits > unchanged.hits, "the texts hit the cache");
     // Settled again: the next pass prepares nothing.
     assert!(!root.tick(0.016));
     layout(&mut root);

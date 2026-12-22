@@ -13,6 +13,7 @@
 //!   increment, set value) to the widget tree, the same way the AccessKit
 //!   bridge does on the desktop.
 use crate::core::accessibility::{AccessibilityTree, SemanticAction};
+use crate::layout::engine::LayoutBoxes;
 // The render counters live in `render_diagnostics`; kept here too.
 use crate::core::interaction::{InteractionManager, WidgetHitBox};
 pub use crate::core::render_diagnostics::{RenderDiagnostics, RenderFrameStats};
@@ -20,7 +21,6 @@ use crate::core::text_input::TextInputTraits;
 use crate::core::widget::{Widget, WidgetId};
 use crate::js::events::{DomEvent, DomEventKind};
 use crate::layout::engine::LayoutRect;
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -242,7 +242,7 @@ pub fn dispatch_semantic_action(
     root: &mut Box<dyn Widget>,
     manager: &mut InteractionManager,
     hits: &[WidgetHitBox],
-    boxes: &HashMap<WidgetId, LayoutRect>,
+    boxes: &LayoutBoxes,
 ) -> bool {
     crate::core::semantic_dispatch::dispatch_semantic_action(action, root, manager, hits, boxes)
 }

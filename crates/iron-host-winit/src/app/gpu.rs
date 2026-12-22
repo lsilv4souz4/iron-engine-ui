@@ -2,6 +2,7 @@
 //! The device itself is opened and kept behind [`renderer`](super::renderer).
 
 use super::*;
+use iron_engine_core::scene::backend_contract::BackendCapabilities;
 
 /// The drawable size of a window, in physical pixels. On iOS winit's
 /// `inner_size` is only the safe area, while the view, the `Resized` events
@@ -23,10 +24,33 @@ pub enum GraphicsApi {
     /// Vulkan or OpenGL elsewhere. Draws everything.
     Wgpu,
     /// Direct3D 11, on Windows only (elsewhere it means [`Self::Wgpu`]), with
-    /// a small memory footprint. Without 3D, textures of a wgpu
+    /// a small memory footprint. Without 3D and textures of a wgpu
     /// device ([`WinitApp::gpu_context`] is `None`), zero-copy video, partial
-    /// repaint and extended dynamic range; charts are drawn on the CPU.
+    /// repaint and GPU timing; charts are drawn on the CPU.
+    /// [`capabilities`](Self::capabilities) lists it.
     Direct3d11,
+}
+
+/// What the app declared it uses, among what not every backend offers: the
+/// automatic choice opens the light API only when its
+/// [`capabilities`](GraphicsApi::capabilities) cover all of it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct GraphicsNeeds {
+    /// `with_on_gpu_ready`, `with_on_gpu_frame`, a texture of the device.
+    pub(crate) device_access: bool,
+    /// `with_zero_copy_video`.
+    pub(crate) zero_copy_video: bool,
+    /// `with_flat_damage(true)`.
+    pub(crate) partial_repaint: bool,
+}
+
+impl GraphicsNeeds {
+    /// Whether a backend that declares `offer` has all of it.
+    fn met_by(self, offer: &BackendCapabilities) -> bool {
+        (!self.device_access || offer.device_access)
+            && (!self.zero_copy_video || offer.zero_copy_video)
+            && (!self.partial_repaint || offer.partial_repaint)
+    }
 }
 
 impl GraphicsApi {
@@ -38,21 +62,28 @@ impl GraphicsApi {
             _ => None,
         }
     }
+
+    /// What the backend of this API draws, may refuse and offers, under the
+    /// [`backend_contract`](iron_engine_core::scene::backend_contract).
+    pub fn capabilities(self) -> BackendCapabilities {
+        super::renderer::capabilities_of(self)
+    }
 }
 
 /// The API to open: what the environment names, else what the app chose, else
-/// the light one unless the app declared something only wgpu does.
+/// the light one when its capabilities cover what the app declared it uses.
 fn choose_graphics_api(
     environment: Option<&str>,
     chosen: Option<GraphicsApi>,
-    needs_wgpu: bool,
+    needs: GraphicsNeeds,
 ) -> GraphicsApi {
     environment
         .and_then(GraphicsApi::named)
         .or(chosen)
-        .unwrap_or(match needs_wgpu {
-            true => GraphicsApi::Wgpu,
-            false => GraphicsApi::Direct3d11,
+        .unwrap_or(if needs.met_by(&GraphicsApi::Direct3d11.capabilities()) {
+            GraphicsApi::Direct3d11
+        } else {
+            GraphicsApi::Wgpu
         })
 }
 
@@ -83,12 +114,22 @@ impl WinitApp {
     /// The API to open the next device with.
     fn wanted_graphics_api(&self) -> GraphicsApi {
         let environment = std::env::var("IRON_GRAPHICS_API").ok();
-        choose_graphics_api(environment.as_deref(), self.graphics_api, self.needs_wgpu)
+        choose_graphics_api(
+            environment.as_deref(),
+            self.graphics_api,
+            self.graphics_needs,
+        )
     }
 
     /// The graphics API in use, once the GPU is up.
     pub fn graphics_api(&self) -> Option<GraphicsApi> {
         self.gpu.as_ref().map(RenderDevice::api)
+    }
+
+    /// What the backend in use draws, may refuse and offers, once the GPU is
+    /// up ([`GraphicsApi::capabilities`]).
+    pub fn graphics_capabilities(&self) -> Option<BackendCapabilities> {
+        self.graphics_api().map(GraphicsApi::capabilities)
     }
 
     /// Enables bounded event-to-submit diagnostics. No synchronous logging or input content.
@@ -157,7 +198,7 @@ impl WinitApp {
     /// before (on Windows always, without the cargo feature `vulkan`). Set before run(); applies to the next device the host creates.
     pub fn with_zero_copy_video(mut self, on: bool) -> Self {
         iron_video::set_enabled(on);
-        self.needs_wgpu |= on;
+        self.graphics_needs.zero_copy_video |= on;
         self
     }
 
@@ -597,7 +638,8 @@ impl WinitApp {
         };
         self.telemetry_gpu_install(&gpu);
         self.gpu_adapter = Some(gpu.adapter_id());
-        self.pipeline_cache_saved = false;
+        self.pipeline_cache_saved = None;
+        self.pipeline_cache_written = None;
 
         log_info!("[WinitApp::resumed] Initialization complete. Requesting first RedrawRequested!");
         for sec in self.secondary_windows.values_mut() {
@@ -614,7 +656,17 @@ impl WinitApp {
 
 #[cfg(test)]
 mod tests {
-    use super::{choose_graphics_api, DeviceSeed, GraphicsApi, WinitApp};
+    use super::{choose_graphics_api, DeviceSeed, GraphicsApi, GraphicsNeeds, WinitApp};
+
+    const NOTHING: GraphicsNeeds = GraphicsNeeds {
+        device_access: false,
+        zero_copy_video: false,
+        partial_repaint: false,
+    };
+    const DEVICE: GraphicsNeeds = GraphicsNeeds {
+        device_access: true,
+        ..NOTHING
+    };
 
     #[test]
     fn the_environment_names_both_apis() {
@@ -627,21 +679,23 @@ mod tests {
     #[test]
     fn the_light_api_is_chosen_unless_something_needs_the_other() {
         use GraphicsApi::{Direct3d11, Wgpu};
-        assert_eq!(choose_graphics_api(None, None, false), Direct3d11);
-        assert_eq!(choose_graphics_api(None, None, true), Wgpu);
+        assert_eq!(choose_graphics_api(None, None, NOTHING), Direct3d11);
+        assert_eq!(choose_graphics_api(None, None, DEVICE), Wgpu);
+        // Extended range is not among the needs: both APIs draw it.
+        assert!(GraphicsApi::Direct3d11.capabilities().extended_range);
         // The app's choice wins over the automatic one, and the environment
         // over both; a name it does not know changes nothing.
-        assert_eq!(choose_graphics_api(None, Some(Wgpu), false), Wgpu);
+        assert_eq!(choose_graphics_api(None, Some(Wgpu), NOTHING), Wgpu);
         assert_eq!(
-            choose_graphics_api(None, Some(Direct3d11), true),
+            choose_graphics_api(None, Some(Direct3d11), DEVICE),
             Direct3d11
         );
         assert_eq!(
-            choose_graphics_api(Some("d3d11"), Some(Wgpu), true),
+            choose_graphics_api(Some("d3d11"), Some(Wgpu), DEVICE),
             Direct3d11
         );
-        assert_eq!(choose_graphics_api(Some("wgpu"), None, false), Wgpu);
-        assert_eq!(choose_graphics_api(Some("metal"), None, true), Wgpu);
+        assert_eq!(choose_graphics_api(Some("wgpu"), None, NOTHING), Wgpu);
+        assert_eq!(choose_graphics_api(Some("metal"), None, DEVICE), Wgpu);
     }
 
     /// Direct3D 11 opens while the window is being made, and waits for it to
@@ -673,15 +727,35 @@ mod tests {
     #[test]
     fn what_only_wgpu_does_declares_it() {
         let app = || WinitApp::new("api", 64, 64);
-        assert!(!app().needs_wgpu);
-        assert!(!app().with_on_renderer_ready(|_, _| {}).needs_wgpu);
-        assert!(!app().with_extended_dynamic_range(true).needs_wgpu);
-        assert!(!app().with_flat_damage(false).needs_wgpu);
+        let light = GraphicsApi::Direct3d11.capabilities();
+        let needs = |app: WinitApp| app.graphics_needs;
+        assert_eq!(needs(app()), NOTHING);
+        assert_eq!(needs(app().with_on_renderer_ready(|_, _| {})), NOTHING);
+        assert_eq!(needs(app().with_extended_dynamic_range(true)), NOTHING);
+        assert_eq!(needs(app().with_flat_damage(false)), NOTHING);
         #[cfg(feature = "wgpu")]
         {
-            assert!(app().with_on_gpu_ready(|_, _| {}).needs_wgpu);
-            assert!(app().with_on_gpu_frame(|_| {}).needs_wgpu);
+            assert_eq!(needs(app().with_on_gpu_ready(|_, _| {})), DEVICE);
+            assert_eq!(needs(app().with_on_gpu_frame(|_| {})), DEVICE);
+            assert!(needs(app().with_zero_copy_video(true)).zero_copy_video);
         }
-        assert!(app().with_flat_damage(true).needs_wgpu);
+        assert!(needs(app().with_flat_damage(true)).partial_repaint);
+        // Each of them is something the light API declares it does not do,
+        // and the reference does.
+        let full = GraphicsApi::Wgpu.capabilities();
+        for need in [
+            DEVICE,
+            GraphicsNeeds {
+                zero_copy_video: true,
+                ..NOTHING
+            },
+            GraphicsNeeds {
+                partial_repaint: true,
+                ..NOTHING
+            },
+        ] {
+            assert!(!need.met_by(&light), "{need:?}");
+            assert!(need.met_by(&full), "{need:?}");
+        }
     }
 }

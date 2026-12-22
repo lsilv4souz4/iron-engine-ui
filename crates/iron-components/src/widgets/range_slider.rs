@@ -25,11 +25,12 @@
 //! [`SliderTicks`]: super::slider::SliderTicks
 //! [`SliderValueLabel`]: super::slider::SliderValueLabel
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_controls::widget_kit::field_status::FieldStatus;
+use iron_controls::widget_kit::held_lens::HeldLens;
 use iron_controls::widget_kit::interaction_events::{InteractionEvents, InteractionSnapshot};
 use iron_controls::widget_kit::state_fade::{ItemFade, StateMix};
 use iron_controls::widget_kit::style::StyleOverride;
@@ -88,6 +89,8 @@ pub struct Md3RangeSlider {
     orientation: SliderOrientation,
     active: usize,
     dragging: bool,
+    /// The lens the thumb in use turns into while it is dragged.
+    lens: HeldLens,
     focused: bool,
     on_change: RangeCallback,
     on_release: RangeCallback,
@@ -146,6 +149,7 @@ impl Md3RangeSlider {
     /// Range over `min..=max` (inverted bounds are swapped; non-finite
     /// bounds become 0..=1). `values` is `(start, end)` (sorted on input)
     /// or a `Signal<(f32, f32)>` (a writable signal receives the changes).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(
         name: impl Into<String>,
         min: f32,
@@ -179,6 +183,7 @@ impl Md3RangeSlider {
             orientation: SliderOrientation::Horizontal,
             active: 0,
             dragging: false,
+            lens: HeldLens::default(),
             focused: false,
             on_change: RangeCallback::none(),
             on_release: RangeCallback::none(),
@@ -672,9 +677,41 @@ impl Md3RangeSlider {
 }
 
 impl Widget for Md3RangeSlider {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     // Keyboard focus goes to the thumbs; the initial focus to the first.
     iron_controls::autofocus!(widget field autofocus, target |this| this.thumb_ids[0]);
     iron_controls::interactive_leaf!(retained, interaction);
+
+    fn requires_ordered_paint(&self) -> bool {
+        self.lens.is_up()
+    }
+
+    fn ordered_paint(
+        &self,
+        _rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        primitives: &[GpuPrimitiveInstance],
+        text: &[TextDrawCommand],
+        overlay: bool,
+        out: &mut Vec<iron_engine_core::scene::PaintCommand>,
+    ) {
+        if overlay || !self.lens.is_up() {
+            iron_engine_core::scene::paint::append_paint(out, primitives, text);
+            return;
+        }
+        // The two thumbs are the last shapes, in order.
+        self.lens.paint_handle(
+            (primitives.len() + self.active).saturating_sub(2),
+            usize::from(self.orientation == SliderOrientation::Vertical),
+            clip,
+            theme,
+            (primitives, text),
+            out,
+        );
+    }
 
     fn id(&self) -> WidgetId {
         self.id
@@ -684,6 +721,8 @@ impl Widget for Md3RangeSlider {
         self.autofocus.on_layout(self.thumb_ids[0], !self.disabled);
         self.sync_props();
         self.metrics = ctx.ui_metrics;
+        self.lens
+            .sync(ctx.ui_metrics.anatomy().held_handle, &ctx.motion);
         self.strings = ctx.strings();
         self.rtl = ctx.is_rtl();
         let state = self.track_state();
@@ -821,7 +860,7 @@ impl Widget for Md3RangeSlider {
         rect: LayoutRect,
         clip: LayoutRect,
         hit_boxes: &mut Vec<WidgetHitBox>,
-        box_map: &mut HashMap<WidgetId, LayoutRect>,
+        box_map: &mut LayoutBoxes,
     ) {
         self.last_rect.set(rect);
         for (thumb, id) in self.thumb_ids.iter().enumerate() {
@@ -910,6 +949,7 @@ impl Widget for Md3RangeSlider {
 
     fn set_reduced_motion(&mut self, reduced: bool) {
         self.thumbs_fade.set_reduced_motion(reduced);
+        self.lens.set_reduced_motion(reduced);
         self.parts.set_reduced_motion(reduced);
     }
 
@@ -934,7 +974,11 @@ impl Widget for Md3RangeSlider {
             self.retained.mark(Dirty::PAINT);
         }
         let hold = self.interaction.tick(self.disabled);
-        changed || fading || hold.waiting
+        let lifting = self.lens.tick(dt, self.dragging);
+        if lifting {
+            self.retained.mark(Dirty::PAINT);
+        }
+        changed || fading || lifting || hold.waiting
     }
 
     fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {

@@ -11,6 +11,7 @@ use iron_engine_core::core::widget::{EventResponse, FocusRing, Widget, WidgetId}
 use iron_engine_core::css::values::CssContext;
 use iron_engine_core::docking::SplitAxis;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
+use iron_engine_core::layout::engine::LayoutBoxes;
 use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::layout::NodeId;
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
@@ -96,6 +97,7 @@ pub struct DockSplitView {
 
 impl DockSplitView {
     /// Creates a split with the two panes on the given axis.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(axis: SplitAxis, first: Box<dyn Widget>, second: Box<dyn Widget>) -> Self {
         Self {
             id: WidgetId::next(),
@@ -282,13 +284,13 @@ impl Widget for DockSplitView {
         }
         let start = engine.slot_cursor();
         let child1 = if let Some(first) = self.children.get_mut(0) {
-            first.layout(engine, ctx)
+            first.laid_out(engine, ctx)
         } else {
             engine.fallback_leaf_node()
         };
 
         let child2 = if let Some(second) = self.children.get_mut(1) {
-            second.layout(engine, ctx)
+            second.laid_out(engine, ctx)
         } else {
             engine.fallback_leaf_node()
         };
@@ -392,7 +394,7 @@ impl Widget for DockSplitView {
         rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<iron_engine_core::core::interaction::WidgetHitBox>,
-        _boxes: &mut std::collections::HashMap<WidgetId, LayoutRect>,
+        _boxes: &mut LayoutBoxes,
     ) {
         self.split_rect.set(rect);
         let grab = self.splitter_grab_rect(rect);
@@ -406,7 +408,7 @@ impl Widget for DockSplitView {
         });
     }
 
-    fn update_layout_boxes(&mut self, box_map: &std::collections::HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, box_map: &LayoutBoxes) {
         if let Some(rect) = box_map.get(&self.id) {
             self.split_rect.set(*rect);
         }

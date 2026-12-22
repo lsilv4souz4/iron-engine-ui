@@ -6,6 +6,7 @@ use crate::core::scroll_controller::{
     ScrollbarStyle, WheelClaim,
 };
 use crate::js::events::DomEventKind;
+use crate::layout::engine::LayoutBoxes;
 use crate::layout::Overflow;
 
 /// The scrolling state of a container whose content exceeds its box
@@ -17,6 +18,8 @@ struct AutoScroll {
     bar: ScrollbarInteraction,
     style: ScrollbarStyle,
     bounds: LayoutRect,
+    /// The marks this container's own scroll makes.
+    marks: crate::core::dirty::ScrollMarks,
 }
 
 impl AutoScroll {
@@ -28,6 +31,7 @@ impl AutoScroll {
             bar: ScrollbarInteraction::default(),
             style: ScrollbarStyle::default(),
             bounds: LayoutRect::default(),
+            marks: crate::core::dirty::ScrollMarks::new(),
         }
     }
 }
@@ -42,9 +46,8 @@ pub struct FlexContainer {
     /// noticed by the id signature, but not by the marks.
     pub children: Vec<Box<dyn Widget>>,
     child_node_ids: Vec<NodeId>,
-    /// Per child, the nodes it claimed in the last layout and its root,
-    /// to hand back without asking a clean child again.
-    child_spans: Vec<Option<(crate::layout::SlotSpan, NodeId)>>,
+    /// The nodes each child claimed in the last layout.
+    child_slots: super::child_slots::ChildSlots,
     last_node_id: Option<NodeId>,
     flags: DirtyFlags,
     memo: Option<crate::core::dirty::LayoutMemo>,
@@ -52,6 +55,7 @@ pub struct FlexContainer {
     clean_record: crate::core::dirty::SubtreeRecord,
     /// Likewise for "all descendants are idle for `tick`".
     idle_record: crate::core::dirty::SubtreeRecord,
+    place_record: crate::core::dirty::SubtreeRecord,
     /// Background, border, shadows and subtree effects of the box.
     box_style: Option<Box<crate::scene::BoxStyle>>,
     /// Cursor over the container and what inherits it.
@@ -78,18 +82,20 @@ struct Semantics {
 
 impl FlexContainer {
     /// Creates a flex container with the given style and no children.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(style: FlexDivStyle) -> Self {
         Self {
             id: WidgetId::next(),
             style,
             children: Vec::new(),
             child_node_ids: Vec::new(),
-            child_spans: Vec::new(),
+            child_slots: Default::default(),
             last_node_id: None,
             flags: DirtyFlags::new(),
             memo: None,
             clean_record: crate::core::dirty::SubtreeRecord::new(),
             idle_record: crate::core::dirty::SubtreeRecord::new(),
+            place_record: crate::core::dirty::SubtreeRecord::new(),
             box_style: None,
             cursor: None,
             scroller: None,
@@ -104,6 +110,7 @@ impl FlexContainer {
     /// apart by the group they sit in. `label` may be a plain string or a
     /// graph `Signal<String>`/`Computed`. Without it the container publishes
     /// no node, as before.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_group_label(mut self, label: impl Into<crate::core::prop::Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         let bind = bind.map(|b| b.marking(self.flags.clone(), Dirty::PAINT));
@@ -189,7 +196,7 @@ impl FlexContainer {
     /// container's. Content outside the box on an axis turns scrolling on for
     /// that axis; content that fits again drops the state. Boxes already carry
     /// the current paint shift, so the shift is added back before measuring.
-    fn measure_overflow(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn measure_overflow(&mut self, boxes: &LayoutBoxes) {
         let Some(own) = boxes.get(&self.id).copied() else {
             return;
         };
@@ -232,6 +239,10 @@ impl FlexContainer {
             }
             return;
         }
+        if self.scroller.is_none() {
+            // It no longer ignores its place: the answers kept are dropped.
+            self.flags.mark(Dirty::PAINT);
+        }
         let s = self
             .scroller
             .get_or_insert_with(|| Box::new(AutoScroll::new(horizontal, vertical)));
@@ -249,8 +260,17 @@ impl FlexContainer {
     fn after_scroll(&mut self) {
         if let Some(s) = &mut self.scroller {
             s.bar.show(&s.style, self.wake.as_ref());
+            s.marks.mark(&self.flags, Dirty::PAINT);
         }
-        self.flags.mark(Dirty::PAINT);
+    }
+
+    /// Runs `ask` over the children, whose answers this container's own
+    /// scroll does not change.
+    fn ask_children(&self, ask: impl FnOnce(&Self) -> bool) -> bool {
+        match &self.scroller {
+            Some(s) => s.marks.inside(|| ask(self)),
+            None => ask(self),
+        }
     }
 
     fn owns(&self, target: WidgetId) -> bool {
@@ -384,21 +404,17 @@ impl FlexContainer {
 
     /// Summarizes the children's ids: changes when the list changes, even without a mark.
     fn children_signature(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        self.children.len().hash(&mut hasher);
-        for child in &self.children {
-            child.id().hash(&mut hasher);
-        }
-        hasher.finish()
+        crate::core::dirty::RetainedContainer::children_key(&self.children)
     }
 
     /// Horizontal flex container (a row).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn row() -> Self {
         Self::new(FlexDivStyle::row())
     }
 
     /// Vertical flex container (a column).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn col() -> Self {
         Self::new(FlexDivStyle::col())
     }
@@ -464,9 +480,9 @@ impl Widget for FlexContainer {
             .map_or((0.0, 0.0), |s| s.scroll.paint_offset())
     }
 
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         for child in &mut self.children {
-            child.update_layout_boxes(boxes);
+            super::place_child(child.as_mut(), boxes);
         }
         if let (Some(s), Some(own)) = (&mut self.scroller, boxes.get(&self.id)) {
             s.bounds = *own;
@@ -476,10 +492,10 @@ impl Widget for FlexContainer {
     /// The overflow is measured here, on the boxes of the layout: those of a
     /// paint went through the transforms, and a card that turns or grows
     /// for a moment is not content to scroll to.
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         let mut again = false;
         for child in &mut self.children {
-            again |= child.prepare_layout(boxes);
+            again |= super::prepare_child(child.as_mut(), boxes);
         }
         if self.scrolls() {
             self.measure_overflow(boxes);
@@ -621,12 +637,25 @@ impl Widget for FlexContainer {
         if self.flags.is_dirty(Dirty::LAYOUT) {
             return false;
         }
-        self.clean_record.holds(
-            &self.children,
-            self.children_signature(),
-            "clean",
-            |child| child.retained_layout() && child.layout_clean(),
-        )
+        self.ask_children(|this| {
+            this.clean_record.holds(
+                &this.children,
+                this.children_signature(),
+                "clean",
+                |child| child.retained_layout() && child.layout_clean(),
+            )
+        })
+    }
+
+    /// A container that scrolls keeps its own place and moves its children.
+    fn ignores_position(&self) -> bool {
+        self.scroller.is_none()
+            && self.place_record.holds(
+                &self.children,
+                self.children_signature(),
+                "position",
+                |child| child.ignores_position(),
+            )
     }
 
     /// The scrollbar is painted by `render_raised`, and every change to it
@@ -669,17 +698,26 @@ impl Widget for FlexContainer {
         // The record is keyed by the mark counter, which every mark, every
         // global invalidation and every wake advance, so a `true` here
         // cannot outlive a change (debug builds check it).
-        self.idle_record
-            .holds(&self.children, self.children_signature(), "idle", |child| {
-                child.dirty_flags().is_some() && child.tick_idle()
-            })
+        self.ask_children(|this| {
+            this.idle_record
+                .holds(&this.children, this.children_signature(), "idle", |child| {
+                    child.dirty_flags().is_some() && child.tick_idle()
+                })
+        })
     }
 
     fn tick(&mut self, dt: f32) -> bool {
         let mut active = self.sync_group_label();
-        for child in &mut self.children {
-            active |= tick_child(child.as_mut(), dt);
-        }
+        let children = &mut self.children;
+        let mut tick = || {
+            children
+                .iter_mut()
+                .fold(false, |on, child| tick_child(child.as_mut(), dt) | on)
+        };
+        active |= match &self.scroller {
+            Some(s) => s.marks.inside(tick),
+            None => tick(),
+        };
         if let Some(s) = &mut self.scroller {
             let before = s.scroll.visual_offset();
             let moving = s.scroll.tick(dt, &NoSnap);
@@ -688,7 +726,7 @@ impl Widget for FlexContainer {
             if before != s.scroll.visual_offset() {
                 self.after_scroll();
             } else if bar {
-                self.flags.mark(Dirty::PAINT);
+                s.marks.mark(&self.flags, Dirty::PAINT);
             }
             active |= moving || bar;
         }
@@ -715,29 +753,16 @@ impl Widget for FlexContainer {
         // When only some children changed (the record holds in all but
         // cleanliness), the clean ones get their nodes back without being
         // asked: one changed chip no longer makes its 199 siblings compare
-        // their styles. A child whose nodes moved (a sibling before it
-        // claimed more or fewer) is asked as before.
+        // their styles.
         let partial = !self.flags.is_dirty(Dirty::LAYOUT)
-            && self.child_spans.len() == self.children.len()
             && crate::core::dirty::LayoutMemo::holds(&self.memo, engine, ctx, &self.style, key);
-        let before = std::mem::take(&mut self.child_spans);
-        self.child_node_ids.clear();
-        for (index, child) in self.children.iter_mut().enumerate() {
-            let at = engine.slot_cursor();
-            let kept = before.get(index).copied().flatten().filter(|(span, _)| {
-                partial
-                    && child.retained_layout()
-                    && child.layout_clean()
-                    && engine.reuse_span(span)
-            });
-            let child_node = match kept {
-                Some((_, node)) => node,
-                None => child.layout(engine, ctx),
-            };
-            self.child_node_ids.push(child_node);
-            self.child_spans
-                .push(engine.span_since(at).map(|span| (span, child_node)));
-        }
+        self.child_slots.lay_out(
+            &mut self.children,
+            &mut self.child_node_ids,
+            partial,
+            engine,
+            ctx,
+        );
 
         let parent_node = engine
             .create_flex_node(&self.style, ctx)

@@ -1,5 +1,6 @@
 //! Reusable modal viewport: real widget content, overlay, input isolation and focus scope.
 use crate::prelude::*;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use iron_engine_core::locale::{Locale, UiStrings};
 use iron_engine_core::{
     core::{
@@ -11,7 +12,7 @@ use iron_engine_core::{
     js::events::{DomEvent, DomEventKind},
     layout::LayoutEngine,
 };
-use std::{cell::Cell, collections::HashMap};
+use std::cell::Cell;
 
 pub(crate) use super::overlay_core::is_hover;
 use super::{overlay_core, PanelEntrance};
@@ -100,6 +101,8 @@ pub struct Md3Modal {
     /// The dialog's supporting text, the dialog node's description.
     description: Option<String>,
     strings: &'static UiStrings,
+    /// Sizes of the theme, taken at the last layout.
+    metrics: UiMetrics,
     width: f32,
     height: f32,
     was_open: bool,
@@ -149,15 +152,15 @@ pub struct Md3Modal {
     style: iron_controls::widget_kit::style::StyleOverride,
 }
 
-/// Height of the row that holds the close button, in dp.
-const CLOSE_ROW_HEIGHT: f32 = 48.0;
-
 /// Scrollable content with the close button row drawn above it. The row
 /// comes last in the children (a reversed column), so focus starts in the
-/// content and Tab reaches the close button after the dialog's actions.
+/// content and Tab reaches the close button after the dialog's actions. The
+/// row is `close_row` dp tall (the theme's `modal` group).
+#[cfg_attr(feature = "inspector", track_caller)]
 fn dialog_column(
     scroll: Md3ScrollView,
     close: Option<(&'static UiStrings, std::rc::Rc<Cell<bool>>)>,
+    close_row: f32,
 ) -> FlexContainer {
     let mut column = FlexContainer::col();
     column.style.direction = iron_engine_core::layout::FlexDirection::ColumnReverse;
@@ -170,7 +173,7 @@ fn dialog_column(
     if let Some((strings, requested)) = close {
         let mut row = FlexContainer::row();
         row.style.width = CssValue::Percent(100.0);
-        row.style.height = CssValue::Dp(CLOSE_ROW_HEIGHT);
+        row.style.height = CssValue::Dp(close_row);
         row.style.flex_shrink = 0.0;
         row.style.justify_content = Some(iron_engine_core::layout::JustifyContent::FlexEnd);
         row.add_child(
@@ -238,6 +241,7 @@ impl Md3Modal {
     }
 
     /// Creates a modal whose visibility is driven by `controller`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(
         base: impl Widget + 'static,
         content: impl Widget + 'static,
@@ -249,7 +253,12 @@ impl Md3Modal {
         let scroll_inner = scroll.children().first().map_or(scroll.id(), |c| c.id());
         let strings = UiStrings::of(Locale::default());
         let close_requested = std::rc::Rc::new(Cell::new(false));
-        let content = dialog_column(scroll, Some((strings, close_requested.clone())));
+        let metrics = UiMetrics::default();
+        let content = dialog_column(
+            scroll,
+            Some((strings, close_requested.clone())),
+            metrics.components().modal.close_row,
+        );
         let retained = Retained::new();
         let open = controller.0;
         let open_watch = Watch::new(move || {
@@ -271,6 +280,7 @@ impl Md3Modal {
             title: None,
             description: None,
             strings,
+            metrics,
             width: 560.0,
             height: 400.0,
             was_open: false,
@@ -339,6 +349,36 @@ impl Md3Modal {
     pub fn has_close_button(&self) -> bool {
         self.close_button && !self.required
     }
+    /// Takes the theme's height of the close button row.
+    fn sync_close_row_height(&mut self, metrics: UiMetrics) {
+        self.metrics = metrics;
+        let height = CssValue::Dp(metrics.components().modal.close_row);
+        // Looked at without the mutable access, which counts as a change of
+        // the child: at rest nothing is touched and the frame is skipped.
+        let stale = self
+            .content
+            .downcast_ref::<FlexContainer>()
+            .and_then(|column| column.children.get(1))
+            .and_then(|c| c.downcast_ref::<FlexContainer>())
+            .is_some_and(|row| row.style.height != height);
+        if !stale {
+            return;
+        }
+        let Some(column) = self.content.as_any_mut().downcast_mut::<FlexContainer>() else {
+            return;
+        };
+        let Some(row) = column
+            .children
+            .get_mut(1)
+            .and_then(|c| c.as_any_mut().downcast_mut::<FlexContainer>())
+        else {
+            return;
+        };
+        if row.style.height != height {
+            row.style.height = height;
+            self.retained.mark(Dirty::LAYOUT);
+        }
+    }
     /// Adds or removes the close button row to match the settings.
     fn sync_close_row(&mut self) {
         let want = self.has_close_button();
@@ -351,6 +391,7 @@ impl Md3Modal {
             let probe = dialog_column(
                 Md3ScrollView::new(FlexContainer::col()),
                 Some((self.strings, requested)),
+                self.metrics.components().modal.close_row,
             );
             if let Some(row) = probe.children.into_iter().nth(1) {
                 column.children.push(row);
@@ -362,6 +403,7 @@ impl Md3Modal {
     }
     /// Builds the modal over an already boxed base (the dialog host
     /// wraps whatever tree it currently holds).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_base_box(
         base: Box<dyn Widget>,
         content: impl Widget + 'static,
@@ -461,11 +503,11 @@ impl Md3Modal {
     }
     /// Natural height of the content inside the scroll view, as laid out.
     fn natural_content_height(&self, r: LayoutRect) -> Option<f32> {
-        let mut boxes = HashMap::new();
+        let mut boxes = LayoutBoxes::default();
         self.layout
             .collect(self.content.as_ref(), r, r, &mut Vec::new(), &mut boxes);
         let row = if self.has_close_button() {
-            CLOSE_ROW_HEIGHT
+            self.metrics.components().modal.close_row
         } else {
             0.0
         };
@@ -700,6 +742,7 @@ impl Widget for Md3Modal {
     ) -> iron_engine_core::layout::NodeId {
         // The springs of the theme (and of a `ThemeScope`).
         self.reveal.set_motion(&ctx.motion);
+        self.sync_close_row_height(ctx.ui_metrics);
         let strings = ctx.strings();
         if !std::ptr::eq(strings, self.strings) {
             self.strings = strings;
@@ -783,7 +826,7 @@ impl Widget for Md3Modal {
         }
         // The content's layout above cleared its marks.
         self.content_marked.set(None);
-        let child = self.base.layout(engine, ctx);
+        let child = self.base.laid_out(engine, ctx);
         let parent = engine
             .create_flex_node(&style, ctx)
             .unwrap_or_else(|_| engine.fallback_leaf_node());
@@ -993,7 +1036,7 @@ impl Widget for Md3Modal {
         _: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        boxes: &mut HashMap<WidgetId, LayoutRect>,
+        boxes: &mut LayoutBoxes,
     ) {
         if !self.controller.is_open() {
             return;
@@ -1024,10 +1067,10 @@ impl Widget for Md3Modal {
             hits.get_mut(start..).unwrap_or_default(),
         );
     }
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         self.base.update_layout_boxes(boxes);
         if self.controller.is_open() {
-            let mut embedded = HashMap::new();
+            let mut embedded = LayoutBoxes::default();
             self.layout.collect(
                 self.content.as_ref(),
                 self.content_rect(self.viewport.get()),
@@ -1100,11 +1143,7 @@ impl Widget for Md3Modal {
         }
         EventResponse::Consumed
     }
-    fn handle_global_shortcut(
-        &mut self,
-        event: &DomEvent,
-        boxes: &HashMap<WidgetId, LayoutRect>,
-    ) -> EventResponse {
+    fn handle_global_shortcut(&mut self, event: &DomEvent, boxes: &LayoutBoxes) -> EventResponse {
         if self.controller.is_open() {
             EventResponse::Consumed
         } else {

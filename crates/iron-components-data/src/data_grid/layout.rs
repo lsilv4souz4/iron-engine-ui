@@ -89,12 +89,20 @@ impl Md3DataGrid {
 
     pub(super) fn compute_auto_widths(&mut self) {
         let style = self.metrics.type_style(TypeRole::TitleSmall);
-        let menu = if self.column_menu { MENU_DP } else { 0.0 };
+        let menu = if self.column_menu {
+            self.metrics.components().data_grid.menu
+        } else {
+            0.0
+        };
         let widths = self
             .columns
             .iter()
             .map(|c| {
-                (styled_text_width(&c.title, &style) + 2.0 * CELL_PAD + ARROW_DP + 8.0 + menu)
+                (styled_text_width(&c.title, &style)
+                    + 2.0 * self.metrics.components().data_grid.cell_padding
+                    + self.metrics.components().data_grid.arrow
+                    + 8.0
+                    + menu)
                     .max(96.0)
             })
             .collect();
@@ -176,7 +184,12 @@ impl Md3DataGrid {
                 Some((request, column.min_width, column.max_width))
             })
             .collect();
-        let available = self.viewport_w - if checkbox { CHECKBOX_COLUMN_DP } else { 0.0 };
+        let available = self.viewport_w
+            - if checkbox {
+                self.metrics.components().data_grid.checkbox_column
+            } else {
+                0.0
+            };
         let resolved = resolve_widths(&requests, available);
         for (dc, w) in ordered.iter().zip(resolved) {
             if let Some(slot) = data.widths.get_mut(*dc) {
@@ -205,7 +218,7 @@ impl Md3DataGrid {
                     return Box::new(GridTextCell::new(
                         String::new(),
                         CellAlign::Start,
-                        checkbox_style(),
+                        checkbox_style(data),
                     ));
                 };
                 let style = fixed_cell_style(data.col_width(gc));
@@ -263,7 +276,7 @@ impl Md3DataGrid {
                 });
                 menu_ids.push((dc, button.id()));
                 let mut slot = FlexContainer::row().with_child(button);
-                slot.style.width = CssValue::Dp(MENU_DP);
+                slot.style.width = CssValue::Dp(self.metrics.components().data_grid.menu);
                 slot.style.flex_shrink = 0.0;
                 slot.style.justify_content = Some(iron_engine_core::layout::JustifyContent::Center);
                 cell.add_child(slot);
@@ -281,7 +294,7 @@ impl Md3DataGrid {
         let height = self.metrics.row_height(48.0, 20.0, 16.0);
         let row = data.banded(CssValue::Dp(height), &mut |data, gc| {
             let style = match gc {
-                None => checkbox_style(),
+                None => checkbox_style(data),
                 Some(_) => fixed_cell_style(data.col_width(gc)),
             };
             let Some(dc) = gc else {
@@ -561,8 +574,10 @@ impl Md3DataGrid {
                     row.style.height = CssValue::Dp(self.row_height);
                     row.style.flex_shrink = 0.0;
                     row.style.align_items = Some(iron_engine_core::layout::AlignItems::Center);
-                    row.style.padding_left = CssValue::Dp(CELL_PAD);
-                    row.style.padding_right = CssValue::Dp(CELL_PAD);
+                    row.style.padding_left =
+                        CssValue::Dp(self.metrics.components().data_grid.cell_padding);
+                    row.style.padding_right =
+                        CssValue::Dp(self.metrics.components().data_grid.cell_padding);
                     body = body.with_child(row);
                 }
             }
@@ -859,10 +874,15 @@ impl Md3DataGrid {
         }
         let vp = self.body()?.viewport();
         let (x, w) = self.mid_band;
-        if w <= 0.0 || vp.height <= HSCROLL_DP {
+        if w <= 0.0 || vp.height <= self.metrics.components().data_grid.hscroll {
             return None;
         }
-        let track = LayoutRect::new(x, vp.y + vp.height - HSCROLL_DP, w, HSCROLL_DP);
+        let track = LayoutRect::new(
+            x,
+            vp.y + vp.height - self.metrics.components().data_grid.hscroll,
+            w,
+            self.metrics.components().data_grid.hscroll,
+        );
         let content = w + max;
         let thumb_w = (w * w / content).max(24.0).min(w);
         let thumb_x = x + (w - thumb_w) * (self.scroll_x() / max);

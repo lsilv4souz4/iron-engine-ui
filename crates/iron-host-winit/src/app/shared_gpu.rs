@@ -53,7 +53,7 @@ impl WinitApp {
         handler: impl FnMut(&mut WinitApp, &GpuContext) + 'static,
     ) -> Self {
         self.gpu_ready_handler = Some(Box::new(handler));
-        self.needs_wgpu = true;
+        self.graphics_needs.device_access = true;
         self
     }
 
@@ -76,7 +76,7 @@ impl WinitApp {
     /// open wgpu, as [`with_on_gpu_ready`](Self::with_on_gpu_ready) does.
     pub fn with_on_gpu_frame(mut self, handler: impl FnMut(&GpuContext) + 'static) -> Self {
         self.gpu_frame_handler = Some(Box::new(handler));
-        self.needs_wgpu = true;
+        self.graphics_needs.device_access = true;
         self
     }
 

@@ -6,8 +6,15 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 authors.workspace = true
-publish = false
-description = "Interactive gallery of iron-engine-ui components and animations, built only on the public API"
+readme = "README.md"
+homepage.workspace = true
+description = "The Iron Engine UI gallery: every Material Design 3 component live, with its code and a playground, visual profiles, glass and motion effects. Install it and try the library on your own machine"
+keywords = ["material-design", "gui", "widgets", "gallery", "showcase"]
+categories = ["gui"]
+default-run = "iron-gallery"
+# Only what the program needs: scripts, visual references and the web page
+# stay in the repository.
+include = ["/src/**", "/assets/**", "/build.rs", "/README.md", "/icons.toml", "/audit_inventory.txt", "/tests/**"]
 
 [lib]
 # Not "iron_gallery": the bin of the same name would share iron_gallery.pdb on
@@ -46,26 +53,26 @@ workspace = true
 # Only the JSON and percentile helpers of iron-engine-runtime's `common` (probes);
 # the conductor, the design (md3-design) and the text (iron-text) are reached
 # through the iron-engine-ui facade, like an app does.
-iron-engine-runtime = { path = "../../crates/iron-engine-runtime" }
-iron-scene3d = { path = "../../crates/iron-scene3d" }
+iron-engine-runtime = { path = "../../crates/iron-engine-runtime", version = "0.6.0" }
+iron-scene3d = { path = "../../crates/iron-scene3d", version = "0.6.0" }
 # Text fonts are on in every build, desktop and web (build-web uses
 # --no-default-features, which only drops the Material Symbols fonts).
-iron-engine-ui = { path = "../../crates/iron-engine-ui", default-features = false, features = ["font-geist", "font-roboto", "image-png", "charts", "docking", "components-data", "components-media", "webview", "security", "mcp", "declarative", "scene3d"] }
-iron-engine-core = { path = "../../crates/iron-engine-core", features = ["docking-persistence"] }
+iron-engine-ui = { path = "../../crates/iron-engine-ui", version = "0.6.0", default-features = false, features = ["font-geist", "font-roboto", "image-png", "charts", "docking", "components-data", "components-media", "webview", "security", "mcp", "declarative", "scene3d"] }
+iron-engine-core = { path = "../../crates/iron-engine-core", version = "0.6.0", features = ["docking-persistence"] }
 # Routes, history and the router's view; `mcp` gives the MCP server
 # the current URL and links.
-iron-router = { path = "../../crates/iron-router", features = ["ui", "mcp", "webview"] }
+iron-router = { path = "../../crates/iron-router", version = "0.6.0", features = ["ui", "mcp", "webview"] }
 
-md3-icons = { path = "../../crates/md3-icons" }
+md3-icons = { path = "../../crates/md3-icons", version = "0.6.0" }
 
 # Desktop gets the native accessibility bridge (accesskit); the browser build
 # uses the DOM mirror of iron-platform-web instead.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-iron-engine-ui = { path = "../../crates/iron-engine-ui", features = ["native-accessibility", "inspector"] }
+iron-engine-ui = { path = "../../crates/iron-engine-ui", version = "0.6.0", features = ["native-accessibility", "inspector"] }
 # Frame policy of the latency probe experiments (--frames-in-flight).
-iron-gpu-wgpu = { path = "../../crates/iron-gpu-wgpu" }
+iron-gpu-wgpu = { path = "../../crates/iron-gpu-wgpu", version = "0.6.0" }
 # Only for the allocator of `count-allocations`.
-iron-platform-detect = { path = "../../crates/iron-platform-detect", optional = true }
+iron-platform-detect = { path = "../../crates/iron-platform-detect", version = "0.6.0", optional = true }
 # YUV conversion of the video page: the same wgpu as the interface.
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"] }
 
@@ -76,7 +83,7 @@ md3-icons = { path = "../../crates/md3-icons", features = ["subsetter"] }
 iron-engine-core = { path = "../../crates/iron-engine-core", features = ["inspector"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-iron-host-web = { path = "../../crates/iron-host-web" }
+iron-host-web = { path = "../../crates/iron-host-web", version = "0.6.0" }
 wasm-bindgen = "=0.2.129"
 js-sys = "=0.3.106"
 # The History API moved to iron-platform-web (the router owns the address).

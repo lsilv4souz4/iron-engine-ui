@@ -1,7 +1,5 @@
 //! Constants of the command palette (dimensions, recents memory and match scoring).
 
-/// Height of a result row (dp).
-pub const PALETTE_ROW_DP: f32 = 44.0;
 /// Default number of recent commands kept.
 pub const DEFAULT_RECENT_CAPACITY: usize = 8;
 /// Section of a command registered without one.

@@ -12,14 +12,13 @@ use iron_engine_core::docking::{
 use iron_engine_ui::core::coords::LogicalPoint;
 use iron_engine_ui::core::interaction::{InteractionManager, WidgetHitBox};
 use iron_engine_ui::core::theme::ThemeManager;
-use iron_engine_ui::core::widget::WidgetId;
 use iron_engine_ui::core::widget::{render_widget_tree, EventResponse, RenderOutput, Widget};
 use iron_engine_ui::css::values::CssContext;
 use iron_engine_ui::docking::{DockSplitView, DockWorkspaceView, PanelMetadata, PanelRegistry};
 use iron_engine_ui::js::events::DomEvent;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_ui::widgets::actions::{ButtonVariant, Md3Button};
-use std::collections::HashMap;
 use std::error::Error;
 use std::time::Instant;
 
@@ -94,19 +93,14 @@ fn frame(
     root: &mut Box<dyn Widget>,
     layout: &mut LayoutEngine,
     theme: &ThemeManager,
-) -> (
-    usize,
-    usize,
-    Vec<WidgetHitBox>,
-    HashMap<WidgetId, LayoutRect>,
-) {
+) -> (usize, usize, Vec<WidgetHitBox>, LayoutBoxes) {
     let ctx = CssContext::new(1280.0, 720.0);
     let mut instances = Vec::new();
     let mut text_commands = Vec::new();
     let mut overlay_instances = Vec::new();
     let mut overlay_text = Vec::new();
     let mut hit_boxes = Vec::new();
-    let mut box_map = std::collections::HashMap::new();
+    let mut box_map = LayoutBoxes::default();
     let mut output = RenderOutput::new(
         &mut instances,
         &mut text_commands,

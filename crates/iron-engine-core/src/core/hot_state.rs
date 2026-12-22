@@ -265,6 +265,23 @@ pub fn capture_state() -> StateSnapshot {
     snapshot
 }
 
+/// [`capture_state`] without the signals marked secret
+/// ([`Signal::mark_secret`](crate::core::graph::Signal::mark_secret)), and
+/// the names left out: what a capture may show to a tool or an agent.
+pub fn capture_public_state() -> (StateSnapshot, Vec<String>) {
+    let all = capture_state();
+    let mut public = StateSnapshot::default();
+    let mut kept_out = Vec::new();
+    for (name, text) in all.entries() {
+        if crate::core::graph::is_secret_named(name) {
+            kept_out.push(name.clone());
+        } else {
+            public.insert(name.clone(), text.clone());
+        }
+    }
+    (public, kept_out)
+}
+
 /// Restores [`capture_state`]: names starting with `@` go to dev slots (or
 /// stay pending until [`register_slot`] with that name), the others to the
 /// named signals ([`restore_named`](crate::core::graph::restore_named)).

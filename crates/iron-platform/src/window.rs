@@ -341,6 +341,53 @@ pub trait NativeWindowQueries: Send + Sync {
             self.window_platform(),
         ))
     }
+
+    /// How long ago the system generated the input event the calling thread
+    /// is handling now, for the time an event waited before the app received
+    /// it. Meaningful only while handling one. `None` where the system does
+    /// not say (default).
+    fn input_event_age(&self) -> Option<Duration> {
+        None
+    }
+
+    /// The clock of the screen's refreshes, to tell when a frame handed over
+    /// now can be shown. `None` where the system does not say (default).
+    fn refresh_timing(&self) -> Option<RefreshTiming> {
+        None
+    }
+
+    /// Something another thread can call to read the stack of the calling
+    /// thread at that moment (where the UI thread is while it does not
+    /// answer). `None` where the system gives no such thing (default).
+    fn thread_stack_reader(&self) -> Option<ThreadStackReader> {
+        None
+    }
+}
+
+/// Reads the stack of one thread from another: the frames, the innermost
+/// first, or why there are none.
+pub type ThreadStackReader =
+    std::sync::Arc<dyn Fn() -> Result<Vec<String>, &'static str> + Send + Sync>;
+
+/// The clock of the screen's refreshes, read now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefreshTiming {
+    /// Time since the last refresh.
+    pub since_refresh: Duration,
+    /// Time between two refreshes.
+    pub interval: Duration,
+}
+
+impl RefreshTiming {
+    /// Time until the next refresh.
+    pub fn until_next(&self) -> Duration {
+        let (since, interval) = (self.since_refresh.as_nanos(), self.interval.as_nanos());
+        if interval == 0 {
+            return Duration::ZERO;
+        }
+        let left = interval - since % interval;
+        Duration::from_nanos(u64::try_from(left).unwrap_or(u64::MAX))
+    }
 }
 
 /// What fills a window behind the app's content.
@@ -461,6 +508,12 @@ pub trait ProcessMetrics: Send + Sync {
             resident_bytes: self.resident_bytes(),
             ..crate::ProcessSample::default()
         }
+    }
+    /// The kind of core the calling thread runs on now. `None` where every
+    /// core is the same or the platform does not tell (default). Two times
+    /// measured on different kinds do not compare.
+    fn core_kind(&self) -> Option<crate::CoreKind> {
+        None
     }
     /// What the process uses of the GPU as the system counts it; rates are
     /// since the reading before. `None` where the platform does not tell

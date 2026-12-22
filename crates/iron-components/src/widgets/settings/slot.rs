@@ -45,6 +45,7 @@ impl std::fmt::Debug for Slot {
 }
 
 impl Slot {
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub(super) fn new(style: FlexDivStyle) -> Self {
         Self {
             id: WidgetId::next(),
@@ -59,10 +60,12 @@ impl Slot {
         }
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub(super) fn col() -> Self {
         Self::new(FlexDivStyle::col())
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub(super) fn row() -> Self {
         Self::new(
             FlexDivStyle::row()
@@ -88,6 +91,7 @@ impl Slot {
     }
 
     /// Shown while `visible` is true.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub(super) fn visible_when(mut self, visible: Prop<bool>) -> Self {
         let (visible, bind) = visible.into_parts();
         self.visible = visible;
@@ -96,6 +100,7 @@ impl Slot {
     }
 
     /// Keeps the `Md3Select` children on the index of `selected`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub(super) fn choice(mut self, selected: Prop<usize>) -> Self {
         let (_, bind) = selected.into_parts();
         self.choice_bind = bind.map(|b| b.marking(self.retained.handle(), Dirty::LAYOUT));
@@ -193,7 +198,7 @@ impl Widget for Slot {
         self.child_node_ids.clear();
         if self.visible {
             for child in &mut self.children {
-                let node = child.layout(engine, ctx);
+                let node = child.laid_out(engine, ctx);
                 self.child_node_ids.push(node);
             }
         }

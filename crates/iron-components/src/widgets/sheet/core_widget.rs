@@ -6,6 +6,7 @@
 use super::*;
 use iron_engine_core::core::dirty::RetainedContainer;
 use iron_engine_core::core::widget::tick_child;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 impl Widget for SheetCore {
     fn dirty_flags(&self) -> Option<&DirtyFlags> {
@@ -199,7 +200,7 @@ impl Widget for SheetCore {
         };
         self.layout
             .layout(&mut self.content, content_w, g.content.height.max(1.0));
-        let child = self.base.layout(engine, ctx);
+        let child = self.base.laid_out(engine, ctx);
         let parent = engine
             .create_flex_node(&style, ctx)
             .unwrap_or_else(|_| engine.fallback_leaf_node());
@@ -645,7 +646,7 @@ impl Widget for SheetCore {
         _: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        boxes: &mut HashMap<WidgetId, LayoutRect>,
+        boxes: &mut LayoutBoxes,
     ) {
         self.viewport.set(clip);
         if !self.controller.is_open() {
@@ -689,7 +690,7 @@ impl Widget for SheetCore {
         );
     }
 
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         // A standard bottom sheet above its handle covers the page: a
         // control revealed there for the keyboard must end above the panel.
         // Only the page: the panel content is laid out on its own boxes.
@@ -701,7 +702,7 @@ impl Widget for SheetCore {
         }
     }
 
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         match self.cover_line() {
             Some(y) => iron_engine_core::core::widget::with_obscured_from(y, || {
                 self.base.update_layout_boxes(boxes)
@@ -711,7 +712,7 @@ impl Widget for SheetCore {
         if self.controller.is_open() {
             let v = self.viewport.get();
             let g = self.geo(v);
-            let mut embedded = HashMap::new();
+            let mut embedded = LayoutBoxes::default();
             self.layout.collect(
                 self.content.as_ref(),
                 g.content,
@@ -759,11 +760,7 @@ impl Widget for SheetCore {
         response
     }
 
-    fn handle_global_shortcut(
-        &mut self,
-        event: &DomEvent,
-        boxes: &HashMap<WidgetId, LayoutRect>,
-    ) -> EventResponse {
+    fn handle_global_shortcut(&mut self, event: &DomEvent, boxes: &LayoutBoxes) -> EventResponse {
         if self.modal && self.controller.is_open() {
             EventResponse::Consumed
         } else {

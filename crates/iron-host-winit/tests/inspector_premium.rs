@@ -9,7 +9,7 @@
 #[macro_use]
 extern crate iron_wasm_test;
 
-use std::collections::HashMap;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 use iron_engine_core::core::{FlexContainer, Widget};
 use iron_host_winit::inspector::{
@@ -104,7 +104,7 @@ fn text_indents_by_depth() {
 fn capture_of_a_real_container_lists_root_and_children() {
     let root = FlexContainer::row().with_child(FlexContainer::col());
     let root_id = root.id().0;
-    let tree = WidgetTree::capture(&root, &HashMap::new());
+    let tree = WidgetTree::capture(&root, &LayoutBoxes::default());
     assert_eq!(tree.rows.len(), 2);
     let first = tree.rows.first();
     assert_eq!(first.map(|r| r.id), Some(root_id));

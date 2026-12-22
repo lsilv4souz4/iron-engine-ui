@@ -121,7 +121,7 @@ impl Widget for AskAtFirstLayout {
                 self.asked = true;
                 iron_engine_core::core::interaction::request_focus_after_layout(self.inner.id());
             }
-            self.inner.layout(engine, ctx)
+            self.inner.laid_out(engine, ctx)
         }
     }
 }

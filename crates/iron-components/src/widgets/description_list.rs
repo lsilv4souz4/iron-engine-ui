@@ -26,8 +26,8 @@
 //! Structure: one private pair container per entry, mounted once in the first
 //! layout pass; configure the list through the builders before mounting.
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_core::layout::{FlexWrap, NodeId};
@@ -44,20 +44,10 @@ use iron_engine_core::css::values::{CssContext, CssValue};
 use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_design::tokens::WindowSizeClass;
+use md3_design::DescriptionListMetrics;
 
 use super::expressive_support::shape;
 use super::text::Md3Text;
-
-/// Default width of the name column in the two-column layout.
-const DEFAULT_NAME_WIDTH: f32 = 160.0;
-/// Vertical padding of every pair.
-const PAIR_PADDING_V: f32 = 8.0;
-/// Space between the name and the value side by side.
-const NAME_VALUE_GAP: f32 = 16.0;
-/// Space between the name and the value when stacked.
-const STACKED_GAP: f32 = 4.0;
-/// Space between two pairs on the same row of the grid.
-const COLUMN_GAP: f32 = 24.0;
 
 /// Value of an entry before the list is mounted.
 enum PendingValue {
@@ -86,7 +76,8 @@ pub struct Md3DescriptionList {
     entries: Vec<PendingEntry>,
     columns: usize,
     dividers: bool,
-    name_width: CssValue,
+    /// Width given by the app; `None` follows the theme.
+    name_width: Option<CssValue>,
     /// Stacked layout (compact width), shared with the mounted pairs.
     compact: Rc<Cell<bool>>,
     /// Width of the last layout pass, in dp.
@@ -115,14 +106,15 @@ impl Default for Md3DescriptionList {
 }
 
 impl Md3DescriptionList {
-    /// Creates an empty list: one pair per row, no dividers, 160 dp names.
+    /// Creates an empty list: one pair per row, no dividers, names as wide as the theme says (160 dp by default).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new() -> Self {
         Self {
             id: WidgetId::next(),
             entries: Vec::new(),
             columns: 1,
             dividers: false,
-            name_width: CssValue::Dp(DEFAULT_NAME_WIDTH),
+            name_width: None,
             compact: Rc::new(Cell::new(false)),
             width: None,
             assembled: false,
@@ -174,9 +166,9 @@ impl Md3DescriptionList {
         self
     }
 
-    /// Width of the name column in the two-column layout (default 160 dp).
+    /// Width of the name column in the two-column layout (default: the theme, 160 dp in Material 3).
     pub fn with_name_width(mut self, width: CssValue) -> Self {
-        self.name_width = width;
+        self.name_width = Some(width);
         self
     }
 
@@ -289,7 +281,7 @@ impl Widget for Md3DescriptionList {
         let start = engine.slot_cursor();
         self.child_node_ids.clear();
         for child in &mut self.children {
-            let child_node = child.layout(engine, ctx);
+            let child_node = child.laid_out(engine, ctx);
             self.child_node_ids.push(child_node);
         }
         let parent_node = engine
@@ -300,7 +292,7 @@ impl Widget for Md3DescriptionList {
             .record(engine, start, parent_node, ctx, &style, key)
     }
 
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         let mut changed = false;
         if let Some(rect) = boxes.get(&self.id) {
             self.width = Some(rect.width);
@@ -339,7 +331,7 @@ struct PairPlace {
     index: usize,
     count: usize,
     columns: usize,
-    name_width: CssValue,
+    name_width: Option<CssValue>,
     dividers: bool,
     compact: Rc<Cell<bool>>,
 }
@@ -364,8 +356,8 @@ struct DescriptionPair {
     id: WidgetId,
     name: Prop<String>,
     place: PairPlace,
-    /// (compact, rtl) the children were last styled for.
-    styled: Option<(bool, bool)>,
+    /// (compact, rtl, theme name width) the children were last styled for.
+    styled: Option<(bool, bool, f32)>,
     children: Vec<Box<dyn Widget>>,
     child_node_ids: Vec<NodeId>,
     retained: RetainedContainer,
@@ -381,6 +373,7 @@ impl std::fmt::Debug for DescriptionPair {
 }
 
 impl DescriptionPair {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn new(entry: PendingEntry, place: PairPlace) -> Self {
         let name: Box<dyn Widget> = Box::new(
             Md3Text::new(entry.name.clone())
@@ -414,8 +407,11 @@ impl DescriptionPair {
     }
 
     /// Restyles the name and value cells for the current layout mode.
-    fn style_children(&mut self, compact: bool) {
-        let name_width = &self.place.name_width;
+    fn style_children(&mut self, compact: bool, theme: &DescriptionListMetrics) {
+        let name_width = match &self.place.name_width {
+            Some(width) => width.clone(),
+            None => CssValue::Dp(theme.name_width),
+        };
         if let Some(name) = self.children.first_mut() {
             restyle(name.as_mut(), |style| {
                 style.flex_shrink = 0.0;
@@ -436,23 +432,23 @@ impl DescriptionPair {
         }
     }
 
-    fn flex_style(&self, compact: bool) -> FlexDivStyle {
+    fn flex_style(&self, compact: bool, theme: &DescriptionListMetrics) -> FlexDivStyle {
         let columns = self.place.columns();
         let base = if compact {
-            FlexDivStyle::col().with_gap(STACKED_GAP)
+            FlexDivStyle::col().with_gap(theme.stacked_gap)
         } else {
-            FlexDivStyle::row().with_gap(NAME_VALUE_GAP)
+            FlexDivStyle::row().with_gap(theme.name_value_gap)
         };
         let mut style = FlexDivStyle {
             flex_shrink: 0.0,
             align_items: Some(iron_engine_core::layout::AlignItems::FlexStart),
             ..base.with_width(CssValue::Percent(100.0 / columns as f32))
         };
-        style.padding_top = CssValue::Dp(PAIR_PADDING_V);
-        style.padding_bottom = CssValue::Dp(PAIR_PADDING_V);
+        style.padding_top = CssValue::Dp(theme.pair_padding);
+        style.padding_bottom = CssValue::Dp(theme.pair_padding);
         // Space before the next pair on the same row (its inline end side).
         if self.place.index % columns + 1 < columns {
-            style.padding_inline = [None, Some(CssValue::Dp(COLUMN_GAP))];
+            style.padding_inline = [None, Some(CssValue::Dp(theme.column_gap))];
         }
         if compact {
             style.align_items = Some(iron_engine_core::layout::AlignItems::Stretch);
@@ -491,12 +487,13 @@ impl Widget for DescriptionPair {
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         let compact = self.place.compact.get();
         let rtl = ctx.is_rtl();
-        if self.styled != Some((compact, rtl)) {
-            self.styled = Some((compact, rtl));
-            self.style_children(compact);
+        let theme = ctx.ui_metrics.components().description_list;
+        if self.styled != Some((compact, rtl, theme.name_width)) {
+            self.styled = Some((compact, rtl, theme.name_width));
+            self.style_children(compact, &theme);
             self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
         }
-        let style = self.flex_style(compact);
+        let style = self.flex_style(compact, &theme);
         let key = RetainedContainer::children_key(&self.children);
         if self.retained.clean(&self.children) {
             if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
@@ -506,7 +503,7 @@ impl Widget for DescriptionPair {
         let start = engine.slot_cursor();
         self.child_node_ids.clear();
         for child in &mut self.children {
-            let child_node = child.layout(engine, ctx);
+            let child_node = child.laid_out(engine, ctx);
             self.child_node_ids.push(child_node);
         }
         let parent_node = engine
@@ -573,6 +570,7 @@ mod tests {
         }
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn sample() -> Md3DescriptionList {
         Md3DescriptionList::new()
             .with_entry("Name", "report.pdf")
@@ -582,11 +580,7 @@ mod tests {
 
     /// Lays the list out at `width` (fixed point over `prepare_layout`, as the
     /// host does) and returns the boxes by widget id.
-    fn lay_out(
-        list: &mut Md3DescriptionList,
-        width: f32,
-        rtl: bool,
-    ) -> HashMap<WidgetId, LayoutRect> {
+    fn lay_out(list: &mut Md3DescriptionList, width: f32, rtl: bool) -> LayoutBoxes {
         lay_out_in(list, &mut LayoutEngine::default(), width, rtl)
     }
 
@@ -595,15 +589,15 @@ mod tests {
         engine: &mut LayoutEngine,
         width: f32,
         rtl: bool,
-    ) -> HashMap<WidgetId, LayoutRect> {
+    ) -> LayoutBoxes {
         let mut ctx = CssContext::new(width, 800.0);
         if rtl {
             ctx.direction = TextDirection::Rtl;
         }
-        let mut boxes = HashMap::new();
+        let mut boxes = LayoutBoxes::default();
         for _ in 0..4 {
             engine.begin_pass(Some(ctx.ui_metrics));
-            let node = list.layout(engine, &ctx);
+            let node = list.laid_out(engine, &ctx);
             let _ = engine.compute_layout(node, width, 800.0);
             boxes.clear();
             collect(list, node, engine, 0.0, 0.0, &mut boxes);
@@ -620,7 +614,7 @@ mod tests {
         engine: &LayoutEngine,
         x: f32,
         y: f32,
-        boxes: &mut HashMap<WidgetId, LayoutRect>,
+        boxes: &mut LayoutBoxes,
     ) {
         let rect = engine
             .get_layout_rect(node, iron_engine_core::layout::Point { x, y })
@@ -669,7 +663,15 @@ mod tests {
         assert!(!list.is_stacked());
         let (name, value) = pair_cells(&list, 0);
         let (name, value) = (boxes[&name], boxes[&value]);
-        assert!((name.width - DEFAULT_NAME_WIDTH).abs() < 0.5, "{name:?}");
+        assert!(
+            (name.width
+                - md3_design::ComponentMetrics::MATERIAL3
+                    .description_list
+                    .name_width)
+                .abs()
+                < 0.5,
+            "{name:?}"
+        );
         assert!(value.x >= name.x + name.width, "{name:?} {value:?}");
         assert!((value.y - name.y).abs() < 0.5);
     }

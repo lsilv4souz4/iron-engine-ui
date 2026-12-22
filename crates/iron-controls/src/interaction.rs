@@ -108,6 +108,7 @@ impl Md3Interaction {
     crate::interaction_event_builders!(field events, repeat);
 
     /// Wraps `content`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(content: impl Widget + 'static) -> Self {
         Self {
             container: FlexContainer::col().with_child(content),
@@ -169,6 +170,7 @@ impl Md3Interaction {
     /// to assistive technology: a button when it has a click callback, a
     /// group otherwise.
     #[must_use]
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(mut self, label: impl Into<Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         self.label = Some(label);
@@ -294,6 +296,11 @@ impl Widget for Md3Interaction {
         fn paints_self(&self) -> bool {
             false
         }
+        /// It only wraps its content, so a clean row that holds one is
+        /// still copied whole.
+        fn paint_subtree_cacheable(&self) -> bool {
+            self.container.paint_subtree_cacheable()
+        }
         fn set_wakeup_notifier(&mut self, wake: HostWake) {
             self.events.set_wake(&wake);
             Bind::wake(self.label_bind.as_ref(), &wake);
@@ -326,7 +333,7 @@ impl Widget for Md3Interaction {
             Some(node)
         }
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
-            let node = self.container.layout(engine, ctx);
+            let node = self.container.laid_out(engine, ctx);
             self.retained.flags().clear(Dirty::LAYOUT);
             node
         }

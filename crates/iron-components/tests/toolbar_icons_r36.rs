@@ -23,6 +23,7 @@ use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibilityTree
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{TextDrawCommand, Widget};
 use iron_engine_core::css::values::CssContext;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use iron_engine_core::layout::{LayoutEngine, LayoutRect};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_icons::Md3IconPaths;
@@ -154,7 +155,7 @@ fn items_are_buttons_with_name_and_state_in_the_tree() {
             vec![ToolbarItem::toggle("format_bold", "Negrito", true)],
         );
     let rect = layout(&mut bar, 600.0);
-    let mut boxes = std::collections::HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     boxes.insert(bar.id(), rect);
     let tree = AccessibilityTree::build_from_tree(&bar, &boxes);
     let buttons: Vec<_> = tree

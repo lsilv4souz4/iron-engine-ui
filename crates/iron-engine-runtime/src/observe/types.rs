@@ -234,6 +234,121 @@ pub struct ActionRecord {
     pub frame_submitted_ms: Option<f64>,
     /// Time the resulting frame was presented, if any.
     pub presented_ms: Option<f64>,
+    /// Time the system generated the event, on the same clock, where the
+    /// system says it.
+    pub system_ms: Option<f64>,
+    /// Start of the frame that shows it, if any.
+    pub frame_start_ms: Option<f64>,
+    /// CPU time that frame spent on layout.
+    pub cpu_layout_ms: f64,
+    /// CPU time that frame spent on painting.
+    pub cpu_paint_ms: f64,
+    /// Where `presented_ms` comes from.
+    pub present_source: PresentSource,
+    /// Actions that waited for this same frame, this one included. Zero
+    /// reads as one.
+    pub actions_in_frame: u32,
+}
+
+/// Where the presentation time of a frame comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PresentSource {
+    /// Not known: the latency ends when the frame was handed to the GPU.
+    #[default]
+    Submit,
+    /// The first refresh of the screen after the frame was handed over, from
+    /// the compositor's clock. The compositor may show it one refresh later.
+    RefreshEstimate,
+    /// The time the system reports for that frame.
+    Reported,
+}
+
+impl PresentSource {
+    /// Name used in reports.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Submit => "submit",
+            Self::RefreshEstimate => "refresh_estimate",
+            Self::Reported => "reported",
+        }
+    }
+}
+
+/// A stretch of the way from a user's action to the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputStage {
+    /// In the system's queue, before the app received it.
+    Queue,
+    /// In the app's handlers.
+    Handle,
+    /// Handled, waiting for the frame to start.
+    Wait,
+    /// Layout of the frame.
+    Layout,
+    /// Painting of the frame.
+    Paint,
+    /// The rest of the frame on the CPU, up to handing it to the GPU.
+    Submit,
+    /// From the GPU to the screen.
+    Present,
+}
+
+impl InputStage {
+    /// Every stage, in order.
+    pub const ALL: [Self; 7] = [
+        Self::Queue,
+        Self::Handle,
+        Self::Wait,
+        Self::Layout,
+        Self::Paint,
+        Self::Submit,
+        Self::Present,
+    ];
+
+    /// Name used in reports.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Queue => "queue",
+            Self::Handle => "handle",
+            Self::Wait => "wait",
+            Self::Layout => "layout",
+            Self::Paint => "paint",
+            Self::Submit => "submit",
+            Self::Present => "present",
+        }
+    }
+}
+
+/// One user action followed to the screen, by stage.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InputLatency {
+    /// Action kind, such as `click`.
+    pub kind: &'static str,
+    /// Time the app received it.
+    pub received_ms: f64,
+    /// Time of each stage in [`InputStage::ALL`] order; `None` where it was
+    /// not measured.
+    pub stages_ms: [Option<f64>; 7],
+    /// From the app receiving it to the screen (or to the GPU, see
+    /// `present_source`).
+    pub latency_ms: f64,
+    /// Where the end of the latency comes from.
+    pub present_source: PresentSource,
+    /// Actions that waited for the same frame, this one included.
+    pub actions_in_frame: u32,
+    /// The system generated it while the app was building a frame.
+    pub mid_frame: bool,
+}
+
+impl InputLatency {
+    /// The longest measured stage and its time.
+    pub fn slowest(&self) -> Option<(InputStage, f64)> {
+        InputStage::ALL
+            .into_iter()
+            .zip(self.stages_ms)
+            .filter_map(|(stage, ms)| Some((stage, ms?)))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+    }
 }
 
 /// A periodic sample of one conductor queue.

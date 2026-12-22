@@ -25,9 +25,11 @@ pub(crate) fn preferences_key(raw: raw_window_handle::RawWindowHandle) -> Option
 
 impl ApplicationHandler for WinitApp {
     fn new_events(&mut self, event_loop: &ActiveEventLoop, _cause: winit::event::StartCause) {
+        self.hang_turn("wake", None);
         if let Some(signal) = event_loop.take_signaled_handle() {
             self.note_frame_signal(signal);
         }
+        self.hang_rest();
     }
 
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
@@ -52,24 +54,10 @@ impl ApplicationHandler for WinitApp {
         self.release_for_low_memory();
     }
     fn user_event(&mut self, event_loop: &ActiveEventLoop, _event: ()) {
-        self.modal_loop = event_loop.in_modal_loop();
-        self.service_gpu_recovery();
-        self.service_title_bar_hover();
-        self.service_notices(crate::platform::shared());
-        // The app's own insets listener called notify_insets_changed
-        // (the bars or the keyboard moved): look at both again. The host's
-        // own notices leave no mark, so rereading the areas cannot loop.
-        if crate::platform::take_insets_notice() {
-            self.safe_area_stale = true;
-            self.watch_keyboard();
-        }
-        self.drain_native_menu_actions();
-        // URLs handed over by a later run of the app.
-        self.drain_incoming_urls();
-        self.drain_pending_tasks();
-        self.retry_gpu_waiter();
+        self.hang_turn("tasks", None);
+        self.serve_user_event(event_loop);
+        self.hang_rest();
     }
-
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         // Correlate with the native app and scene states.
         self.log_lifecycle("winit Resumed", super::lifecycle_sync::native_activity());
@@ -235,7 +223,8 @@ impl ApplicationHandler for WinitApp {
                     self.main_handle.clone(),
                 ));
         }
-        if first {
+        // Without windows on the screen the window stays hidden.
+        if first && !super::headless::is_headless() {
             win.set_visible(true);
             win.focus_window();
         }
@@ -247,6 +236,292 @@ impl ApplicationHandler for WinitApp {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        // While a causality recording is on, each discrete input (a press,
+        // a key, a text, a wheel step, a touch) is one operation: what its
+        // handlers write, start and post is tied to it, up to the frame.
+        // Off, this costs one atomic load per event.
+        if matches!(event, WindowEvent::RedrawRequested) {
+            self.hang_turn("frame", None);
+        } else {
+            self.hang_turn("event", observe::action_kind(&event));
+        }
+        let op = match input_operation(&event) {
+            Some(detail) if iron_engine_runtime::conductor::operation::is_recording() => {
+                iron_engine_runtime::conductor::operation::begin_with(
+                    "input",
+                    Some(detail),
+                    std::panic::Location::caller(),
+                )
+            }
+            _ => 0,
+        };
+        let action = observe::action_kind(&event).is_some();
+        iron_engine_runtime::conductor::operation::with_current(op, || {
+            self.handle_window_event(event_loop, id, event);
+        });
+        if action {
+            observe::note_action_handled();
+        }
+        iron_engine_runtime::conductor::operation::end(op, "handled");
+        self.hang_rest();
+    }
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        // Every way out (`request_exit`, the close above, the
+        // system) passes here; unchanged state is not written twice.
+        self.save_state_now();
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.serve_headless_frames(event_loop);
+        self.hang_turn("housekeeping", None);
+        self.serve_about_to_wait(event_loop);
+        self.hang_rest();
+    }
+}
+
+impl WinitApp {
+    /// What `user_event` does: the work posted to the UI thread.
+    fn serve_user_event(&mut self, event_loop: &ActiveEventLoop) {
+        self.modal_loop = event_loop.in_modal_loop();
+        self.service_gpu_recovery();
+        self.service_title_bar_hover();
+        self.service_notices(crate::platform::shared());
+        // The app's own insets listener called notify_insets_changed
+        // (the bars or the keyboard moved): look at both again. The host's
+        // own notices leave no mark, so rereading the areas cannot loop.
+        if crate::platform::take_insets_notice() {
+            self.safe_area_stale = true;
+            self.watch_keyboard();
+        }
+        self.drain_native_menu_actions();
+        // URLs handed over by a later run of the app.
+        self.drain_incoming_urls();
+        self.drain_pending_tasks();
+        self.retry_gpu_waiter();
+    }
+
+    /// What `about_to_wait` does, before the loop waits for events again.
+    fn serve_about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.modal_loop = event_loop.in_modal_loop();
+        if self.exit_requested {
+            leave(event_loop);
+            return;
+        }
+        // Suspended, but the system says the app is active
+        // again (the `Resumed` never came): resume here. Only read while
+        // suspended, on a wake that happened anyway.
+        if self.lifecycle.is_suspended() && self.gpu.is_some() {
+            self.resync_lifecycle(super::lifecycle_sync::native_activity());
+        }
+        self.service_gpu_recovery();
+        self.service_notices(crate::platform::shared());
+        // The error screen, when the GPU cannot be recovered.
+        self.watch_failure_screen(crate::platform::shared().window.as_ref());
+        self.service_safe_area();
+        self.service_keyboard();
+        // Requests posted outside a press (keyboard, screen reader).
+        self.drain_window_requests(event_loop);
+        // Feedback asked by an event that drew no frame.
+        self.drain_feedback();
+        // Popups that left the window.
+        self.drain_popup_windows(event_loop);
+        // Windows the app asked for.
+        self.drain_window_open_requests(event_loop);
+        // The pipelines of the first frames, and again whenever more were
+        // compiled (an effect on first use): a window that just closes
+        // never hides, so nothing else would keep them.
+        let compiled = Self::pipelines_compiled();
+        if self.pipeline_cache_saved != Some(compiled) && self.gpu.is_some() {
+            // The first frame of this device is out: the shaders of what
+            // the app draws later compile now, on another thread. Started
+            // with the device, it took about 15 ms from the first frame.
+            if self.pipeline_cache_saved.is_none() {
+                self.warm_shaders();
+            }
+            self.pipeline_cache_saved = Some(compiled);
+            self.save_pipeline_cache();
+        }
+        let used = Self::renderers_used();
+        if self.renderers_noted != Some(used) && self.gpu.is_some() {
+            self.renderers_noted = Some(used);
+            self.note_renderers_used(used);
+        }
+        // The files of one drop gesture reach the app together.
+        self.flush_file_drop();
+        // Completion callbacks are serviced by the device worker (native) or
+        // the browser (web), never by a GPU wait here.
+        self.drain_gpu_timings();
+        // A pointer drag whose window lost the mouse capture ends.
+        self.check_drag_capture();
+        // A session the host drives that outlived its gesture ends.
+        self.end_stale_host_drag();
+        // Panels dropped on a workspace of another tree move there.
+        self.apply_pending_dock_moves();
+        if let Some(drag) = &self.native_drag {
+            let eligible = self
+                .secondary_windows
+                .get(&drag.source)
+                .is_some_and(|source| {
+                    source.lifecycle.is_active()
+                        && crate::native_queries::capture_ok(&source.window)
+                });
+            if !eligible {
+                self.cancel_native_panel_drag();
+            } else {
+                self.refresh_native_drag();
+            }
+        }
+        let (_dt, animating) = self.step_frame_with_now(crate::HostInstant::now());
+
+        // Refresh rates cached by step_frame_with_now.
+        let refresh = self
+            .main_refresh
+            .flatten()
+            .into_iter()
+            .chain(
+                self.secondary_windows
+                    .values()
+                    .filter(|w| w.lifecycle.is_active())
+                    .filter_map(|w| w.refresh.flatten()),
+            )
+            .max();
+        let std_now = crate::HostInstant::now();
+        let turns = self.service_frame_turns(std_now);
+        event_loop.set_wake_handles(&turns.signals);
+        let animation_deadline = self.animation_deadline(std_now, animating, refresh);
+        if animation_deadline.is_none() {
+            // No frame scheduled: release once per rest (a repeat finds no
+            // new frame and does nothing), even with timers pending.
+            self.release_gpu_scratch(false);
+        }
+        // Recovery speaks the portable clock; the loop waits in host time.
+        let recovery_deadline = if self.lifecycle.is_suspended() {
+            None
+        } else {
+            let core_now = iron_engine_core::time::Instant::now();
+            self.gpu_recovery
+                .snapshot()
+                .deadline
+                .map(|d| std_now + d.saturating_duration_since(core_now))
+        };
+        // UI timers (MainHandle::run_after/interval); none keeps plain Wait.
+        let timer_deadline = self.timer_deadline(std_now);
+        // The idle hook, when the app set one.
+        let idle_deadline = self.poll_idle(std_now, animating);
+        // The idle moment widgets wait for (work left for later).
+        let idle_signal_deadline =
+            self.poll_idle_signal(std_now, animating, animation_deadline.is_some());
+        // A keyboard that is up is checked now and then.
+        let keyboard_deadline = self.keyboard_check_deadline(std_now);
+        // A frame skipped by the acquisition gate.
+        let acquire_deadline = self.service_acquire_retry(std_now);
+        // Windows hidden long enough give back their swapchains.
+        let hidden_deadline = self.release_hidden_windows(std_now);
+        // A frame asked for on the display's clock (an MCP wait).
+        let paced_deadline = self.paced_frame_deadline(std_now);
+        // The frames of windows that are never shown.
+        let headless_deadline = self.headless_deadline(std_now);
+        if let Some(deadline) = animation_deadline
+            .into_iter()
+            .chain(paced_deadline)
+            .chain(headless_deadline)
+            .chain(recovery_deadline)
+            .chain(acquire_deadline)
+            .chain(hidden_deadline)
+            .chain(turns.deadline)
+            .chain(timer_deadline)
+            .chain(idle_deadline)
+            .chain(idle_signal_deadline)
+            .chain(keyboard_deadline)
+            .min()
+        {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
+        } else {
+            event_loop.set_control_flow(ControlFlow::Wait);
+        }
+        // Jobs, timers and callbacks of this step may have asked to exit.
+        // Nothing else has to wake the loop: a hidden window gets no redraw.
+        if self.exit_requested {
+            leave(event_loop);
+        }
+    }
+}
+
+/// Ends the loop from `about_to_wait`. On Windows winit waits for the next
+/// message before it looks at the exit, so the wait must not happen: an app
+/// with hidden windows may never get another one.
+fn leave(event_loop: &ActiveEventLoop) {
+    event_loop.set_control_flow(ControlFlow::Poll);
+    event_loop.exit();
+}
+
+/// The system Back key: Android's Back arrives as `BrowserBack`.
+fn is_system_back_key(key: &winit::keyboard::Key) -> bool {
+    matches!(
+        key,
+        winit::keyboard::Key::Named(
+            winit::keyboard::NamedKey::BrowserBack | winit::keyboard::NamedKey::GoBack
+        )
+    )
+}
+
+/// The key event being delivered is reported unhandled to Android,
+/// so the activity does its own Back (finish, or move to the background).
+#[cfg(target_os = "android")]
+fn leave_key_to_platform(event_loop: &ActiveEventLoop) {
+    use winit::platform::android::ActiveEventLoopExtAndroid;
+    event_loop.leave_key_to_system();
+}
+
+/// Elsewhere the platform has no Back of its own to fall back to.
+#[cfg(not(target_os = "android"))]
+fn leave_key_to_platform(_event_loop: &ActiveEventLoop) {}
+
+impl WinitApp {
+    /// What the close button of secondary window `id` does (also
+    /// [`close_secondary_window`](Self::close_secondary_window)): a panel
+    /// window asks its workspace, which may keep it; any other closes.
+    /// `true` when the window closed.
+    pub(super) fn close_secondary(&mut self, id: WindowId) -> bool {
+        let Some(mut secondary) = self.secondary_windows.remove(&id) else {
+            return false;
+        };
+        secondary
+            .interaction_manager
+            .deactivate(&mut secondary.root_widget, &secondary.box_map);
+        if let Some(origin) = secondary.origin.clone() {
+            let widget = secondary.take_panel_widget();
+            let result = origin.request_close(
+                self.native_owner_root_mut(origin.workspace),
+                secondary.title.clone(),
+                widget,
+            );
+            if let Err(widget) = result {
+                secondary.restore_panel_widget(widget);
+                request_redraw(&secondary.window, &self.diagnostics);
+                self.secondary_windows.insert(id, secondary);
+                return false;
+            }
+        } else if secondary.panel_id.is_some() {
+            self.secondary_windows.insert(id, secondary);
+            return false;
+        }
+        if let Some(window) = &self.window {
+            request_redraw(window.as_ref(), &self.diagnostics);
+        }
+        true
+    }
+}
+
+impl WinitApp {
+    /// What [`ApplicationHandler::window_event`] does with each event,
+    /// inside the operation of the input (if any).
+    fn handle_window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        id: WindowId,
+        event: WindowEvent,
+    ) {
         // Input is the high-frequency path (CursorMoved can arrive at
         // 1000 Hz). GPU recovery and visibility sampling run for window and
         // redraw events here, and once per loop iteration in about_to_wait.
@@ -335,7 +610,7 @@ impl ApplicationHandler for WinitApp {
             _ => None,
         };
         if let Some(kind) = observe::action_kind(&event) {
-            self.observe_action(kind, iron_engine_runtime::observe::now_ms());
+            self.observe_action(kind, iron_engine_runtime::observe::now_ms(), true);
         }
         let _dispatch = self
             .diagnostics
@@ -648,12 +923,13 @@ impl ApplicationHandler for WinitApp {
                         return;
                     }
                     // As on the main window, the tree sees the event
-                    // before the frame is painted.
-                    let pending = self
-                        .secondary_windows
-                        .get(&id)
-                        .is_some_and(|sec| sec.tick_pending);
-                    if pending && !self.was_animating {
+                    // before the frame is painted, and the frame pays the
+                    // visit skipped while it waited for its turn.
+                    let was_animating = self.was_animating;
+                    let pending = self.secondary_windows.get(&id).is_some_and(|sec| {
+                        sec.tick_pending && (!was_animating || sec.pending_dt > 0.0)
+                    });
+                    if pending {
                         self.painting = Some(id);
                         let _ = self.step_frame_with_now(crate::HostInstant::now());
                         self.painting = None;
@@ -1053,200 +1329,32 @@ impl ApplicationHandler for WinitApp {
             _ => (),
         }
     }
-
-    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
-        // Every way out (`request_exit`, the close above, the
-        // system) passes here; unchanged state is not written twice.
-        self.save_state_now();
-    }
-
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        self.modal_loop = event_loop.in_modal_loop();
-        if self.exit_requested {
-            leave(event_loop);
-            return;
-        }
-        // Suspended, but the system says the app is active
-        // again (the `Resumed` never came): resume here. Only read while
-        // suspended, on a wake that happened anyway.
-        if self.lifecycle.is_suspended() && self.gpu.is_some() {
-            self.resync_lifecycle(super::lifecycle_sync::native_activity());
-        }
-        self.service_gpu_recovery();
-        self.service_notices(crate::platform::shared());
-        // The error screen, when the GPU cannot be recovered.
-        self.watch_failure_screen(crate::platform::shared().window.as_ref());
-        self.service_safe_area();
-        self.service_keyboard();
-        // Requests posted outside a press (keyboard, screen reader).
-        self.drain_window_requests(event_loop);
-        // Feedback asked by an event that drew no frame.
-        self.drain_feedback();
-        // Popups that left the window.
-        self.drain_popup_windows(event_loop);
-        // Windows the app asked for.
-        self.drain_window_open_requests(event_loop);
-        // The pipelines of the first frames, saved once per device.
-        if !self.pipeline_cache_saved && self.gpu.is_some() {
-            self.pipeline_cache_saved = true;
-            self.save_pipeline_cache();
-        }
-        // The files of one drop gesture reach the app together.
-        self.flush_file_drop();
-        // Completion callbacks are serviced by the device worker (native) or
-        // the browser (web), never by a GPU wait here.
-        self.drain_gpu_timings();
-        // A pointer drag whose window lost the mouse capture ends.
-        self.check_drag_capture();
-        // A session the host drives that outlived its gesture ends.
-        self.end_stale_host_drag();
-        // Panels dropped on a workspace of another tree move there.
-        self.apply_pending_dock_moves();
-        if let Some(drag) = &self.native_drag {
-            let eligible = self
-                .secondary_windows
-                .get(&drag.source)
-                .is_some_and(|source| {
-                    source.lifecycle.is_active()
-                        && crate::native_queries::capture_ok(&source.window)
-                });
-            if !eligible {
-                self.cancel_native_panel_drag();
-            } else {
-                self.refresh_native_drag();
-            }
-        }
-        let (_dt, animating) = self.step_frame_with_now(crate::HostInstant::now());
-
-        // Refresh rates cached by step_frame_with_now.
-        let refresh = self
-            .main_refresh
-            .flatten()
-            .into_iter()
-            .chain(
-                self.secondary_windows
-                    .values()
-                    .filter(|w| w.lifecycle.is_active())
-                    .filter_map(|w| w.refresh.flatten()),
-            )
-            .max();
-        let std_now = crate::HostInstant::now();
-        let turns = self.service_frame_turns(std_now);
-        event_loop.set_wake_handles(&turns.signals);
-        let animation_deadline = self.animation_deadline(std_now, animating, refresh);
-        if animation_deadline.is_none() {
-            // No frame scheduled: release once per rest (a repeat finds no
-            // new frame and does nothing), even with timers pending.
-            self.release_gpu_scratch(false);
-        }
-        // Recovery speaks the portable clock; the loop waits in host time.
-        let recovery_deadline = if self.lifecycle.is_suspended() {
-            None
-        } else {
-            let core_now = iron_engine_core::time::Instant::now();
-            self.gpu_recovery
-                .snapshot()
-                .deadline
-                .map(|d| std_now + d.saturating_duration_since(core_now))
-        };
-        // UI timers (MainHandle::run_after/interval); none keeps plain Wait.
-        let timer_deadline = self.timer_deadline(std_now);
-        // The idle hook, when the app set one.
-        let idle_deadline = self.poll_idle(std_now, animating);
-        // A keyboard that is up is checked now and then.
-        let keyboard_deadline = self.keyboard_check_deadline(std_now);
-        // A frame skipped by the acquisition gate.
-        let acquire_deadline = self.service_acquire_retry(std_now);
-        // Windows hidden long enough give back their swapchains.
-        let hidden_deadline = self.release_hidden_windows(std_now);
-        // A frame asked for on the display's clock (an MCP wait).
-        let paced_deadline = self.paced_frame_deadline(std_now);
-        if let Some(deadline) = animation_deadline
-            .into_iter()
-            .chain(paced_deadline)
-            .chain(recovery_deadline)
-            .chain(acquire_deadline)
-            .chain(hidden_deadline)
-            .chain(turns.deadline)
-            .chain(timer_deadline)
-            .chain(idle_deadline)
-            .chain(keyboard_deadline)
-            .min()
-        {
-            event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
-        } else {
-            event_loop.set_control_flow(ControlFlow::Wait);
-        }
-        // Jobs, timers and callbacks of this step may have asked to exit.
-        // Nothing else has to wake the loop: a hidden window gets no redraw.
-        if self.exit_requested {
-            leave(event_loop);
-        }
-    }
 }
 
-/// Ends the loop from `about_to_wait`. On Windows winit waits for the next
-/// message before it looks at the exit, so the wait must not happen: an app
-/// with hidden windows may never get another one.
-fn leave(event_loop: &ActiveEventLoop) {
-    event_loop.set_control_flow(ControlFlow::Poll);
-    event_loop.exit();
-}
-
-/// The system Back key: Android's Back arrives as `BrowserBack`.
-fn is_system_back_key(key: &winit::keyboard::Key) -> bool {
-    matches!(
-        key,
-        winit::keyboard::Key::Named(
-            winit::keyboard::NamedKey::BrowserBack | winit::keyboard::NamedKey::GoBack
-        )
-    )
-}
-
-/// The key event being delivered is reported unhandled to Android,
-/// so the activity does its own Back (finish, or move to the background).
-#[cfg(target_os = "android")]
-fn leave_key_to_platform(event_loop: &ActiveEventLoop) {
-    use winit::platform::android::ActiveEventLoopExtAndroid;
-    event_loop.leave_key_to_system();
-}
-
-/// Elsewhere the platform has no Back of its own to fall back to.
-#[cfg(not(target_os = "android"))]
-fn leave_key_to_platform(_event_loop: &ActiveEventLoop) {}
-
-impl WinitApp {
-    /// What the close button of secondary window `id` does (also
-    /// [`close_secondary_window`](Self::close_secondary_window)): a panel
-    /// window asks its workspace, which may keep it; any other closes.
-    /// `true` when the window closed.
-    pub(super) fn close_secondary(&mut self, id: WindowId) -> bool {
-        let Some(mut secondary) = self.secondary_windows.remove(&id) else {
-            return false;
-        };
-        secondary
-            .interaction_manager
-            .deactivate(&mut secondary.root_widget, &secondary.box_map);
-        if let Some(origin) = secondary.origin.clone() {
-            let widget = secondary.take_panel_widget();
-            let result = origin.request_close(
-                self.native_owner_root_mut(origin.workspace),
-                secondary.title.clone(),
-                widget,
-            );
-            if let Err(widget) = result {
-                secondary.restore_panel_widget(widget);
-                request_redraw(&secondary.window, &self.diagnostics);
-                self.secondary_windows.insert(id, secondary);
-                return false;
-            }
-        } else if secondary.panel_id.is_some() {
-            self.secondary_windows.insert(id, secondary);
-            return false;
+/// The discrete inputs that become an operation while a causality
+/// recording is on; pointer motion and the rest do not (they would flood
+/// the record).
+fn input_operation(event: &WindowEvent) -> Option<&'static str> {
+    use winit::event::{ElementState, TouchPhase};
+    match event {
+        WindowEvent::MouseInput {
+            state: ElementState::Pressed,
+            ..
+        } => Some("press"),
+        WindowEvent::MouseInput {
+            state: ElementState::Released,
+            ..
+        } => Some("release"),
+        WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+            Some("key")
         }
-        if let Some(window) = &self.window {
-            request_redraw(window.as_ref(), &self.diagnostics);
-        }
-        true
+        WindowEvent::Ime(winit::event::Ime::Commit(_)) => Some("text"),
+        WindowEvent::MouseWheel { .. } => Some("wheel"),
+        WindowEvent::Touch(touch) => match touch.phase {
+            TouchPhase::Started => Some("touch_start"),
+            TouchPhase::Ended => Some("touch_end"),
+            _ => None,
+        },
+        _ => None,
     }
 }

@@ -32,7 +32,14 @@ pub fn paint_glass_chrome(
             rest.push(*p);
             continue;
         }
-        let shadow = p.shadow_data[3] > 0.0 || p.shadow_key[3] > 0.0;
+        // Glass casts its own shadow; the container's stays for a glass
+        // tuned to cast none.
+        let shadow = (p.shadow_data[3] > 0.0 || p.shadow_key[3] > 0.0)
+            && MaterialStyle::glass(GlassVariant::Regular, theme)
+                .glass
+                .shadow
+                .opacity
+                <= 0.0;
         if shadow {
             let mut behind = *p;
             behind.bg_color = [0.0; 4];
@@ -218,9 +225,18 @@ fn glass_for(
     let mut style = MaterialStyle::glass(GlassVariant::Regular, theme);
     style.corner_radius = radius;
     style.geometry = CornerGeometry::Inherit;
+    // The shadow falls outside the container, but never past a square side.
+    let around = style.glass.shadow.outset();
+    let room = |square: f32| if square > 0.0 { 0.0 } else { around };
+    let painted = LayoutRect::new(
+        bounds.x - room(left),
+        bounds.y - room(top),
+        bounds.width + room(left) + room(right),
+        bounds.height + room(top) + room(bottom),
+    );
     out.push(PaintCommand::Material {
         rect,
-        clip: clip.intersect(bounds),
+        clip: clip.intersect(painted),
         style,
         union: None,
     });
@@ -349,32 +365,40 @@ mod tests {
         );
         let (rect, clip, _) = material(&out).unwrap_or_default_for_test();
         assert_eq!(rect, LayoutRect::new(10.0, 20.0, 100.0, 78.0));
-        assert_eq!(clip, LayoutRect::new(10.0, 20.0, 100.0, 50.0));
+        // The shadow has room on every side but the square one.
+        assert_eq!(clip, LayoutRect::new(0.0, 0.0, 140.0, 70.0));
     }
 
     #[test]
     fn shadow_goes_behind_and_the_state_layer_over_the_glass() {
-        let theme = ThemeManager::default();
+        let mut theme = ThemeManager::default();
         let mut fab = container([16.0; 4]);
         fab.shadow_data = [0.0, 6.0, 0.0, 0.3];
         fab.state_color = [1.0, 1.0, 1.0, 0.08];
-        let mut out = Vec::new();
         let all = LayoutRect::new(0.0, 0.0, 500.0, 500.0);
-        paint_glass_chrome(&[0], all, &theme, &[fab], &[], &mut out);
-        let kinds: Vec<_> = out
-            .iter()
-            .map(|c| match c {
-                PaintCommand::Material { .. } => "vidro",
-                PaintCommand::Paint { primitives, .. }
-                    if primitives.first().is_some_and(|p| p.shadow_data[3] > 0.0) =>
-                {
-                    "sombra"
-                }
-                PaintCommand::Paint { .. } => "estado",
-                _ => "outro",
-            })
-            .collect();
-        assert_eq!(kinds, ["sombra", "vidro", "estado"]);
+        let kinds = |theme: &ThemeManager| -> Vec<_> {
+            let mut out = Vec::new();
+            paint_glass_chrome(&[0], all, theme, &[fab], &[], &mut out);
+            out.iter()
+                .map(|c| match c {
+                    PaintCommand::Material { .. } => "vidro",
+                    PaintCommand::Paint { primitives, .. }
+                        if primitives.first().is_some_and(|p| p.shadow_data[3] > 0.0) =>
+                    {
+                        "sombra"
+                    }
+                    PaintCommand::Paint { .. } => "estado",
+                    _ => "outro",
+                })
+                .collect()
+        };
+        // Glass casts its own shadow, and only one.
+        assert_eq!(kinds(&theme), ["vidro", "estado"]);
+        theme.set_glass_tuning(
+            GlassVariant::Regular,
+            md3_design::GlassTuning::NONE.with_shadow(0.0),
+        );
+        assert_eq!(kinds(&theme), ["sombra", "vidro", "estado"]);
     }
 
     trait OrDefault {

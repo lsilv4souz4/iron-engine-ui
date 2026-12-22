@@ -48,11 +48,13 @@ impl Default for Md3LinearProgress {
 
 impl Md3LinearProgress {
     /// Creates the bar in indeterminate mode.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn indeterminate() -> Self {
         Self::default()
     }
 
     /// Creates the bar with determinate progress `val`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn determined(val: f32) -> Self {
         Self {
             id: WidgetId::next(),
@@ -93,6 +95,9 @@ impl Md3LinearProgress {
 }
 
 impl Widget for Md3LinearProgress {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }
@@ -199,11 +204,13 @@ impl Default for Md3CircularProgress {
 
 impl Md3CircularProgress {
     /// Creates the indicator in indeterminate mode.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn indeterminate() -> Self {
         Self::default()
     }
 
     /// Creates the indicator with determinate progress `val`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn determined(val: f32) -> Self {
         Self {
             id: WidgetId::next(),
@@ -272,6 +279,9 @@ impl Md3CircularProgress {
 }
 
 impl Widget for Md3CircularProgress {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
     }

@@ -1080,7 +1080,7 @@ impl Widget for Md3DatePicker {
             } else if grid.is_current_month.get(idx).copied().unwrap_or(false) {
                 s.on_surface
             } else {
-                s.outline_variant // style-variant: day number color (content)
+                s.on_surface_variant
             };
             let color = self
                 .day_mix(theme, idx, *cell, cell_h)

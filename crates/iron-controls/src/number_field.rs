@@ -83,6 +83,7 @@ impl std::fmt::Debug for Md3NumberField {
 
 impl Md3NumberField {
     /// Field without limits, step 1, machine format (`1234.5`).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<String>, value: impl Into<Prop<f64>>) -> Self {
         let (value, value_bind) = value.into().into_parts();
         let field = Md3TextField::new(label);
@@ -207,6 +208,7 @@ impl Md3NumberField {
 
     /// Initial value, or a value source (a reactive signal replaces the
     /// value). No `on_change`; the value is adjusted to the limits and the step.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_value(mut self, value: impl Into<Prop<f64>>) -> Self {
         let (value, bind) = value.into().into_parts();
         self.value_bind = Self::marking(&self.field, bind);
@@ -512,7 +514,7 @@ impl Widget for Md3NumberField {
             }
             self.sync_props();
             self.field.mark_changes(before);
-            self.field.layout(engine, ctx)
+            self.field.laid_out(engine, ctx)
         }
 
         fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {

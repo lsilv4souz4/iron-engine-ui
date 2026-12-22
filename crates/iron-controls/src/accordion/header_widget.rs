@@ -1,6 +1,7 @@
 //! Widget implementation of a section header.
 
 use super::*;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 impl Widget for ExpansionHeader {
     iron_engine_core::retained_container!(retained, actions);
@@ -45,7 +46,7 @@ impl Widget for ExpansionHeader {
         let start = engine.slot_cursor();
         self.child_nodes.clear();
         for action in &mut self.actions {
-            let node = action.layout(engine, ctx);
+            let node = action.laid_out(engine, ctx);
             self.child_nodes.push(node);
         }
         let node = engine
@@ -55,7 +56,7 @@ impl Widget for ExpansionHeader {
         self.retained.record(engine, start, node, ctx, &style, key)
     }
 
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         let mut again = false;
         let mut left = f32::MAX;
         let origin = boxes.get(&self.id).map_or(0.0, |r| r.x);

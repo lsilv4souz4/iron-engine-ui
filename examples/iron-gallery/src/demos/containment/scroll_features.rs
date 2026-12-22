@@ -285,7 +285,10 @@ fn pull_section() -> FlexContainer {
     })
     .with_layout_style(
         FlexDivStyle::col()
-            .with_width(CssValue::Dp(320.0))
+            .with_width(CssValue::min_of(vec![
+                CssValue::Dp(320.0),
+                CssValue::Percent(100.0),
+            ]))
             .with_height(CssValue::Dp(VIEW_HEIGHT)),
     );
     let mut style = FlexDivStyle::col();

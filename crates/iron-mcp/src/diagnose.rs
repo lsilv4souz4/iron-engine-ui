@@ -5,7 +5,11 @@
 
 use super::{McpHost, McpServer};
 use crate::json::Json;
-use iron_engine_runtime::observe::MetricSet;
+use iron_engine_runtime::observe::{InputStage, MetricSet};
+
+/// Above this 95th percentile from an action to the screen, the slowest
+/// stage is a finding.
+const INPUT_P95_SECONDS: f64 = 0.05;
 
 /// What to do about a family of findings. The first row whose prefix matches
 /// the finding's id is used; a test keeps the files real.
@@ -43,7 +47,13 @@ const GUIDES: &[Guide] = &[
             "crates/iron-host-winit/src/app/handler.rs",
             "crates/iron-engine-core/src/core/widget",
         ],
-        look: &["inspect_idle {\"action\":\"start\"}", "inspect_idle {\"action\":\"stop\"}", "animation_list"],
+        look: &[
+            "inspect_idle {\"action\":\"start\"}",
+            "inspect_idle {\"action\":\"stop\"}",
+            "animation_list",
+            "observe_causality {\"action\":\"start\"}",
+            "observe_causality {\"action\":\"stop\"}",
+        ],
         verify: "inspect_idle {\"action\":\"stop\",\"expect_rest\":true}",
     },
     Guide {
@@ -53,9 +63,23 @@ const GUIDES: &[Guide] = &[
         verify: "inspect_idle {\"action\":\"stop\",\"expect_rest\":true}",
     },
     Guide {
+        prefix: "paint.stale",
+        places: &[
+            "crates/iron-engine-core/src/core/dirty.rs",
+            "crates/iron-engine-core/src/core/paint_cache.rs",
+            "crates/iron-engine-core/src/core/widget/tree.rs",
+        ],
+        look: &["inspect_tree {\"view\":\"paint_check\"}", "read_faults"],
+        verify: "inspect_tree {\"view\":\"paint_check\",\"action\":\"stop\",\"expect_clean\":true}",
+    },
+    Guide {
         prefix: "perf.layout",
         places: &["crates/iron-engine-core/src/layout/engine.rs"],
-        look: &["read_metrics {\"filter\":\"iron.work\"}"],
+        look: &[
+            "read_metrics {\"filter\":\"iron.layout.part\"}",
+            "inspect_tree {\"view\":\"timing\"}",
+            "read_metrics {\"filter\":\"iron.work\"}",
+        ],
         verify: "compare_metrics {\"action\":\"compare\",\"baseline\":\"before\",\"candidate\":\"after\",\"fail_on_regression\":true}",
     },
     Guide {
@@ -107,15 +131,74 @@ const GUIDES: &[Guide] = &[
         verify: "diagnose",
     },
     Guide {
+        prefix: "stability.growth",
+        places: &["crates/iron-engine-core/src/core/graph/mod.rs", "crates/iron-engine-runtime/src/guardian/mod.rs"],
+        look: &[
+            "inspect_cleanup {\"action\":\"mark\"}",
+            "inspect_cleanup {\"action\":\"verify\"}",
+            "inspect_reactive {\"view\":\"owners\"}",
+            "inspect_reactive {\"view\":\"nodes\",\"without_owner\":true}",
+        ],
+        verify: "inspect_cleanup {\"action\":\"verify\",\"expect_clean\":true}",
+    },
+    Guide {
+        prefix: "stability.defer_stuck",
+        places: &["crates/iron-components/src/widgets/deferred.rs", "crates/iron-engine-runtime/src/conductor/mod.rs"],
+        look: &[
+            "read_metrics {\"filter\":\"iron.defer\"}",
+            "inspect_conductors",
+            "inspect_tree",
+        ],
+        verify: "diagnose",
+    },
+    Guide {
+        prefix: "stability.conductor",
+        places: &["crates/iron-engine-runtime/src/conductor/conductor.rs", "crates/iron-engine-runtime/src/conductor/registry.rs"],
+        look: &["inspect_conductors {\"view\":\"conductors\"}", "read_faults"],
+        verify: "diagnose",
+    },
+    Guide {
+        prefix: "stability.cancel",
+        places: &["crates/iron-engine-runtime/src/conductor/cancel.rs", "crates/iron-engine-core/src/core/resource.rs"],
+        look: &["inspect_conductors {\"view\":\"cancellation\"}"],
+        verify: "inspect_conductors {\"view\":\"cancellation\"}",
+    },
+    Guide {
         prefix: "stability.",
         places: &["crates/iron-host-winit/src/app/handler.rs"],
         look: &["read_logs", "read_faults"],
         verify: "diagnose",
     },
     Guide {
+        prefix: "hang.",
+        places: &[
+            "crates/iron-engine-runtime/src/observe/hang.rs",
+            "crates/iron-host-winit/src/app/handler.rs",
+        ],
+        look: &[
+            "read_faults",
+            "inspect_tree {\"view\":\"timing\"}",
+            "observe_causality {\"action\":\"read\",\"view\":\"input\"}",
+        ],
+        verify: "read_faults {\"max_hang_ms\":0}",
+    },
+    Guide {
+        prefix: "input.",
+        places: &[
+            "crates/iron-host-winit/src/app/handler.rs",
+            "crates/iron-host-winit/src/app/observe.rs",
+        ],
+        look: &[
+            "observe_causality {\"action\":\"read\",\"view\":\"input\"}",
+            "read_metrics {\"filter\":\"iron.input\"}",
+            "observe_trace",
+        ],
+        verify: "assert_perf {\"max_action_ms_p95\":50}",
+    },
+    Guide {
         prefix: "observe.queue",
         places: &["crates/iron-engine-runtime/src/conductor"],
-        look: &["read_metrics {\"filter\":\"iron.queue\"}", "observe_trace"],
+        look: &["inspect_conductors", "read_metrics {\"filter\":\"iron.queue\"}", "observe_trace"],
         verify: "diagnose",
     },
     Guide {
@@ -143,8 +226,8 @@ const GUIDES: &[Guide] = &[
     Guide {
         prefix: "guardian.",
         places: &["crates/iron-engine-runtime/src/guardian/mod.rs"],
-        look: &["guardian_report", "read_logs"],
-        verify: "guardian_report",
+        look: &["inspect_cleanup", "read_logs"],
+        verify: "inspect_cleanup {\"action\":\"verify\",\"expect_clean\":true}",
     },
     Guide {
         prefix: "rest.",
@@ -177,8 +260,15 @@ const ENOUGH_LOOKUPS: f64 = 1000.0;
 const REST_CPU: f64 = 0.01;
 /// Seconds at rest before the share says anything.
 const REST_SECONDS: f64 = 2.0;
+/// Time past its cancel from which a job is said to ignore it.
+const LATE_CANCEL_MS: f64 = 100.0;
 /// Allocations of a frame from which reuse is worth a look.
 const FRAME_ALLOCATIONS: f64 = 300.0;
+/// Share a level grows over a measured run from which it is a trend.
+const GROWTH_SHARE: f64 = 0.10;
+/// Smallest growth worth a finding: bytes, and graph nodes.
+const GROWTH_BYTES: f64 = 8.0 * 1024.0 * 1024.0;
+const GROWTH_NODES: f64 = 500.0;
 
 /// The rules over the metrics: each is about something that is wrong in any
 /// app, not about a size only its author can judge.
@@ -239,7 +329,7 @@ fn metric_rules(set: &MetricSet, since: Option<&super::metrics::Since>, out: &mu
             n,
             "{failure}",
             0.0,
-            "A component panicked and was replaced by a fallback; guardian_report names it.".into(),
+            "A component panicked and was replaced by a fallback; inspect_cleanup names it.".into(),
         );
     }
     if let Some(n) = get("iron.guardian.orphans").filter(|n| *n > 0.0) {
@@ -251,6 +341,69 @@ fn metric_rules(set: &MetricSet, since: Option<&super::metrics::Since>, out: &mu
             "{lease}",
             0.0,
             "Resources outlived their owner and the sweep had to clean them: give them back in Drop.".into(),
+        );
+    }
+    // A slow way from an action to the screen: the stage that takes most.
+    if get("iron.input.latency:p95").is_some_and(|s| s > INPUT_P95_SECONDS) {
+        let slowest = InputStage::ALL
+            .into_iter()
+            .filter_map(|stage| {
+                let name = format!(
+                    "iron.input.stage.duration{{iron.input.stage={}}}:p95",
+                    stage.as_str()
+                );
+                Some((stage, get(&name)?, name))
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((stage, seconds, name)) = slowest {
+            push(
+                format!("input.slow_stage:{}", stage.as_str()),
+                "warn",
+                name,
+                seconds,
+                "s",
+                INPUT_P95_SECONDS,
+                format!(
+                    "Actions take long to reach the screen and most of it is in {}: {}",
+                    stage.as_str(),
+                    match stage {
+                        InputStage::Queue => "the event waited in the system because the UI thread was busy; observe_trace shows what ran then.",
+                        InputStage::Handle => "the handlers of the action are slow; move their work off the UI thread (a Resource or a spawned job).",
+                        InputStage::Wait => "the action was handled and the frame started late; work queued on the UI thread ran between the two.",
+                        InputStage::Layout => "the frame that answers it lays out too much; inspect_tree with view timing names the components and the lines that created them.",
+                        InputStage::Paint => "the frame that answers it repaints too much; inspect_tree with view timing names the components, read_metrics iron.work why they were repainted.",
+                        InputStage::Submit => "the frame is slow after painting: encoding the scene, waiting for the surface or handing it to the GPU.",
+                        InputStage::Present => "the frame waits for the screen; that is the refresh period, and only a shorter one helps.",
+                    }
+                ),
+            );
+        }
+    }
+    if let Some(hang) = iron_engine_runtime::observe::hangs()
+        .iter()
+        .filter(|hang| hang.duration_ms.is_some())
+        .max_by(|a, b| {
+            a.duration_ms
+                .unwrap_or(0.0)
+                .total_cmp(&b.duration_ms.unwrap_or(0.0))
+        })
+    {
+        push(
+            format!("hang.{}", hang.cause.as_str()),
+            "error",
+            "iron.ui.hang.duration".to_owned(),
+            hang.duration_ms.unwrap_or(0.0) / 1000.0,
+            "s",
+            hang.limit_ms / 1000.0,
+            format!(
+                "{} {}",
+                hang.message(),
+                match hang.cause {
+                    iron_engine_runtime::observe::HangCause::Stall => "A handler ran long work on the UI thread: move it to a Resource or a spawned job and apply the answer when it comes.",
+                    iron_engine_runtime::observe::HangCause::LateFrame => "One frame took that long to build: inspect_tree with view timing names the component and the line that created it.",
+                    iron_engine_runtime::observe::HangCause::BlockingWork => "Work posted to the UI thread blocked it: do the slow part where it was started and post only the result.",
+                }
+            ),
         );
     }
     let Some(since) = since else { return };
@@ -268,6 +421,27 @@ fn metric_rules(set: &MetricSet, since: Option<&super::metrics::Since>, out: &mu
             );
         }
     }
+    for (name, then, now) in &since.levels {
+        let grown = now - then;
+        let least = if name.starts_with("iron.reactive.nodes") {
+            GROWTH_NODES
+        } else {
+            GROWTH_BYTES
+        };
+        if grown >= least && grown >= then * GROWTH_SHARE {
+            push(
+                format!("stability.growth:{name}"),
+                "warn",
+                name.clone(),
+                grown,
+                if least == GROWTH_NODES { "{node}" } else { "By" },
+                least,
+                format!(
+                    "{name} grew from {then:.0} to {now:.0} while measuring. If the steps came back to where they started and ran once before the start (a first visit fills caches), something is kept per visit: mark, repeat the steps, and verify the cleanup."
+                ),
+            );
+        }
+    }
     if let Some(allocations) = since.allocations.filter(|_| since.frames >= 30.0) {
         let each = allocations / since.frames;
         if each > FRAME_ALLOCATIONS {
@@ -281,6 +455,149 @@ fn metric_rules(set: &MetricSet, since: Option<&super::metrics::Since>, out: &mu
                 "Each frame allocates a lot: keep the buffers between frames.".into(),
             );
         }
+    }
+}
+
+/// Jobs that went on (or still go on) long after their cancel: their result
+/// is thrown away, and at the end of the app they are cut in half.
+fn cancel_issues(out: &mut Vec<Found>) {
+    use iron_engine_runtime::conductor;
+    let mut worst: Vec<(&'static str, f64, bool)> = Vec::new();
+    let mut note = |origin: &'static str, ms: f64, running: bool| {
+        if ms < LATE_CANCEL_MS {
+            return;
+        }
+        match worst.iter_mut().find(|(o, _, _)| *o == origin) {
+            Some(w) => {
+                w.1 = w.1.max(ms);
+                w.2 |= running;
+            }
+            None => worst.push((origin, ms, running)),
+        }
+    };
+    for job in conductor::running_jobs() {
+        if let Some(c) = job.cancelled_for {
+            note(job.origin, c.as_secs_f64() * 1000.0, true);
+        }
+    }
+    for kind in conductor::cancellation_stats().slowest {
+        note(kind.origin, kind.longest.as_secs_f64() * 1000.0, false);
+    }
+    for (origin, ms, running) in worst {
+        out.push(Found {
+            id: "stability.cancel_ignored".into(),
+            severity: "warn",
+            page: None,
+            metric: "iron.task.ran_past_cancel".into(),
+            value: ms,
+            unit: "ms",
+            threshold: LATE_CANCEL_MS,
+            what: format!(
+                "{origin} {} {ms:.0} ms after its cancel: check the token between steps (token.is_cancelled()), or split the work so each piece checks it.",
+                if running { "is still running" } else { "went on" }
+            ),
+        });
+    }
+}
+
+/// Frames that kept something old, while the check that finds them is on.
+fn stale_paint_issues(out: &mut Vec<Found>) {
+    let report = iron_engine_core::core::widget::paint_check::report();
+    for stale in &report.found {
+        let at = stale.origin.map_or_else(String::new, |at| {
+            format!(" (created at {}:{})", at.file(), at.line())
+        });
+        out.push(Found {
+            id: format!("paint.stale:{}", stale.part.as_str()),
+            severity: "error",
+            page: None,
+            metric: "inspect_tree view paint_check".into(),
+            value: report.stale as f64,
+            unit: "{frame}",
+            threshold: 0.0,
+            what: format!(
+                "The screen kept an old {} of {}{at}: has {}, should have {}. What changed it did not mark it, or the mark did not reach the widgets above.",
+                stale.part.as_str(),
+                stale.type_name,
+                stale.kept,
+                stale.fresh
+            ),
+        });
+    }
+}
+
+/// Conductors that sit in one message, and those a panic killed.
+fn conductor_issues(out: &mut Vec<Found>) {
+    use crate::server::structure::STUCK_MESSAGE;
+    use iron_engine_runtime::conductor::{conductors, ended_conductors, EndReason};
+    for c in conductors() {
+        let Some(busy) = c.busy_for.filter(|b| *b >= STUCK_MESSAGE) else {
+            continue;
+        };
+        let age = busy.as_secs_f64();
+        out.push(Found {
+            id: "stability.conductor_stuck".into(),
+            severity: "warn",
+            page: None,
+            metric: "iron.conductor.busy".into(),
+            value: age,
+            unit: "s",
+            threshold: STUCK_MESSAGE.as_secs_f64(),
+            what: format!(
+                "Conductor {:?} (state {}) has been in one message for {age:.0} s and {} more wait: give the slow call a time limit, or move it to a spawned job that sends its result back as a message.",
+                c.name, c.state, c.mailbox.queued
+            ),
+        });
+    }
+    for end in ended_conductors() {
+        if end.reason != EndReason::Panicked {
+            continue;
+        }
+        out.push(Found {
+            id: "stability.conductor_died".into(),
+            severity: "error",
+            page: None,
+            metric: "iron.conductor.lost".into(),
+            value: end.lost as f64,
+            unit: "{message}",
+            threshold: 0.0,
+            what: format!(
+                "Conductor {:?} (state {}) died by a panic in a message; {} message(s) never ran and its handles refuse new ones. Fix the panic, or start another one from ConductorHandle::on_end.",
+                end.name, end.state, end.lost
+            ),
+        });
+    }
+}
+
+/// A deferred block that has been loading for this long is stuck.
+const DEFER_STUCK_SECONDS: f64 = 10.0;
+
+/// Deferred blocks whose content was asked for long ago and never came:
+/// the background job hangs, or nothing wakes the block when it ends.
+fn defer_issues(out: &mut Vec<Found>) {
+    use iron_engine_core::core::defer_stats::{self, DeferPhase};
+    let now = iron_engine_core::core::conductor::Clock::current().now();
+    for block in defer_stats::snapshot().blocks {
+        let age = now.saturating_sub(block.since).as_secs_f64();
+        if block.phase != DeferPhase::Loading || age < DEFER_STUCK_SECONDS {
+            continue;
+        }
+        let place = block.widget.origin().map_or_else(
+            || "a deferred block".to_owned(),
+            |at| format!("the deferred block created at {}:{}", at.file(), at.line()),
+        );
+        out.push(Found {
+            id: "stability.defer_stuck".into(),
+            severity: "warn",
+            page: None,
+            metric: "iron.defer.loading.age".into(),
+            value: age,
+            unit: "s",
+            threshold: DEFER_STUCK_SECONDS,
+            what: format!(
+                "{place} has been loading for {age:.0} s: its background job has not answered. Give the job a time limit and return an error (try_background shows it with a way to try again), or check that the job is not waiting for the UI thread."
+            ),
+        });
     }
 }
 
@@ -339,6 +656,10 @@ impl McpServer {
             });
         }
         observer_issues(&mut found);
+        cancel_issues(&mut found);
+        defer_issues(&mut found);
+        stale_paint_issues(&mut found);
+        conductor_issues(&mut found);
         metric_rules(&set, self.since_start(&set).as_ref(), &mut found);
         if args.get("include_info").and_then(Json::as_bool) != Some(true) {
             found.retain(|f| rank(f.severity) < 3);
@@ -416,6 +737,135 @@ fn finding_json(f: &Found) -> Json {
 mod tests {
     use super::*;
 
+    /// A job that never looks at its token is a finding while it runs past
+    /// its cancel, with the function that started it.
+    #[test]
+    #[cfg_attr(target_arch = "wasm32", ignore = "needs worker threads")]
+    fn a_job_that_ignores_its_cancel_is_a_finding_while_it_runs() {
+        use iron_engine_runtime::conductor::{spawn_with_token, CancellationToken, Traits};
+        let token = CancellationToken::new();
+        let (started, seen) = std::sync::mpsc::channel();
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let reply = spawn_with_token(
+            Traits::io(),
+            token.clone(),
+            move || {
+                let _ = started.send(());
+                let _ = gate.recv();
+            },
+            || {},
+        );
+        assert!(reply.is_ok());
+        assert!(seen.recv_timeout(std::time::Duration::from_secs(5)).is_ok());
+        token.cancel();
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        let mut found = Vec::new();
+        cancel_issues(&mut found);
+        let _ = release.send(());
+        let mine = found
+            .iter()
+            .find(|f| f.what.contains("diagnose::tests"))
+            .map(finding_json)
+            .unwrap_or(Json::Null);
+        assert_eq!(
+            mine.get("id").and_then(Json::as_str),
+            Some("stability.cancel_ignored"),
+            "{mine:?}"
+        );
+        assert!(mine.to_text().contains("is still running"), "{mine:?}");
+        assert!(mine.to_text().contains("cancel.rs"), "{mine:?}");
+    }
+
+    /// A message that does not return and a death by panic are findings that
+    /// name the conductor, in `diagnose` and in `inspect_conductors`.
+    #[test]
+    #[cfg_attr(target_arch = "wasm32", ignore = "needs worker threads")]
+    #[allow(clippy::panic)]
+    fn a_stuck_conductor_and_a_dead_one_are_findings() -> std::io::Result<()> {
+        use iron_engine_runtime::conductor::{Conductor, Overflow, TestRuntime};
+        use std::time::Duration;
+        let rt = TestRuntime::new();
+        let (dead, _dead_guard) = Conductor::spawn("diagnose-dead", 0u8, 4, Overflow::Fail)?;
+        let (told, ended) = std::sync::mpsc::channel();
+        dead.on_end(move |end| {
+            let _ = told.send(end.lost);
+        });
+        let _ = dead.tell(|_| panic!("on purpose"));
+        assert!(ended.recv_timeout(Duration::from_secs(5)).is_ok());
+
+        let (stuck, _guard) = Conductor::spawn("diagnose-stuck", 0u8, 4, Overflow::Fail)?;
+        let (started, seen) = std::sync::mpsc::channel();
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let _ = stuck.tell(move |_| {
+            let _ = started.send(());
+            let _ = gate.recv();
+        });
+        assert!(seen.recv_timeout(Duration::from_secs(5)).is_ok());
+        let find = |id: &str, name: &str| {
+            let mut found = Vec::new();
+            conductor_issues(&mut found);
+            found.iter().any(|f| f.id == id && f.what.contains(name))
+        };
+        assert!(!find("stability.conductor_stuck", "diagnose-stuck"));
+        rt.advance(Duration::from_secs(11));
+        assert!(find("stability.conductor_stuck", "diagnose-stuck"));
+        assert!(find("stability.conductor_died", "diagnose-dead"));
+        let shown = crate::server::structure::call("inspect_conductors", &Json::Null, None)
+            .unwrap_or_default();
+        assert!(shown.contains("in one message for 11 s"), "{shown}");
+        assert!(shown.contains("died by a panic"), "{shown}");
+        let _ = release.send(());
+        Ok(())
+    }
+
+    /// A slow way to the screen names the stage that takes most of it.
+    #[test]
+    fn slow_input_names_its_slowest_stage() {
+        use iron_engine_runtime::observe::{ActionRecord, ObserveConfig, Observer, PresentSource};
+        let observer = Observer::new(ObserveConfig {
+            enabled: true,
+            ..ObserveConfig::default()
+        });
+        let action = |handle_ms: f64| ActionRecord {
+            kind: "click",
+            received_ms: 0.0,
+            handled_ms: handle_ms,
+            frame_start_ms: Some(handle_ms + 1.0),
+            cpu_layout_ms: 2.0,
+            cpu_paint_ms: 2.0,
+            frame_submitted_ms: Some(handle_ms + 6.0),
+            presented_ms: Some(handle_ms + 10.0),
+            present_source: PresentSource::RefreshEstimate,
+            ..ActionRecord::default()
+        };
+        observer.action(action(2.0));
+        let quick = MetricSet {
+            metrics: observer.metrics(),
+            ..MetricSet::default()
+        };
+        let mut out = Vec::new();
+        metric_rules(&quick, None, &mut out);
+        assert!(out.iter().all(|f| !f.id.starts_with("input.")));
+
+        observer.action(action(70.0));
+        let slow = MetricSet {
+            metrics: observer.metrics(),
+            ..MetricSet::default()
+        };
+        metric_rules(&slow, None, &mut out);
+        let found = out
+            .iter()
+            .find(|f| f.id.starts_with("input."))
+            .map(finding_json)
+            .unwrap_or(Json::Null);
+        assert_eq!(
+            found.get("id").and_then(Json::as_str),
+            Some("input.slow_stage:handle"),
+            "{found:?}"
+        );
+        assert!(found.to_text().contains("view\\\":\\\"input"), "{found:?}");
+    }
+
     #[test]
     #[cfg_attr(target_arch = "wasm32", ignore = "reads the workspace's files")]
     fn every_place_exists_and_every_call_names_a_tool() {
@@ -438,6 +888,41 @@ mod tests {
     }
 
     #[test]
+    fn a_deferred_block_that_loads_for_too_long_is_a_finding() {
+        use iron_engine_core::core::defer_stats::{DeferPhase, Entry};
+        use iron_engine_core::core::widget::WidgetId;
+        let clock = iron_engine_runtime::conductor::VirtualClock::new();
+        let _time = clock.enter();
+        let (stuck, fresh, waiting) = (
+            Entry::new(WidgetId::next(), clock.now()),
+            Entry::new(WidgetId::next(), clock.now()),
+            Entry::new(WidgetId::next(), clock.now()),
+        );
+        stuck.set(DeferPhase::Loading, clock.now());
+        clock.advance(std::time::Duration::from_secs(12));
+        fresh.set(DeferPhase::Loading, clock.now());
+        let mut found = Vec::new();
+        defer_issues(&mut found);
+        // The one that just started and the one nothing asked for are fine.
+        assert_eq!(
+            found.len(),
+            1,
+            "{:?}",
+            found.iter().map(|f| &f.what).collect::<Vec<_>>()
+        );
+        let Some(finding) = found.first() else {
+            return;
+        };
+        assert_eq!(finding.id, "stability.defer_stuck");
+        assert!(finding.value >= 12.0);
+        assert!(GUIDES
+            .iter()
+            .find(|g| finding.id.starts_with(g.prefix))
+            .is_some_and(|g| g.prefix == "stability.defer_stuck"));
+        drop((stuck, fresh, waiting));
+    }
+
+    #[test]
     fn a_specific_row_comes_before_the_general_one() {
         for (at, guide) in GUIDES.iter().enumerate() {
             let hidden = GUIDES
@@ -449,12 +934,49 @@ mod tests {
     }
 
     #[test]
+    fn what_keeps_growing_while_measuring_is_a_finding_and_noise_is_not() {
+        let mib = 1024.0 * 1024.0;
+        let since = super::super::metrics::Since {
+            seconds: 30.0,
+            frames: 300.0,
+            cpu_seconds: 1.0,
+            allocations: None,
+            levels: vec![
+                ("iron.reactive.nodes".to_owned(), 2000.0, 8000.0),
+                ("iron.alloc.live".to_owned(), 100.0 * mib, 140.0 * mib),
+                // Small next to what it was: noise.
+                ("process.memory.usage".to_owned(), 900.0 * mib, 912.0 * mib),
+                // Shrank.
+                ("iron.cache.size".to_owned(), 50.0 * mib, 10.0 * mib),
+            ],
+        };
+        let mut out = Vec::new();
+        metric_rules(&MetricSet::default(), Some(&since), &mut out);
+        let ids: Vec<&str> = out.iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "stability.growth:iron.reactive.nodes",
+                "stability.growth:iron.alloc.live"
+            ]
+        );
+        let json = out
+            .first()
+            .map(finding_json)
+            .unwrap_or(Json::Null)
+            .to_text();
+        assert!(json.contains("\"value\":6000"), "{json}");
+        assert!(json.contains("expect_clean"), "{json}");
+    }
+
+    #[test]
     fn using_the_cpu_at_rest_is_a_finding_with_everything_to_fix_it() {
         let since = super::super::metrics::Since {
             seconds: 10.0,
             frames: 0.0,
             cpu_seconds: 1.0,
             allocations: None,
+            levels: Vec::new(),
         };
         let mut out = Vec::new();
         metric_rules(&MetricSet::default(), Some(&since), &mut out);

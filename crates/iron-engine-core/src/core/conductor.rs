@@ -43,6 +43,7 @@ use std::sync::{Arc, Mutex};
 /// code outside it calls `std::thread::spawn`).
 #[cfg(not(target_arch = "wasm32"))]
 pub use iron_engine_runtime::conductor::run_on_stack;
+pub use iron_engine_runtime::conductor::Coalesced;
 pub use iron_engine_runtime::conductor::{
     block_on, compute_threads, executor_stats, set_local_spawner, spawn_blocking,
     spawn_blocking_thread, spawn_local, spawn_with, spawn_with_main, spawn_with_token, sync, timer,
@@ -52,7 +53,8 @@ pub use iron_engine_runtime::conductor::{
     VirtualClock,
 };
 pub use iron_engine_runtime::conductor::{
-    compute, work_stealing_stats, GroupError, GroupResult, JoinNext, TaskGroup, WorkStealingStats,
+    compute, work_stealing_stats, GroupError, GroupJoin, GroupResult, GroupTimeout, JoinNext,
+    TaskGroup, WorkStealingStats,
 };
 /// The cooperative executor of the web (slices between the page's
 /// tasks, `yield_now` for long `async` jobs, the long-job fault).
@@ -173,6 +175,14 @@ pub trait MainContext: Any {
     /// changed. The default implementation ignores the request and returns
     /// `false`.
     fn set_scroll_edges(&mut self, _depth: f32) -> bool {
+        false
+    }
+    /// Applies every facet of a visual profile (shape, surface, measures,
+    /// anatomy, motion, material, typography), keeping colors, text scale
+    /// and accessibility requests: `ThemeManager::set_profile`. Lays out and
+    /// redraws every window if it changed. The default implementation
+    /// ignores the request and returns `false`.
+    fn set_profile(&mut self, _profile: &md3_design::VisualProfile) -> bool {
         false
     }
     /// The light on glass surfaces follows how the device is held, from its
@@ -711,6 +721,13 @@ impl MainContext for HeadlessHost {
         self.redraw_all = true;
         true
     }
+    fn set_profile(&mut self, profile: &md3_design::VisualProfile) -> bool {
+        let before = self.theme.revision();
+        self.theme.set_profile(profile);
+        let changed = self.theme.revision() != before;
+        self.redraw_all |= changed;
+        changed
+    }
     fn set_scroll_edges(&mut self, depth: f32) -> bool {
         let before = self.theme.revision();
         self.theme.set_scroll_edges(depth);
@@ -776,7 +793,8 @@ enum Op<T> {
 
 struct Pending<T> {
     ops: Vec<Op<T>>,
-    scheduled: bool,
+    capacity: usize,
+    stats: RemoteStats,
 }
 
 struct Shared<T> {
@@ -785,18 +803,54 @@ struct Shared<T> {
     closed: AtomicBool,
 }
 
+/// Writes a [`RemoteSignal`] keeps for the next drain before refusing
+/// [`update`](RemoteSignal::update)s ([`RemoteSignal::with_capacity`]).
+pub const REMOTE_PENDING_CAPACITY: usize = 16_384;
+
+/// What happened to the writes of a [`RemoteSignal`] and its clones
+/// ([`RemoteSignal::stats`]). Every accepted write ends as applied,
+/// superseded or dropped, or is still [`pending`](Self::pending).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RemoteStats {
+    /// Writes taken.
+    pub accepted: u64,
+    /// Writes refused: the queue of pending writes was full
+    /// ([`MailboxError::Full`]). Writes to a closed remote are not counted.
+    pub refused: u64,
+    /// Writes replaced by a later [`set`](RemoteSignal::set) before the UI
+    /// thread applied them.
+    pub superseded: u64,
+    /// Writes the UI thread applied.
+    pub applied: u64,
+    /// Writes thrown away unapplied: the signal was gone or the scope's
+    /// token was cancelled.
+    pub dropped: u64,
+    /// Writes waiting for the next drain.
+    pub pending: usize,
+}
+
 /// `Send + Clone` writer for a UI signal, usable from any thread.
 ///
 /// Writes are queued and applied on the UI thread in order, in one job per
 /// drain: a fast worker that calls [`set`](Self::set) a thousand times between
 /// two frames costs one job and the UI sees the latest value (earlier `set`s
-/// are superseded, `update`s after them still apply). Writes fail with
+/// are superseded, `update`s after them still apply).
+///
+/// **Delivery.** A write that was accepted reaches the UI thread in its next
+/// drain whatever the load of the UI queue: the remote hands its pending
+/// writes through a [`Coalesced`]
+/// job, which is never refused for lack of room. The last write of a worker
+/// arrives without another write to push it.
+///
+/// **Limits.** `set` keeps one value. `update`s pile up while the UI thread
+/// does not drain; past [`REMOTE_PENDING_CAPACITY`] (or the capacity given
+/// to [`with_capacity`](Self::with_capacity)) an `update` fails with
+/// [`MailboxError::Full`] and the worker should slow down. Writes fail with
 /// [`MailboxError::Closed`] once the signal is gone or the token given to
 /// [`remote_scoped`](graph::Signal::remote_scoped) is cancelled, so the
-/// worker can stop.
+/// worker can stop. [`stats`](Self::stats) tells what became of each write.
 pub struct RemoteSignal<T: Send + 'static> {
-    handle: MainHandle,
-    target: Target<T>,
+    flush: iron_engine_runtime::conductor::Coalesced<dyn MainContext>,
     shared: Arc<Shared<T>>,
     token: Option<CancellationToken>,
 }
@@ -804,8 +858,7 @@ pub struct RemoteSignal<T: Send + 'static> {
 impl<T: Send + 'static> Clone for RemoteSignal<T> {
     fn clone(&self) -> Self {
         Self {
-            handle: self.handle.clone(),
-            target: self.target.clone(),
+            flush: self.flush.clone(),
             shared: self.shared.clone(),
             token: self.token.clone(),
         }
@@ -821,18 +874,63 @@ impl<T: Send + 'static> std::fmt::Debug for RemoteSignal<T> {
 }
 
 impl<T: Send + 'static> RemoteSignal<T> {
-    fn new(handle: &MainHandle, target: Target<T>, token: Option<CancellationToken>) -> Self {
-        Self {
-            handle: handle.clone(),
-            target,
-            shared: Arc::new(Shared {
-                pending: Mutex::new(Pending {
-                    ops: Vec::new(),
-                    scheduled: false,
-                }),
-                closed: AtomicBool::new(false),
+    fn new(
+        handle: &MainHandle,
+        target: Target<T>,
+        token: Option<CancellationToken>,
+        origin: crate::core::operation::Origin,
+    ) -> Self {
+        let shared = Arc::new(Shared {
+            pending: Mutex::new(Pending {
+                ops: Vec::new(),
+                capacity: REMOTE_PENDING_CAPACITY,
+                stats: RemoteStats::default(),
             }),
+            closed: AtomicBool::new(false),
+        });
+        let flush = {
+            let shared = shared.clone();
+            let token = token.clone();
+            handle.coalesced(move |_| {
+                let ops = std::mem::take(&mut lock(&shared.pending).ops);
+                if ops.is_empty() {
+                    return;
+                }
+                let count = ops.len() as u64;
+                let cancelled = token.as_ref().is_some_and(CancellationToken::is_cancelled);
+                let op = crate::core::operation::Op::begin("remote_write", origin);
+                let applied = !cancelled && op.applying(|| apply(&target, ops));
+                op.end(if applied { "applied" } else { "dropped" });
+                if !applied && !cancelled {
+                    shared.closed.store(true, Ordering::Release);
+                }
+                let mut pending = lock(&shared.pending);
+                if applied {
+                    pending.stats.applied += count;
+                } else {
+                    pending.stats.dropped += count;
+                }
+            })
+        };
+        Self {
+            flush,
+            shared,
             token,
+        }
+    }
+    /// The same remote keeping at most `capacity` pending writes (at least
+    /// one); see the type's limits. Applies to every clone.
+    #[must_use]
+    pub fn with_capacity(self, capacity: usize) -> Self {
+        lock(&self.shared.pending).capacity = capacity.max(1);
+        self
+    }
+    /// What became of the writes made through this remote and its clones.
+    pub fn stats(&self) -> RemoteStats {
+        let pending = lock(&self.shared.pending);
+        RemoteStats {
+            pending: pending.ops.len(),
+            ..pending.stats
         }
     }
     /// True once writes can no longer reach the UI: the signal was dropped or
@@ -856,34 +954,36 @@ impl<T: Send + 'static> RemoteSignal<T> {
         if self.is_closed() {
             return Err(MailboxError::Closed);
         }
-        let schedule = {
+        let replaced = {
             let mut pending = lock(&self.shared.pending);
-            if supersede {
-                pending.ops.clear();
-            }
+            let replaced = if supersede {
+                pending.stats.superseded += pending.ops.len() as u64;
+                std::mem::take(&mut pending.ops)
+            } else if pending.ops.len() >= pending.capacity {
+                pending.stats.refused += 1;
+                return Err(MailboxError::Full);
+            } else {
+                Vec::new()
+            };
             pending.ops.push(op);
-            !std::mem::replace(&mut pending.scheduled, true)
+            pending.stats.accepted += 1;
+            replaced
         };
-        if !schedule {
-            return Ok(());
-        }
-        let shared = self.shared.clone();
-        let target = self.target.clone();
-        let posted = self.handle.post_scoped(self.token.clone(), move |_| {
-            let ops = {
-                let mut pending = lock(&shared.pending);
-                pending.scheduled = false;
+        // Outside the lock: a superseded update closure may own anything.
+        drop(replaced);
+        if self.flush.request() {
+            Ok(())
+        } else {
+            // The UI conductor is gone: nothing will apply the write.
+            self.shared.closed.store(true, Ordering::Release);
+            let dropped = {
+                let mut pending = lock(&self.shared.pending);
+                pending.stats.dropped += pending.ops.len() as u64;
                 std::mem::take(&mut pending.ops)
             };
-            if !apply(&target, ops) {
-                shared.closed.store(true, Ordering::Release);
-            }
-        });
-        if posted.is_err() {
-            // Keep the value; the next write tries to schedule again.
-            lock(&self.shared.pending).scheduled = false;
+            drop(dropped);
+            Err(MailboxError::Closed)
         }
-        posted
     }
 }
 
@@ -911,14 +1011,26 @@ impl<T: Send + 'static> graph::Signal<T> {
     /// A writer that worker threads can hold. Call on the UI thread. The
     /// handle carries only the signal's key; it is dereferenced on the UI
     /// thread that owns the arena, and never keeps the signal alive.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn remote(&self, handle: &MainHandle) -> RemoteSignal<T> {
-        RemoteSignal::new(handle, self.target(), None)
+        RemoteSignal::new(
+            handle,
+            self.target(),
+            None,
+            crate::core::operation::origin(),
+        )
     }
     /// Like [`remote`](Self::remote); writes stop (and queued ones are
     /// skipped) when `token` is cancelled, for example by the [`TaskScope`]
     /// of the widget that started the work.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn remote_scoped(&self, handle: &MainHandle, token: CancellationToken) -> RemoteSignal<T> {
-        RemoteSignal::new(handle, self.target(), Some(token))
+        RemoteSignal::new(
+            handle,
+            self.target(),
+            Some(token),
+            crate::core::operation::origin(),
+        )
     }
     fn target(&self) -> Target<T> {
         Target {
@@ -1143,8 +1255,9 @@ mod tests {
             let _ = worker.update(|v| *v += 1);
         })
         .join();
-        assert_eq!(host.handle().pending(), 1, "one job for 101 writes");
-        let _report = host.drain();
+        assert_eq!(host.handle().pending(), 0, "no place taken in the queue");
+        let report = host.drain();
+        assert_eq!(report.ran, 1, "one job for 101 writes");
         assert_eq!(signal.get(), 101);
         assert_eq!(notified.get(), 1, "one notification per drain");
         remote.update(|v| *v *= 2)?;
@@ -1152,6 +1265,70 @@ mod tests {
         let _report = host.drain();
         assert_eq!(signal.get(), 7, "a later set supersedes earlier writes");
         Ok(())
+    }
+
+    /// T03: the last write of a worker arrives with the UI queue full and
+    /// without another write to push it.
+    #[test]
+    fn a_remote_write_arrives_with_the_ui_queue_full() {
+        let mut host = HeadlessHost::new();
+        let handle = host.handle();
+        let signal = graph::Signal::new(0_u32);
+        let remote = signal.remote(&handle);
+        while handle.post(|_| {}).is_ok() {}
+        assert_eq!(handle.post(|_| {}), Err(MailboxError::Full));
+        assert_eq!(
+            remote.set(9),
+            Ok(()),
+            "the write needs no place in the queue"
+        );
+        let _report = host.drain();
+        assert_eq!(signal.get(), 9);
+        let stats = remote.stats();
+        assert_eq!((stats.accepted, stats.applied, stats.pending), (1, 1, 0));
+    }
+
+    /// T04: ten thousand writes with the UI thread stalled keep a bounded
+    /// queue, and every write is accounted for.
+    #[test]
+    fn remote_writes_are_bounded_and_accounted_for() {
+        let mut host = HeadlessHost::new();
+        let signal = graph::Signal::new(0_u64);
+        let remote = signal.remote(&host.handle()).with_capacity(100);
+        let mut refused = 0_u64;
+        for _ in 0..10_000 {
+            let written = remote.update(|v| *v += 1);
+            assert_ne!(written, Err(MailboxError::Closed));
+            refused += u64::from(written.is_err());
+        }
+        assert_eq!(refused, 9_900, "past the capacity the worker is told");
+        assert_eq!(remote.stats().pending, 100);
+        // A set replaces everything and is never refused.
+        assert_eq!(remote.set(5), Ok(()));
+        assert_eq!(remote.update(|v| *v += 1), Ok(()));
+        let _report = host.drain();
+        assert_eq!(signal.get(), 6);
+        let stats = remote.stats();
+        assert_eq!(
+            (
+                stats.accepted,
+                stats.refused,
+                stats.superseded,
+                stats.applied
+            ),
+            (102, 9_900, 100, 2)
+        );
+        assert_eq!(
+            stats.accepted,
+            stats.applied + stats.superseded + stats.dropped + stats.pending as u64
+        );
+        // Ten thousand sets from a worker: one value kept, one job.
+        for value in 0..10_000 {
+            let _ = remote.set(value);
+        }
+        assert_eq!(remote.stats().pending, 1);
+        let _report = host.drain();
+        assert_eq!(signal.get(), 9_999);
     }
 
     #[test]
@@ -1187,7 +1364,10 @@ mod tests {
         });
         drop(widget);
         let report = host.drain();
-        assert_eq!((report.ran, report.skipped_cancelled), (0, 2));
+        // The remote's own job runs and throws the write away; the posted
+        // job is skipped.
+        assert_eq!((report.ran, report.skipped_cancelled), (1, 1));
+        assert_eq!(remote.stats().dropped, 1);
         assert_eq!(signal.get(), 0);
         assert!(!ran.load(Ordering::SeqCst));
         assert_eq!(host.redraw_count(), 0);

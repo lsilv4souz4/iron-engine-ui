@@ -7,6 +7,212 @@ public API).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-22
+
+One theme can now give an app a different character, screens may load only
+when they are needed, glass behaves like a lens, and an app under test tells
+much more about itself. The gallery is a crate of its own:
+`cargo install iron-gallery`.
+
+### Added
+
+- Visual profiles: a complete look made of seven independent facets (shape,
+  surface, measures, anatomy, motion, material, typography).
+  `VisualProfile::md3_default`, `md3_glass`, `md3_crisp` and `md3_minimal` come
+  with the library, and any mixture is a profile too (`with_facet_from`). One
+  line changes the whole app (`DesignConfig::with_profile`) or one part of it
+  (`ThemeOverride::with_profile`); local values still win over a profile.
+- Glass optics: the width of the curved rim apart from its depth
+  (`GlassOptics::lens_width`), colors that part in it (`dispersion`), a rim
+  sharper than the blurred body (`clarity`), `magnify`, light all around the
+  edge (`rim`), a thin dark line (`edge_shade`), light that spills in from the
+  surroundings (`spill`), light gathered inside (`volume`), a shadow drawn by
+  the material in the color of the light it lets through (`GlassShadow`) and
+  an adaptation that compresses the backdrop into the readable range instead
+  of cutting it (`compress`). `GlassTuning` has `with_dispersion`, `with_rim`
+  and `with_shadow`. Both graphics backends draw them.
+- `MaterialStyle::lens`, and `ComponentAnatomy::held_handle`: with
+  `HeldHandle::Lens` (the `MD3Glass` profile) the handle of a slider, a range
+  slider and a switch turns into a clear lens while it is held, stretches as
+  it moves, and the indicator of a navigation bar travels as one.
+- Interactive glass (`Md3Material::with_interactive`) swells a little while
+  its light is on.
+- Deferred loading. `Md3Deferred` takes what asks for its build
+  (`DeferTrigger`: `Visible`, `VisibleWithin`, `Immediate`, `Idle`,
+  `Interaction`, `Hover`, `After`, `When`), a separate trigger that only
+  starts the background job (`with_prefetch`), a placeholder, a loading widget
+  that never flashes (`with_loading`, `with_loading_delay`,
+  `with_min_loading`), a job that may fail, with an error state that can try
+  again (`try_background`, `with_error`, `DeferRetry`), and its state as a
+  signal (`DeferState`). `RouterView::with_async_screen` loads the data of a
+  screen off the UI thread, with `with_pending`, `with_load_error` and
+  `Router::prefetch`. A block that loads is announced to screen readers.
+- `iron_router::ui::entry_scroll(name)`: a screen opened again with Back or
+  Forward opens where the user left it. `NavState::remembers(id)` says whether
+  the timeline still holds an entry.
+- Windowless mode, for tests and automation where no one looks at the
+  screen. `WinitApp::with_headless(true)`, or `IRON_HEADLESS=1` in the
+  environment (which wins), keeps every window hidden and draws into a texture
+  that captures and comparisons read, with both graphics APIs.
+  `iron test --headless` sets it for the app it launches.
+- A graphics backend contract: what every backend must draw, the only things
+  it may refuse, and how it declares what it offers
+  (`iron_engine_core::scene::backend_contract`,
+  `WinitApp::graphics_capabilities`). A conformance suite checks both backends
+  against it.
+- Loads that end well: `Resource::load_with_retry` with `Retry`,
+  `Resource::load_with_timeout`, `Resource::status` and `LoadStatus`
+  (`Loaded`, `Failed`, `Rejected`, `Cancelled`, `TimedOut`).
+- Conductors tell what they are doing and how they ended:
+  `ConductorInfo::busy_for`, `ConductorHandle::on_end`, `ended_conductors` and
+  `EndReason`. `ConductorGuard::stop_now` and `detach_now` stop after the
+  message in course and drop the queue; `stop` and `detach` still run it.
+- `TaskGroup::cancel_and_join`, `join`, `join_with_deadline` and `running`,
+  `running_jobs()` and `wait_for_cancelled_jobs(limit)`: wait until jobs really
+  stopped, with the names of those still running. `Reply::wait_timeout` waits
+  without giving the reply up. Closing a window app waits up to 1 s for the
+  cancelled jobs.
+- `MainHandle::coalesced`, `RemoteSignal::with_capacity`,
+  `RemoteSignal::stats` and `DrainReport::past_budget`.
+- `Signal::mark_secret` and `Prop::mark_secret`: a secret never leaves the app
+  through a state capture. Password and sensitive text fields mark the signal
+  they write to.
+
+For agents, tests and diagnosis (the MCP server and the `inspector` feature,
+both off by default):
+
+- Every widget knows the line of the app that created it
+  (`WidgetId::origin`); `inspect_tree` shows it and can keep one file's
+  widgets.
+- A component catalog for agents: `iron://ui/catalog` and
+  `iron://ui/catalog/<Name>`, with constructors, properties, events, accepted
+  values and an example.
+- App state: `lifecycle` has `list_state`, `save_state`, `restore_state` and
+  `diff_state`. With a router the navigation is part of it, so a state
+  captured where a defect was seen reproduces it from another screen.
+- A revision of the UI for clients that share an app: every tool that acts
+  takes `if_revision`, and a call decided on a structure no longer on screen
+  is refused with nothing done. `run_script` takes `atomic`.
+- `inspect_reactive`, `inspect_conductors`, `observe_causality` and
+  `inspect_cleanup` show the reactive graph, the actors, which action or load
+  is behind each frame, and what a screen left behind.
+- `inspect_tree` views `paint_check` (does the screen show something old, and
+  which widget) and `timing` (what each component costs).
+- The UI thread stuck is reported while it happens, with its cause and, on
+  Windows x86-64, its stack (`read_faults`, `diagnose`; `observe::watch_hangs`).
+- `read_metrics` has the stages of each action until the screen, deferred
+  blocks, pipelines and memory by owner; `diagnose` names what is stuck, what
+  ignored a cancel and what keeps growing. `compare_metrics` keeps reference
+  sets and says so when two runs cannot be compared.
+- `iron test` runs a script once for each page (`"page": "*"`), saves values
+  between steps and accepts `expect_error`. `inspect_audit` takes `fail_on`,
+  `capture_compare` takes `record_missing`, and
+  `read_platform_accessibility` takes `check`: what the screen reader receives
+  against what the widgets declared.
+
+### Changed
+
+- Internal work across layout, painting, text and start-up. The changes that
+  reach code written by apps are listed here.
+- The map of widget rectangles is `LayoutBoxes`: a widget that implements
+  `prepare_layout`, `update_layout_boxes`, `handle_global_shortcut` or
+  `collect_overlay_hit_boxes` takes `&LayoutBoxes` (in the prelude) instead of
+  `&HashMap<WidgetId, LayoutRect>`, and an empty one is
+  `LayoutBoxes::default()`.
+- `CssValue` formulas are built by functions: `CssValue::min_of(values)`,
+  `max_of(values)`, `clamp(min, preferred, max)`, `sum(a, b)` and
+  `difference(a, b)`. Code that built or matched the variants `Min`, `Max`,
+  `Clamp`, `Add` and `Sub` has to change; `parse` and the plain units do not.
+- `Md3Text` built from a fixed text makes its signal when `signal()` is first
+  called. Before that, reading `text()` inside an effect or a computed is not
+  tracked: call `signal()` to follow it.
+- A widget inside a scrolled content whose `tick` reads the offset of a
+  `ScrollState` without a mark must mark itself from `ScrollState::observe`.
+  `Widget::ignores_position` (default `false`) is for widgets that need
+  nothing from their place in the window.
+- `KeyedList`: items that share a key are matched where they are, then in
+  order.
+- `LayoutEngine::reuse_slots` and `slot_serials` gave way to `span_since` and
+  `reuse_span`. A component lays out a child with `child.laid_out(engine, ctx)`,
+  a new provided method of `Widget`; `child.layout(engine, ctx)` still works.
+- `Resource::load` returns `Result<(), LoadError>` instead of `bool`. A load
+  the executor refuses changes nothing on screen.
+- `AsyncState` has a new first state, `Idle` (nothing asked yet), which is now
+  the default; `Loading` only means that a load is in flight.
+  `Resource::cancel` puts the state back to what it was before the load.
+- `GlassVariant::Regular` and `Clear` look different: less blur and tint, a
+  wider lens, a visible rim and their own shadow. Text over `Regular` keeps
+  its contrast of at least 4.5:1; `Clear` is for photos and video, with your
+  own care for what is written on it. The lens goes up to 48 dp (24 before).
+- With continuous corners, a shape with round ends (a pill button, a switch,
+  a slider handle) is a capsule or a circle; it was a softened box.
+- A round slider handle stops inside the box at both ends of the track.
+- The stored format of `iron-gpu-cache` changed: what an older version stored
+  is dropped and written again, once, and `checksum` gives other values.
+- `iron.input.latency` and `assert_perf` `max_action_ms_p95` end at the screen
+  where the system has a refresh clock (Windows), and `ends_at` says which. The
+  host counts from the oldest input a frame answers.
+- MCP: `guardian_report` became `inspect_cleanup`, and `animation_seek`,
+  `animation_speed` and `animation_pause` became `animation_control` with an
+  `action`.
+
+### Fixed
+
+- A column with a maximum width gets the height of the lines its text wraps to
+  at that width. Its height was the one of the text in the wider room around
+  it, so the last line of a chat bubble could be cut.
+- A widget that answers with the id of the one it wraps (`Md3Inplace`) lost
+  its own hit area once both were out of sight: each now keeps its own record
+  in the paint cache.
+- A list whose rows changed order right after new rows came in could stay
+  painted in the old order until something else changed.
+- Dropping an inline `Conductor` closes it: its handles refuse new messages
+  and pending replies resolve as dropped. They were accepted and never ran.
+- A GPU completion worker that dies by a panic wakes the host, which starts
+  the device recovery at once instead of at its next event.
+- The documentation of `GraphicsApi::Direct3d11` said it had no extended
+  dynamic range; it has had it since 0.5.0. It lacks GPU timing instead.
+- A frame capture could fail now and then with "Error occurred when trying
+  to async map a buffer": every frame submitted while the copy waited asked
+  the GPU to map it again, and the refused second request could answer in
+  place of the first. The map is now asked once.
+- The Vulkan pipeline cache kept only the pipelines of the first frames when
+  the window was simply closed: those created later (effects, vectors,
+  video, on first use) were written only when the window hid or the app
+  was suspended. The host now saves again whenever more pipelines were
+  compiled, and skips a write of bytes already stored.
+
+- Animated values, popover controllers and the pieces of an animated text
+  no longer keep their signals after they are dropped. Values made with no
+  owner current (during a layout, in an event) were never freed: each visit
+  of the animated text page left about 600 signals behind. The motion values
+  of a group and a popover controller now own their signals and free them
+  with their last clone.
+- A `Resource` answer and a `RemoteSignal` write no longer depend on a free
+  place in the UI queue: with the queue full the write used to wait for
+  another write to push it, and the answer of a load could be lost.
+- The data and the state of a `Resource` change in the same batch.
+- `RemoteSignal::update` no longer grows without limit while the UI thread
+  does not drain: past the capacity it answers `MailboxError::Full`.
+- Sustained work on the urgent lane no longer stops timers, listeners and the
+  normal lane: each gets one turn per drain.
+- Days of the neighboring month are readable in the calendars.
+- `compare_metrics` with action `measure` refuses to run while the clock of
+  the app stands still. It never answered.
+- `Md3TreeGrid` on a narrow screen: the columns of a fixed width took all the
+  room and the tree column had none, so its text was gone. Every column now
+  keeps its minimum width and the wide ones give room.
+- `Md3SearchBar` never gets wider than its parent. In one narrower than its
+  own minimum, the end of the bar, with its last action, was off the screen.
+- An animation could hardly advance while something else kept asking for
+  frames that the display did not take at once (a wait over MCP, for one): the
+  window painted without the step it had put aside. The frame now takes that
+  step first, in secondary windows as well.
+- `paint_check` no longer reports a shape or a text that is less than 0.05 dp
+  from where a new painting puts it, the tolerance it had for boxes.
+- `wait_for_idle` names who still asks for frames when the app does not come
+  to rest.
+
 ## [0.5.0] - 2026-12-20
 
 ### Added

@@ -37,12 +37,12 @@ use std::time::Duration;
 
 use iron_engine_core::layout::NodeId;
 
-use iron_engine_core::core::accessibility::{AccessibleLive, announce};
-use iron_engine_core::core::conductor::{Clock, TaskHandle, current_main_handle};
+use iron_engine_core::core::accessibility::{announce, AccessibleLive};
+use iron_engine_core::core::conductor::{current_main_handle, Clock, TaskHandle};
 use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
 use iron_engine_core::core::prop::{Bind, Prop};
 use iron_engine_core::core::theme::ThemeManager;
-use iron_engine_core::core::widget::{Widget, WidgetId, tick_child};
+use iron_engine_core::core::widget::{tick_child, Widget, WidgetId};
 use iron_engine_core::css::flexbox::FlexDivStyle;
 use iron_engine_core::css::values::CssContext;
 use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
@@ -138,6 +138,7 @@ impl std::fmt::Debug for Md3CopyButton {
 
 impl Md3CopyButton {
     /// Copies `text` (fixed text or a signal, read at click time).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(text: impl Into<Prop<String>>) -> Self {
         Self::from_source(CopySource::Text(text.into()))
     }
@@ -148,6 +149,7 @@ impl Md3CopyButton {
         Self::from_source(CopySource::Lazy(Box::new(f)))
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn from_source(source: CopySource) -> Self {
         Self {
             id: WidgetId::next(),
@@ -181,6 +183,7 @@ impl Md3CopyButton {
 
     /// Replaces the default "Copy" text, which names the button (and its
     /// tooltip): a fixed text or a signal the button follows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(mut self, label: impl Into<Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         self.copy_text = Some(label);
@@ -415,7 +418,7 @@ impl Widget for Md3CopyButton {
         let start = engine.slot_cursor();
         self.child_node_ids.clear();
         for child in &mut self.children {
-            let child_node = child.layout(engine, ctx);
+            let child_node = child.laid_out(engine, ctx);
             self.child_node_ids.push(child_node);
         }
         let parent_node = engine
@@ -484,7 +487,7 @@ impl Widget for Md3CopyButton {
 mod tests {
     use super::*;
     use crate::widget_kit::services::{
-        ClipboardService, install_widget_clipboard, widget_clipboard,
+        install_widget_clipboard, widget_clipboard, ClipboardService,
     };
     use iron_engine_core::core::accessibility::take_announcements;
     use iron_engine_core::core::graph::Signal;
@@ -497,12 +500,14 @@ mod tests {
         height: 48.0,
     };
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn mounted(mut button: Md3CopyButton) -> Md3CopyButton {
         let mut engine = LayoutEngine::new();
         button.layout(&mut engine, &CssContext::new(400.0, 300.0));
         button
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn mounted_in(mut button: Md3CopyButton, locale: Locale) -> Md3CopyButton {
         let mut engine = LayoutEngine::new();
         button.layout(

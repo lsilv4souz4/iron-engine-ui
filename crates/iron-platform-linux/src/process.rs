@@ -49,12 +49,21 @@ impl ProcessMetrics for LinuxPlatform {
         let status = std::fs::read_to_string("/proc/self/status").ok()?;
         iron_platform::resident_bytes_from_proc_status(&status)
     }
+    fn core_kind(&self) -> Option<iron_platform::CoreKind> {
+        static CORES: std::sync::OnceLock<iron_platform::CoreMap> = std::sync::OnceLock::new();
+        let read = |file: &str| std::fs::read_to_string(file).ok();
+        let cores = CORES.get_or_init(|| iron_platform::CoreMap::from_sysfs(read));
+        cores.kind(iron_platform::core_from_proc_stat(&read(
+            "/proc/thread-self/stat",
+        )?)?)
+    }
     fn sample(&self) -> iron_platform::ProcessSample {
         let mut sample = iron_platform::ProcessSample::default();
         if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
             sample.read_proc_status(&status);
         }
-        if let (Ok(stat), Some(ticks)) = (std::fs::read_to_string("/proc/self/stat"), clock_ticks()) {
+        if let (Ok(stat), Some(ticks)) = (std::fs::read_to_string("/proc/self/stat"), clock_ticks())
+        {
             sample.read_proc_stat(&stat, ticks);
         }
         // One entry per open file; the folder being read is one of them.

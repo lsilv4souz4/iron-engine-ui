@@ -83,6 +83,7 @@ impl Heatmap {
 
 impl Md3Plot<Heatmap> {
     /// Heatmap from column and row labels and the value grid (one list per row).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn heatmap(columns: Vec<String>, rows: Vec<String>, values: Vec<Vec<f64>>) -> Self {
         Self::new(Heatmap::new(columns, rows, values))
     }

@@ -5,6 +5,7 @@ use super::*;
 use iron_engine_core::core::interaction::WidgetHitBox;
 use iron_engine_core::core::widget::{render_widget_tree, RenderOutput, TextDrawCommand};
 use iron_engine_core::js::events::set_scroll_gesture_active;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::time::Duration;
 
 const FRAME: f32 = 1.0 / 60.0;
@@ -16,7 +17,7 @@ struct Frame {
     overlay: Vec<GpuPrimitiveInstance>,
     overlay_text: Vec<TextDrawCommand>,
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 fn draw(root: &mut Box<dyn Widget>, engine: &mut LayoutEngine) -> Frame {
@@ -646,7 +647,7 @@ fn the_sticky_repaint_follows_a_scroll_without_new_layout() {
     let child_id = child.id();
     let mut item = ScrollItem::new(child).with_sticky(StickyEdge::Top);
     // Last layout: item at y = 100, not stuck.
-    let mut boxes = HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     boxes.insert(item.id, LayoutRect::new(10.0, 100.0, 200.0, 30.0));
     boxes.insert(child_id, LayoutRect::new(10.0, 100.0, 200.0, 30.0));
     item.update_layout_boxes(&boxes);

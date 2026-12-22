@@ -207,6 +207,7 @@ pub struct Md3IconMotion<W> {
 
 impl<W: Widget> Md3IconMotion<W> {
     /// Runs `effect` once on the icons of `inner`, when it appears.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(inner: W, effect: IconEffect) -> Self {
         Self {
             inner,
@@ -266,6 +267,7 @@ impl<W: Widget> Md3IconMotion<W> {
         self.while_active(|| true)
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn watch(mut self, reads: impl Fn() + 'static) -> Self {
         let watch = Watch::new(reads);
         self.watch = Some(match self.inner.dirty_flags().cloned() {
@@ -579,7 +581,7 @@ impl<W: Widget + 'static> Widget for Md3IconMotion<W> {
         }
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
             self.motion = ctx.motion;
-            self.inner.layout(engine, ctx)
+            self.inner.laid_out(engine, ctx)
         }
         fn set_wakeup_notifier(&mut self, wakeup: std::sync::Arc<dyn Fn() + Send + Sync>) {
             if let Some(watch) = &self.watch {

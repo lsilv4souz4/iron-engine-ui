@@ -211,6 +211,11 @@ pub trait McpHost {
     fn is_animating(&self) -> Option<bool> {
         None
     }
+    /// What keeps [`is_animating`](Self::is_animating) true, by name. Asked
+    /// while a wait takes long; the host may start its notes at the first call.
+    fn animating_by(&mut self) -> Vec<String> {
+        Vec::new()
+    }
     /// Text of the system clipboard.
     fn clipboard_text(&mut self) -> Result<String, String> {
         Err("this host has no clipboard".to_owned())
@@ -262,6 +267,12 @@ pub trait McpHost {
     fn platform_accessibility(&mut self) -> Option<String> {
         None
     }
+    /// Where the platform tree differs from what the widgets declared, one
+    /// line per difference, and how many nodes were compared (`None`: this
+    /// host has no platform accessibility bridge, or no tree yet).
+    fn platform_accessibility_mismatches(&mut self) -> Option<(usize, Vec<String>)> {
+        None
+    }
     /// Asks for a copy of the next presented frame (through the GPU, on
     /// every platform). `false`: this host cannot, use
     /// [`capture_rgba`](Self::capture_rgba).
@@ -304,6 +315,11 @@ pub trait McpHost {
     }
     /// The accessibility tree of secondary window `window`.
     fn secondary_tree(&self, _window: u64) -> Option<AccessibilityTree> {
+        None
+    }
+    /// The main window's accessibility tree as the host has it now, for a
+    /// tool answered without a frame. `None` by default.
+    fn main_tree(&self) -> Option<AccessibilityTree> {
         None
     }
     /// The pixels of secondary window `window` (RGBA rows, top
@@ -461,6 +477,10 @@ pub struct EnvironmentChange {
     pub rtl: Option<bool>,
     /// Reduced motion.
     pub reduced_motion: Option<bool>,
+    /// Visual profile every facet is taken from.
+    pub profile: Option<md3_design::ProfileKind>,
+    /// Single facets taken from a profile, applied after [`Self::profile`].
+    pub facets: Vec<(md3_design::Facet, md3_design::ProfileKind)>,
 }
 
 #[cfg(test)]

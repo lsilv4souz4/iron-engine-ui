@@ -4,9 +4,10 @@ use crate::demos::common::wrap_row;
 use crate::i18n::{is_pt, tr};
 use crate::page::Page;
 use crate::template::{section, Playground};
+use iron_engine_ui::core::test_tag::TestTagExt;
 use iron_engine_ui::design::app_style::{BorderRole, FillRole, StyleOverride};
 use iron_engine_ui::design::color::{contrast_ratio, readable_foreground, Argb, Oklch};
-use iron_engine_ui::design::ColorRole;
+use iron_engine_ui::design::{ColorRole, VisualProfile};
 use iron_engine_ui::layout::AlignItems;
 use iron_engine_ui::prelude::motion::*;
 use iron_engine_ui::prelude::*;
@@ -420,43 +421,64 @@ pub const PAGE_CONTINUOUS_GEOMETRY: Page = Page::new(
 
 pub const PAGE_PERCEPTUAL_COLOR: Page = Page::new("perceptual_color",build_perceptual_color_demo,GallerySection::Foundations,"Color and theme","Perceptual OKLCH colors","Gamut mapping and contrast of opaque pairs.","let color = Oklch::from_argb(seed).to_argb(255).unwrap_or(seed);\nlet text = readable_foreground(background, preferred, 4.5)\n    .unwrap_or(Argb::from_rgb(0, 0, 0));");
 
-/// Colorful content for the glass to float over: bright, dark and saturated
-/// tiles, so the adaptation and the lens show.
-fn color_backdrop() -> FlexContainer {
-    let mut tiles = FlexContainer::row();
-    tiles.style = tiles
-        .style
-        .with_width(CssValue::Percent(100.0))
-        .with_height(CssValue::Dp(300.0));
-    let colors = [
-        Argb::from_rgb(245, 245, 245),
-        Argb::from_rgb(230, 57, 70),
-        Argb::from_rgb(29, 53, 87),
-        Argb::from_rgb(255, 201, 60),
-        Argb::from_rgb(20, 20, 20),
-        Argb::from_rgb(42, 157, 143),
-        Argb::from_rgb(131, 56, 236),
-        Argb::from_rgb(250, 250, 250),
+/// Size of the picture behind the glass, in pixels.
+const RIBBONS: (u32, u32) = (1560, 450);
+
+/// Ribbons over a gradient: curves, thin bright lines, bright and dark areas
+/// and saturated color, so the bend, the parted colors and the adaptation of
+/// the glass all show. Drawn once.
+fn ribbons() -> std::sync::Arc<[u8]> {
+    static PIXELS: std::sync::OnceLock<std::sync::Arc<[u8]>> = std::sync::OnceLock::new();
+    PIXELS.get_or_init(|| paint_ribbons().into()).clone()
+}
+
+fn paint_ribbons() -> Vec<u8> {
+    // Height, slope, swing, waves and half width of each ribbon, and its color.
+    const BANDS: [([f32; 5], [f32; 3]); 5] = [
+        ([0.16, 0.10, 0.12, 1.3, 0.050], [0.90, 0.22, 0.27]),
+        ([0.40, -0.18, 0.16, 1.0, 0.075], [0.08, 0.09, 0.11]),
+        ([0.62, 0.22, 0.10, 1.7, 0.040], [1.00, 0.79, 0.24]),
+        ([0.80, -0.10, 0.14, 1.2, 0.085], [0.16, 0.62, 0.56]),
+        ([0.30, 0.45, 0.08, 2.1, 0.030], [0.51, 0.22, 0.93]),
     ];
-    for (index, color) in colors.iter().cycle().take(16).enumerate() {
-        let mut style = FlexDivStyle::col()
-            .with_width(CssValue::Dp(if index % 3 == 0 { 40.0 } else { 24.0 }))
-            .with_height(CssValue::Percent(100.0));
-        style.flex_grow = 1.0;
-        style.flex_shrink = 0.0;
-        tiles.add_child(
-            Md3Surface {
-                bg_color: Some(*color),
-                flex_style: style,
-                ..Default::default()
+    let (width, height) = RIBBONS;
+    let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height {
+        for x in 0..width {
+            let u = x as f32 / width as f32;
+            let v = y as f32 / height as f32;
+            let mut color = [0.95 - 0.55 * u, 0.93 - 0.42 * u, 0.90 - 0.18 * u - 0.1 * v];
+            for ([at, slope, swing, waves, half], ink) in BANDS {
+                let turn = (u * waves + at) * std::f32::consts::TAU;
+                let center = at + slope * (u - 0.5) + swing * turn.sin();
+                let across = (v - center) / half;
+                // Half a pixel of soft edge, a shaded body and a bright line.
+                let cover = ((1.0 - across.abs()) * half * height as f32 + 0.5).clamp(0.0, 1.0);
+                let body = 0.62 + 0.38 * (1.0 - across * across).max(0.0);
+                let line = (-((across + 0.45) * 7.0).powi(2)).exp() * 0.75;
+                for (channel, ink) in color.iter_mut().zip(ink) {
+                    let lit = ink * body + (1.0 - ink * body) * line;
+                    *channel += (lit - *channel) * cover;
+                }
             }
-            .with_style(
-                iron_engine_ui::design::app_style::StyleOverride::NONE
-                    .corner(iron_engine_ui::design::tokens::CornerRole::None),
-            ),
-        );
+            pixels.extend(color.map(|c| (c.clamp(0.0, 1.0) * 255.0) as u8));
+            pixels.push(255);
+        }
     }
-    tiles
+    pixels
+}
+
+/// The ribbons, as wide as the stage that moves them.
+fn color_backdrop() -> Md3Image {
+    let (width, height) = RIBBONS;
+    Md3Image::new(ImageSource::rgba(width, height, ribbons()))
+        .with_fit(Fit::Cover)
+        .decorative()
+        .with_layout_style(
+            FlexDivStyle::col()
+                .with_width(CssValue::Percent(100.0))
+                .with_height(CssValue::Dp(300.0)),
+        )
 }
 
 /// A moving backdrop and one glass element laid over it.
@@ -589,6 +611,78 @@ fn scroll_edge_stage() -> FlexContainer {
         .with_child(bar)
 }
 
+/// Controls on glass whose handles turn into a clear lens while held.
+fn lens_controls(background: MotionController) -> impl Widget {
+    let mut panel = Md3Material::glass(
+        GlassVariant::Regular,
+        FlexContainer::new(
+            FlexDivStyle::col()
+                .with_width(CssValue::Percent(100.0))
+                .with_gap(8.0),
+        )
+        .with_child(Md3Slider::new(tr("Volume"), 0.0, 1.0, 0.45).with_test_tag("glass.lens.volume"))
+        .with_child(Md3RangeSlider::new(
+            tr("Price range"),
+            0.0,
+            100.0,
+            (20.0, 70.0),
+        ))
+        .with_child(
+            Md3Switch::new(true)
+                .with_label(tr("Wi-Fi"))
+                .with_test_tag("glass.lens.wifi"),
+        ),
+    )
+    .with_layout_style(floating(24.0, 24.0, CssValue::Percent(80.0), 220.0).with_padding_all(24.0));
+    panel.material_mut().corner_radius = 28.0;
+    ThemeScope::new(
+        ThemeOverride::new().with_profile(&VisualProfile::md3_glass()),
+        glass_stage(panel, background),
+    )
+}
+
+/// The optics of one piece of glass, changed live.
+fn glass_lab(background: MotionController) -> FlexContainer {
+    let tuning = Signal::new(GlassTuning::NONE);
+    let mut lens = Md3Material::glass(
+        GlassVariant::Clear,
+        Md3Text::new(tr("Move the sliders below")),
+    )
+    .with_interactive(true)
+    .with_layout_style(
+        floating(76.0, 48.0, CssValue::Dp(360.0), 148.0).with_align_items(AlignItems::Center),
+    );
+    lens.material_mut().corner_radius = 40.0;
+    let lens = StateObserver::new(lens, |_| {}).with_layout_input(
+        move || tuning.get(),
+        |surface: &mut Md3Material, tuning| surface.set_glass_tuning(tuning),
+    );
+    type Knob = (&'static str, f32, f32, fn(GlassTuning, f32) -> GlassTuning);
+    const KNOBS: [Knob; 6] = [
+        ("Blur", 32.0, 0.0, GlassTuning::with_blur),
+        ("Lens", 48.0, 24.0, GlassTuning::with_lens),
+        ("Color dispersion", 1.0, 0.2, GlassTuning::with_dispersion),
+        ("Edge light", 1.0, 0.8, GlassTuning::with_specular),
+        ("Light all around", 1.0, 0.3, GlassTuning::with_rim),
+        ("Shadow", 1.0, 0.2, GlassTuning::with_shadow),
+    ];
+    let mut knobs = wrap_row(16.0);
+    for (name, max, start, set) in KNOBS {
+        let mut knob = FlexContainer::col()
+            .with_child(Md3Text::new(tr(name)))
+            .with_child(
+                Md3Slider::new(tr(name), 0.0, max, start)
+                    .with_on_change(move |value| tuning.set(set(tuning.get(), value))),
+            );
+        knob.style = knob.style.with_width(CssValue::Dp(240.0));
+        knobs.add_child(knob);
+    }
+    let mut lab = FlexContainer::col();
+    lab.style = lab.style.with_gap(12.0);
+    lab.with_child(glass_stage(lens, background))
+        .with_child(knobs)
+}
+
 pub fn build_glass_demo() -> Box<dyn Widget> {
     let background = MotionController::default();
     let dimming = Signal::new(false);
@@ -678,6 +772,16 @@ pub fn build_glass_demo() -> Box<dyn Widget> {
                 glass_stage(clear, background.clone()),
             ))
             .with_child(section(
+                tr("Optics, live"),
+                tr("Each slider changes one property of the glass above it."),
+                glass_lab(background.clone()),
+            ))
+            .with_child(section(
+                tr("Handles that turn into a lens"),
+                tr("In the MD3Glass profile, hold or drag a handle: it lifts into clear glass that bends the track under it."),
+                lens_controls(background.clone()),
+            ))
+            .with_child(section(
                 tr("Ink that follows the backdrop, and glass intensity"),
                 "",
                 vibrant,
@@ -733,12 +837,12 @@ mod tests {
     fn geometry_page_surfaces_paint_theme_roles_in_light_and_dark() {
         use iron_engine_ui::core::widget::RenderOutput;
         use iron_engine_ui::layout::LayoutEngine;
-        use std::collections::HashMap;
+
         let mut root = build_geometry_demo();
         let mut theme = ThemeManager::default();
         let paint = |root: &mut Box<dyn Widget>, theme: &ThemeManager| {
             let mut primitives = Vec::new();
-            let mut boxes = HashMap::new();
+            let mut boxes = LayoutBoxes::default();
             render_widget_tree(
                 root,
                 &mut LayoutEngine::new(),

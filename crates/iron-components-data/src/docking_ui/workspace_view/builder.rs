@@ -231,6 +231,7 @@ impl DockWorkspaceView {
     }
 
     /// Creates the workspace view from the model and the registry.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(model: WorkspaceModel, registry: PanelRegistry) -> Self {
         let mut view = Self {
             recreate_missing_on_restore: false,

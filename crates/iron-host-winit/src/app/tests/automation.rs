@@ -94,6 +94,25 @@ fn a_fresh_app_is_not_animating() {
     assert!(!app.is_animating());
 }
 
+/// A wait that gave up only said that the host owed a frame.
+#[test]
+fn an_animating_app_names_who_asks_for_frames() {
+    let loading = iron_components::widgets::Md3LoadingIndicator::new("Loading");
+    let mut app = WinitApp::new("Holds", 640, 480).with_root(loading);
+    assert!(
+        app.animating_by().is_empty(),
+        "the first call starts the notes"
+    );
+    app.step_frame_with_now(crate::HostInstant::now());
+    assert!(app.is_animating());
+    let by = app.animating_by();
+    assert!(
+        by.iter().any(|name| name.contains("Md3LoadingIndicator")),
+        "{by:?}"
+    );
+    iron_engine_core::core::dirty::set_tick_owner_tracking(false);
+}
+
 #[test]
 fn the_stress_rebuild_runs_every_step_only_while_on() {
     let calls = Rc::new(Cell::new(0));

@@ -20,21 +20,29 @@ impl Md3MegaMenu {
             })
             .collect();
         let width = sizes.iter().map(|s| s.0).sum::<f32>()
-            + COLUMN_GAP * (sizes.len().saturating_sub(1)) as f32
-            + COLUMN_GAP * 2.0;
-        let height = head_h + sizes.iter().map(|s| s.1).fold(0.0, f32::max) + COLUMN_GAP;
+            + self.metrics.components().menu_bar.column_gap
+                * (sizes.len().saturating_sub(1)) as f32
+            + self.metrics.components().menu_bar.column_gap * 2.0;
+        let height = head_h
+            + sizes.iter().map(|s| s.1).fold(0.0, f32::max)
+            + self.metrics.components().menu_bar.column_gap;
         let panel = Anchored::MENU
             .resolve(title, (width, height), viewport, self.rtl)
             .rect;
         // A panel taller than the viewport scrolls its columns.
         let top = panel.y - self.scroll.clamp(0.0, (height - panel.height).max(0.0));
-        let mut x = panel.x + COLUMN_GAP;
+        let mut x = panel.x + self.metrics.components().menu_bar.column_gap;
         let columns = sizes
             .iter()
             .map(|(w, h)| {
-                let head = LayoutRect::new(x, top + COLUMN_GAP * 0.5, *w, head_h);
+                let head = LayoutRect::new(
+                    x,
+                    top + self.metrics.components().menu_bar.column_gap * 0.5,
+                    *w,
+                    head_h,
+                );
                 let list = LayoutRect::new(x, top + head_h, *w, *h);
-                x += w + COLUMN_GAP;
+                x += w + self.metrics.components().menu_bar.column_gap;
                 (head, list)
             })
             .collect();

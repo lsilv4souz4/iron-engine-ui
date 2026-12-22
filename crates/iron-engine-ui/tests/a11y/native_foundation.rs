@@ -1,7 +1,8 @@
 //! Foundation tests for native accessibility.
-#[cfg(feature = "native-accessibility")]
 use iron_engine_ui::core::accessibility::AccessibilityTreeBuild;
 use iron_engine_ui::core::native_accessibility::AccessKitExt;
+#[cfg(feature = "native-accessibility")]
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::{
     core::{graph::Signal, widget::Widget},
     js::events::{DomEvent, DomEventKind},
@@ -64,7 +65,7 @@ fn zero_width_carousel_does_not_restart_its_initial_measurement_forever() {
         vec![],
         vec![],
         vec![],
-        std::collections::HashMap::new(),
+        LayoutBoxes::default(),
     );
     render_widget_tree(
         &mut root,
@@ -280,7 +281,7 @@ fn native_text_runs_use_grapheme_indices_and_validate_action_ownership() -> Resu
         vec![],
         vec![],
         vec![],
-        std::collections::HashMap::new(),
+        LayoutBoxes::default(),
     );
     render_widget_tree(
         &mut root,

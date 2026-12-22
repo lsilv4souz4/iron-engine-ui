@@ -35,7 +35,7 @@ impl GridCols {
 
     pub(super) fn style(&self, c: usize) -> FlexDivStyle {
         column_style(
-            self.columns.get(c).map(|col| col.width),
+            self.columns.get(c),
             self.auto_widths.get(c).copied().unwrap_or(96.0),
         )
     }

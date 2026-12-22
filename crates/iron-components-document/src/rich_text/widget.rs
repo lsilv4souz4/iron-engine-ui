@@ -90,6 +90,7 @@ impl std::fmt::Debug for Md3RichText {
 
 impl Md3RichText {
     /// Creates the widget from the document `doc`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(doc: RichText) -> Self {
         let links = doc.links();
         let mut style = FlexDivStyle::col();
@@ -139,6 +140,7 @@ impl Md3RichText {
     ///
     /// The widget remembers the HTML, so [`with_content_policy`](Self::with_content_policy)
     /// and [`set_content_policy`](Self::set_content_policy) can read it again.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_html(html: &str) -> Self {
         let mut this = Self::new(RichText::from_html(html));
         this.html_source = Some(html.to_owned());
@@ -596,6 +598,9 @@ fn rect(bounds: [f32; 4], clip: LayoutRect, color: [f32; 4]) -> GpuPrimitiveInst
 }
 
 impl Widget for Md3RichText {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     fn cursor_at(
         &self,
         point: iron_engine_core::core::coords::LogicalPoint,
@@ -722,7 +727,7 @@ impl Widget for Md3RichText {
             .take(visible.len())
         {
             if let Some(block) = self.doc.blocks.get(b) {
-                painter.block_decoration(block, geom, out);
+                painter.block_decoration(block, geom, &self.metrics.components().rich_text, out);
             }
         }
         // Selection.

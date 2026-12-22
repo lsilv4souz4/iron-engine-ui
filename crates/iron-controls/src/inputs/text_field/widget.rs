@@ -15,6 +15,9 @@ use iron_engine_core::text::layout::TextLayout;
 use super::*;
 
 impl Widget for Md3TextField {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     crate::autofocus!(widget field autofocus);
     fn cursor_at(
         &self,

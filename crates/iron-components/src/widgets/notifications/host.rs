@@ -5,8 +5,8 @@ use super::*;
 /// Overlay that stacks the toasts of a [`NotificationController`] over
 /// the content. Place it at the root (it takes up the content area).
 pub struct Md3ToastHost {
-    /// The widest a toast gets.
-    pub(super) max_width: iron_engine_core::css::MaxWidth,
+    /// The widest a toast gets; `None` follows the theme.
+    pub(super) max_width: Option<iron_engine_core::css::MaxWidth>,
     /// The motion policy last taken from the layout engine.
     pub(super) motion_seen: iron_engine_core::core::animation::MotionPolicySeen,
     pub(super) id: WidgetId,

@@ -15,6 +15,7 @@ pub(crate) struct TreeRowWidget {
 
 impl TreeRowWidget {
     /// Tree cell of a treegrid row, with the column's flex style.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub(crate) fn grid_cell(
         node: NodeId,
         shared: Rc<RefCell<TreeShared>>,
@@ -161,7 +162,10 @@ impl Widget for TreeRowWidget {
         if s.guides {
             let color = scheme.outline_variant.to_linear_f32_rgba();
             for level in 1..row.level {
-                let x = rect.x + ROW_PAD + (level - 1) as f32 * s.indent + GLYPH * 0.5;
+                let x = rect.x
+                    + s.metrics.components().tree.row_padding
+                    + (level - 1) as f32 * s.indent
+                    + s.glyph() * 0.5;
                 out.push(GpuPrimitiveInstance {
                     bounds: [x - 0.5, rect.y, 1.0, rect.height],
                     clip_bounds: clip.to_array(),
@@ -220,14 +224,15 @@ impl Widget for TreeRowWidget {
             .on_surface_variant
             .with_alpha(alpha)
             .to_linear_f32_rgba();
-        let glyph_y = rect.y + (rect.height - GLYPH) * 0.5;
+        let glyph = s.glyph();
+        let glyph_y = rect.y + (rect.height - glyph) * 0.5;
         let mut x = rect.x + s.content_x(&row);
         if row.loading {
             out.push(TextDrawCommand::vector_path(
                 spinner_path(s.spinner),
                 x,
                 glyph_y,
-                GLYPH as u32,
+                glyph as u32,
                 scheme.primary.to_linear_f32_rgba(),
                 clip.to_array(),
             ));
@@ -237,12 +242,12 @@ impl Widget for TreeRowWidget {
                 chevron_path(angle),
                 x,
                 glyph_y,
-                GLYPH as u32,
+                glyph as u32,
                 variant,
                 clip.to_array(),
             ));
         }
-        x += GLYPH + 4.0;
+        x += glyph + 4.0;
         if s.checkboxes {
             let state = s.check_state(row.id);
             let (path, color) = match state {
@@ -259,22 +264,22 @@ impl Widget for TreeRowWidget {
                 path,
                 x,
                 glyph_y,
-                GLYPH as u32,
+                glyph as u32,
                 color.with_alpha(alpha).to_linear_f32_rgba(),
                 clip.to_array(),
             ));
-            x += GLYPH + 8.0;
+            x += glyph + 8.0;
         }
         if let Some(icon) = s.provider.icon(row.id) {
             out.push(TextDrawCommand::vector_path(
                 icon,
                 x,
                 glyph_y,
-                GLYPH as u32,
+                glyph as u32,
                 variant,
                 clip.to_array(),
             ));
-            x += GLYPH + 12.0;
+            x += glyph + 12.0;
         }
         let style = s.metrics.type_style(TypeRole::BodyLarge);
         let width = rect.x + rect.width - 12.0 - x;

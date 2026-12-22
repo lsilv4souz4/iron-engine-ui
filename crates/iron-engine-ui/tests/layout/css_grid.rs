@@ -1,7 +1,8 @@
 //! CSS grid through the widget tree. Each test lays a `GridContainer`
 //! out with `render_widget_tree` and reads the child rects from the box map.
 
-use std::collections::{BTreeSet, HashMap};
+use iron_engine_ui::layout::engine::LayoutBoxes;
+use std::collections::BTreeSet;
 
 use iron_engine_ui::core::theme::ThemeManager;
 use iron_engine_ui::core::widget::RenderOutput;
@@ -11,7 +12,7 @@ use iron_engine_ui::css::{GridItem, GridStyle, GridTrack, TrackBreadth, TrackSiz
 use iron_engine_ui::layout::LayoutEngine;
 use iron_engine_ui::prelude::*;
 
-type Boxes = HashMap<WidgetId, LayoutRect>;
+type Boxes = LayoutBoxes;
 
 /// A fixed-height cell. `width: None` keeps `auto`, so the grid stretches it.
 fn cell(width: Option<f32>, height: f32) -> FlexContainer {

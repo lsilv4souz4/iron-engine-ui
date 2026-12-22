@@ -37,11 +37,7 @@ use super::expressive_support::{
 };
 use super::group_support::radio_roving_target;
 
-const RING: f32 = 20.0;
-const DOT: f32 = 10.0;
-const STATE_LAYER: f32 = 40.0;
-const LABEL_GAP: f32 = 4.0;
-const TRAILING_PAD: f32 = 12.0;
+use md3_design::RadioMetrics;
 
 /// Shared single-selection state for radio buttons of one group (UI thread).
 ///
@@ -181,14 +177,14 @@ fn radio_colors(
 /// Paints one radio (state layer, ring, dot) centered at the left 48 dp of `row`.
 #[allow(clippy::too_many_arguments)]
 /// Circular state layer (40 dp) of a radio in `row`; shared by paint and focus ring.
-fn radio_state_layer(row: LayoutRect, touch: f32) -> LayoutRect {
+fn radio_state_layer(row: LayoutRect, touch: f32, m: RadioMetrics) -> LayoutRect {
     let cx = row.x + touch * 0.5;
     let cy = row.y + row.height * 0.5;
     LayoutRect::new(
-        cx - STATE_LAYER * 0.5,
-        cy - STATE_LAYER * 0.5,
-        STATE_LAYER,
-        STATE_LAYER,
+        cx - m.state_layer * 0.5,
+        cy - m.state_layer * 0.5,
+        m.state_layer,
+        m.state_layer,
     )
 }
 
@@ -198,7 +194,7 @@ fn radio_state_layer(row: LayoutRect, touch: f32) -> LayoutRect {
 /// over the theme's `Radio` slot: its fill and border are the ring's, its
 /// content color is the dot's.
 fn paint_radio(
-    (row, touch): (LayoutRect, f32),
+    (row, touch, m): (LayoutRect, f32, RadioMetrics),
     clip: LayoutRect,
     theme: &ThemeManager,
     (selected, disabled, invalid): (bool, bool, bool),
@@ -212,11 +208,11 @@ fn paint_radio(
     let cy = row.y + row.height * 0.5;
     let state_opacity = mix.layer_opacity(state_opacity);
     if state_opacity > 0.0 {
-        let layer = radio_state_layer(row, touch);
+        let layer = radio_state_layer(row, touch, m);
         let mut p = shape(
             layer,
             clip,
-            [STATE_LAYER * 0.5; 4],
+            [m.state_layer * 0.5; 4],
             Argb::TRANSPARENT,
             Argb::TRANSPARENT,
             0.0,
@@ -233,12 +229,12 @@ fn paint_radio(
         );
         out.push(p);
     }
-    let ring = LayoutRect::new(cx - RING * 0.5, cy - RING * 0.5, RING, RING);
+    let ring = LayoutRect::new(cx - m.ring * 0.5, cy - m.ring * 0.5, m.ring, m.ring);
     let look = OwnLook {
         fill: Argb::TRANSPARENT,
-        border: Some((color, 2.0)),
+        border: Some((color, m.outline_width)),
         elevation: Elevation::Level0,
-        radii: [RING * 0.5; 4],
+        radii: [m.ring * 0.5; 4],
         content: color,
     }
     .styled(
@@ -246,7 +242,7 @@ fn paint_radio(
         StyleSlot::Radio,
         style,
         VariantMode::of(disabled, selected || invalid),
-        RING,
+        m.ring,
         mix,
     );
     let (outline, width) = look.border.unwrap_or((Argb::TRANSPARENT, 0.0));
@@ -256,7 +252,7 @@ fn paint_radio(
     }
     out.push(ring_shape);
     let color = look.content;
-    let dot = DOT * dot_progress.clamp(0.0, 1.2);
+    let dot = m.dot * dot_progress.clamp(0.0, 1.2);
     if dot > 0.05 {
         let r = LayoutRect::new(cx - dot * 0.5, cy - dot * 0.5, dot, dot);
         out.push(shape(
@@ -325,6 +321,7 @@ impl std::fmt::Debug for Md3RadioButton {
 
 impl Md3RadioButton {
     /// `label` is drawn next to the radio and is its accessible name.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<Prop<String>>) -> Self {
         let retained = Retained::new();
         let (label, label_bind) = label.into().into_parts();
@@ -371,6 +368,7 @@ impl Md3RadioButton {
 
     /// Standalone selected state: a bool, or a graph signal/computed (a
     /// writable signal also receives the user's selection).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_selected(mut self, selected: impl Into<Prop<bool>>) -> Self {
         let (selected, bind) = selected.into().into_parts();
         self.selected = selected;
@@ -406,6 +404,7 @@ impl Md3RadioButton {
     }
 
     /// Disables (or enables) the radio, with a fixed or reactive value.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_disabled(mut self, disabled: impl Into<Prop<bool>>) -> Self {
         let (disabled, bind) = disabled.into().into_parts();
         self.disabled = disabled;
@@ -566,6 +565,9 @@ impl Md3RadioButton {
 }
 
 impl Widget for Md3RadioButton {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     iron_controls::interactive_leaf!(retained, interaction);
     fn id(&self) -> WidgetId {
         self.id
@@ -607,7 +609,9 @@ impl Widget for Md3RadioButton {
         let label_w = if self.label.is_empty() {
             0.0
         } else {
-            LABEL_GAP + styled_text_width(&self.label, &label) + TRAILING_PAD
+            self.metrics.components().radio.label_gap
+                + styled_text_width(&self.label, &label)
+                + self.metrics.components().radio.trailing_padding
         };
         let height = self
             .metrics
@@ -640,13 +644,19 @@ impl Widget for Md3RadioButton {
         theme: &ThemeManager,
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
-        let mix = self
-            .fade
-            .mix(theme, StyleSlot::Radio, &self.style, RING, || {
-                self.interaction_state()
-            });
+        let mix = self.fade.mix(
+            theme,
+            StyleSlot::Radio,
+            &self.style,
+            self.metrics.components().radio.ring,
+            || self.interaction_state(),
+        );
         paint_radio(
-            (rect, self.metrics.components().touch_target),
+            (
+                rect,
+                self.metrics.components().touch_target,
+                self.metrics.components().radio,
+            ),
             clip,
             theme,
             (self.is_selected(), self.disabled, false),
@@ -676,7 +686,9 @@ impl Widget for Md3RadioButton {
         let label = self.metrics.type_style(TypeRole::BodyMedium);
         out.push(styled_label_command(
             &self.label,
-            rect.x + self.metrics.components().touch_target + LABEL_GAP,
+            rect.x
+                + self.metrics.components().touch_target
+                + self.metrics.components().radio.label_gap,
             rect,
             &label,
             color,
@@ -712,7 +724,11 @@ impl Widget for Md3RadioButton {
         // The focus ring is the circular state layer of the radio.
         iron_engine_core::core::widget::FocusRing::role(
             theme,
-            radio_state_layer(rect, self.metrics.components().touch_target),
+            radio_state_layer(
+                rect,
+                self.metrics.components().touch_target,
+                self.metrics.components().radio,
+            ),
             md3_design::tokens::CornerRole::Full,
             md3_design::shape::CornerSides::All,
         )
@@ -813,6 +829,7 @@ impl std::fmt::Debug for Md3RadioGroup {
 
 impl Md3RadioGroup {
     /// `name` is the group's accessible name; `options` are the visible labels.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new<S: Into<String>>(
         name: impl Into<String>,
         options: impl IntoIterator<Item = S>,
@@ -1046,6 +1063,9 @@ impl Md3RadioGroup {
 }
 
 impl Widget for Md3RadioGroup {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     iron_engine_core::retained_leaf!(retained, fields = fields_key);
     fn id(&self) -> WidgetId {
         self.id
@@ -1081,7 +1101,10 @@ impl Widget for Md3RadioGroup {
             .iter()
             .map(|o| styled_text_width(o, &label))
             .fold(0.0, f32::max);
-        let mut width = self.metrics.components().touch_target + LABEL_GAP + label_w + TRAILING_PAD;
+        let mut width = self.metrics.components().touch_target
+            + self.metrics.components().radio.label_gap
+            + label_w
+            + self.metrics.components().radio.trailing_padding;
         // The line under the options is not narrower than its text: a short
         // list of options does not wrap the message into a column.
         if let Some(text) = self.status.support_text() {
@@ -1118,15 +1141,19 @@ impl Widget for Md3RadioGroup {
         let selected = self.selected();
         let invalid = self.status.is_invalid();
         for i in 0..self.options.len() {
-            let mix = self
-                .items_fade
-                .mix(theme, StyleSlot::Radio, &self.style, RING, i, || {
-                    self.option_state(i)
-                });
+            let mix = self.items_fade.mix(
+                theme,
+                StyleSlot::Radio,
+                &self.style,
+                self.metrics.components().radio.ring,
+                i,
+                || self.option_state(i),
+            );
             paint_radio(
                 (
                     self.option_rect(rect, i),
                     self.metrics.components().touch_target,
+                    self.metrics.components().radio,
                 ),
                 clip,
                 theme,
@@ -1173,7 +1200,9 @@ impl Widget for Md3RadioGroup {
             );
             out.push(styled_label_command(
                 option,
-                row.x + self.metrics.components().touch_target + LABEL_GAP,
+                row.x
+                    + self.metrics.components().touch_target
+                    + self.metrics.components().radio.label_gap,
                 row,
                 &label,
                 color,
@@ -1206,7 +1235,11 @@ impl Widget for Md3RadioGroup {
         let row = self.option_rect(rect, self.focus_index);
         iron_engine_core::core::widget::FocusRing::role(
             theme,
-            radio_state_layer(row, self.metrics.components().touch_target),
+            radio_state_layer(
+                row,
+                self.metrics.components().touch_target,
+                self.metrics.components().radio,
+            ),
             md3_design::tokens::CornerRole::Full,
             md3_design::shape::CornerSides::All,
         )

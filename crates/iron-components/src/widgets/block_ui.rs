@@ -18,14 +18,15 @@
 //! `aria-hidden` in the model); a descendant with its own layer above the
 //! child's (a pop-up the content opened) is not covered.
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
-use std::collections::HashMap;
 
 use iron_engine_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
 use iron_engine_core::core::interaction::WidgetHitBox;
+use iron_engine_core::core::metrics::UiMetrics;
 use iron_engine_core::core::prop::{Bind, Prop};
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{EventResponse, TextDrawCommand, Widget, WidgetId};
@@ -37,12 +38,8 @@ use iron_engine_core::locale::{Locale, UiStrings};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::expressive_support::{label_command, shape};
-use super::loading_indicator::{Md3LoadingIndicator, LOADING_CONTAINER_DP};
+use super::loading_indicator::Md3LoadingIndicator;
 
-const CARD_MAX_WIDTH: f32 = 280.0;
-const CARD_PADDING: f32 = 16.0;
-const CARD_GAP: f32 = 8.0;
-const MESSAGE_HEIGHT: f32 = 24.0;
 const MESSAGE_SIZE: u32 = 14;
 /// Curtain: 40 % of `scrim` over the blocked content.
 const SCRIM_ALPHA: u8 = 0x66;
@@ -50,8 +47,9 @@ const SCRIM_ALPHA: u8 = 0x66;
 /// Content with optional blocking, indicator and message.
 #[derive(Debug)]
 pub struct Md3BlockUi {
-    /// The widest the card gets.
-    max_width: iron_engine_core::css::MaxWidth,
+    /// The widest the card gets; `None` follows the theme.
+    max_width: Option<iron_engine_core::css::MaxWidth>,
+    metrics: UiMetrics,
     /// The motion policy last taken from the layout engine.
     motion_seen: iron_engine_core::core::animation::MotionPolicySeen,
     /// Widget identifier.
@@ -70,9 +68,11 @@ pub struct Md3BlockUi {
 
 impl Md3BlockUi {
     /// Wraps `child`; unblocked by default, with an indicator.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(child: impl Widget + 'static) -> Self {
         Self {
-            max_width: iron_engine_core::css::MaxWidth::dp(CARD_MAX_WIDTH),
+            max_width: None,
+            metrics: UiMetrics::default(),
             motion_seen: Default::default(),
             id: WidgetId::next(),
             children: vec![Box::new(child)],
@@ -90,12 +90,18 @@ impl Md3BlockUi {
     with_id_builder!();
 
     with_max_width_builder!(
-        /// The widest the card with the message gets, in dp. The
-        /// default is 280; `None` lets it take the width of the blocked area.
-        field max_width
+        /// The widest the card with the message gets, in dp. Without it the
+        /// theme's `block_ui` group decides (280 by default); `None` lets it
+        /// take the width of the blocked area.
+        themed field max_width, default |this| this.sizes().card_max_width
     );
 
+    fn sizes(&self) -> md3_design::BlockUiMetrics {
+        self.metrics.components().block_ui
+    }
+
     /// Blocking state: fixed value, signal or derived.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_blocked(mut self, blocked: impl Into<Prop<bool>>) -> Self {
         let blocked = blocked.into();
         let (_, bind) = blocked.clone().into_parts();
@@ -128,21 +134,26 @@ impl Md3BlockUi {
         if !self.indicator && !has_message {
             return None;
         }
+        let sizes = self.sizes();
         let card_width = self
-            .max_width
-            .limit((rect.width - 2.0 * CARD_PADDING).max(0.0));
+            .effective_max_width()
+            .limit((rect.width - 2.0 * sizes.card_padding).max(0.0));
         let spinner_h = if self.indicator {
-            LOADING_CONTAINER_DP
+            self.metrics.components().loading.container
         } else {
             0.0
         };
-        let message_h = if has_message { MESSAGE_HEIGHT } else { 0.0 };
+        let message_h = if has_message {
+            sizes.message_height
+        } else {
+            0.0
+        };
         let gap = if self.indicator && has_message {
-            CARD_GAP
+            sizes.card_gap
         } else {
             0.0
         };
-        let card_height = 2.0 * CARD_PADDING + spinner_h + gap + message_h;
+        let card_height = 2.0 * sizes.card_padding + spinner_h + gap + message_h;
         let card = LayoutRect::new(
             rect.x + (rect.width - card_width) * 0.5,
             rect.y + (rect.height - card_height) * 0.5,
@@ -151,17 +162,17 @@ impl Md3BlockUi {
         );
         let spinner = self.indicator.then(|| {
             LayoutRect::new(
-                card.x + (card.width - LOADING_CONTAINER_DP) * 0.5,
-                card.y + CARD_PADDING,
-                LOADING_CONTAINER_DP,
-                LOADING_CONTAINER_DP,
+                card.x + (card.width - self.metrics.components().loading.container) * 0.5,
+                card.y + sizes.card_padding,
+                self.metrics.components().loading.container,
+                self.metrics.components().loading.container,
             )
         });
         let message = LayoutRect::new(
-            card.x + CARD_PADDING,
-            card.y + CARD_PADDING + spinner_h + gap,
-            (card.width - 2.0 * CARD_PADDING).max(0.0),
-            MESSAGE_HEIGHT,
+            card.x + sizes.card_padding,
+            card.y + sizes.card_padding + spinner_h + gap,
+            (card.width - 2.0 * sizes.card_padding).max(0.0),
+            sizes.message_height,
         );
         Some(OverlayLayout {
             card,
@@ -195,6 +206,7 @@ impl Widget for Md3BlockUi {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.metrics = ctx.ui_metrics;
         self.strings = ctx.strings();
         if self.spinner.label != self.strings.loading {
             self.spinner.label = self.strings.loading.to_owned();
@@ -214,7 +226,7 @@ impl Widget for Md3BlockUi {
         let nodes: Vec<NodeId> = self
             .children
             .iter_mut()
-            .map(|child| child.layout(engine, ctx))
+            .map(|child| child.laid_out(engine, ctx))
             .collect();
         let parent = engine
             .create_flex_node(&style, ctx)
@@ -238,7 +250,7 @@ impl Widget for Md3BlockUi {
         _rect: LayoutRect,
         clip: LayoutRect,
         hit_boxes: &mut Vec<WidgetHitBox>,
-        box_map: &mut HashMap<WidgetId, LayoutRect>,
+        box_map: &mut LayoutBoxes,
     ) {
         if !self.is_blocked() {
             return;

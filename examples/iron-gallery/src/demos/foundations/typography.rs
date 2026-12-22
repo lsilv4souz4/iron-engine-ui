@@ -213,7 +213,7 @@ mod tests {
     #[test]
     fn scale_lines_draw_with_the_weight_of_each_role() {
         use iron_engine_ui::{core::widget::RenderOutput, layout::LayoutEngine};
-        use std::collections::HashMap;
+
         let mut root = build_typography_demo();
         let mut engine = LayoutEngine::new();
         let (mut p, mut text, mut overlay, mut overlay_text, mut hits, mut boxes) = (
@@ -222,7 +222,7 @@ mod tests {
             Vec::new(),
             Vec::new(),
             Vec::new(),
-            HashMap::new(),
+            LayoutBoxes::default(),
         );
         render_widget_tree(
             &mut root,

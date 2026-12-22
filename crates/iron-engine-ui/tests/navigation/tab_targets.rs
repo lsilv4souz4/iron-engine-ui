@@ -1,4 +1,5 @@
 //! Tab targets published to the page host (no keyboard trap, WCAG 2.1.2).
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::{
     core::{
         interaction::{InteractionManager, WidgetHitBox},
@@ -7,11 +8,10 @@ use iron_engine_ui::{
     layout::LayoutEngine,
     prelude::*,
 };
-use std::collections::HashMap;
 
-fn draw(root: &mut Box<dyn Widget>) -> (Vec<WidgetHitBox>, HashMap<WidgetId, LayoutRect>) {
+fn draw(root: &mut Box<dyn Widget>) -> (Vec<WidgetHitBox>, LayoutBoxes) {
     let (mut p, mut t, mut o, mut ot) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let (mut hits, mut boxes) = (Vec::new(), HashMap::new());
+    let (mut hits, mut boxes) = (Vec::new(), LayoutBoxes::default());
     render_widget_tree(
         root,
         &mut LayoutEngine::new(),

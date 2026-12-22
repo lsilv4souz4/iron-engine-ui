@@ -222,8 +222,9 @@ impl ChartData {
         }
     }
 
-    /// Radius (dp) of scatter point `(s, i)` (bubbles by area).
-    pub(super) fn point_radius(&self, s: usize, i: usize) -> f32 {
+    /// Radius (dp) of scatter point `(s, i)` (bubbles by area, the largest one
+    /// `bubble_max` dp: the theme's).
+    pub(super) fn point_radius(&self, s: usize, i: usize, bubble_max: f32) -> f32 {
         if self.bubble_sizes.is_empty() {
             return 3.5;
         }
@@ -245,7 +246,7 @@ impl ChartData {
         if max <= 0.0 {
             return 3.5;
         }
-        ((v / max).sqrt() as f32 * BUBBLE_MAX_DP).max(2.0)
+        ((v / max).sqrt() as f32 * bubble_max).max(2.0)
     }
 
     pub(super) fn bubble_size(&self, s: usize, i: usize) -> Option<f64> {
@@ -681,7 +682,15 @@ impl Md3Chart {
         let geo = self.geometry_for_plot(plot);
         let mut canvas = Canvas2D::new(plot.width, plot.height, 1.0);
         canvas.clear(CanvasColor::from_argb(theme.scheme().surface.0));
-        self.draw_plot(&mut canvas, &geo, theme, 1.0, self.entry_progress(), true);
+        self.draw_plot(
+            &mut canvas,
+            &geo,
+            theme,
+            1.0,
+            self.entry_progress(),
+            true,
+            self.metrics.components().chart.bubble_max,
+        );
         let (w, h) = canvas.size_px();
         let mut rgba = canvas.pixels().to_vec();
         for px in rgba.as_chunks_mut::<4>().0 {

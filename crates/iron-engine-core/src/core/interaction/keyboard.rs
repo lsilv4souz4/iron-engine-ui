@@ -3,6 +3,7 @@
 use super::focus_request::{FOCUS_CLEAR, KEY_EVENT_FOCUS};
 use super::*;
 use crate::core::keyboard::vk;
+use crate::layout::engine::LayoutBoxes;
 
 impl InteractionManager {
     /// Dispatches keyboard events or text input, giving priority to the focused component.
@@ -10,7 +11,7 @@ impl InteractionManager {
         &mut self,
         event: &DomEvent,
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> EventResponse {
         if let Some(target_id) = self.focused_widget {
             if let Some(&rect) = box_map.get(&target_id) {
@@ -29,11 +30,7 @@ impl InteractionManager {
     /// The app rebuilt the focused widget and a key arrives before the
     /// next layout (which would adopt the focus). The new instance gets a
     /// Focus first, so the key is not dropped as if it were unfocused.
-    fn focus_rebuilt_instance(
-        &mut self,
-        root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
-    ) {
+    fn focus_rebuilt_instance(&mut self, root: &mut Box<dyn Widget>, box_map: &LayoutBoxes) {
         let Some(id) = self.focused_widget else {
             self.key_instance = None;
             return;
@@ -62,7 +59,7 @@ impl InteractionManager {
         event: &DomEvent,
         root: &mut Box<dyn Widget>,
         boxes: &[WidgetHitBox],
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> EventResponse {
         if crate::core::drag_drop::drag_active() {
             if let Some(response) = self.drag_key(event, root, box_map) {
@@ -81,7 +78,7 @@ impl InteractionManager {
         event: &DomEvent,
         root: &mut Box<dyn Widget>,
         boxes: &[WidgetHitBox],
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> EventResponse {
         self.publish_focus_visible();
         // A request left from outside a keyboard event is stale.
@@ -297,7 +294,7 @@ impl InteractionManager {
         event: &DomEvent,
         consumed: bool,
         root: &dyn Widget,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> Option<UnhandledKey> {
         let crate::js::events::DomEventKind::KeyDown {
             key_code,

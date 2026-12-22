@@ -11,15 +11,19 @@ pub(super) struct SwatchGeometry {
     columns: usize,
     title: f32,
     height: f32,
+    swatch: f32,
+    gap: f32,
 }
 
 impl SwatchGeometry {
     pub(super) fn new(width: f32, presets: usize, recent: usize, metrics: UiMetrics) -> Self {
-        let columns = (((width + SWATCH_GAP) / (SWATCH + SWATCH_GAP)).floor() as usize).max(1);
+        let sizes = metrics.components().spectrum;
+        let (swatch, gap) = (sizes.swatch, sizes.swatch_gap);
+        let columns = (((width + gap) / (swatch + gap)).floor() as usize).max(1);
         let title = metrics.type_style(TypeRole::LabelSmall).line_height + 6.0;
         let section = |n: usize| {
             let rows = n.div_ceil(columns);
-            title + rows as f32 * SWATCH + rows.saturating_sub(1) as f32 * SWATCH_GAP
+            title + rows as f32 * swatch + rows.saturating_sub(1) as f32 * gap
         };
         let mut height = section(presets);
         if recent > 0 {
@@ -29,6 +33,8 @@ impl SwatchGeometry {
             columns,
             title,
             height,
+            swatch,
+            gap,
         }
     }
     /// Box of the swatch `index` of section `section` (0 = presets).
@@ -43,13 +49,13 @@ impl SwatchGeometry {
         let top = if section == 0 {
             r.y
         } else {
-            r.y + self.title + rows as f32 * (SWATCH + SWATCH_GAP) - SWATCH_GAP + 12.0
+            r.y + self.title + rows as f32 * (self.swatch + self.gap) - self.gap + 12.0
         };
         LayoutRect::new(
-            r.x + (index % self.columns) as f32 * (SWATCH + SWATCH_GAP),
-            top + self.title + (index / self.columns) as f32 * (SWATCH + SWATCH_GAP),
-            SWATCH,
-            SWATCH,
+            r.x + (index % self.columns) as f32 * (self.swatch + self.gap),
+            top + self.title + (index / self.columns) as f32 * (self.swatch + self.gap),
+            self.swatch,
+            self.swatch,
         )
     }
     /// What a press on swatch `index` takes: its cell on the 48 dp
@@ -63,12 +69,12 @@ impl SwatchGeometry {
         index: usize,
     ) -> LayoutRect {
         let c = self.cell(r, presets, section, index);
-        let half = SWATCH_GAP * 0.5;
+        let half = self.gap * 0.5;
         LayoutRect::new(
             c.x - half,
             c.y - half,
-            c.width + SWATCH_GAP,
-            c.height + SWATCH_GAP,
+            c.width + self.gap,
+            c.height + self.gap,
         )
     }
 }
@@ -86,6 +92,7 @@ pub(super) struct Swatches {
 }
 
 impl Swatches {
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub(super) fn new(shared: Shared) -> Self {
         let retained = Retained::new();
         let (presets, recent) = {
@@ -222,7 +229,7 @@ impl Widget for Swatches {
             out.push(shape(
                 cell,
                 clip,
-                SWATCH * 0.5,
+                geometry.swatch * 0.5,
                 color,
                 if selected {
                     s.primary
@@ -241,7 +248,7 @@ impl Widget for Swatches {
                 out.push(shape(
                     ring,
                     clip,
-                    SWATCH * 0.5 + 3.0,
+                    geometry.swatch * 0.5 + 3.0,
                     Argb::TRANSPARENT,
                     s.secondary,
                     2.0,

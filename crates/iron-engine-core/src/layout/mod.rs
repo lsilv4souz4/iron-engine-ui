@@ -6,8 +6,11 @@
 //! dependency on it.
 
 pub mod engine;
+mod slots;
 
-pub use engine::{layout_key, LayoutEngine, LayoutRect, LayoutStats, Point, SlotSpan};
+pub use engine::{
+    layout_key, LayoutBoxes, LayoutEngine, LayoutParts, LayoutRect, LayoutStats, Point, SlotSpan,
+};
 pub use iron_layout::{
     AlignContent, AlignItems, AlignSelf, AvailableSpace, BoxSizing, Direction, Display, Edge,
     Edges, FlexDirection, FlexWrap, Gap, GridTemplate, JustifyContent, Layout, LayoutError, Length,

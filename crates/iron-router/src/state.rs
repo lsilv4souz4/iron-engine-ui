@@ -559,6 +559,23 @@ impl<R: Routable> NavState<R> {
             .collect()
     }
 
+    /// Whether `id` is an entry of the current state or of a state the
+    /// timeline keeps: one that is shown, or that Back or Forward can still
+    /// show. What an app keeps per entry is worth keeping while this holds.
+    pub fn remembers(&self, id: EntryId) -> bool {
+        std::iter::once(&self.layout)
+            .chain(self.back.iter())
+            .chain(self.forward.iter())
+            .any(|layout| {
+                layout
+                    .stacks
+                    .iter()
+                    .flat_map(|stack| stack.entries.iter())
+                    .chain(layout.modals.iter())
+                    .any(|entry| entry.id() == id)
+            })
+    }
+
     /// Every entry alive in the current state (stacks, then modals).
     pub fn entries(&self) -> impl Iterator<Item = &Entry<R>> + '_ {
         self.layout

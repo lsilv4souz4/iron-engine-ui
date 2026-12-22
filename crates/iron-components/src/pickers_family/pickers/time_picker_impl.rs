@@ -5,6 +5,7 @@ use iron_engine_core::core::dirty::Retained;
 
 impl Md3TimePicker {
     /// Creates a time picker with `hours`, `minutes` and period.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(hours: u32, minutes: u32, is_pm: bool) -> Self {
         Self {
             max_width: iron_engine_core::css::MaxWidth::dp(320.0),

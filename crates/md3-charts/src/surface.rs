@@ -93,11 +93,9 @@ pub(crate) struct LegendLayout {
     pub lines: usize,
 }
 
-/// Space between two legend entries (dp).
-const LEGEND_GAP: f32 = 16.0;
-
 /// Lays out `count` legend entries of `item_width(i)` dp in lines
-/// of `avail` dp, at most `max_lines` of them. What does not fit becomes
+/// of `avail` dp with `gap` dp between two entries, at most `max_lines` of
+/// them. What does not fit becomes
 /// one last entry of `more_width(rest)` dp on the last line ("+N"). Only
 /// the entries placed are measured, so a pie of 5,000 slices measures a
 /// line's worth; the legend had one entry per slice on one line.
@@ -106,6 +104,7 @@ pub(crate) fn legend_layout(
     item_width: impl Fn(usize) -> f32,
     more_width: impl Fn(usize) -> f32,
     avail: f32,
+    gap: f32,
     max_lines: usize,
 ) -> LegendLayout {
     let max_lines = max_lines.max(1);
@@ -125,7 +124,7 @@ pub(crate) fn legend_layout(
                     .items
                     .last()
                     .filter(|(s, _)| s.line == last)
-                    .map_or(0.0, |(s, _)| s.x + s.width + LEGEND_GAP);
+                    .map_or(0.0, |(s, _)| s.x + s.width + gap);
                 let mw = more_width(rest);
                 let on_last = out.items.last().is_some_and(|(s, _)| s.line == last);
                 if end + mw <= avail || !on_last {
@@ -146,7 +145,7 @@ pub(crate) fn legend_layout(
             return out;
         }
         out.items.push((LegendSlot { line, x, width: w }, i));
-        x += w + LEGEND_GAP;
+        x += w + gap;
     }
     out.lines = if count == 0 { 0 } else { line + 1 };
     out
@@ -169,6 +168,7 @@ mod legend_tests {
             },
             |_| 30.0,
             200.0,
+            16.0,
             3,
         );
         assert_eq!(l.lines, 3);
@@ -181,7 +181,7 @@ mod legend_tests {
         assert_eq!(l.items.len() + rest, 5000);
         assert!(measured.get() < 20, "measured {}", measured.get());
         // Few entries: one line, nothing summed up.
-        let l = legend_layout(2, |_| 40.0, |_| 30.0, 200.0, 3);
+        let l = legend_layout(2, |_| 40.0, |_| 30.0, 200.0, 16.0, 3);
         assert_eq!((l.lines, l.items.len(), l.more.is_none()), (1, 2, true));
     }
 

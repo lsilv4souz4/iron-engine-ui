@@ -1,6 +1,7 @@
 //! Consumer integration tests. Helpers here are test-only; no production widgets.
 use crate::demos::{animation::motion::*, containment::layouts::*};
 use iron_engine_ui::core::accessibility::AccessibilityTreeBuild;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::{
     core::{
         interaction::{InteractionManager, WidgetHitBox},
@@ -9,14 +10,13 @@ use iron_engine_ui::{
     layout::LayoutEngine,
     prelude::*,
 };
-use std::collections::HashMap;
 #[derive(Default)]
 struct Frame {
     scene: Vec<iron_engine_ui::render::PaintCommand>,
     overlays: Vec<iron_engine_ui::render::PaintCommand>,
     text: Vec<TextDrawCommand>,
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 impl Frame {
     fn draw(&mut self, root: &mut Box<dyn Widget>, width: f32) {
@@ -528,7 +528,7 @@ fn host_frame(root: &mut Box<dyn Widget>, width: f32) -> bool {
     let (mut scene, mut overlays) = (Vec::new(), Vec::new());
     let (mut text, mut overlay_text) = (Vec::new(), Vec::new());
     let (mut instances, mut overlay_instances) = (Vec::new(), Vec::new());
-    let (mut hits, mut boxes) = (Vec::new(), HashMap::new());
+    let (mut hits, mut boxes) = (Vec::new(), LayoutBoxes::default());
     let mut engine = LayoutEngine::new();
     let mut output = RenderOutput::new(
         &mut instances,

@@ -67,6 +67,9 @@ pub struct TelemetryGpuMemory {
     pub pending_bytes: u64,
     /// Live bytes of external (image) textures, part of `live_bytes`.
     pub texture_bytes: u64,
+    /// Live bytes by what holds them (`GPU_MEMORY_KIND_NAMES` order): images,
+    /// glyph atlas, buffers, the kept frame.
+    pub by_kind: [u64; crate::scene::GPU_MEMORY_KINDS],
     /// OS budget status: `disabled`, `pending`, `available`, `unavailable`,
     /// `stale` or `invalid`.
     pub os_status: &'static str,
@@ -334,6 +337,24 @@ pub(crate) struct MemoryPoint {
     pub(crate) os_usage: Option<u64>,
 }
 
+/// Pipeline creation of a session and its cache between runs
+/// ([`TelemetryRecorder::pipeline_summary`](super::TelemetryRecorder::pipeline_summary)).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct PipelineSummary {
+    /// Pipelines created.
+    pub created: u64,
+    /// Time creating them (shader module plus pipeline), in milliseconds.
+    pub created_ms: f64,
+    /// The stored cache at start, `missing`, `refused` or `valid`, and
+    /// its data bytes; `None` when the device has no pipeline cache.
+    pub cache_stored: Option<(&'static str, u64)>,
+    /// Writes of the cache asked in this session.
+    pub cache_saves: u64,
+    /// Bytes of the last write.
+    pub cache_saved_bytes: u64,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct PipelineRecord {
     pub(crate) at: Duration,
@@ -405,6 +426,8 @@ pub(crate) struct RenderStore {
     pub(crate) peak_retained: u64,
     /// Peak live bytes of external (image) textures.
     pub(crate) peak_texture: u64,
+    /// Peak live bytes of each holder.
+    pub(crate) peak_by_kind: [u64; crate::scene::GPU_MEMORY_KINDS],
     pub(crate) peak_os_usage: Option<u64>,
     /// Highest usage / budget share observed, with the budget at that time.
     pub(crate) peak_os_share: Option<(f64, u64)>,
@@ -418,6 +441,15 @@ pub(crate) struct RenderStore {
     pub(crate) pipelines_total: u64,
     pub(crate) pipelines_total_ms: f64,
     pub(crate) pipelines_max: Option<(String, f64)>,
+    /// What the stored pipeline cache was at start (`missing`, `refused`,
+    /// `valid`) and its data bytes; `None` when the device has no cache.
+    pub(crate) pipeline_cache_stored: Option<(&'static str, u64)>,
+    /// Writes of the pipeline cache asked in this run, and the bytes of
+    /// the last one.
+    pub(crate) pipeline_cache_saves: u64,
+    pub(crate) pipeline_cache_saved_bytes: u64,
+    /// Longest time the UI thread spent reading the cache out of the driver.
+    pub(crate) pipeline_cache_collect_max_ms: f64,
     // Surface.
     pub(crate) surface: Option<TelemetrySurface>,
     pub(crate) reconfigures: Vec<(&'static str, u64)>,
@@ -461,6 +493,7 @@ impl RenderStore {
             peak_live: 0,
             peak_retained: 0,
             peak_texture: 0,
+            peak_by_kind: [0; crate::scene::GPU_MEMORY_KINDS],
             peak_os_usage: None,
             peak_os_share: None,
             over_budget_frames: 0,
@@ -472,6 +505,10 @@ impl RenderStore {
             pipelines_total: 0,
             pipelines_total_ms: 0.0,
             pipelines_max: None,
+            pipeline_cache_stored: None,
+            pipeline_cache_saves: 0,
+            pipeline_cache_saved_bytes: 0,
+            pipeline_cache_collect_max_ms: 0.0,
             surface: None,
             reconfigures: Vec::new(),
             reconfigure_recent: VecDeque::new(),
@@ -570,6 +607,9 @@ impl RenderStore {
         self.peak_live = self.peak_live.max(memory.live_bytes);
         self.peak_retained = self.peak_retained.max(memory.retained_bytes);
         self.peak_texture = self.peak_texture.max(memory.texture_bytes);
+        for (peak, now) in self.peak_by_kind.iter_mut().zip(memory.by_kind) {
+            *peak = (*peak).max(now);
+        }
         if let Some(usage) = memory
             .os_usage_bytes
             .filter(|_| memory.os_status == "available")

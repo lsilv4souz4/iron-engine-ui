@@ -141,13 +141,21 @@ pub fn bounds(ops: &[Op<'_>], viewport: LayoutRect, scale: f32) -> Vec<LayoutRec
                         });
                         shapes.chain(runs).fold(LayoutRect::default(), union)
                     }
-                    PaintCommand::Material { rect, clip, .. } => {
+                    PaintCommand::Material {
+                        rect, clip, style, ..
+                    } => {
                         let mut all = clips.clone();
                         all.push(TransformClip {
                             rect: *clip,
                             transform: *matrix,
                         });
-                        transformed(*rect, *matrix, &all, viewport, scale)
+                        transformed(
+                            style.painted_rect(*rect, 1.0),
+                            *matrix,
+                            &all,
+                            viewport,
+                            scale,
+                        )
                     }
                     PaintCommand::ExternalTexture { .. } => on_screen(command.texture_area()),
                     PaintCommand::Vector { .. } => on_screen(command.vector_area()),
@@ -434,7 +442,9 @@ pub fn material(
             transform: physical(c.transform),
         })
         .collect();
-    let mut area = matrix.bounds(rect).intersect(matrix.bounds(clip));
+    let mut area = matrix
+        .bounds(style.painted_rect(rect, scale))
+        .intersect(matrix.bounds(clip));
     for c in &clips {
         area = area.intersect(c.transform.bounds(c.rect));
     }
@@ -457,17 +467,11 @@ pub fn material(
     } else {
         ((radius + 1.0).log2().ceil() as usize).clamp(1, 6)
     };
-    let pad = style.backdrop_padding(matrix.bounds(rect), scale);
-    let origin = [left.saturating_sub(pad), top.saturating_sub(pad)];
-    let read = [
-        origin[0],
-        origin[1],
-        right.saturating_add(pad).min(width) - origin[0],
-        bottom.saturating_add(pad).min(height) - origin[1],
-    ];
+    let write = [left, top, right - left, bottom - top];
+    let read = style.backdrop_area(matrix.bounds(rect), write, size, scale);
     let glass = style.glass;
     Some(MaterialPlan {
-        write: [left, top, right - left, bottom - top],
+        write,
         read,
         levels,
         fallback: reduced.then_some(style.fallback),
@@ -478,7 +482,7 @@ pub fn material(
             settings: [
                 0.0,
                 style.corner_radius * scale,
-                style.geometry.shader_flag(),
+                style.corner_flag(rect, scale),
                 style.saturation,
             ],
             extra: [
@@ -489,7 +493,7 @@ pub fn material(
             ],
             glass: [
                 [
-                    (glass.lens * scale).min(96.0),
+                    (glass.lens * scale).min(256.0),
                     glass.specular,
                     glass.light_angle.to_radians(),
                     glass.adaptive,
@@ -501,7 +505,7 @@ pub fn material(
                     rect.y + glass.glow_center[1] * scale,
                 ],
                 [
-                    glass.lens * scale * 2.0,
+                    0.0,
                     glass.luminance_range[0],
                     glass.luminance_range[1],
                     scale,

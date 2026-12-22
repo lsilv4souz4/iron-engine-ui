@@ -42,10 +42,18 @@ use std::rc::Rc;
 
 mod collections;
 mod context;
+#[cfg(feature = "inspector")]
+mod inspect;
 mod store;
 mod watch;
 pub use collections::{Changes, ListPatch, ListSignal, MapPatch, MapSignal, CHANGE_LOG_CAPACITY};
 pub use context::{provide_context, use_context, with_context};
+#[cfg(feature = "inspector")]
+#[cfg(feature = "inspector")]
+pub use inspect::{
+    causality, causality_report, inspect, note_frame, set_causality, CausalEvent, CausalLink,
+    CausalityReport, GraphInspection, NodeInfo, NodeKind, OwnerInfo, TracedNode,
+};
 pub use watch::{watch, watch_immediate, Selector};
 
 pub use crate::core::hot_state::{
@@ -104,6 +112,7 @@ type Run = Rc<dyn Fn()>;
 /// and, for every recomputed value, one allocation less).
 type Slot = Rc<dyn Any>;
 
+#[cfg_attr(feature = "inspector", track_caller)]
 fn new_slot<T: 'static>(value: T) -> Slot {
     Rc::new(RefCell::new(value))
 }
@@ -266,6 +275,18 @@ struct Runtime {
     named: std::collections::HashMap<Rc<str>, NamedEntry>,
     /// Restored values whose signal does not exist yet; [`Signal::named`] takes them.
     pending_restore: std::collections::HashMap<String, String>,
+    /// Names of named signals that held a secret ([`Signal::mark_secret`]).
+    /// Kept by name, so a signal created again by a rebuild stays secret.
+    secret_names: std::collections::HashSet<Rc<str>>,
+    /// Root owners ([`Scope::new`]), for [`inspect`]. Weak: an owner dies
+    /// with its last handle; dead entries go when the list doubles.
+    #[cfg(feature = "inspector")]
+    roots: Vec<std::rc::Weak<RefCell<OwnerData>>>,
+    #[cfg(feature = "inspector")]
+    roots_compact_at: usize,
+    /// The causality recording, while [`set_causality`] is on.
+    #[cfg(feature = "inspector")]
+    trace: Option<Box<inspect::Trace>>,
 }
 
 /// Work done by the reactive runtime of this thread, for count-based tests.
@@ -855,6 +876,10 @@ fn prepare_run(rt: &mut Runtime, key: Key) -> Option<PreparedRun> {
             Kind::Effect(effect) => Job::Effect(effect.run.clone()),
             Kind::Signal => return None,
         };
+        #[cfg(feature = "inspector")]
+        if rt.trace.is_some() {
+            rt.trace_run(key);
+        }
         let previous = rt.observer.replace(key);
         match job {
             Job::Compute(..) => {
@@ -891,6 +916,10 @@ fn run_prepared(key: Key, job: Option<PreparedRun>) {
         }
         if is_effect {
             rt.scopes.pop();
+            #[cfg(feature = "inspector")]
+            if rt.trace.is_some() {
+                rt.trace_end(key, None);
+            }
         }
     };
     let guard = Restore(|| {
@@ -909,6 +938,10 @@ fn run_prepared(key: Key, job: Option<PreparedRun>) {
         };
         let replaced = with_rt(|rt| {
             let replaced = value.and_then(|v| rt.node_mut(key).and_then(|n| n.value.replace(v)));
+            #[cfg(feature = "inspector")]
+            if rt.trace.is_some() {
+                rt.trace_end(key, Some(changed));
+            }
             if changed {
                 // Observers already marked check become dirty for real. By
                 // index: no copy of the list.
@@ -1168,6 +1201,10 @@ impl Runtime {
         }
         let listeners = node.listeners.clone();
         self.stats.writes += 1;
+        #[cfg(feature = "inspector")]
+        if self.trace.is_some() {
+            self.trace_write(key, listeners.as_ref().map_or(0, |l| l.len()));
+        }
         self.mark_downstream(key, State::Dirty);
         let effects = if self.pending_effects.is_empty() {
             None
@@ -1586,6 +1623,30 @@ impl<T: StateCodec + 'static> Signal<T> {
     }
 }
 
+impl<T: 'static> Signal<T> {
+    /// Marks the signal as holding a secret (a password, a token): its value
+    /// never leaves the app through a state capture made for a tool or an
+    /// agent ([`capture_public_state`](crate::core::hot_state::capture_public_state)), and the name stays secret for a
+    /// signal created again with it. A password field marks the signal it
+    /// writes to by itself. Only named signals are captured, so for any
+    /// other signal this does nothing.
+    pub fn mark_secret(&self) {
+        let key = self.key;
+        with_rt(|rt| {
+            if let Some(name) = rt.node(key).and_then(|n| n.name.clone()) {
+                if !rt.secret_names.contains(&name) {
+                    rt.secret_names.insert(name);
+                }
+            }
+        });
+    }
+}
+
+/// Whether the named signal `name` was marked with [`Signal::mark_secret`].
+pub fn is_secret_named(name: &str) -> bool {
+    with_rt(|rt| rt.secret_names.contains(name))
+}
+
 /// Encodes the value of a slot (`RefCell<T>`); `None` while it is mutated.
 fn encode_any<T: StateCodec + 'static>(slot: &dyn Any) -> Option<String> {
     let cell = slot.downcast_ref::<RefCell<T>>()?;
@@ -1992,7 +2053,11 @@ impl Effect {
     /// Runs `f` now and again after each change of what it read.
     #[track_caller]
     pub fn new(f: impl Fn() + 'static) -> Self {
-        let at = Location::caller();
+        Self::new_at(Location::caller(), f)
+    }
+    /// [`new`](Self::new) recorded as created at `at`: a wrapper made inside
+    /// a closure passes on the line of its own caller.
+    pub(crate) fn new_at(at: &'static Location<'static>, f: impl Fn() + 'static) -> Self {
         let key = with_rt(|rt| {
             // A child of the current owner (made now if that is a running
             // effect's: this effect belongs to it).
@@ -2097,6 +2162,10 @@ struct OwnerData {
     contexts: Vec<(std::any::TypeId, Rc<dyn Any>)>,
     parent: Option<std::rc::Weak<RefCell<OwnerData>>>,
     depth: u32,
+    /// Where the owner was created ([`Scope::new`], [`Scope::child`]); `None`
+    /// for the owner of an effect's runs.
+    #[cfg(feature = "inspector")]
+    created: Option<Here>,
 }
 
 type OwnerRef = Rc<RefCell<OwnerData>>;
@@ -2275,9 +2344,18 @@ pub type Owner = Scope;
 /// create their own owners while another is current, and those stay
 /// independent). Dropping an owner disposes, in order, its children, its
 /// [`on_cleanup`] callbacks (newest first) and its nodes (newest first).
-#[derive(Default)]
 pub struct Scope {
     data: OwnerRef,
+}
+
+impl Default for Scope {
+    #[cfg_attr(feature = "inspector", track_caller)]
+    fn default() -> Self {
+        let data: OwnerRef = Rc::default();
+        #[cfg(feature = "inspector")]
+        inspect::note_root_owner(&data, Location::caller());
+        Scope { data }
+    }
 }
 
 impl std::fmt::Debug for Scope {
@@ -2293,14 +2371,20 @@ impl std::fmt::Debug for Scope {
 
 impl Scope {
     /// Creates an empty root owner.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new() -> Self {
         Self::default()
     }
     /// An owner disposed together with this one (before this one's own
     /// nodes). Dropping the child first is fine: it is then detached from the
     /// parent.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn child(&self) -> Scope {
         let data = OwnerData::child_of(Some(&self.data));
+        #[cfg(feature = "inspector")]
+        {
+            data.borrow_mut().created = Some(Location::caller());
+        }
         self.data.borrow_mut().children.push(data.clone());
         Scope { data }
     }

@@ -1,6 +1,7 @@
 //! `impl Widget for Md3DataGrid`.
 
 use super::*;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 /// The cells of the selected range keep a 12 % `primary` tint: it marks a
 /// selection, not an interaction state, so it is not one of the theme's
@@ -89,6 +90,12 @@ impl Widget for Md3DataGrid {
         let metrics_changed = ctx.ui_metrics != self.metrics || touch_changed;
         if metrics_changed {
             self.metrics = ctx.ui_metrics;
+            {
+                // Drawing sizes of the theme, read by the row and card builders.
+                let mut data = self.data.borrow_mut();
+                data.grid_m = self.metrics.components().data_grid;
+                data.card_m = self.metrics.components().grid_card;
+            }
             self.apply_row_height();
             self.header_height = self.metrics.row_height(56.0, 20.0, 18.0);
         }
@@ -126,7 +133,7 @@ impl Widget for Md3DataGrid {
         let children: Vec<iron_engine_core::layout::NodeId> = self
             .content
             .iter_mut()
-            .map(|c| c.layout(engine, ctx))
+            .map(|c| c.laid_out(engine, ctx))
             .collect();
         let parent = engine
             .create_flex_node(&style, ctx)
@@ -135,7 +142,7 @@ impl Widget for Md3DataGrid {
         self.retained
             .record(engine, start, parent, ctx, &style, key)
     }
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         let mut changed = false;
         for child in &mut self.content {
             changed |= child.prepare_layout(boxes);
@@ -282,7 +289,7 @@ impl Widget for Md3DataGrid {
         }
         self.content.iter().find_map(|c| c.active_capture_widget())
     }
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         for child in &mut self.content {
             child.update_layout_boxes(boxes);
         }
@@ -462,7 +469,11 @@ impl Widget for Md3DataGrid {
         let s = theme.scheme();
         let style = self.metrics.type_style(TypeRole::TitleSmall);
         let h = self.header_rect;
-        let menu = if self.column_menu { MENU_DP } else { 0.0 };
+        let menu = if self.column_menu {
+            self.metrics.components().data_grid.menu
+        } else {
+            0.0
+        };
         let grid_cols = self.data.borrow().grid_cols.clone();
         for (gc, dc) in grid_cols.iter().enumerate() {
             let Some(c) = *dc else {
@@ -481,19 +492,26 @@ impl Widget for Md3DataGrid {
             let filtered = self.filters.get(c).is_some_and(Option::is_some);
             let end = self.data.borrow().align(c, self.row_at(0)) == CellAlign::End;
             let title_w = styled_text_width(&column.title, &style);
-            let room = (cell.width - 2.0 * CELL_PAD - ARROW_DP - 4.0 - menu).max(0.0);
-            let right = cell.x + cell.width - CELL_PAD - menu;
+            let room = (cell.width
+                - 2.0 * self.metrics.components().data_grid.cell_padding
+                - self.metrics.components().data_grid.arrow
+                - 4.0
+                - menu)
+                .max(0.0);
+            let right =
+                cell.x + cell.width - self.metrics.components().data_grid.cell_padding - menu;
             let (title_x, arrow_x) = if end {
                 let tx = right - title_w.min(room);
-                (tx, tx - 4.0 - ARROW_DP)
+                (tx, tx - 4.0 - self.metrics.components().data_grid.arrow)
             } else {
-                let tx = cell.x + CELL_PAD;
+                let tx = cell.x + self.metrics.components().data_grid.cell_padding;
                 (tx, tx + title_w.min(room) + 4.0)
             };
             let text_clip = LayoutRect::new(
-                cell.x + CELL_PAD,
+                cell.x + self.metrics.components().data_grid.cell_padding,
                 cell.y,
-                (cell.width - 2.0 * CELL_PAD - menu).max(0.0),
+                (cell.width - 2.0 * self.metrics.components().data_grid.cell_padding - menu)
+                    .max(0.0),
                 cell.height,
             );
             out.push(styled_label_command(
@@ -510,15 +528,16 @@ impl Widget for Md3DataGrid {
             ));
             if filtered {
                 let fx = if end {
-                    title_x - FILTER_ICON_DP - 4.0
+                    title_x - self.metrics.components().data_grid.filter_icon - 4.0
                 } else {
-                    (title_x + title_w.min(room) + 4.0).min(right - FILTER_ICON_DP)
+                    (title_x + title_w.min(room) + 4.0)
+                        .min(right - self.metrics.components().data_grid.filter_icon)
                 };
                 out.push(TextDrawCommand::vector_path(
                     FILTER_PATH,
                     fx,
                     cell.y + 4.0,
-                    FILTER_ICON_DP as u32,
+                    self.metrics.components().data_grid.filter_icon as u32,
                     s.primary.to_linear_f32_rgba(),
                     clip.to_array(),
                 ));
@@ -527,8 +546,8 @@ impl Widget for Md3DataGrid {
                 out.push(TextDrawCommand::vector_path(
                     arrow_path(spring.value()),
                     arrow_x,
-                    cell.y + (cell.height - ARROW_DP) * 0.5,
-                    ARROW_DP as u32,
+                    cell.y + (cell.height - self.metrics.components().data_grid.arrow) * 0.5,
+                    self.metrics.components().data_grid.arrow as u32,
                     s.on_surface.to_linear_f32_rgba(),
                     clip.intersect(cell).to_array(),
                 ));
@@ -542,7 +561,7 @@ impl Widget for Md3DataGrid {
                     );
                     out.push(styled_label_command(
                         &(priority + 1).to_string(),
-                        arrow_x + ARROW_DP,
+                        arrow_x + self.metrics.components().data_grid.arrow,
                         num,
                         &small,
                         s.on_surface_variant,
@@ -559,9 +578,9 @@ impl Widget for Md3DataGrid {
             let mark = |cell: LayoutRect, view: LayoutRect, out: &mut Vec<TextDrawCommand>| {
                 out.push(TextDrawCommand::vector_path(
                     CHECK_PATH,
-                    cell.x + (cell.width - CHECK_DP) * 0.5,
-                    cell.y + (cell.height - CHECK_DP) * 0.5,
-                    CHECK_DP as u32,
+                    cell.x + (cell.width - self.metrics.components().data_grid.check) * 0.5,
+                    cell.y + (cell.height - self.metrics.components().data_grid.check) * 0.5,
+                    self.metrics.components().data_grid.check as u32,
                     s.on_primary.to_linear_f32_rgba(),
                     view.to_array(),
                 ));

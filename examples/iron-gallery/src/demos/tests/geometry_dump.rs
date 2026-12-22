@@ -8,6 +8,7 @@
 //!
 //! Run with `IRON_GEOMETRY_DUMP=<dir>` to write `layout.txt` and `scene.txt`
 //! into `<dir>`; without the variable the test only checks determinism.
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::{core::widget::RenderOutput, layout::LayoutEngine, prelude::*};
 use std::{collections::HashMap, fmt::Write as _};
 
@@ -21,7 +22,7 @@ struct Captured {
     text: Vec<TextDrawCommand>,
     overlay_text: Vec<TextDrawCommand>,
     hits: Vec<iron_engine_ui::core::interaction::WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
     converged: bool,
 }
 

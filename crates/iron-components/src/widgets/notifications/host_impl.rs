@@ -4,9 +4,10 @@ use super::*;
 
 impl Md3ToastHost {
     /// Creates the toast host for `controller`, with `content` underneath.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(controller: NotificationController, content: impl Widget + 'static) -> Self {
         let mut host = Self {
-            max_width: iron_engine_core::css::MaxWidth::dp(TOAST_MAX_WIDTH),
+            max_width: None,
             motion_seen: Default::default(),
             id: WidgetId::next(),
             controller,
@@ -90,8 +91,8 @@ impl Md3ToastHost {
     }
 
     pub(super) fn toast_width(&self, rect: LayoutRect) -> f32 {
-        self.max_width
-            .limit((rect.width - TOAST_MARGIN * 2.0).max(1.0))
+        self.effective_max_width()
+            .limit((rect.width - self.sizes().margin * 2.0).max(1.0))
     }
 
     pub(super) fn trailing_width(&self, n: &Notification) -> f32 {
@@ -158,8 +159,9 @@ impl Md3ToastHost {
         let position = self.controller.position();
         let w = self.toast_width(rect);
         let h = self.toast_height(w, v);
-        let left = rect.x + TOAST_MARGIN;
-        let right = rect.x + rect.width - TOAST_MARGIN - w;
+        let margin = self.sizes().margin;
+        let left = rect.x + margin;
+        let right = rect.x + rect.width - margin - w;
         // Start and end are the text direction's (swapped in RTL).
         let x = match position {
             ToastPosition::TopStart | ToastPosition::BottomStart => {
@@ -182,9 +184,9 @@ impl Md3ToastHost {
         };
         let slide = (1.0 - v.enter.value().clamp(0.0, 1.0)) * 16.0;
         let y = if position.is_top() {
-            rect.y + TOAST_MARGIN + v.offset.value() - slide
+            rect.y + margin + v.offset.value() - slide
         } else {
-            rect.y + rect.height - TOAST_MARGIN - v.offset.value() - h + slide
+            rect.y + rect.height - margin - v.offset.value() - h + slide
         };
         LayoutRect::new(x, y, w, h)
     }
@@ -338,6 +340,7 @@ impl Md3ToastHost {
     /// Targets of the position springs: the newest one next to the edge.
     pub(super) fn layout_stack(&mut self, snap_new: bool) {
         let width = self.toast_width(self.last_rect.get());
+        let gap = self.sizes().gap;
         let mut acc = 0.0;
         let heights: Vec<f32> = self
             .views
@@ -353,7 +356,7 @@ impl Md3ToastHost {
             } else {
                 v.offset.set_target(acc);
             }
-            acc += heights.get(i).copied().unwrap_or(0.0) + TOAST_GAP;
+            acc += heights.get(i).copied().unwrap_or(0.0) + gap;
         }
     }
 
@@ -637,8 +640,14 @@ impl Md3ToastHost {
 
 impl Md3ToastHost {
     with_max_width_builder!(
-        /// The widest a toast gets, in dp. The default is 360; `None`
-        /// lets it take the width of the host less the margins.
-        field max_width
+        /// The widest a toast gets, in dp. Without it the theme's `toast`
+        /// group decides (360 by default); `None` lets it take the width of
+        /// the host less the margins.
+        themed field max_width, default |this| this.sizes().max_width
     );
+
+    /// The theme's sizes of the toast stack.
+    pub(super) fn sizes(&self) -> md3_design::ToastMetrics {
+        self.metrics.components().toast
+    }
 }

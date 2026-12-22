@@ -264,6 +264,56 @@ fn expired_sessions_and_fast_clients_are_refused() -> Result<(), McpError> {
     Ok(())
 }
 
+/// A fixed baseline: the first run records it in the folder, a later
+/// server (another run of the app) compares with the file.
+#[test]
+#[cfg_attr(target_arch = "wasm32", ignore = "no files in the browser")]
+fn a_missing_baseline_is_recorded_once_and_compared_after() -> Result<(), McpError> {
+    let dir = std::env::temp_dir().join(format!("iron-fixed-baselines-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut c = Client::new(dev()?);
+    c.server.set_baseline_dir(Some(dir.clone()));
+    let first = c.call(
+        "capture_compare",
+        args(&[
+            ("baseline", Json::str("home-light")),
+            ("record_missing", Json::Bool(true)),
+        ]),
+    );
+    assert!(!is_error(&first), "{}", text(&first));
+    assert!(text(&first).contains("recorded"), "{}", text(&first));
+    assert!(dir.join("home-light.png").is_file());
+    // Without record_missing a missing baseline still fails.
+    let missing = c.call("capture_compare", args(&[("baseline", Json::str("other"))]));
+    assert!(is_error(&missing));
+    // Another run: the file is the baseline, and a change fails.
+    let mut c = Client::new(dev()?);
+    c.server.set_baseline_dir(Some(dir.clone()));
+    let same = c.call(
+        "capture_compare",
+        args(&[
+            ("baseline", Json::str("home-light")),
+            ("record_missing", Json::Bool(true)),
+        ]),
+    );
+    assert!(
+        !is_error(&same) && !text(&same).contains("recorded"),
+        "{}",
+        text(&same)
+    );
+    c.host.pixels[4 * 5] = 200;
+    let changed = c.call(
+        "capture_compare",
+        args(&[
+            ("baseline", Json::str("home-light")),
+            ("record_missing", Json::Bool(true)),
+        ]),
+    );
+    assert!(is_error(&changed), "{}", text(&changed));
+    let _ = std::fs::remove_dir_all(dir);
+    Ok(())
+}
+
 #[test]
 fn screenshots_of_window_and_node_and_visual_comparison() -> Result<(), McpError> {
     let mut c = Client::new(dev()?);
@@ -487,7 +537,7 @@ fn environment_window_logs_guardian_and_pointer() -> Result<(), McpError> {
         "panel",
         "broke",
     );
-    assert!(text(&c.call("guardian_report", args(&[]))).contains("broke"));
+    assert!(text(&c.call("inspect_cleanup", args(&[]))).contains("broke"));
 
     assert!(!is_error(
         &c.call("hover", args(&[("label", Json::str("Save"))]))

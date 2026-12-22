@@ -217,7 +217,10 @@ fn paint_digest(button: Md3Button) -> String {
     let mut text = Vec::new();
     root.render_text(rect, rect, &theme, &mut text);
     let ring = root.focus_ring(rect, &theme);
-    format!("{rect:?}|{:?}|{:?}|{:?}", frame.primitives, text, ring)
+    // Letters without an outline or a gradient: the field came after the
+    // digests below and says nothing about them.
+    let text = format!("{text:?}").replace(", ink: None", "");
+    format!("{rect:?}|{:?}|{text}|{ring:?}", frame.primitives)
 }
 
 /// Digests of [`default_buttons`] painted by the library before `ButtonSize`

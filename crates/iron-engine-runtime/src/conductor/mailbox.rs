@@ -83,6 +83,12 @@ struct State<M> {
     queue: VecDeque<M>,
     closed: bool,
     dropped: u64,
+    /// Messages queued so far, the largest backlog and the sends that found
+    /// the mailbox full ([`Mailbox::stats`]); kept under the lock the send
+    /// already holds.
+    sent: u64,
+    peak: usize,
+    full: u64,
     /// Set by [`Mailbox::kick`]; consumed by the next timed receive.
     kicked: bool,
     /// Receivers blocked on `readable` and senders blocked on `writable`.
@@ -102,6 +108,32 @@ struct Shared<M> {
     /// for with [`Mailbox::finish_one`] or returned: they still count in
     /// `len` and against the capacity.
     in_flight: AtomicUsize,
+}
+
+/// Counters of a [`Mailbox`] ([`Mailbox::stats`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MailboxStats {
+    /// Messages waiting now (the ones a worker took and has not started
+    /// count too).
+    pub queued: usize,
+    /// Most messages it holds.
+    pub capacity: usize,
+    /// What a send does when it is full.
+    pub overflow: Overflow,
+    /// Largest backlog seen.
+    pub peak: usize,
+    /// Messages queued so far.
+    pub sent: u64,
+    /// Sends that found it full under [`Overflow::Fail`] or
+    /// [`Overflow::Wait`] (each try of a waiting send counts).
+    pub full: u64,
+    /// Messages discarded by [`Overflow::DropOldest`] or
+    /// [`Overflow::DropNewest`].
+    pub dropped: u64,
+    /// No more messages are accepted.
+    pub closed: bool,
+    /// Senders blocked waiting for room right now.
+    pub waiting_senders: usize,
 }
 
 /// Bounded queue shared by clones. Any clone may send or receive.
@@ -138,6 +170,9 @@ impl<M> Mailbox<M> {
                     queue: VecDeque::new(),
                     closed: false,
                     dropped: 0,
+                    sent: 0,
+                    peak: 0,
+                    full: 0,
                     kicked: false,
                     readers: 0,
                     writers: 0,
@@ -167,6 +202,29 @@ impl<M> Mailbox<M> {
     pub fn dropped(&self) -> u64 {
         lock(&self.shared.state).dropped
     }
+    /// Counters of this mailbox since it was created, read under one lock.
+    /// ```
+    /// use iron_engine_runtime::conductor::{Mailbox, Overflow};
+    ///
+    /// let mailbox = Mailbox::bounded(2, Overflow::Fail);
+    /// let _ = (mailbox.send(1), mailbox.send(2), mailbox.send(3));
+    /// let stats = mailbox.stats();
+    /// assert_eq!((stats.queued, stats.peak, stats.sent, stats.full), (2, 2, 2, 1));
+    /// ```
+    pub fn stats(&self) -> MailboxStats {
+        let state = lock(&self.shared.state);
+        MailboxStats {
+            queued: state.queue.len() + self.shared.in_flight.load(Ordering::Acquire),
+            capacity: self.shared.capacity,
+            overflow: self.shared.overflow,
+            peak: state.peak,
+            sent: state.sent,
+            full: state.full,
+            dropped: state.dropped,
+            closed: state.closed,
+            waiting_senders: state.writers,
+        }
+    }
     /// Never waits, whatever the policy: under `Wait` a full mailbox is
     /// refused with [`MailboxError::Full`] like under `Fail`.
     pub fn send(&self, message: M) -> Result<(), MailboxError> {
@@ -193,10 +251,15 @@ impl<M> Mailbox<M> {
         let held = state.queue.len() + self.shared.in_flight.load(Ordering::Acquire);
         if held < self.shared.capacity {
             state.queue.push_back(message);
+            state.sent += 1;
+            state.peak = state.peak.max(held + 1);
             return Push::Done(None);
         }
         match self.shared.overflow {
-            Overflow::Fail => Push::Refused(MailboxError::Full, message),
+            Overflow::Fail => {
+                state.full += 1;
+                Push::Refused(MailboxError::Full, message)
+            }
             Overflow::DropNewest => {
                 // Accepted and discarded: the sender sees success.
                 state.dropped += 1;
@@ -208,9 +271,13 @@ impl<M> Mailbox<M> {
                 state.dropped += 1;
                 observe_drop();
                 state.queue.push_back(message);
+                state.sent += 1;
                 Push::Done(oldest)
             }
-            Overflow::Wait => Push::MustWait(message),
+            Overflow::Wait => {
+                state.full += 1;
+                Push::MustWait(message)
+            }
         }
     }
     /// Next message without waiting.

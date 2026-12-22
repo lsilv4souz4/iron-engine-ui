@@ -503,6 +503,7 @@ impl Md3TextField {
     }
 
     /// Creates a text field with the given label.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             metrics: Default::default(),
@@ -578,6 +579,7 @@ impl Md3TextField {
             self.status.layout_key(),
             self.max_length,
             self.label_inside(),
+            self.label_above(),
             self.plain_hint(),
             self.grouped,
             self.inline,
@@ -914,6 +916,7 @@ impl Md3TextField {
     pub fn set_password(&mut self, password: bool) {
         if password {
             self.edit.clear_history();
+            self.keep_source_secret();
         }
         if self.is_password != password {
             self.is_password = password;
@@ -1123,11 +1126,13 @@ impl Md3TextField {
     /// let name = Md3TextField::outlined("Name").with_placeholder("E.g. Ann");
     /// # let _ = name;
     /// ```
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn outlined(label: impl Into<String>) -> Self {
         Self::new(label)
     }
 
     /// Filled field ([`TextFieldVariant::Filled`]).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn filled(label: impl Into<String>) -> Self {
         Self::new(label).with_variant(TextFieldVariant::Filled)
     }
@@ -1159,6 +1164,7 @@ impl Md3TextField {
     pub fn with_trailing_action(mut self, action: TrailingAction) -> Self {
         if action == TrailingAction::ShowPassword {
             self.is_password = true;
+            self.keep_source_secret();
         }
         self.trailing_action = Some(action);
         self
@@ -1187,6 +1193,7 @@ impl Md3TextField {
         self.sensitive.on = sensitive;
         if sensitive {
             self.edit.clear_history();
+            self.keep_source_secret();
         }
         self
     }
@@ -1197,6 +1204,7 @@ impl Md3TextField {
         self.sensitive.on = true;
         self.sensitive.copy_clear = Some(clear_after);
         self.edit.clear_history();
+        self.keep_source_secret();
         self
     }
 
@@ -1231,6 +1239,7 @@ impl Md3TextField {
         self.is_password = password;
         if password {
             self.edit.clear_history();
+            self.keep_source_secret();
         }
         self
     }
@@ -1391,9 +1400,30 @@ impl Md3TextField {
         }
     }
 
+    /// The Filled container with its active indicator (also the shape a
+    /// group paints).
+    fn filled_shape(&self) -> bool {
+        self.variant == TextFieldVariant::Filled || self.grouped
+    }
+
+    /// The theme asks for the label above the field, outside its container
+    /// (a Plain, grouped or inline field has no such label).
+    fn label_above(&self) -> bool {
+        self.metrics.anatomy().field_label == md3_design::FieldLabelMode::Above
+            && !self.grouped
+            && !self.inline
+            && !self.plain_hint()
+            && !self.label.is_empty()
+    }
+
+    /// The style of a label drawn above the field.
+    fn above_label_style(&self) -> TypeStyle {
+        self.metrics.type_style(TypeRole::LabelLarge)
+    }
+
     /// Label inside the body (Filled or grouped), not above it.
     fn label_inside(&self) -> bool {
-        self.variant == TextFieldVariant::Filled || self.grouped
+        self.filled_shape() && !self.label_above()
     }
 
     /// A Plain field outside a group: no label above or over the body, the
@@ -1422,7 +1452,7 @@ impl Md3TextField {
 
     /// Points the springs at the current state; `snap` jumps there.
     fn sync_motion(&mut self) {
-        let indicator = if self.is_focused && !self.disabled && self.label_inside() {
+        let indicator = if self.is_focused && !self.disabled && self.filled_shape() {
             1.0
         } else {
             0.0
@@ -1660,6 +1690,7 @@ impl Md3TextField {
     );
 
     /// Sets whether the field is disabled; accepts a constant or a reactive value.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_disabled(mut self, disabled: impl Into<Prop<bool>>) -> Self {
         let (disabled, bind) = disabled.into().into_parts();
         self.disabled = disabled;
@@ -1681,6 +1712,7 @@ impl Md3TextField {
     /// Initial text, or a source of text: a graph `Signal<String>` (two-way:
     /// the user's edits are written back), a `Computed`/`Prop::derived`
     /// (external changes replace the text; edits are not written back).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_value(mut self, value: impl Into<Prop<String>>) -> Self {
         let (value, bind) = value.into().into_parts();
         self.value = value;
@@ -1688,7 +1720,20 @@ impl Md3TextField {
             bind.map(|b| b.marking(self.marks.handle(), Dirty::LAYOUT | Dirty::PAINT));
         self.cursor_pos = iron_engine_core::text::grapheme_count(&self.value);
         self.marks.flags().mark(Dirty::TICK);
+        self.keep_source_secret();
         self
+    }
+
+    /// A secret field (password or sensitive) marks the signal it writes
+    /// to as secret, so the text never leaves the app through a state
+    /// capture ([`Signal::mark_secret`](iron_engine_core::core::graph::Signal::mark_secret)),
+    /// whichever builder came first.
+    fn keep_source_secret(&self) {
+        if self.is_secret() {
+            if let Some(bind) = &self.value_bind {
+                bind.prop().mark_secret();
+            }
+        }
     }
 
     with_id_builder!();
@@ -1968,7 +2013,7 @@ impl Md3TextField {
     /// 12 dp before each corner (the label stays inside the padding).
     /// `None` with no label (or a Filled or grouped field).
     fn outline_notch(&self, rect: LayoutRect) -> Option<(f32, f32)> {
-        if self.label_inside() || self.plain_hint() || self.inline {
+        if self.label_inside() || self.label_above() || self.plain_hint() || self.inline {
             return None;
         }
         crate::widget_kit::field_notch::outline_notch(
@@ -1981,6 +2026,10 @@ impl Md3TextField {
     /// Room above the body for the floating label: 8 dp (scaled with the
     /// text), the label being a single line.
     fn label_slot(&self) -> f32 {
+        if self.label_above() {
+            return self.above_label_style().line_height
+                + self.metrics.components().field.label_gap;
+        }
         if self.label_inside() || self.plain_hint() {
             return 0.0;
         }
@@ -2024,7 +2073,7 @@ impl Md3TextField {
         if self.leading_icon.is_some() {
             52.0
         } else {
-            16.0
+            self.metrics.components().field.horizontal_padding
         }
     }
     /// End padding: 16 dp, 52 dp when a trailing action is configured (the
@@ -2037,7 +2086,7 @@ impl Md3TextField {
         match (self.trailing_action.is_some(), self.validation.has_async()) {
             (true, true) => 52.0 + VALIDATION_SPINNER_STEP,
             (true, false) | (false, true) => 52.0,
-            (false, false) => 16.0,
+            (false, false) => self.metrics.components().field.horizontal_padding,
         }
     }
 
@@ -2334,11 +2383,17 @@ impl Md3TextField {
             TextFieldVariant::Plain => {}
             TextFieldVariant::Outlined => {
                 let idle = r.border.map_or(Argb::TRANSPARENT, |b| b.0);
+                // The theme may ask for an accent line along the bottom
+                // edge in place of a thicker outline.
+                let bottom_line =
+                    focused && theme.anatomy().field_focus == md3_design::FocusEdge::BottomLine;
                 let mut border_col = self.resolve_border_color(s, idle);
-                if focused {
+                if focused && !bottom_line {
                     border_col = focus.color(border_col);
                 }
-                let mut border_w = if focused {
+                let mut border_w = if bottom_line {
+                    base_w
+                } else if focused {
                     focus.width
                 } else if self.is_focused {
                     base_w * 2.0
@@ -2362,6 +2417,24 @@ impl Md3TextField {
                 instance.border_color = border_col.to_linear_f32_rgba();
                 instance.notch_data = [notch_start, notch_end, border_w, 0.0];
                 instances.push(instance);
+                if bottom_line {
+                    // The shape of the field again, filled with the accent
+                    // and clipped to its last dp: the line follows the
+                    // bottom corners.
+                    let height = focus.width.max(2.0);
+                    let strip =
+                        LayoutRect::new(body.x, body.y + body.height - height, body.width, height);
+                    let mut line = instance;
+                    line.bg_color = focus
+                        .color(self.resolve_indicator_color(s))
+                        .to_linear_f32_rgba();
+                    line.border_color = [0.0; 4];
+                    line.notch_data = [0.0; 4];
+                    line.shadow_data = [0.0; 4];
+                    line.shadow_key = [0.0; 4];
+                    line.clip_bounds = clip.intersect(strip).to_array();
+                    instances.push(line);
+                }
             }
             TextFieldVariant::Filled => {
                 let container = if self.disabled {
@@ -2412,6 +2485,29 @@ impl Md3TextField {
         let label = self.shown_label();
         let shown = |text: &str| 0..crate::search_highlight::visible_len(&label, text);
         let body = self.body_rect(rect);
+        if self.label_above() {
+            // One line over the field, starting at its edge.
+            let style = self.above_label_style();
+            let text = iron_engine_core::text::layout::ellipsize_weighted(
+                label.lines().next().unwrap_or_default(),
+                style.size,
+                style.weight,
+                rect.width,
+            );
+            if text.is_empty() {
+                return Vec::new();
+            }
+            let slot = LayoutRect::new(rect.x, rect.y, rect.width, self.label_slot());
+            return vec![DrawnLine {
+                x: self.start_x(rect, 0.0, &text, &style),
+                range: shown(&text),
+                baseline: style.centered_baseline(rect.y, style.line_height),
+                text,
+                style,
+                color: self.resolve_label_color(s).to_linear_f32_rgba(),
+                clip: clip.intersect(slot).to_array(),
+            }];
+        }
         if self.label_inside() {
             // Resting: BodyLarge centred in the body; floated: BodySmall
             // at the top of the text block. The spring moves the baseline

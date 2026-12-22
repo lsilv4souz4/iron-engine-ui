@@ -8,10 +8,10 @@
 #![allow(clippy::indexing_slicing)]
 
 use crate::support;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use support::*;
 
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -53,12 +53,9 @@ impl Window {
         }
     }
 
-    fn draw(
-        &mut self,
-        root: &mut Box<dyn Widget>,
-    ) -> (Vec<WidgetHitBox>, HashMap<WidgetId, LayoutRect>) {
+    fn draw(&mut self, root: &mut Box<dyn Widget>) -> (Vec<WidgetHitBox>, LayoutBoxes) {
         let (mut a, mut b, mut c, mut d) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let (mut hits, mut boxes) = (Vec::new(), HashMap::new());
+        let (mut hits, mut boxes) = (Vec::new(), LayoutBoxes::default());
         render_widget_tree(
             root,
             &mut self.engine,
@@ -137,7 +134,7 @@ impl Widget for Culling {
         engine: &mut LayoutEngine,
         ctx: &CssContext,
     ) -> iron_engine_ui::layout::NodeId {
-        let child = self.children[0].layout(engine, ctx);
+        let child = self.children[0].laid_out(engine, ctx);
         let node = engine
             .create_flex_node(
                 &FlexDivStyle::col()
@@ -261,7 +258,7 @@ fn deferred_with_a_host_wake_needs_no_active_tick() -> Result<(), String> {
 fn click_at(
     root: &mut Box<dyn Widget>,
     hits: &[WidgetHitBox],
-    boxes: &HashMap<WidgetId, LayoutRect>,
+    boxes: &LayoutBoxes,
     at: (f32, f32),
 ) {
     let mut im = InteractionManager::new();

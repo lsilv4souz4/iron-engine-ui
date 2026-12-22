@@ -28,7 +28,10 @@ fn size(bytes: u64) -> String {
 }
 
 /// Only what this system tells.
-fn process_list() -> Box<dyn Widget> {
+/// What the system counts for the process. Asking takes long (the graphics
+/// card's memory alone took 170 ms on the UI thread), so the page asks on
+/// another thread.
+fn read_process() -> Vec<(&'static str, String)> {
     let process = &iron_engine_ui::platform::shared().process;
     let sample = process.sample();
     let gpu = process.gpu_usage().unwrap_or_default();
@@ -54,11 +57,28 @@ fn process_list() -> Box<dyn Widget> {
         ),
         (tr("Threads"), sample.threads.map(|n| n.to_string())),
     ];
+    rows.into_iter()
+        .filter_map(|(name, value)| Some((name, value?)))
+        .collect()
+}
+
+/// The process numbers, read off the UI thread; the page opens at once and
+/// the list fills in when the answer comes.
+fn process_list() -> Box<dyn Widget> {
+    Box::new(
+        Md3Deferred::background(read_process, process_rows)
+            .with_trigger(DeferTrigger::Immediate)
+            .with_placeholder_height(PROCESS_LIST_HEIGHT),
+    )
+}
+
+/// Six rows of the list: the space the block keeps while it reads.
+const PROCESS_LIST_HEIGHT: f32 = 336.0;
+
+fn process_rows(rows: Vec<(&'static str, String)>) -> Box<dyn Widget> {
     let mut list = Md3DescriptionList::new().with_dividers(true);
     for (name, value) in rows {
-        if let Some(value) = value {
-            list = list.with_entry(name, value);
-        }
+        list = list.with_entry(name, value);
     }
     if list.is_empty() {
         return Box::new(Md3Text::new(tr(

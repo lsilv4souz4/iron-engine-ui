@@ -55,7 +55,6 @@ mod rebuild {
     use iron_engine_ui::layout::LayoutEngine;
     use iron_engine_ui::prelude::gpu::*;
     use iron_engine_ui::prelude::*;
-    use std::collections::HashMap;
 
     #[derive(Default)]
     pub struct Frame {
@@ -66,7 +65,7 @@ mod rebuild {
         ot: Vec<TextDrawCommand>,
         pub scene: Vec<iron_engine_ui::render::PaintCommand>,
         pub hits: Vec<WidgetHitBox>,
-        pub boxes: HashMap<WidgetId, LayoutRect>,
+        pub boxes: LayoutBoxes,
     }
     impl Frame {
         pub fn texts(&self) -> Vec<String> {
@@ -471,7 +470,7 @@ fn imm25_fullscreen_shows_external_texture_after_rebuild() {
     let mut root2 = build();
     for root in [&mut root, &mut root2] {
         let (mut p, mut t, mut op, mut ot) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let (mut hits, mut boxes) = (Vec::new(), std::collections::HashMap::new());
+        let (mut hits, mut boxes) = (Vec::new(), LayoutBoxes::default());
         let (mut scene, mut overlay) = (Vec::new(), Vec::new());
         let mut out = RenderOutput::new(&mut p, &mut t, &mut op, &mut ot, &mut hits, &mut boxes);
         out.scene = Some(&mut scene);

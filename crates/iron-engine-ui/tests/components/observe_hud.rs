@@ -150,7 +150,7 @@ fn escape_closes_and_a_closed_hud_stops_ticking() {
     let hud = ObserveHud::new(observer());
     let handle = hud.handle();
     let mut root: Box<dyn Widget> = Box::new(hud);
-    let boxes = std::collections::HashMap::new();
+    let boxes = LayoutBoxes::default();
     let escape = support::key(27);
     assert_eq!(
         root.handle_global_shortcut(&escape, &boxes),

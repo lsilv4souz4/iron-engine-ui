@@ -1,7 +1,7 @@
 //! `Md3PullToRefresh`: the threshold, letting go before it, a cancelled
 //! gesture, the end of the refresh and the way without a finger.
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_ui::core::widget::{tick_child, RenderOutput};
@@ -14,7 +14,7 @@ const FRAME: f32 = 1.0 / 60.0;
 struct Screen {
     root: Box<dyn Widget>,
     engine: LayoutEngine,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
     theme: ThemeManager,
     view: WidgetId,
     scroll: ScrollState,
@@ -38,7 +38,7 @@ impl Screen {
         let mut screen = Self {
             root: Box::new(pull),
             engine: LayoutEngine::new(),
-            boxes: HashMap::new(),
+            boxes: LayoutBoxes::default(),
             theme,
             view: id,
             scroll,

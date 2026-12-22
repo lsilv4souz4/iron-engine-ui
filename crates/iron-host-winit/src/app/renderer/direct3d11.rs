@@ -118,6 +118,7 @@ impl DirectDevice {
             limits: vec![("max_texture_dimension_2d".into(), 16_384)],
             adapter_features: Vec::new(),
             features: Vec::new(),
+            refuses: refusal_names(&iron_gpu_d3d11::CAPABILITIES),
             adapter: adapter.name.clone(),
             vendor_id: adapter.vendor,
             device_id: adapter.device,

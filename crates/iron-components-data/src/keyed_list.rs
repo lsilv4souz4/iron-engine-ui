@@ -8,19 +8,26 @@ use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{FlexContainer, Widget, WidgetId};
 use iron_engine_core::css::flexbox::FlexDivStyle;
 use iron_engine_core::css::values::CssContext;
-use iron_engine_core::layout::LayoutEngine;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use iron_engine_core::layout::engine::LayoutRect;
+use iron_engine_core::layout::LayoutEngine;
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::hash::Hash;
 use std::rc::Rc;
 
 type KeyFn<T, K> = dyn Fn(&T) -> K;
 type BuildFn<T> = dyn Fn(&T) -> Box<dyn Widget>;
 type UpdateFn<T> = dyn Fn(&T, &mut dyn Widget);
-/// Widgets mounted for one key, oldest first, with the item each was built
-/// for and whether it was on its way out.
-type Pool<K, T> = HashMap<K, VecDeque<(T, Box<dyn Widget>, bool)>>;
+
+/// A mounted widget whose place in the new list is not known yet.
+struct Mounted<T, K> {
+    key: K,
+    item: T,
+    child: Box<dyn Widget>,
+    /// It was on its way out.
+    out: bool,
+}
 
 /// A column (or row) of widgets built from a list of items, one widget per
 /// item, matched by a stable key (clip id, media id, track id).
@@ -74,8 +81,8 @@ where
     K: Hash + Eq + Clone + 'static,
 {
     /// Builds one widget per item now; later changes of `items` (a signal,
-    /// computed or derived prop) reconcile by `key`. Duplicate keys are
-    /// matched in order.
+    /// computed or derived prop) reconcile by `key`. Items that share a key
+    /// are matched where they are, then in order.
     pub fn new(
         items: impl Into<Prop<Vec<T>>>,
         key: impl Fn(&T) -> K + 'static,
@@ -210,89 +217,184 @@ where
         self.reconcile(items);
     }
 
+    /// A change is most often small: what is before it and after it is
+    /// matched by position, in place, and only the rows in between, those
+    /// that are not where they were, are looked up by key.
     fn reconcile(&mut self, items: Vec<T>) {
         if items == self.current && self.keys.len() == items.len() {
             return;
         }
-        let old_items = std::mem::take(&mut self.current);
-        let old_keys = std::mem::take(&mut self.keys);
-        let mut old_children = std::mem::take(&mut self.inner.children);
-        let was_leaving = old_children.split_off(old_keys.len().min(old_children.len()));
-        let mut pool: Pool<K, T> = HashMap::new();
-        for ((key, item), child) in old_keys.into_iter().zip(old_items).zip(old_children) {
-            pool.entry(key).or_default().push_back((item, child, false));
-        }
-        for ((key, item), child) in std::mem::take(&mut self.leaving)
-            .into_iter()
-            .zip(was_leaving)
-        {
-            pool.entry(key).or_default().push_back((item, child, true));
-        }
-        let animated = self.transition.is_some();
         if let Some(transition) = &self.transition {
             transition.capture();
         }
-        let mut children = Vec::with_capacity(items.len());
-        let mut keys = Vec::with_capacity(items.len());
-        for item in &items {
-            let key = (self.key)(item);
-            let kept = pool.get_mut(&key).and_then(VecDeque::pop_front);
-            let child = match kept {
-                Some((old, mut child, was_out)) if old == *item => {
-                    if was_out {
-                        animated_mut(&mut child).map(Md3Animated::cancel_exit);
-                    }
-                    child
-                }
-                Some((_, mut child, was_out)) if self.update.is_some() => {
-                    if was_out {
-                        animated_mut(&mut child).map(Md3Animated::cancel_exit);
-                    }
-                    if let Some(update) = &self.update {
-                        let wrapped = animated_mut(&mut child).and_then(Md3Animated::content_mut);
-                        match wrapped {
-                            Some(content) => update(item, content),
-                            None => update(item, child.as_mut()),
-                        }
-                    }
-                    child
-                }
-                _ => {
-                    self.builds += 1;
-                    let mut child = (self.build)(item);
-                    if let Some(wake) = &self.wake {
-                        child.set_wakeup_notifier(wake.clone());
-                    }
-                    let mut child = self.wrap(child);
-                    if let Some(wrapper) = animated_mut(&mut child) {
-                        wrapper.animate_enter();
-                    }
-                    child
-                }
-            };
-            children.push(child);
-            keys.push(key);
+        let mut old_items = std::mem::take(&mut self.current);
+        let mut keys = std::mem::take(&mut self.keys);
+        let mut children = std::mem::take(&mut self.inner.children);
+        let leaving = std::mem::take(&mut self.leaving);
+        // Those on their way out come after the last row, so the end of the
+        // list is matched by position only without them.
+        let settled = leaving.is_empty();
+        let key_of = self.key.clone();
+        let is_at = |(item, key): &(&T, &K)| key_of(item) == **key;
+        let start = items.iter().zip(&keys).take_while(is_at).count();
+        let most = items.len().min(keys.len()) - start;
+        let end = match settled {
+            true => (items.iter().rev().zip(keys.iter().rev()).take(most))
+                .take_while(is_at)
+                .count(),
+            false => 0,
+        };
+        // The same widgets in the same order: only what the update marked
+        // inside them changed, and the others are not asked again.
+        let mut same = true;
+        for ((child, old), item) in children.iter_mut().zip(&old_items).zip(&items).take(start) {
+            same &= self.keep(child, old, item, false);
         }
-        if animated {
-            let origin = self.origin;
-            for (key, entries) in pool {
-                for (item, mut child, was_out) in entries {
-                    if let Some(wrapper) = animated_mut(&mut child) {
-                        if !was_out {
-                            wrapper.animate_exit(origin);
-                        }
-                        if !wrapper.is_exit_finished() {
-                            children.push(child);
-                            self.leaving.push((key.clone(), item));
-                        }
-                    }
-                }
-            }
+        let last = children.iter_mut().rev().zip(old_items.iter().rev());
+        for ((child, old), item) in last.zip(items.iter().rev()).take(end) {
+            same &= self.keep(child, old, item, false);
+        }
+        if !settled || start + end < items.len().max(keys.len()) {
+            let after = (
+                keys.split_off(keys.len() - end),
+                children.split_off(children.len() - end),
+            );
+            let moved = children.split_off(start);
+            let before: Vec<_> = match settled {
+                true => Vec::new(),
+                false => moved.iter().map(|child| child.id()).collect(),
+            };
+            let live = (keys.split_off(start).into_iter()).zip(old_items.drain(start..));
+            let known = live.map(|known| (known, false));
+            let old = known
+                .chain(leaving.into_iter().map(|known| (known, true)))
+                .zip(moved)
+                .map(|(((key, item), out), child)| {
+                    Some(Mounted {
+                        key,
+                        item,
+                        child,
+                        out,
+                    })
+                })
+                .collect();
+            let new = items.get(start..items.len() - end).unwrap_or_default();
+            let gone = self.place(new, old, &mut keys, &mut children);
+            keys.extend(after.0);
+            children.extend(after.1);
+            children.extend(gone);
+            let ids = children.iter().skip(start).map(|child| child.id());
+            same &= !settled && ids.eq(before);
         }
         self.inner.children = children;
         self.keys = keys;
         self.current = items;
-        self.inner.mark_dirty(Dirty::LAYOUT | Dirty::PAINT);
+        if !same {
+            self.inner.mark_dirty(Dirty::LAYOUT | Dirty::PAINT);
+        }
+    }
+
+    /// Adds the widgets of `items` to `children`: those of `old` with the
+    /// same key, or new ones. With a transition, answers what is left of
+    /// `old`, on its way out, to go after the last row.
+    fn place(
+        &mut self,
+        items: &[T],
+        mut old: Vec<Option<Mounted<T, K>>>,
+        keys: &mut Vec<K>,
+        children: &mut Vec<Box<dyn Widget>>,
+    ) -> Vec<Box<dyn Widget>> {
+        let new: Vec<K> = items.iter().map(|item| (self.key)(item)).collect();
+        // Rows that changed places leave those in between where they were.
+        let mut found: Vec<Option<usize>> = match new.len() == old.len() {
+            true => (new.iter().zip(&old).enumerate())
+                .map(|(i, (key, old))| {
+                    let old = old.as_ref().filter(|old| !old.out)?;
+                    (old.key == *key).then_some(i)
+                })
+                .collect(),
+            false => vec![None; new.len()],
+        };
+        // The first of each key not matched yet, and for each the one after it.
+        let mut first: HashMap<&K, usize> = HashMap::with_capacity(old.len());
+        let mut next = vec![None; old.len()];
+        for (i, entry) in old.iter().enumerate().rev() {
+            let Some(entry) = entry else { continue };
+            if found.get(i) != Some(&Some(i)) {
+                if let Some(next) = next.get_mut(i) {
+                    *next = first.insert(&entry.key, i);
+                }
+            }
+        }
+        for (key, found) in new.iter().zip(&mut found) {
+            if found.is_none() {
+                *found = first.remove(key);
+                let after = found.and_then(|i| next.get(i).copied().flatten());
+                if let Some(after) = after {
+                    first.insert(key, after);
+                }
+            }
+        }
+        for (item, found) in items.iter().zip(found) {
+            let mounted = found.and_then(|i| old.get_mut(i)).and_then(Option::take);
+            children.push(match mounted {
+                Some(mut mounted) => {
+                    self.keep(&mut mounted.child, &mounted.item, item, mounted.out);
+                    mounted.child
+                }
+                None => self.build(item),
+            });
+        }
+        keys.extend(new);
+        let mut out = Vec::new();
+        if self.transition.is_none() {
+            return out;
+        }
+        for mut gone in old.into_iter().flatten() {
+            if let Some(wrapper) = animated_mut(&mut gone.child) {
+                if !gone.out {
+                    wrapper.animate_exit(self.origin);
+                }
+                if !wrapper.is_exit_finished() {
+                    out.push(gone.child);
+                    self.leaving.push((gone.key, gone.item));
+                }
+            }
+        }
+        out
+    }
+
+    /// Brings the widget of an item that stays up to date with it. False when
+    /// another widget had to be built in its place.
+    fn keep(&mut self, child: &mut Box<dyn Widget>, old: &T, item: &T, out: bool) -> bool {
+        let changed = old != item;
+        if changed && self.update.is_none() {
+            *child = self.build(item);
+            return false;
+        }
+        if out {
+            animated_mut(child).map(Md3Animated::cancel_exit);
+        }
+        if let Some(update) = self.update.as_ref().filter(|_| changed) {
+            match animated_mut(child).and_then(Md3Animated::content_mut) {
+                Some(content) => update(item, content),
+                None => update(item, child.as_mut()),
+            }
+        }
+        true
+    }
+
+    fn build(&mut self, item: &T) -> Box<dyn Widget> {
+        self.builds += 1;
+        let mut child = (self.build)(item);
+        if let Some(wake) = &self.wake {
+            child.set_wakeup_notifier(wake.clone());
+        }
+        let mut child = self.wrap(child);
+        if let Some(wrapper) = animated_mut(&mut child) {
+            wrapper.animate_enter();
+        }
+        child
     }
 }
 
@@ -330,6 +432,10 @@ where
     fn layout_clean(&self) -> bool {
         !self.items.as_ref().is_some_and(Bind::has_pending) && self.inner.layout_clean()
     }
+    /// Where the list is matters only to its layout transition.
+    fn ignores_position(&self) -> bool {
+        self.transition.is_none() && self.inner.ignores_position()
+    }
     fn tick_idle(&self) -> bool {
         self.leaving.is_empty() && self.inner.tick_idle()
     }
@@ -343,7 +449,7 @@ where
         if let Some(items) = self.items.as_ref().and_then(Bind::take) {
             self.reconcile(items);
         }
-        self.inner.layout(e, c)
+        self.inner.laid_out(e, c)
     }
     fn set_wakeup_notifier(&mut self, wakeup: HostWake) {
         Bind::wake(self.items.as_ref(), &wakeup);
@@ -371,7 +477,7 @@ where
             }
         }
     }
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         if let Some(rect) = boxes.get(&self.id()) {
             self.origin = [rect.x, rect.y];
         }
@@ -422,5 +528,150 @@ mod deprecated_names {
         )
         .with_style(style.clone());
         assert_eq!(list.inner.style, style);
+    }
+}
+
+#[cfg(test)]
+// Test code: an out-of-range index fails the test, it is not a user-facing crash.
+#[allow(clippy::indexing_slicing)]
+mod by_position {
+    use super::*;
+
+    type Item = (u32, u32);
+
+    fn list(updates: bool, animated: bool) -> KeyedList<Item, u32> {
+        let mut list = KeyedList::new(
+            Vec::new(),
+            |item: &Item| item.0,
+            |_| Box::new(FlexContainer::col()) as Box<dyn Widget>,
+        );
+        if updates {
+            list = list.with_update(|_, _| {});
+        }
+        if animated {
+            list = list.with_layout_transition(&LayoutTransition::new());
+        }
+        list
+    }
+
+    /// One change of `items`, drawn by `draw`.
+    fn edit(items: &mut Vec<Item>, fresh: &mut u32, draw: &mut dyn FnMut(usize) -> usize) {
+        let len = items.len();
+        *fresh += 1;
+        match draw(9) {
+            0 if len > 0 => drop(items.remove(draw(len))),
+            1 => items.insert(draw(len + 1), (*fresh, 0)),
+            2 if len > 0 => {
+                let (a, b) = (draw(len), draw(len));
+                items.swap(a, b);
+            }
+            3 if len > 0 => {
+                let moved = items.remove(draw(len));
+                items.insert(draw(len), moved);
+            }
+            4 if len > 0 => items[draw(len)].1 += 1,
+            5 => items.reverse(),
+            6 if len > 0 => items[draw(len)] = (*fresh, 0),
+            7 => {
+                items.truncate(draw(len + 1));
+                items.extend((0..draw(12) as u32).map(|i| (*fresh * 1000 + i, 0)));
+            }
+            _ => (0..3).for_each(|_| {
+                if items.len() > 1 {
+                    let (a, b) = (draw(items.len()), draw(items.len()));
+                    items.swap(a, b);
+                    items[a].1 += 1;
+                }
+            }),
+        }
+    }
+
+    fn drawn(seed: u64) -> impl FnMut(usize) -> usize {
+        let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        move |limit| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % limit.max(1) as u64) as usize
+        }
+    }
+
+    /// Whatever changed, each row ends with the widget its key had, in the
+    /// order of the items, and only new keys (and, with nothing to update
+    /// them, changed values) are built.
+    #[test]
+    fn every_change_keeps_the_widget_of_each_key() {
+        for seed in 1..=40 {
+            for (updates, animated) in [(true, false), (false, false), (true, true), (false, true)]
+            {
+                let mut list = list(updates, animated);
+                let mut draw = drawn(seed);
+                let mut items: Vec<Item> = (0..20).map(|i| (i, 0)).collect();
+                let mut fresh = 100;
+                let mut had: HashMap<u32, (u32, WidgetId)> = HashMap::new();
+                let mut builds = 0;
+                for step in 0..60 {
+                    let at = format!("seed {seed} step {step} {updates} {animated}");
+                    let before: Vec<_> = list.children().iter().map(|c| c.id()).collect();
+                    let flags = list.dirty_flags().cloned().unwrap_or_default();
+                    flags.clear(Dirty::ALL);
+                    list.set_items(items.clone());
+                    let ids: Vec<_> = list.children().iter().map(|c| c.id()).collect();
+                    assert_eq!(flags.is_dirty(Dirty::LAYOUT), ids != before, "{at}");
+                    assert_eq!(ids.len(), items.len() + list.leaving.len(), "{at}");
+                    let keys: Vec<_> = items.iter().map(|item| item.0).collect();
+                    assert_eq!(list.keys(), keys, "{at}");
+                    for (item, id) in items.iter().zip(&ids) {
+                        match had.get(&item.0) {
+                            Some((value, old)) if updates || *value == item.1 => {
+                                assert_eq!(id, old, "{at}");
+                            }
+                            _ => {
+                                assert!(!before.contains(id), "{at}");
+                                builds += 1;
+                            }
+                        }
+                    }
+                    assert_eq!(list.builds(), builds, "{at}");
+                    // One on its way out is still there to come back.
+                    had = (items.iter().copied())
+                        .chain(list.leaving.iter().map(|(_, item)| *item))
+                        .zip(&ids)
+                        .map(|(item, id)| (item.0, (item.1, *id)))
+                        .collect();
+                    assert_eq!(had.len(), ids.len(), "{at}: one widget each");
+                    edit(&mut items, &mut fresh, &mut draw);
+                }
+            }
+        }
+    }
+
+    /// Items that share a key each keep a widget of that key while there are
+    /// enough of them.
+    #[test]
+    fn items_that_share_a_key_share_its_widgets() {
+        for seed in 1..=40 {
+            let mut list = list(true, false);
+            let mut draw = drawn(seed);
+            let mut had: HashMap<u32, Vec<WidgetId>> = HashMap::new();
+            for step in 0..60 {
+                let items: Vec<Item> = (0..draw(12)).map(|_| (draw(4) as u32, 0)).collect();
+                let before = list.builds();
+                list.set_items(items.clone());
+                let mut now: HashMap<u32, Vec<WidgetId>> = HashMap::new();
+                for (item, child) in items.iter().zip(list.children()) {
+                    now.entry(item.0).or_default().push(child.id());
+                }
+                let mut built = 0;
+                for (key, ids) in &now {
+                    let old = had.get(key).map(Vec::as_slice).unwrap_or_default();
+                    let kept = ids.iter().filter(|id| old.contains(id)).count();
+                    assert_eq!(kept, old.len().min(ids.len()), "seed {seed} step {step}");
+                    built += ids.len() - kept;
+                }
+                assert_eq!(list.builds() - before, built, "seed {seed} step {step}");
+                had = now;
+            }
+        }
     }
 }

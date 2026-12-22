@@ -6,9 +6,9 @@
 //! The only deliberate difference from the TypeScript: the initial cluster
 //! assignment of WSMeans uses a deterministic generator (the
 //! `java.util.Random(0x42688)` of the MCU Java version) instead of
-//! `Math.random()`, for the same result on every call. The row of
-//! distances between clusters stays in index order, as in the TS (Java
-//! sorts it by distance but still reads `clusters[j]` by index).
+//! `Math.random()`, for the same result on every call. A point looks only
+//! at the clusters near enough for it to move to, the nearest first; the
+//! answer is the one of looking at all of them.
 
 // Fixed-size tables (the 33³ of Wu's histogram, clusters ≤ max_colors):
 // every index is bounded by construction, as in the decoders of
@@ -433,6 +433,21 @@ impl JavaRandom {
 const MAX_ITERATIONS: usize = 10;
 const MIN_MOVEMENT_DISTANCE: f64 = 3.0;
 
+/// How near (squared) another cluster must be to the one a point is in for
+/// the point to move to it. The point is `r` away from its cluster and moves
+/// only to one at less than `r - MIN_MOVEMENT_DISTANCE`; by the triangle
+/// inequality that one is less than `2r - MIN_MOVEMENT_DISTANCE` from the
+/// first. A little is added for rounding: looking at one more is harmless.
+#[inline]
+fn worth_a_look(squared: f64) -> f64 {
+    let r = squared.sqrt();
+    if r <= MIN_MOVEMENT_DISTANCE {
+        return 0.0;
+    }
+    let reach = 2.0 * r - MIN_MOVEMENT_DISTANCE;
+    reach * reach * (1.0 + 1e-9)
+}
+
 fn wsmeans(
     pixels: &[u32],
     counts: &[u32],
@@ -464,37 +479,63 @@ fn wsmeans(
     let mut assign: Vec<usize> = (0..point_count)
         .map(|_| rng.next_int(cluster_count as i32) as usize)
         .collect();
-    // Squared distance between clusters, row by row in index order; the
-    // diagonal stays at -1 (a cluster is never skipped against itself).
-    let mut between = vec![-1.0f64; cluster_count * cluster_count];
+    // The other clusters of each one, the nearest first, with the squared
+    // distance: a point looks at them until one is too far to matter.
+    let mut near: Vec<Vec<(f64, usize)>> = vec![Vec::new(); cluster_count];
+    let mut distances = vec![0.0f64; point_count];
     let mut pop = vec![0u64; cluster_count];
 
     for iteration in 0..MAX_ITERATIONS {
-        for i in 0..cluster_count {
-            for j in (i + 1)..cluster_count {
-                let d = dist(&clusters[i], &clusters[j]);
-                between[j * cluster_count + i] = d;
-                between[i * cluster_count + j] = d;
-            }
+        let mut reach = vec![0.0f64; cluster_count];
+        for ((point, &own), distance) in points.iter().zip(&assign).zip(&mut distances) {
+            *distance = dist(point, &clusters[own]);
+            reach[own] = reach[own].max(worth_a_look(*distance));
+        }
+        for (i, row) in near.iter_mut().enumerate() {
+            row.clear();
+            row.extend(clusters.iter().enumerate().filter_map(|(j, other)| {
+                let d = dist(&clusters[i], other);
+                (j != i && (iteration == 0 || d < reach[i])).then_some((d, j))
+            }));
+            row.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         }
 
         let mut moved = 0;
+        let mut last = 0;
         for (i, point) in points.iter().enumerate() {
-            let prev = assign[i];
-            let prev_d = dist(point, &clusters[prev]);
+            let prev_d = distances[i];
+            // The first clusters are drawn at random, far from the point:
+            // start from the one of the last color, which is often like it.
+            let (from, from_d) = if iteration == 0 {
+                (last, dist(point, &clusters[last]))
+            } else {
+                (assign[i], prev_d)
+            };
+            let from_r = from_d.sqrt();
+            let mut limit = if iteration == 0 {
+                f64::INFINITY
+            } else {
+                worth_a_look(prev_d)
+            };
             let mut min_d = prev_d;
             let mut new_idx = None;
-            let row = &between[prev * cluster_count..(prev + 1) * cluster_count];
-            for (j, &to_previous) in row.iter().enumerate() {
-                if to_previous >= 4.0 * prev_d {
-                    continue;
+            if from_d < prev_d {
+                (min_d, new_idx) = (from_d, Some(from));
+            }
+            for &(apart, j) in &near[from] {
+                if apart >= limit {
+                    break;
                 }
                 let d = dist(point, &clusters[j]);
-                if d < min_d {
+                // Of two at the same distance, the first by index.
+                if d < min_d || (d == min_d && new_idx.is_some_and(|n| j < n)) {
                     min_d = d;
                     new_idx = Some(j);
+                    let reach = from_r + d.sqrt();
+                    limit = limit.min(reach * reach * (1.0 + 1e-9));
                 }
             }
+            last = new_idx.unwrap_or(assign[i]);
             if let Some(n) = new_idx {
                 if (min_d.sqrt() - prev_d.sqrt()).abs() > MIN_MOVEMENT_DISTANCE {
                     moved += 1;
@@ -691,4 +732,96 @@ pub(crate) fn score(colors: &[(Argb, u32)], desired: usize) -> Vec<Argb> {
         return vec![SCORE_FALLBACK];
     }
     chosen.into_iter().map(|h| h.argb()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WSMeans looking at every cluster for every point, as the reference
+    /// does: what [`wsmeans`] must answer.
+    fn looking_at_all(pixels: &[u32], counts: &[u32], starting: &[u32]) -> Vec<(Argb, u32)> {
+        let points: Vec<Lab> = pixels.iter().map(|&p| lab_from_argb(p)).collect();
+        let mut clusters: Vec<Lab> = starting.iter().map(|&p| lab_from_argb(p)).collect();
+        clusters.truncate(points.len());
+        let mut rng = JavaRandom::new(0x42688);
+        let mut assign: Vec<usize> = (points.iter())
+            .map(|_| rng.next_int(clusters.len() as i32) as usize)
+            .collect();
+        let mut population = Vec::new();
+        for iteration in 0..MAX_ITERATIONS {
+            let mut moved = 0;
+            for (point, own) in points.iter().zip(&mut assign) {
+                let before = dist(point, &clusters[*own]);
+                let (mut nearest, mut least) = (*own, before);
+                for (j, cluster) in clusters.iter().enumerate() {
+                    let d = dist(point, cluster);
+                    if d < least {
+                        (nearest, least) = (j, d);
+                    }
+                }
+                if (least.sqrt() - before.sqrt()).abs() > MIN_MOVEMENT_DISTANCE {
+                    moved += 1;
+                    *own = nearest;
+                }
+            }
+            if moved == 0 && iteration != 0 {
+                break;
+            }
+            population = vec![0u64; clusters.len()];
+            let mut sums = vec![[0.0f64; 3]; clusters.len()];
+            for ((point, &own), &count) in points.iter().zip(&assign).zip(counts) {
+                population[own] += u64::from(count);
+                for (sum, value) in sums[own].iter_mut().zip(point) {
+                    *sum += value * f64::from(count);
+                }
+            }
+            for ((cluster, sum), &n) in clusters.iter_mut().zip(&sums).zip(&population) {
+                *cluster = sum.map(|s| if n == 0 { 0.0 } else { s / n as f64 });
+            }
+        }
+        let mut out: Vec<(Argb, u32)> = Vec::new();
+        for (cluster, &n) in clusters.iter().zip(&population) {
+            let color = Argb(argb_from_lab(*cluster));
+            if n > 0 && !out.iter().any(|(c, _)| *c == color) {
+                out.push((color, n as u32));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_near_clusters_give_the_answer_of_all_of_them() {
+        let mut state = 0x9E37_79B9u32;
+        let mut random = || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state
+        };
+        for case in 0..24u32 {
+            // Noise, few levels a channel (many equal distances), and a
+            // smooth picture, over few and many clusters.
+            let mask = [0x00FF_FFFF, 0x00C0_C0C0, 0x00F0_1030][case as usize % 3];
+            let mut pixels: Vec<u32> = (0..600)
+                .map(|i| match case % 4 {
+                    3 => 0xFF00_0000 | (i / 3) << 16 | (i / 4) << 8 | (random() & 7),
+                    _ => 0xFF00_0000 | (random() & mask),
+                })
+                .collect();
+            pixels.sort_unstable();
+            pixels.dedup();
+            let counts: Vec<u32> = pixels.iter().map(|_| 1 + random() % 9).collect();
+            let pairs: Vec<(u32, u32)> = (pixels.iter().copied())
+                .zip(counts.iter().copied())
+                .collect();
+            let clusters = [2, 9, 40, 128][case as usize / 6];
+            let starting = Wu::new(&pairs).quantize(clusters);
+            assert_eq!(
+                wsmeans(&pixels, &counts, &starting, clusters),
+                looking_at_all(&pixels, &counts, &starting),
+                "case {case}"
+            );
+        }
+    }
 }

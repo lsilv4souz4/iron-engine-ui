@@ -4,10 +4,12 @@
 //! Every entry point returns at once while the observer is off, so a host
 //! that never turns it on pays one relaxed atomic load per call site.
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::Cell;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use iron_engine_runtime::observe::{
-    global, ActionRecord, Area, FrameRecord, Issue, QueueSample, Severity,
+    global, ActionRecord, Area, FrameRecord, Issue, PresentSource, QueueSample, Severity,
 };
 
 use super::*;
@@ -19,9 +21,8 @@ const SAMPLE_PERIOD_MS: f64 = 250.0;
 #[derive(Debug, Default)]
 pub(crate) struct ObserveState {
     frame_start: Cell<Option<f64>>,
-    /// A user action waiting for the frame that shows it: kind, received,
-    /// handled.
-    action: Cell<Option<(&'static str, f64, f64)>>,
+    /// The first user action waiting for the frame that shows it.
+    action: Cell<Option<PendingAction>>,
     last_sample: Cell<f64>,
     /// The main window came back and its first frame is not out yet.
     shown_at: Cell<Option<f64>>,
@@ -67,7 +68,67 @@ impl ObserveState {
     }
 }
 
+/// When the handlers of the last user action returned: the bits of the time
+/// in ms. Outside the app's state because an action sent by a tool is handled
+/// by code that does not hold the app.
+static HANDLED_AT: AtomicU64 = AtomicU64::new(0);
+
+/// The handlers of a user action returned now. The host calls it after each
+/// press, key, wheel step and touch it dispatches; code that sends an action
+/// to the app for the user (the MCP server) calls it after the action was
+/// dispatched. Nothing while recording is off.
+pub fn note_action_handled() {
+    if global().is_enabled() {
+        let now = iron_engine_runtime::observe::now_ms();
+        HANDLED_AT.store(now.to_bits(), Ordering::Relaxed);
+    }
+}
+
+/// A user action waiting for its frame. The first one is kept, as the
+/// latency a person feels is from the oldest input the frame answers; the
+/// ones that arrive before that frame are counted.
+#[derive(Debug, Clone, Copy)]
+struct PendingAction {
+    kind: &'static str,
+    /// When the system generated the event, where it says.
+    system_ms: Option<f64>,
+    received_ms: f64,
+    /// Actions waiting for the same frame, this one included.
+    count: u32,
+}
+
 /// The user action an event is, if any: discrete presses only, not moves.
+/// The components that cost most in the last frame and since their times
+/// are recorded, for a hang: empty without a recording.
+#[cfg(feature = "inspector")]
+fn slowest_components() -> Vec<String> {
+    let report = iron_engine_core::core::widget::timing::report(3);
+    let at = |origin: Option<&'static std::panic::Location<'static>>| {
+        origin
+            .map(|at| format!(" at {}", iron_engine_core::inspector::place(at)))
+            .unwrap_or_default()
+    };
+    let last = report.last_frame.iter().take(3).map(|time| {
+        format!(
+            "{}{} {} {:.1} ms in the last frame",
+            time.type_name,
+            at(time.origin),
+            time.phase.as_str(),
+            time.own.as_secs_f64() * 1000.0
+        )
+    });
+    let totals = report.totals.iter().map(|total| {
+        format!(
+            "{}{} {} {:.1} ms since recorded",
+            total.type_name,
+            at(total.origin),
+            total.phase.as_str(),
+            total.own.as_secs_f64() * 1000.0
+        )
+    });
+    last.chain(totals).collect()
+}
+
 pub(super) fn action_kind(event: &WindowEvent) -> Option<&'static str> {
     use winit::event::ElementState::Pressed;
     match event {
@@ -80,16 +141,67 @@ pub(super) fn action_kind(event: &WindowEvent) -> Option<&'static str> {
 }
 
 impl WinitApp {
-    /// Records that a user action arrived and was handled.
-    pub(super) fn observe_action(&self, kind: &'static str, received_ms: f64) {
+    /// A callback of the loop starts: the hang watch counts its time from
+    /// here. One atomic load while nothing watches.
+    pub(super) fn hang_turn(&mut self, what: &'static str, detail: Option<&'static str>) {
+        use iron_engine_runtime::observe as o;
+        if !o::watching_hangs() {
+            return;
+        }
+        // The stack of this thread, for the watch to read: once.
+        static STACK: std::sync::Once = std::sync::Once::new();
+        STACK.call_once(|| {
+            if let Some(reader) = crate::platform::shared().window.thread_stack_reader() {
+                o::set_hang_stack_source(reader);
+            }
+            #[cfg(feature = "inspector")]
+            o::set_hang_components_source(slowest_components);
+        });
+        let before = o::hang_turn(what, detail);
+        self.note_hang(before);
+    }
+
+    /// The callback returned.
+    pub(super) fn hang_rest(&mut self) {
+        let hang = iron_engine_runtime::observe::hang_rest();
+        self.note_hang(hang);
+    }
+
+    /// A hang goes to the run telemetry as an issue.
+    fn note_hang(&self, hang: Option<iron_engine_runtime::observe::HangIncident>) {
+        use iron_engine_core::core::telemetry::{Area, Severity};
+        if let (Some(hang), Some(t)) = (hang, &self.telemetry) {
+            t.record_issue(
+                Severity::Warn,
+                Area::Performance,
+                "ui_hang",
+                &hang.message(),
+            );
+        }
+    }
+
+    /// Records that a user action arrived, before it is dispatched;
+    /// [`note_action_handled`] says when its handlers returned. `from_system`
+    /// says the calling thread is handling the system's event for it, so the
+    /// system can tell when it generated the event.
+    pub(super) fn observe_action(&self, kind: &'static str, received_ms: f64, from_system: bool) {
         if !global().is_enabled() {
             return;
         }
-        self.observe.action.set(Some((
+        if let Some(mut waiting) = self.observe.action.get() {
+            waiting.count += 1;
+            self.observe.action.set(Some(waiting));
+            return;
+        }
+        let age = from_system
+            .then(|| crate::platform::shared().window.input_event_age())
+            .flatten();
+        self.observe.action.set(Some(PendingAction {
             kind,
+            system_ms: age.map(|age| received_ms - age.as_secs_f64() * 1000.0),
             received_ms,
-            iron_engine_runtime::observe::now_ms(),
-        )));
+            count: 1,
+        }));
     }
 
     pub(super) fn observe_frame_begin(&self) {
@@ -109,6 +221,12 @@ impl WinitApp {
     /// Ends a frame; `main` is false for a secondary window, whose frame
     /// leaves the main window's phase times to the main frame.
     pub(super) fn observe_frame_end_of(&self, cause: &'static str, main: bool) {
+        // What each component cost in this frame becomes the last frame of
+        // a recording of component times (one atomic load without one).
+        #[cfg(feature = "inspector")]
+        if main {
+            iron_engine_core::core::widget::timing::end_frame();
+        }
         let observer = global();
         let (layout_ms, paint_ms, tick_ms) = if main {
             self.observe.take_phases()
@@ -125,7 +243,14 @@ impl WinitApp {
                 observer.duration("window.show", now - shown);
             }
         }
-        if let Some(start) = self.observe.frame_start.take() {
+        // The frame handed over now can be shown at the screen's next
+        // refresh: the nearest the host knows to the time it is seen.
+        let presented_ms = crate::platform::shared()
+            .window
+            .refresh_timing()
+            .map(|timing| now + timing.until_next().as_secs_f64() * 1000.0);
+        let frame_start = self.observe.frame_start.take();
+        if let Some(start) = frame_start {
             observer.frame(FrameRecord {
                 start_ms: start,
                 end_ms: now,
@@ -133,18 +258,33 @@ impl WinitApp {
                 cpu_paint_ms: paint_ms,
                 cpu_tick_ms: tick_ms,
                 submit_ms: Some(now),
-                present_ms: None,
+                present_ms: presented_ms,
                 cause,
             });
             observer.span("main", "frame", 0, start, now);
         }
-        if let Some((kind, received_ms, handled_ms)) = self.observe.action.take() {
+        if let Some(action) = self.observe.action.take() {
+            // The handlers returned between the action and its frame; a time
+            // outside that is of another action.
+            let handled = f64::from_bits(HANDLED_AT.load(Ordering::Relaxed));
+            let until = frame_start.unwrap_or(now);
+            let handled_ms = if (action.received_ms..=until).contains(&handled) {
+                handled
+            } else {
+                action.received_ms
+            };
             observer.action(ActionRecord {
-                kind,
-                received_ms,
+                kind: action.kind,
+                received_ms: action.received_ms,
                 handled_ms,
                 frame_submitted_ms: Some(now),
-                presented_ms: None,
+                presented_ms,
+                system_ms: action.system_ms,
+                frame_start_ms: frame_start.filter(|_| main),
+                cpu_layout_ms: layout_ms,
+                cpu_paint_ms: paint_ms,
+                present_source: PresentSource::RefreshEstimate,
+                actions_in_frame: action.count,
             });
         }
         self.observe_hook_guardian();
@@ -281,7 +421,7 @@ pub(crate) struct HudSlot {
     overlay_instances: Vec<iron_engine_core::scene::instance::GpuPrimitiveInstance>,
     overlay_text: Vec<TextDrawCommand>,
     hits: Vec<iron_engine_core::core::interaction::WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
     raised: iron_engine_core::core::widget::RaisedStack,
 }
 
@@ -317,7 +457,7 @@ impl WinitApp {
                 overlay_instances: Vec::new(),
                 overlay_text: Vec::new(),
                 hits: Vec::new(),
-                boxes: HashMap::new(),
+                boxes: LayoutBoxes::default(),
                 raised: Default::default(),
             }
         });

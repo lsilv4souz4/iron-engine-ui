@@ -111,6 +111,7 @@ impl std::fmt::Debug for Md3ToggleButton {
 
 impl Md3ToggleButton {
     /// Creates a button with the given label and variant.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<String>, variant: ToggleButtonVariant) -> Self {
         Self {
             motion_seen: Default::default(),
@@ -188,6 +189,7 @@ impl Md3ToggleButton {
     /// Sets whether the button is selected (builder): a plain bool or a
     /// graph `Signal<bool>`/`Computed`. A writable signal also receives the
     /// user's toggles (two-way, like `Md3Switch::new`).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_selected(mut self, selected: impl Into<Prop<bool>>) -> Self {
         let (selected, bind) = selected.into().into_parts();
         self.selected = selected;
@@ -595,6 +597,9 @@ impl Md3ToggleButton {
 }
 
 impl Widget for Md3ToggleButton {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     fn dirty_flags(&self) -> Option<&DirtyFlags> {
         Some(self.retained.flags())
     }

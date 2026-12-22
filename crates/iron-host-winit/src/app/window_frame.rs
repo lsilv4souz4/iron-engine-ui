@@ -9,6 +9,7 @@
 //! that retained subtrees are copied from. One function for every window
 //! keeps the buffers' contract in one place.
 use super::*;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 /// The buffers one window's traversal fills, borrowed from the window.
 pub(super) struct WindowBuffers<'a> {
@@ -23,7 +24,7 @@ pub(super) struct WindowBuffers<'a> {
     pub overlay_instances: &'a mut Vec<GpuPrimitiveInstance>,
     pub overlay_text: &'a mut Vec<iron_engine_core::core::widget::TextDrawCommand>,
     pub hit_boxes: &'a mut Vec<WidgetHitBox>,
-    pub box_map: &'a mut HashMap<WidgetId, LayoutRect>,
+    pub box_map: &'a mut LayoutBoxes,
     pub paint_cache: &'a mut iron_engine_core::core::paint_cache::PaintCache,
 }
 

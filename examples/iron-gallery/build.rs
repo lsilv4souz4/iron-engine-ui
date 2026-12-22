@@ -31,12 +31,12 @@ fn main() {
         .join("assets")
         .join("iron-gallery.ico");
     if !icon.is_file() {
-        println!("cargo:warning=icone nao encontrado: {}", icon.display());
+        println!("cargo:warning=icon not found: {}", icon.display());
         return;
     }
     let Some(rc) = find_rc() else {
         println!(
-            "cargo:warning=rc.exe (Windows SDK) nao encontrado: o executavel fica sem icone embutido. Defina IRON_RC com o caminho do rc.exe para usar outro."
+            "cargo:warning=rc.exe (Windows SDK) not found: the executable has no embedded icon. Set IRON_RC to the path of rc.exe to use another."
         );
         return;
     };
@@ -44,10 +44,10 @@ fn main() {
     let out = PathBuf::from(out_dir);
     let script = out.join("iron-gallery.rc");
     let resource = out.join("iron-gallery.res");
-    // Barras normais: o rc.exe aceita e evita escapar contrabarras.
+    // Forward slashes: rc.exe takes them and nothing needs escaping.
     let icon_path = icon.display().to_string().replace('\\', "/");
     if let Err(error) = std::fs::write(&script, format!("1 ICON \"{icon_path}\"\n")) {
-        println!("cargo:warning=nao foi possivel gravar o script de recurso: {error}");
+        println!("cargo:warning=could not write the resource script: {error}");
         return;
     }
     let status = Command::new(&rc)
@@ -60,8 +60,10 @@ fn main() {
         Ok(status) if status.success() && resource.is_file() => {
             println!("cargo:rustc-link-arg-bins={}", resource.display());
         }
-        Ok(status) => println!("cargo:warning=rc.exe falhou ({status}); executavel sem icone"),
-        Err(error) => println!("cargo:warning=rc.exe nao executou ({error}); executavel sem icone"),
+        Ok(status) => println!("cargo:warning=rc.exe failed ({status}); executable without icon"),
+        Err(error) => {
+            println!("cargo:warning=rc.exe did not run ({error}); executable without icon")
+        }
     }
 }
 

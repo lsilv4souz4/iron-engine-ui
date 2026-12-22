@@ -1,3 +1,4 @@
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -276,12 +277,6 @@ enum Row {
     Empty,
 }
 
-/// Width of a leading slot of an option row (a 24 dp box and its 16 dp gap).
-const LEAD_DP: f32 = 40.0;
-/// Side of the checkbox and of the leading icon.
-const ICON_DP: f32 = 24.0;
-/// Height of a divider row: the 1 dp line and 4 dp above and below.
-const DIVIDER_ROW_DP: f32 = 9.0;
 /// Marker of an option hidden by the filter in `SelectList::row_of`.
 const HIDDEN: usize = usize::MAX;
 
@@ -790,7 +785,7 @@ impl SelectList {
     /// Width taken by the leading slots of option `option` (checkbox, icon).
     fn lead_width(&self, option: &SelectOption) -> f32 {
         let slots = usize::from(self.multiple) + usize::from(option.leading_icon.is_some());
-        slots as f32 * LEAD_DP
+        slots as f32 * self.metrics.components().select.lead
     }
 
     /// Width of the text of an option row of `width`.
@@ -815,7 +810,7 @@ impl SelectList {
                 let standard = TypeRole::LabelSmall.token(metrics.typography()).line_height;
                 metrics.row_height(32.0, standard, 6.0)
             }
-            Row::Divider => DIVIDER_ROW_DP,
+            Row::Divider => metrics.components().select.divider_row,
             Row::Empty => option_row_height(
                 metrics,
                 self.strings.autocomplete_no_results,
@@ -1151,12 +1146,17 @@ impl SelectList {
         crate::search_highlight::match_ranges(label, &self.query)
     }
 
+    /// Side padding of the filter field, from the theme's field metrics.
+    fn field_padding(&self) -> f32 {
+        self.metrics.components().field.horizontal_padding
+    }
+
     /// The caret of the filter field, after the typed text.
     fn caret_rect(&self) -> LayoutRect {
         let field = self.field_rect();
         let style = self.metrics.type_style(TypeRole::BodyLarge);
         let width = TextLayout::shape_styled(&self.query, &style).width;
-        let offset = 16.0 + LEAD_DP + width;
+        let offset = self.field_padding() + self.metrics.components().select.lead + width;
         LayoutRect::new(
             self.at(field, offset, 1.0),
             field.y + (field.height - style.line_height) * 0.5,
@@ -1204,11 +1204,13 @@ impl SelectList {
         let field = self.field_rect();
         let field_clip = clip.intersect(field);
         let muted = s.on_surface_variant.to_linear_f32_rgba();
+        let sizes = self.metrics.components().select;
+        let padding = self.field_padding();
         out.push(TextDrawCommand::icon(
             md3_icons::Md3IconPaths::SEARCH,
-            self.at(field, 16.0, ICON_DP),
-            field.y + (field.height - ICON_DP) * 0.5,
-            ICON_DP as u32,
+            self.at(field, padding, sizes.icon),
+            field.y + (field.height - sizes.icon) * 0.5,
+            sizes.icon as u32,
             muted,
             field_clip.to_array(),
         ));
@@ -1220,14 +1222,14 @@ impl SelectList {
         };
         let width = TextLayout::shape_styled(text, &style).width;
         let text_clip = field_clip.intersect(LayoutRect::new(
-            field.x + 16.0 + LEAD_DP,
+            field.x + padding + sizes.lead,
             field.y,
-            (field.width - 32.0 - LEAD_DP).max(0.0),
+            (field.width - 2.0 * padding - sizes.lead).max(0.0),
             field.height,
         ));
         out.push(TextDrawCommand::styled(
             text.to_owned(),
-            self.at(field, 16.0 + LEAD_DP, width),
+            self.at(field, padding + sizes.lead, width),
             field.y + field.height * 0.5 + style.size as f32 * (3.0 / 7.0),
             &style,
             color,
@@ -1257,8 +1259,9 @@ impl SelectList {
         } else {
             (mix.content(foreground), mix.content(s.on_surface_variant))
         };
+        let sizes = self.metrics.components().select;
         let mut offset = 16.0;
-        let icon_top = row.y + (row.height - ICON_DP) * 0.5;
+        let icon_top = row.y + (row.height - sizes.icon) * 0.5;
         if self.multiple {
             let checked = self.is_selected(index);
             let color = if checked && !option.disabled {
@@ -1272,22 +1275,27 @@ impl SelectList {
                 } else {
                     md3_icons::Md3IconPaths::CHECK_BOX_OUTLINE_BLANK
                 },
-                self.at(row, offset, ICON_DP),
+                self.at(row, offset, sizes.icon),
                 icon_top,
-                ICON_DP as u32,
+                sizes.icon as u32,
                 color.to_linear_f32_rgba(),
                 row_clip.to_array(),
             ));
-            offset += LEAD_DP;
+            offset += sizes.lead;
         }
         if let Some(symbol) = &option.leading_icon {
-            let b = LayoutRect::new(self.at(row, offset, ICON_DP), icon_top, ICON_DP, ICON_DP);
+            let b = LayoutRect::new(
+                self.at(row, offset, sizes.icon),
+                icon_top,
+                sizes.icon,
+                sizes.icon,
+            );
             if let Some(cmd) =
                 crate::menus::menu_paint::symbol_command(symbol, b, icon_color, row_clip)
             {
                 out.push(cmd);
             }
-            offset += LEAD_DP;
+            offset += sizes.lead;
         }
         let style = self.metrics.type_style(TypeRole::LabelLarge);
         let width = (row.width - offset - 16.0).max(0.0);
@@ -1782,6 +1790,7 @@ impl Md3Select {
     /// let s = Md3Select::new("City", ["Lisbon", "Porto"]);
     /// assert_eq!(s.options()[1].label, "Porto");
     /// ```
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new<I: Into<SelectItem>>(
         label: impl Into<String>,
         items: impl IntoIterator<Item = I>,
@@ -2205,6 +2214,7 @@ impl Md3Select {
 
     /// Changes the field label (builder): a fixed text or a signal the
     /// select follows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(mut self, label: impl Into<Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         self.set_label(label);
@@ -2344,6 +2354,7 @@ impl Md3Select {
     /// let s = Md3Select::new("City", ["Lisbon", "Porto"]).with_selected(city);
     /// assert_eq!(s.selected_index(), Some(1));
     /// ```
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_selected(mut self, selected: impl Into<Prop<Option<usize>>>) -> Self {
         let (initial, bind) = selected.into().into_parts();
         self.store_selection(initial.into_iter().collect());
@@ -2355,6 +2366,7 @@ impl Md3Select {
     /// signal the select follows. Each user toggle writes the new indices
     /// back into a writable signal (two-way), before `on_change` runs. The
     /// same builder as `Md3List`, `Md3ButtonGroup` and `Md3SegmentedButton`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_selected_indices(mut self, selected: impl Into<Prop<Vec<usize>>>) -> Self {
         let (initial, bind) = selected.into().into_parts();
         self.store_selection(initial);
@@ -2520,6 +2532,9 @@ impl Md3Select {
 }
 
 impl Widget for Md3Select {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     crate::autofocus!(widget field autofocus);
     fn dirty_flags(&self) -> Option<&iron_engine_core::core::dirty::DirtyFlags> {
         Some(self.retained.flags())
@@ -2843,7 +2858,7 @@ impl Widget for Md3Select {
         rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<iron_engine_core::core::interaction::WidgetHitBox>,
-        _boxes: &mut std::collections::HashMap<WidgetId, LayoutRect>,
+        _boxes: &mut LayoutBoxes,
     ) {
         self.host.popup_hit_boxes(self.body_rect(rect), clip, hits);
     }

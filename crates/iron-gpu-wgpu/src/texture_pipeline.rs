@@ -199,6 +199,22 @@ impl TextureRenderer {
         format: wgpu::TextureFormat,
         memory: GpuMemoryTracker,
     ) -> Self {
+        crate::note_lazy_renderer("external_texture");
+        Self::create(device, format, memory)
+    }
+
+    /// Compiles the shaders of this renderer on `device` and drops it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn warm(device: &wgpu::Device) {
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        drop(Self::create(device, format, GpuMemoryTracker::default()));
+    }
+
+    fn create(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        memory: GpuMemoryTracker,
+    ) -> Self {
         let shader_started = crate::HostInstant::now();
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("External Texture Shader"),
@@ -270,7 +286,7 @@ impl TextureRenderer {
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             multiview_mask: None,
-            cache: crate::pipeline_cache(device).as_ref(),
+            cache: crate::cache_for_new_pipeline(device).as_ref(),
         });
         let sampler = |filter| {
             device.create_sampler(&wgpu::SamplerDescriptor {

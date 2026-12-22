@@ -60,6 +60,7 @@ struct Recorder {
 }
 
 impl Recorder {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn new(scene: VectorScene) -> Self {
         Self {
             scene,

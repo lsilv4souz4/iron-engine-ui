@@ -959,11 +959,7 @@ fn assert_perf_limits_cpu_threads_gpu_and_says_how_many_frames_made_the_p95() ->
     // No number recorded is an error, not a pass.
     observer.reset();
     let r = c.call("assert_perf", args(&[("max_cpu_percent", n(8.0))]));
-    assert!(
-        is_error(&r) && text(&r).contains("no cpu"),
-        "{}",
-        text(&r)
-    );
+    assert!(is_error(&r) && text(&r).contains("no cpu"), "{}", text(&r));
     observer.set_enabled(false);
     observer.reset();
     Ok(())
@@ -1044,7 +1040,7 @@ fn wait_for_idle_says_what_held_the_rest() -> Result<(), McpError> {
     let said = text(&r);
     assert!(said.contains("still animating after 3 frame"), "{said}");
     assert!(said.contains("held by"), "{said}");
-    // Nothing listed holds it: the host owes a frame (a settle frame, a
+    // The host has no name for it: it owes a frame (a settle frame, a
     // timer, an animation outside the registry).
     assert!(said.contains("owes a frame"), "{said}");
     Ok(())

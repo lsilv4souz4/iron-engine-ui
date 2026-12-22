@@ -30,10 +30,9 @@ use crate::core::accessibility::AccessibilityRole;
 use crate::core::diagnostics::FrameCounters;
 use crate::core::keyboard::vk;
 use crate::core::widget::{Widget, WidgetId};
-use crate::layout::LayoutRect;
 use crate::time::{Duration, Instant};
 use iron_engine_runtime::conductor::timer::{TimerFire, TimerStats};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
 mod evidence;
@@ -67,8 +66,8 @@ pub use evidence::{
     EVIDENCE_CONTEXT_EVENTS, HIT_CHAIN_MAX,
 };
 pub use gpu::{
-    GpuDeviceEventKind, RenderPath, TelemetryGpuMemory, TelemetryGpuProfiler, TelemetrySurface,
-    SLOW_GPU_MS,
+    GpuDeviceEventKind, PipelineSummary, RenderPath, TelemetryGpuMemory, TelemetryGpuProfiler,
+    TelemetrySurface, SLOW_GPU_MS,
 };
 pub use planning::Finding;
 
@@ -135,6 +134,10 @@ pub struct TelemetryGpu {
     pub adapter_features: Vec<String>,
     /// The subset the device was created with.
     pub features: Vec<String>,
+    /// What the backend declares it may refuse to draw
+    /// ([`Refusal`](crate::scene::backend_contract::Refusal) names:
+    /// `vector_layers`, `gpu_texture`); empty for one that draws everything.
+    pub refuses: Vec<String>,
 }
 
 /// One stored input event.
@@ -274,9 +277,13 @@ impl TelemetryRecorder {
             pending_owners: Vec::new(),
             pending_instrumentation: false,
             rest_owner_totals: Vec::new(),
+            #[cfg(feature = "inspector")]
+            component_frames_seen: 0,
             click_slop: DEFAULT_CLICK_SLOP_DP,
             gpu_ms: Samples::new(GLOBAL_SAMPLE_CAPACITY),
             latency: Samples::new(GLOBAL_SAMPLE_CAPACITY),
+            latency_until_frame: Samples::new(GLOBAL_SAMPLE_CAPACITY),
+            latency_in_frame: Samples::new(GLOBAL_SAMPLE_CAPACITY),
             slow: VecDeque::new(),
             slow_dropped: 0,
             pointer_moves: 0,
@@ -360,6 +367,8 @@ impl TelemetryRecorder {
     /// The application now shows page `page` (a stable id, e.g. `buttons`).
     /// Repeating the current page is ignored.
     pub fn record_navigation(&self, page: &str) {
+        // A hang from now on is of this page.
+        iron_engine_runtime::observe::set_hang_page(Some(page));
         let observer = iron_engine_runtime::observe::global();
         if observer.is_enabled() {
             observer.instant("app", "navigate", 0, iron_engine_runtime::observe::now_ms());
@@ -431,6 +440,8 @@ impl TelemetryRecorder {
             s.slow_dropped = 0;
             // Input.
             s.latency = Samples::new(GLOBAL_SAMPLE_CAPACITY);
+            s.latency_until_frame = Samples::new(GLOBAL_SAMPLE_CAPACITY);
+            s.latency_in_frame = Samples::new(GLOBAL_SAMPLE_CAPACITY);
             s.events.clear();
             s.dropped = 0;
             s.awaiting.clear();
@@ -965,6 +976,7 @@ impl TelemetryRecorder {
             let reactive_ns = delta.map(|d| d.reactive_ns);
             let work = delta.map(|d| d.work).unwrap_or_default();
             let at = s.now_since_start(now);
+            let frame_at = s.now_since_start(open.started);
             // Handled input that waited too long never caused a frame.
             let awaiting = std::mem::take(&mut s.awaiting);
             let mut input_events = 0usize;
@@ -973,7 +985,8 @@ impl TelemetryRecorder {
                 let Some(event) = s.event_mut(seq) else {
                     continue;
                 };
-                let latency = at.saturating_sub(event.at);
+                let event_at = event.at;
+                let latency = at.saturating_sub(event_at);
                 if latency > AWAIT_LIMIT {
                     continue;
                 }
@@ -982,6 +995,10 @@ impl TelemetryRecorder {
                 event.latency_ms = Some(latency_ms as f32);
                 input_events += 1;
                 s.latency.push(latency_ms);
+                // An event handled inside the frame waited nothing for it.
+                let until_frame = ms(frame_at.saturating_sub(event_at));
+                s.latency_until_frame.push(until_frame);
+                s.latency_in_frame.push((latency_ms - until_frame).max(0.0));
                 if let Some(stats) = page.and_then(|p| s.pages.get_mut(p)) {
                     stats.latency.push(latency_ms);
                 }
@@ -1085,7 +1102,37 @@ impl TelemetryRecorder {
             s.paint_reused += work.paint.widgets_reused;
             s.paint_repaint = s.paint_repaint.plus(work.paint.repaint);
             let no_paint = hover_only && !changed;
+            #[cfg(feature = "inspector")]
+            let component_times =
+                crate::core::widget::timing::frame_since(&mut s.component_frames_seen);
             if let Some(stats) = page.and_then(|p| s.pages.get_mut(p)) {
+                #[cfg(feature = "inspector")]
+                for time in component_times.iter().flatten() {
+                    let at = time.origin.map(crate::inspector::place).unwrap_or_default();
+                    let phase = time.phase.as_str();
+                    let room = stats.slow_components.len() < REST_OWNER_CAPACITY;
+                    let known = stats.slow_components.iter_mut().find(|known| {
+                        known.component == time.type_name && known.phase == phase && known.at == at
+                    });
+                    match known {
+                        Some(known) => {
+                            known.frames += 1;
+                            known.own += time.own;
+                            known.slowest = known.slowest.max(time.own);
+                        }
+                        None if room => {
+                            stats.slow_components.push(samples::SlowComponent {
+                                component: time.type_name,
+                                at,
+                                phase,
+                                frames: 1,
+                                own: time.own,
+                                slowest: time.own,
+                            });
+                        }
+                        None => stats.slow_components_dropped += 1,
+                    }
+                }
                 stats.frames += 1;
                 if let Some(count) = stats.frames_by_cause.get_mut(cause_index) {
                     *count += 1;
@@ -1304,6 +1351,37 @@ impl TelemetryRecorder {
                 shader_ms: shader_ms.max(0.0),
                 pipeline_ms: pipeline_ms.max(0.0),
             });
+        });
+    }
+
+    /// Pipeline creation so far and the cache kept between runs, for a
+    /// metrics reading.
+    pub fn pipeline_summary(&self) -> Option<PipelineSummary> {
+        self.with(|s| PipelineSummary {
+            created: s.render.pipelines_total,
+            created_ms: s.render.pipelines_total_ms,
+            cache_stored: s.render.pipeline_cache_stored,
+            cache_saves: s.render.pipeline_cache_saves,
+            cache_saved_bytes: s.render.pipeline_cache_saved_bytes,
+        })
+    }
+
+    /// What the pipeline cache kept from the last run was when the device
+    /// was created: `missing` (first run or cleared storage), `refused`
+    /// (another driver or adapter, or damaged) or `valid` with its `bytes`.
+    /// With the creation times, it tells a slow start from a cold cache.
+    pub fn pipeline_cache_loaded(&self, state: &'static str, bytes: u64) {
+        self.with(|s| s.render.pipeline_cache_stored = Some((state, bytes)));
+    }
+
+    /// The pipeline cache was handed to storage with `bytes`; reading it
+    /// out of the driver took `collect_ms` of the UI thread.
+    pub fn pipeline_cache_saved(&self, bytes: u64, collect_ms: f64) {
+        self.with(|s| {
+            s.render.pipeline_cache_saves += 1;
+            s.render.pipeline_cache_saved_bytes = bytes;
+            s.render.pipeline_cache_collect_max_ms =
+                s.render.pipeline_cache_collect_max_ms.max(collect_ms);
         });
     }
 

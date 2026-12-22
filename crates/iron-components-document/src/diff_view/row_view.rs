@@ -329,7 +329,7 @@ impl DiffRowView {
             Row::Fold { len, .. } => {
                 let text = model.fold_label(len);
                 let width = TextLayout::shape_styled(&text, &label).width;
-                let at = place(rect, model.rtl, model.gutter + PAD_DP, width);
+                let at = place(rect, model.rtl, model.gutter + model.diff().padding, width);
                 out.push(TextDrawCommand::styled(
                     text,
                     at.x,
@@ -351,7 +351,7 @@ impl DiffRowView {
                     HeaderKind::Hunk => (label, s.on_surface_variant),
                 };
                 let width = TextLayout::shape_styled(&header.text, &style).width;
-                let at = place(rect, model.rtl, PAD_DP, width);
+                let at = place(rect, model.rtl, model.diff().padding, width);
                 out.push(TextDrawCommand::styled(
                     header.text.as_str(),
                     at.x,
@@ -386,7 +386,7 @@ impl DiffRowView {
                 };
                 let text = number.to_string();
                 let width = TextLayout::shape_styled(&text, &gutter_style).width;
-                let x = side.x + model.gutter * (k as f32 + 1.0) - PAD_DP - width;
+                let x = side.x + model.gutter * (k as f32 + 1.0) - model.diff().padding - width;
                 let at = place(rect, model.rtl, x, width);
                 out.push(TextDrawCommand::styled(
                     text,
@@ -408,7 +408,9 @@ impl DiffRowView {
                 } else {
                     "-"
                 };
-                let sign_x = side.x + Self::text_offset(model, mode) - SIGN_DP - PAD_DP * 0.5;
+                let sign_x = side.x + Self::text_offset(model, mode)
+                    - model.diff().sign
+                    - model.diff().padding * 0.5;
                 let at = place(rect, model.rtl, sign_x + 4.0, model.digit);
                 out.push(TextDrawCommand::text(
                     sign,

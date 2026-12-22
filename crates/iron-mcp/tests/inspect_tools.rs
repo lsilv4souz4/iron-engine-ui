@@ -246,7 +246,7 @@ fn inspect_tree_text_and_json() -> Result<(), McpError> {
         "inspect_tree",
         Json::object([("format", Json::str("json"))]),
     ));
-    assert!(json.starts_with("{\"nodes\":["), "{json}");
+    assert!(json.starts_with("{\"revision\":1,\"nodes\":["), "{json}");
     assert!(!json.contains("hunter2"), "password leaked: {json}");
     Ok(())
 }
@@ -278,6 +278,7 @@ fn inspect_audit_reports_low_contrast_from_the_frame() -> Result<(), McpError> {
     c.host.samples = Some(SceneSamples {
         base: [1.0; 3],
         painted: Vec::new(),
+        unread: Vec::new(),
         texts: vec![TextSample {
             text: "Weak".into(),
             rect: estimate_text_rect("Weak", 10.0, 30.0, 12),

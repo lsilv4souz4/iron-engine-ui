@@ -4,10 +4,10 @@
 //! action, 48 dp target on the X, items bound to a `Signal`.
 
 use crate::support;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use support::*;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_ui::core::accessibility::AccessibilityRole;
@@ -174,10 +174,10 @@ fn tabs_close_by_click_keyboard_and_accessibility_action() -> Result<(), String>
     Ok(())
 }
 
-type Drawn = (Vec<WidgetHitBox>, HashMap<WidgetId, LayoutRect>);
+type Drawn = (Vec<WidgetHitBox>, LayoutBoxes);
 
 fn draw(root: &mut Box<dyn Widget>) -> Drawn {
-    let (mut hits, mut boxes) = (Vec::new(), HashMap::new());
+    let (mut hits, mut boxes) = (Vec::new(), LayoutBoxes::default());
     render_widget_tree(
         root,
         &mut LayoutEngine::new(),

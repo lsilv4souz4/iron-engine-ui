@@ -2,7 +2,7 @@
 
 **Depends on:** `iron-thread-store` (per-thread values), `md3-design` (color science, tokens, motion and the design configuration), `iron-engine-runtime` (conductors, telemetry, guardian, shared helpers), `iron-engine-core` (widget tree, layout, scene), `iron-components` (component library), `iron-host-winit` (native window host), `iron-gpu-wgpu` (GPU renderer), `iron-platform` (platform contracts), `iron-platform-detect` (current platform services), `iron-video` (Android video frames), `md3-icons` (Material Symbols), `md3-charts` (charts, optional: feature `charts`), `iron-scene3d` (3D scenes, optional: feature `scene3d`), `iron-webview` (web views, optional: feature `webview`), `iron-mcp` (MCP server, optional: feature `mcp`).
 
-Native, GPU-rendered Material Design 3 interfaces in pure Rust: more than 140 components, one theme for the whole app, adaptive glass and motion effects, docking, native accessibility, and an optional MCP server (feature `mcp`) so AI agents and tests drive the real app. Tested on Windows and Android; runs in Chrome and Edge through WebAssembly and WebGPU. See it running in the browser: [live gallery](https://lsilv4souz4.github.io/iron-engine-ui/) (needs WebGPU: a recent Chrome or Edge).
+Native, GPU-rendered Material Design 3 interfaces in pure Rust: more than 140 components, one theme for the whole app with four visual profiles to choose or mix, screens that load when needed, adaptive glass and motion effects, docking, native accessibility, and an optional MCP server (feature `mcp`) so AI agents and tests drive the real app. Tested on Windows and Android; runs in Chrome and Edge through WebAssembly and WebGPU. See it running in the browser: [live gallery](https://lsilv4souz4.github.io/iron-engine-ui/) (needs WebGPU: a recent Chrome or Edge), or install it: `cargo install iron-gallery --locked`.
 
 ```rust,no_run
 use iron_engine_ui::prelude::*;
@@ -186,7 +186,7 @@ Default: `native-host`, `native-accessibility`, both text families, `image-png`,
 - `window-host` without `wgpu`, on Windows only: the windows are drawn with Direct3D 11 alone, and a small app goes from 15.3 to 9.5 MB on disk. It has no 3D, no GPU code of the app's own, no zero-copy video and no extended dynamic range. Every other system needs `wgpu`:
 
   ```toml
-  iron-engine-ui = { version = "0.5", default-features = false, features = ["window-host", "native-accessibility", "font-geist", "font-roboto", "image-png"] }
+  iron-engine-ui = { version = "0.6", default-features = false, features = ["window-host", "native-accessibility", "font-geist", "font-roboto", "image-png"] }
   ```
 - `vulkan`: Vulkan on Windows next to Direct3D 12, chosen with the environment variable `WGPU_BACKEND=vulkan`. Off by default (1.4 MB of executable); Linux and Android always have it.
 - `native-accessibility`: AccessKit adapters for the winit host. It does not replace testing with screen readers.
@@ -200,7 +200,7 @@ The three fonts are not on by default. To get all of them:
 
 ```toml
 [dependencies]
-iron-engine-ui = { version = "0.5", features = ["symbols-outlined", "symbols-rounded", "symbols-sharp"] }
+iron-engine-ui = { version = "0.6", features = ["symbols-outlined", "symbols-rounded", "symbols-sharp"] }
 ```
 
 If the app also depends on `md3-icons` directly, its features follow the same rule.
@@ -637,7 +637,7 @@ The waits/readbacks of this CLI are offline. They were not added to the interfac
 
 The example `native_timing` records host CPU milestones and exports CSV after the window closes. With `native_timing -- target/native.csv --material`, it mounts `Md3Material` and also exports the completed GPU intervals, correlated by tag; unavailable/pending fields stay empty. `present_called` is the return of the present call, not a physical measurement of the monitor. Text uses runs with direction/script and grapheme selection; bidi affinities, per-character accessible positions and sessions with screen readers still need checking on Windows.
 
-Version 0.5, with an evolving API. Constructors/builders are preferred over struct literals. Local Windows tests and offscreen GPU tests do not prove operational macOS/Linux support. CI and manual scripts are part of each platform's acceptance. Suspension, screen readers, monitor change and presentation need their own native validation. This version is not declared production-ready just because it compiles. Licenses of dependencies and of the embedded assets must accompany the distribution; Material Symbols keeps its license/provenance in `md3-icons/assets/material-symbols`.
+Version 0.6, with an evolving API. Constructors/builders are preferred over struct literals. Local Windows tests and offscreen GPU tests do not prove operational macOS/Linux support. CI and manual scripts are part of each platform's acceptance. Suspension, screen readers, monitor change and presentation need their own native validation. This version is not declared production-ready just because it compiles. Licenses of dependencies and of the embedded assets must accompany the distribution; Material Symbols keeps its license/provenance in `md3-icons/assets/material-symbols`.
 
 
 ### Global frame admission and memory pressure

@@ -52,6 +52,7 @@
 //! `aria-sort` and the row count in the description (and announced when it
 //! changes).
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -140,26 +141,16 @@ pub(crate) use style::*;
 use view_model::*;
 pub use xlsx::{column_name, excel_serial, XlsxSheet};
 
-/// Width of the checkbox column.
+/// Built-in width of the checkbox column. The grid itself reads the
+/// theme's `ComponentMetrics::data_grid` group.
 pub const CHECKBOX_COLUMN_DP: f32 = 56.0;
-const CHECK_DP: f32 = 18.0;
-pub(crate) const ARROW_DP: f32 = 18.0;
-pub(crate) const CELL_PAD: f32 = 16.0;
-/// Space of the menu button at the end of each header (with the menu on).
-const MENU_DP: f32 = 40.0;
 /// Half width of the header edge strip that resizes.
 const RESIZE_GRIP: f32 = 5.0;
 /// Step of keyboard resizing.
 const KEY_RESIZE_STEP: f32 = 16.0;
-/// Thickness of the horizontal scrollbar.
-const HSCROLL_DP: f32 = 8.0;
-const FILTER_ICON_DP: f32 = 16.0;
 const CHECK_PATH: &str = "M9 16.17L4.83 12L3.41 13.41L9 19L21 7L19.59 5.59Z";
-const CHEVRON_DP: f32 = 18.0;
 const CHEVRON_RIGHT_PATH: &str = "M10 6L8.59 7.41L13.17 12L8.59 16.59L10 18L16 12Z";
 const CHEVRON_DOWN_PATH: &str = "M16.59 8.59L12 13.17L7.41 8.59L6 10L12 16L18 10Z";
-/// Indent per group level.
-const GROUP_INDENT_DP: f32 = 20.0;
 const FILTER_PATH: &str = "M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z";
 const ARROW_POINTS: [(f32, f32); 9] = [
     (4.0, 12.0),
@@ -538,7 +529,7 @@ pub struct Md3DataGrid {
     filter_draft: Rc<RefCell<FilterDraft>>,
     /// Mounted menu buttons: (data column, id).
     menu_ids: Vec<(usize, WidgetId)>,
-    widget_rects: HashMap<WidgetId, LayoutRect>,
+    widget_rects: LayoutBoxes,
     // Level 3
     editing: Option<EditSession>,
     history: KeyedHistory,
@@ -695,6 +686,7 @@ impl Md3DataGrid {
     /// let grid = Md3DataGrid::new(columns, rows);
     /// assert_eq!(grid.cell_value(0, "name"), CellValue::Text("Ana".into()));
     /// ```
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(columns: Vec<Column>, provider: impl RowProvider + 'static) -> Self {
         Self::from_box(columns, Box::new(provider))
     }
@@ -779,6 +771,7 @@ impl Md3DataGrid {
     }
 
     /// Like [`Md3DataGrid::new`], with the provider already boxed.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_box(columns: Vec<Column>, provider: Box<dyn RowProvider>) -> Self {
         let change_signal = provider.change_signal();
         let metrics = UiMetrics::default();
@@ -807,6 +800,8 @@ impl Md3DataGrid {
             win_left: 0.0,
             variable_rows: None,
             card: CardSpec::default(),
+            grid_m: metrics.components().data_grid,
+            card_m: metrics.components().grid_card,
         };
         let arrows = columns
             .iter()
@@ -877,7 +872,7 @@ impl Md3DataGrid {
             filter_ctrl: PopoverController::new(),
             filter_draft: Rc::new(RefCell::new(FilterDraft::default())),
             menu_ids: Vec::new(),
-            widget_rects: HashMap::new(),
+            widget_rects: LayoutBoxes::default(),
             editing: None,
             history: KeyedHistory::new(200),
             anchor: None,
@@ -1027,6 +1022,7 @@ impl Md3DataGrid {
 
     /// Accessible name of the grid, announced by screen readers: a fixed
     /// text or a signal the grid follows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(
         mut self,
         label: impl Into<iron_engine_core::core::prop::Prop<String>>,

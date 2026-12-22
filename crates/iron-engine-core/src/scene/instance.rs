@@ -177,14 +177,30 @@ impl GpuPrimitiveInstance {
 
     /// Gives the primitive the theme's corner geometry `flag` unless it
     /// chose one (a geometry flag of 0 inherits), keeping the paint code.
+    ///
+    /// A shape with round ends stays a circle or a capsule in every family: a
+    /// continuous corner as large as half the side would make it a box.
     #[inline]
     pub fn inherit_corner_geometry(&mut self, flag: f32) {
+        let flag = if flag > 0.0 && self.has_round_ends() {
+            md3_design::shape::CornerGeometry::Circular.shader_flag()
+        } else {
+            flag
+        };
         let w = self.notch_data[3];
         if w == 0.0 {
             self.notch_data[3] = flag;
         } else if w >= 2.5 && self.corner_geometry_flag() == 0.0 {
             self.notch_data[3] = w + flag;
         }
+    }
+
+    /// Whether every rounded corner takes up half of the short side.
+    fn has_round_ends(&self) -> bool {
+        let [_, _, w, h] = self.bounds;
+        let full = w.min(h) * 0.49;
+        self.corner_radii.iter().any(|r| *r > 0.0)
+            && self.corner_radii.iter().all(|r| *r <= 0.0 || *r >= full)
     }
 
     /// Select the same contour for fill, stroke and shadow without growing the
@@ -304,5 +320,22 @@ mod tests {
         let mut plain = P::default();
         plain.inherit_corner_geometry(-1.0);
         assert_eq!(plain.notch_data[3], -1.0);
+    }
+
+    #[test]
+    fn round_ends_stay_round_in_the_continuous_family() {
+        let flag = |radii: [f32; 4]| {
+            let mut p = P {
+                bounds: [0.0, 0.0, 52.0, 32.0],
+                corner_radii: radii,
+                ..Default::default()
+            };
+            p.inherit_corner_geometry(1.0);
+            p.corner_geometry_flag()
+        };
+        assert_eq!(flag([16.0; 4]), -1.0, "a capsule");
+        assert_eq!(flag([16.0, 0.0, 0.0, 16.0]), -1.0, "half of one");
+        assert_eq!(flag([12.0; 4]), 1.0, "a card");
+        assert_eq!(flag([16.0, 4.0, 4.0, 16.0]), 1.0);
     }
 }

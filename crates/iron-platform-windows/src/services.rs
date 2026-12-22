@@ -333,6 +333,21 @@ impl NativeWindowQueries for WindowsPlatform {
         crate::material::set_window_material(window, material, dark)
     }
 
+    fn input_event_age(&self) -> Option<std::time::Duration> {
+        crate::timing::input_event_age()
+    }
+
+    fn refresh_timing(&self) -> Option<iron_platform::RefreshTiming> {
+        crate::timing::refresh_timing()
+    }
+
+    fn thread_stack_reader(&self) -> Option<iron_platform::ThreadStackReader> {
+        let stack = crate::stack::ThreadStack::of_current_thread()?;
+        Some(std::sync::Arc::new(move || {
+            stack.capture().map_err(crate::stack::StackError::reason)
+        }))
+    }
+
     fn set_capture_protection(
         &self,
         window: NativeWindowHandle,
@@ -387,6 +402,9 @@ impl ProcessMetrics for WindowsPlatform {
     }
     fn sample(&self) -> iron_platform::ProcessSample {
         crate::process::sample()
+    }
+    fn core_kind(&self) -> Option<iron_platform::CoreKind> {
+        crate::process::core_kind()
     }
     fn gpu_usage(&self) -> Option<iron_platform::GpuProcessUsage> {
         crate::gpu_usage::gpu_usage()

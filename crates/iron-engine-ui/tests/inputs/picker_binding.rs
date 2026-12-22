@@ -1,4 +1,5 @@
 //! Tests for picker bindings.
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::{
     core::widget::RenderOutput,
@@ -7,7 +8,7 @@ use iron_engine_ui::{
     prelude::*,
     text::layout::TextLayout,
 };
-use std::{cell::Cell, collections::HashMap, rc::Rc, sync::Arc};
+use std::{cell::Cell, rc::Rc, sync::Arc};
 
 #[test]
 fn pagination_handles_empty_filter_changes_and_extreme_counts() {
@@ -43,7 +44,7 @@ fn long_tile_caption_ellipsizes_inside_its_allocated_content() {
         Vec::new(),
         Vec::new(),
         Vec::new(),
-        HashMap::new(),
+        LayoutBoxes::default(),
     );
     render_widget_tree(
         &mut root,
@@ -78,7 +79,7 @@ fn picker_measures_allocated_width_without_a_second_frame() {
             Vec::new(),
             Vec::new(),
             Vec::new(),
-            HashMap::new(),
+            LayoutBoxes::default(),
         );
         render_widget_tree(
             &mut root,
@@ -252,7 +253,7 @@ impl Widget for OverlayControl {
         r: LayoutRect,
         c: LayoutRect,
         hits: &mut Vec<iron_engine_ui::core::interaction::WidgetHitBox>,
-        boxes: &mut HashMap<WidgetId, LayoutRect>,
+        boxes: &mut LayoutBoxes,
     ) {
         hits.push(iron_engine_ui::core::interaction::WidgetHitBox {
             geometry: None,
@@ -292,7 +293,7 @@ fn observer_preserves_custom_overlay_dispatch_capture_and_projection() {
     let rect = LayoutRect::new(10.0, 10.0, 200.0, 100.0);
     assert_eq!(observer.z_layer(), 12);
     assert_eq!(observer.active_capture_widget(), Some(overlay));
-    let (mut hits, mut boxes, mut text) = (Vec::new(), HashMap::new(), Vec::new());
+    let (mut hits, mut boxes, mut text) = (Vec::new(), LayoutBoxes::default(), Vec::new());
     observer.collect_overlay_hit_boxes(rect, rect, &mut hits, &mut boxes);
     observer.render_overlay_text(rect, rect, &ThemeManager::default(), &mut text);
     assert_eq!(hits[0].id, overlay);
@@ -339,7 +340,7 @@ fn keyed_tiles_keep_identity_and_the_press_carries_to_the_rebuilt_tile() -> Resu
         Vec::new(),
         Vec::new(),
         Vec::new(),
-        HashMap::new(),
+        LayoutBoxes::default(),
     );
     let mut draw = |root: &mut Box<dyn Widget>| {
         render_widget_tree(

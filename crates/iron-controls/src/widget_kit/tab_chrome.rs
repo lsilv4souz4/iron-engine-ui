@@ -1,20 +1,16 @@
 //! common appearance of editor tabs, used by the docking tab bar
 //! (`DockTabGroup`) and by the closable tabs of `Md3Tabs`: the close
 //! button (X), the unsaved-changes dot and the small indicator.
-//! Measurements from `ComponentMetrics::dock`; colors only from theme roles.
+//! Measurements from `ComponentMetrics::dock` and `ComponentMetrics::tab_chrome`
+//! (the small indicator and the unsaved-changes dot); colors only from theme
+//! roles.
 
 use iron_engine_core::core::widget::TextDrawCommand;
 use iron_engine_core::layout::engine::LayoutRect;
 use md3_design::color::{Argb, DynamicScheme};
 
-/// Height of the small indicator (docking tabs and compact tabs), in dp.
-pub const SMALL_INDICATOR: f32 = 2.5;
-/// Radius of the top corners of the small indicator, in dp.
-pub const SMALL_INDICATOR_RADIUS: f32 = 1.5; // geometry: tab indicator
 /// Size of the X icon, in dp.
 pub(crate) const CLOSE_ICON: u32 = 14;
-/// Diameter of the unsaved-changes dot, in dp.
-pub const DIRTY_DOT: f32 = 8.0;
 
 /// Background of the X under the pointer.
 pub fn close_hover_fill(s: &DynamicScheme) -> Argb {

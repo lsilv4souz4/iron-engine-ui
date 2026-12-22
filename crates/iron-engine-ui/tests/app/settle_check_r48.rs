@@ -31,7 +31,7 @@ impl Widget for OneFrameLate {
         e: &mut iron_engine_ui::layout::LayoutEngine,
         c: &CssContext,
     ) -> iron_engine_ui::layout::NodeId {
-        self.inner.layout(e, c)
+        self.inner.laid_out(e, c)
     }
     fn render(
         &self,
@@ -176,7 +176,7 @@ impl Widget for Order {
         e: &mut iron_engine_ui::layout::LayoutEngine,
         c: &CssContext,
     ) -> iron_engine_ui::layout::NodeId {
-        self.inner.layout(e, c)
+        self.inner.laid_out(e, c)
     }
     fn render(
         &self,

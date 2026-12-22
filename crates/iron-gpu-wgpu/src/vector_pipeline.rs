@@ -208,16 +208,17 @@ fn dash_gap(s: f32) -> f32 {
     if (phase < 0.0) { phase = phase + total; }
     let n = u32(u.dash_info.x);
     var start = 0.0;
+    var gap = 0.0;
     for (var i = 0u; i < n; i = i + 1u) {
         let end = start + u.dash[i / 4u][i % 4u];
         if (phase < end || i + 1u == n) {
             let edge = max(min(phase - start, end - phase), 0.0);
-            if ((i % 2u) == 0u) { return -edge; }
-            return edge;
+            gap = select(edge, -edge, (i % 2u) == 0u);
+            break;
         }
         start = end;
     }
-    return 0.0;
+    return gap;
 }
 
 /// Distance `e` past the cut where a segment meets the next one, or its join.
@@ -267,29 +268,44 @@ fn seg_sdf(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, sa: f32, sb: f32, start_cap
 
 /// The join polygon: `q0` is the vertex, so the first and the last edge are
 /// the cuts with the two segments.
-fn convex(p: vec2<f32>, q0: vec2<f32>, q1: vec2<f32>, q2: vec2<f32>, q3: vec2<f32>, count: u32) -> f32 {
-    var pts = array<vec2<f32>, 4>(q0, q1, q2, q3);
+/// Distance past the edge `a`-`b` of a polygon wound by `sgn`; an edge with
+/// no length says nothing (`-FAR`), and `cut` marks the two edges that are
+/// cuts with a segment.
+fn convex_edge(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, sgn: f32, cut: bool) -> f32 {
+    let e = b - a;
+    let l = length(e);
+    let nrm = vec2<f32>(sgn * e.y / max(l, 1e-9), -sgn * e.x / max(l, 1e-9));
+    let v = dot(p - a, nrm);
+    return select(select(v, past_cut(v), cut), -FAR, l < 1e-9);
+}
+
+// The two polygons a join has, each written edge by edge: a loop over an
+// array of points is what the Direct3D compiler takes longest on, and this
+// function is copied into every join of the stroke shader.
+fn convex4(p: vec2<f32>, q0: vec2<f32>, q1: vec2<f32>, q2: vec2<f32>, q3: vec2<f32>) -> f32 {
     var area = 0.0;
-    for (var i = 0u; i < count; i = i + 1u) {
-        let a = pts[i];
-        let b = pts[(i + 1u) % count];
-        area = area + a.x * b.y - b.x * a.y;
-    }
-    if (abs(area) < 1e-9) { return FAR; }
+    area = area + q0.x * q1.y - q1.x * q0.y;
+    area = area + q1.x * q2.y - q2.x * q1.y;
+    area = area + q2.x * q3.y - q3.x * q2.y;
+    area = area + q3.x * q0.y - q0.x * q3.y;
     let sgn = select(-1.0, 1.0, area > 0.0);
-    var d = -FAR;
-    for (var i = 0u; i < count; i = i + 1u) {
-        let a = pts[i];
-        let b = pts[(i + 1u) % count];
-        let e = b - a;
-        let l = length(e);
-        if (l < 1e-9) { continue; }
-        let nrm = vec2<f32>(sgn * e.y / l, -sgn * e.x / l);
-        var v = dot(p - a, nrm);
-        if (i == 0u || i + 1u == count) { v = past_cut(v); }
-        d = max(d, v);
-    }
-    return d;
+    var d = max(-FAR, convex_edge(p, q0, q1, sgn, true));
+    d = max(d, convex_edge(p, q1, q2, sgn, false));
+    d = max(d, convex_edge(p, q2, q3, sgn, false));
+    d = max(d, convex_edge(p, q3, q0, sgn, true));
+    return select(d, FAR, abs(area) < 1e-9);
+}
+
+fn convex3(p: vec2<f32>, q0: vec2<f32>, q1: vec2<f32>, q2: vec2<f32>) -> f32 {
+    var area = 0.0;
+    area = area + q0.x * q1.y - q1.x * q0.y;
+    area = area + q1.x * q2.y - q2.x * q1.y;
+    area = area + q2.x * q0.y - q0.x * q2.y;
+    let sgn = select(-1.0, 1.0, area > 0.0);
+    var d = max(-FAR, convex_edge(p, q0, q1, sgn, true));
+    d = max(d, convex_edge(p, q1, q2, sgn, false));
+    d = max(d, convex_edge(p, q2, q0, sgn, true));
+    return select(d, FAR, abs(area) < 1e-9);
 }
 
 fn join_sdf(p: vec2<f32>, z: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
@@ -318,14 +334,14 @@ fn join_sdf(p: vec2<f32>, z: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
             let cos_half = dot(n0, m) / ml;
             if (cos_half > 1e-6 && 1.0 / cos_half <= u.stroke.w) {
                 let tip = a + m * (hw / cos_half / ml);
-                return max(convex(p, a, o0, tip, o1, 4u), length(p - a) - length(tip - a));
+                return max(convex4(p, a, o0, tip, o1), length(p - a) - length(tip - a));
             }
         }
     }
     // The polygon lies in the disk of radius `hw` (bevel) or `|tip - a|`
     // (miter) around the vertex: bounding by it keeps a flat polygon from
     // covering pixels far away (a "whisker" at every vertex of a smooth curve).
-    return max(convex(p, a, o0, o1, o1, 3u), length(p - a) - hw);
+    return max(convex3(p, a, o0, o1), length(p - a) - hw);
 }
 
 fn dash_on(s: f32) -> bool {
@@ -386,15 +402,18 @@ fn vs_stroke(
     return out;
 }
 
-/// Whether the pixel belongs to the segment after vertex `v1`, not to the one
-/// before it; `s` are the lengths along the stroke at the three points.
-fn to_next(p: vec2<f32>, v0: vec2<f32>, v1: vec2<f32>, v2: vec2<f32>, s: vec3<f32>) -> bool {
-    var before = seg_sdf(p, v0, v1, s.x, s.y, false, false);
+/// Whether the pixel belongs to the segment after a vertex, not to the one
+/// before it. `before` and `after` are the distances to the two segments, cut
+/// at the vertex; `v0` is where the one before starts, `on0` and `on1` say
+/// whether the dash is on at `v0` and at the vertex, `join` is the distance to
+/// the join at the vertex.
+fn to_next(p: vec2<f32>, v0: vec2<f32>, before_cut: f32, after_cut: f32, on0: bool, on1: bool, join: f32) -> bool {
+    var before = before_cut;
     // It also paints the round join at its start. (Its other joins need one
     // more vertex, and stay inside their own wedge.)
-    if (u32(u.stroke.z) == 1u && dash_on(s.x)) { before = min(before, length(p - v0) - u.stroke.x); }
-    var after = seg_sdf(p, v1, v2, s.y, s.z, false, false);
-    if (dash_on(s.y)) { after = min(after, join_sdf(p, v0, v1, v2)); }
+    if (u32(u.stroke.z) == 1u && on0) { before = min(before, length(p - v0) - u.stroke.x); }
+    var after = after_cut;
+    if (on1) { after = min(after, join); }
     return after <= before;
 }
 
@@ -404,18 +423,28 @@ fn fs_stroke(in: StrokeOut) -> @location(0) vec4<f32> {
     if (clipped(p)) { discard; }
     let start_cap = degenerate(in.z, in.a);
     let end_cap = degenerate(in.b, in.n);
+    // Each distance is worked out once and used wherever it is asked for:
+    // the Direct3D compiler copies a function into every call, and this
+    // shader was most of what the first vector scene waited for.
+    let on_z = dash_on(in.s.x);
+    let on_a = dash_on(in.s.y);
+    let on_b = dash_on(in.s.z);
+    let join_a = join_sdf(p, in.z, in.a, in.b);
     var d = seg_sdf(p, in.a, in.b, in.s.y, in.s.z, start_cap, end_cap);
-    if (!start_cap && dash_on(in.s.y)) { d = min(d, join_sdf(p, in.z, in.a, in.b)); }
+    if (!start_cap && on_a) { d = min(d, join_a); }
     // Pixel owner: a vertex gives each pixel to one of its two segments, so a
     // pixel of the stroke is painted once. Both segments ask `to_next` with the
-    // same values, in the same loop: two formulas that only agree on paper
-    // round apart, and then neither paints.
-    var at = array<vec2<f32>, 4>(in.z, in.a, in.b, in.n);
-    var along = array<f32, 4>(in.s.x, in.s.y, in.s.z, in.s.w);
-    for (var k = 0u; k < 2u; k = k + 1u) {
-        if (select(end_cap, start_cap, k == 0u)) { continue; }
-        let next = to_next(p, at[k], at[k + 1u], at[k + 2u], vec3<f32>(along[k], along[k + 1u], along[k + 2u]));
-        if (next == (k == 1u)) { discard; }
+    // same values worked out by the same functions: two formulas that only
+    // agree on paper round apart, and then neither paints.
+    let cut = seg_sdf(p, in.a, in.b, in.s.y, in.s.z, false, false);
+    if (!start_cap) {
+        let before = seg_sdf(p, in.z, in.a, in.s.x, in.s.y, false, false);
+        if (!to_next(p, in.z, before, cut, on_z, on_a, join_a)) { discard; }
+    }
+    if (!end_cap) {
+        let after = seg_sdf(p, in.b, in.n, in.s.z, in.s.w, false, false);
+        let join_b = join_sdf(p, in.a, in.b, in.n);
+        if (to_next(p, in.a, cut, after, on_a, on_b, join_b)) { discard; }
     }
     let cov = coverage(d);
     if (cov <= 0.0) { discard; }
@@ -712,6 +741,22 @@ impl VectorRenderer {
         format: wgpu::TextureFormat,
         memory: GpuMemoryTracker,
     ) -> Self {
+        crate::note_lazy_renderer("vector");
+        Self::create(device, format, memory)
+    }
+
+    /// Compiles the shaders of this renderer on `device` and drops it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn warm(device: &wgpu::Device) {
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        drop(Self::create(device, format, GpuMemoryTracker::default()));
+    }
+
+    fn create(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        memory: GpuMemoryTracker,
+    ) -> Self {
         let shader_started = crate::HostInstant::now();
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Vector Shader"),
@@ -812,7 +857,7 @@ fn vector_pipeline(
         depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
         multiview_mask: None,
-        cache: crate::pipeline_cache(device).as_ref(),
+        cache: crate::cache_for_new_pipeline(device).as_ref(),
     })
 }
 
@@ -824,10 +869,6 @@ fn build_pipelines(
     format: wgpu::TextureFormat,
 ) -> [wgpu::RenderPipeline; 5] {
     {
-        let make =
-            |label: &str, vs: &str, fs: &str, buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| {
-                vector_pipeline(device, shader, layout, format, [label, vs, fs], buffers)
-            };
         let instance = wgpu::VertexStepMode::Instance;
         // The same buffer in four slots offset by one vertex: instance
         // i reads vertices i, i+1, i+2 and i+3 (stride of one vertex).
@@ -872,13 +913,30 @@ fn build_pipelines(
             step_mode: instance,
             attributes: &seg_attrs,
         })];
-        [
-            make("Vector Fill", "vs_fill", "fs_fill", &fill),
-            make("Vector Stroke", "vs_stroke", "fs_stroke", &stroke),
-            make("Vector Points", "vs_points", "fs_points", &points),
-            make("Vector Rects", "vs_rects", "fs_rects", &rects),
-            make("Vector Segments", "vs_segments", "fs_segments", &segs),
-        ]
+        type Spec<'a> = (
+            [&'static str; 3],
+            &'a [Option<wgpu::VertexBufferLayout<'a>>],
+        );
+        let specs: [Spec<'_>; 5] = [
+            (["Vector Fill", "vs_fill", "fs_fill"], &fill),
+            (["Vector Stroke", "vs_stroke", "fs_stroke"], &stroke),
+            (["Vector Points", "vs_points", "fs_points"], &points),
+            (["Vector Rects", "vs_rects", "fs_rects"], &rects),
+            (["Vector Segments", "vs_segments", "fs_segments"], &segs),
+        ];
+        let make = |(entries, buffers): &Spec<'_>| {
+            vector_pipeline(device, shader, layout, format, *entries, buffers)
+        };
+        // Each pipeline has shaders of its own, and where nothing keeps
+        // them between runs (Direct3D 12) compiling them is the whole cost:
+        // the five compile at the same time, with the caller waiting.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Ok(built) = iron_engine_core::core::conductor::compute::par_map(&specs, 1, make) {
+            if let Ok(pipelines) = <[wgpu::RenderPipeline; 5]>::try_from(built) {
+                return pipelines;
+            }
+        }
+        specs.each_ref().map(make)
     }
 }
 

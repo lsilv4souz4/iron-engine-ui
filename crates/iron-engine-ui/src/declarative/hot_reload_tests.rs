@@ -7,8 +7,8 @@ use crate::core::interaction::{InteractionManager, WidgetHitBox};
 use crate::core::widget::{render_widget_tree, RenderOutput, Widget, WidgetId};
 use crate::core::ThemeManager;
 use crate::css::CssContext;
-use crate::layout::{LayoutEngine, LayoutRect};
-use std::collections::HashMap;
+use crate::layout::engine::LayoutBoxes;
+use crate::layout::LayoutEngine;
 
 const W: f32 = 800.0;
 const H: f32 = 600.0;
@@ -30,7 +30,7 @@ const SCREEN_V2: &str = r#"{"version":1,
 
 pub(super) struct Frame {
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 /// Lays out and renders `root` headlessly (same path as the gallery tests).
@@ -43,7 +43,7 @@ pub(super) fn frame(root: &mut Box<dyn Widget>) -> Frame {
     let mut overlays = Vec::new();
     let mut overlay_text = Vec::new();
     let mut hits = Vec::new();
-    let mut boxes = HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     render_widget_tree(
         root,
         &mut engine,

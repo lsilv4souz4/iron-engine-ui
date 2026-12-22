@@ -130,7 +130,8 @@ impl Md3Chart {
                         let mut d = dx * dx + dy * dy;
                         if !plain {
                             // Inside the bubble counts as on its center.
-                            let r = self.point_radius(s, i);
+                            let r =
+                                self.point_radius(s, i, self.metrics.components().chart.bubble_max);
                             d = (d.sqrt() - r).max(0.0).powi(2);
                         }
                         if d < best_d {

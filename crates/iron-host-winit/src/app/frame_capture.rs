@@ -250,7 +250,7 @@ impl WinitApp {
             return Some(Err(FrameCaptureError::WindowClosed { window }));
         };
         let idle = sec.window.is_minimized() == Some(true)
-            || sec.window.is_visible() == Some(false)
+            || super::headless::shown(&sec.window) == Some(false)
             || !sec.lifecycle.is_active();
         if sec.capture.waiting() && idle {
             if let Some(gpu) = &mut self.gpu {

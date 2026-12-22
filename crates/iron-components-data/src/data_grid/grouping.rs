@@ -296,7 +296,7 @@ impl Md3DataGrid {
                 return Box::new(GridTextCell::new(
                     String::new(),
                     CellAlign::Start,
-                    checkbox_style(),
+                    checkbox_style(data),
                 ));
             };
             let style = fixed_cell_style(data.col_width(gc));

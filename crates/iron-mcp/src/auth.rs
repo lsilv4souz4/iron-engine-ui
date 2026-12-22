@@ -105,7 +105,10 @@ pub fn tool_scope(tool: &str) -> Option<Scope> {
         "clock" | "set_system" | "lifecycle" | "dialog_answer" => Scope::Environment,
         "read_metrics" | "diagnose" | "compare_metrics" => Scope::Debug,
         "assert_perf" | "read_platform_accessibility" | "animation_list" => Scope::Debug,
-        "animation_seek" | "animation_speed" | "animation_pause" => Scope::Environment,
+        "animation_control" => Scope::Environment,
+        "inspect_reactive" | "inspect_conductors" | "observe_causality" | "inspect_cleanup" => {
+            Scope::Debug
+        }
         "windows" | "type_keys" => Scope::Interact,
         "read_notices" | "read_text_input" | "read_feedback" => Scope::Read,
         "focus" | "click" | "type" | "press_keys" | "scroll" | "select" | "navigate"
@@ -113,9 +116,7 @@ pub fn tool_scope(tool: &str) -> Option<Scope> {
         | "ime" | "paste" | "drop_files" | "system_back" => Scope::Interact,
         "set_environment" | "resize_window" => Scope::Environment,
         "inspect_tree" | "inspect_audit" | "inspect_pick" | "inspect_idle" | "observe_snapshot"
-        | "observe_trace" | "observe_control" | "read_logs" | "guardian_report" | "read_faults" => {
-            Scope::Debug
-        }
+        | "observe_trace" | "observe_control" | "read_logs" | "read_faults" => Scope::Debug,
         // Recording sees what the user types: it follows capture protection.
         "capture_screenshot" | "capture_compare" | "read_pixel" | "record" => Scope::Capture,
         _ => return None,
@@ -194,6 +195,7 @@ mod tests {
         for (name, _, _) in crate::server::TOOLS
             .iter()
             .chain(crate::server::DEV_TOOLS.iter())
+            .chain(crate::server::STRUCTURE_TOOLS.iter())
             .chain(crate::server::ANIMATION_TOOLS.iter())
         {
             assert!(tool_scope(name).is_some(), "{name} has no scope");

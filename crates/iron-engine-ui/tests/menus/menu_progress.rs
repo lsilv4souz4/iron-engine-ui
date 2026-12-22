@@ -1,4 +1,5 @@
 //! Tests for menus and progress indicators.
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::{
     core::{
@@ -9,7 +10,7 @@ use iron_engine_ui::{
     layout::LayoutEngine,
     prelude::*,
 };
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
 
 #[derive(Default)]
 struct Frame {
@@ -18,7 +19,7 @@ struct Frame {
     overlay: Vec<GpuPrimitiveInstance>,
     overlay_text: Vec<TextDrawCommand>,
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 impl Frame {
     fn draw(&mut self, root: &mut Box<dyn Widget>, width: f32, height: f32) {

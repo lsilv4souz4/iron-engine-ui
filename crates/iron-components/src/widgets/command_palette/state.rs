@@ -15,6 +15,9 @@ pub(super) struct PaletteState {
     pub(super) active_virtual: Option<WidgetId>,
     pub(super) list_id: Option<WidgetId>,
     pub(super) page: usize,
+    /// Height of a result row (dp): the theme's `palette` group, taken at
+    /// the last layout.
+    pub(super) row: f32,
     pub(super) items: usize,
     /// Text or keycaps for the shortcuts.
     pub(super) shortcut_style: ShortcutStyle,

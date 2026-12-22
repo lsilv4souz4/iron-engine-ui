@@ -67,7 +67,7 @@ pub fn sliders_r9_demo() -> Box<dyn Widget> {
     col.add_child(section(
         tr("Vertical (Up increases; label beside the thumb)"),
         "",
-        row,
+        crate::demos::common::wide(row),
     ));
     col.add_child(live);
     col.add_child(released);

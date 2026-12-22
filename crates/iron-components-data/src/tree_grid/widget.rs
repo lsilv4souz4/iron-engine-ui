@@ -3,6 +3,7 @@
 use super::*;
 use iron_engine_core::core::keyboard::vk;
 use iron_engine_core::core::prop::Bind;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 pub(super) type NodeBool = Rc<dyn Fn(NodeId, bool)>;
 pub(super) type NodeOnly = Rc<dyn Fn(NodeId)>;
@@ -228,7 +229,7 @@ impl Widget for Md3TreeGrid {
         let children: Vec<iron_engine_core::layout::NodeId> = self
             .content
             .iter_mut()
-            .map(|c| c.layout(engine, ctx))
+            .map(|c| c.laid_out(engine, ctx))
             .collect();
         let parent = engine
             .create_flex_node(&style, ctx)
@@ -334,7 +335,7 @@ impl Widget for Md3TreeGrid {
 
     /// The header width of this pass resolves the column widths
     /// and the column window (another pass when they change).
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         let mut changed = false;
         for child in &mut self.content {
             changed |= child.prepare_layout(boxes);
@@ -361,7 +362,7 @@ impl Widget for Md3TreeGrid {
         changed
     }
 
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         for child in &mut self.content {
             child.update_layout_boxes(boxes);
         }
@@ -520,18 +521,24 @@ impl Widget for Md3TreeGrid {
             let sorted = self.sort_of(c);
             let end = column.align == Some(CellAlign::End);
             let title_w = styled_text_width(&column.title, &style);
-            let room = (cell.width - 2.0 * CELL_PAD - ARROW_DP - 4.0).max(0.0);
+            let room = (cell.width
+                - 2.0 * self.metrics.components().data_grid.cell_padding
+                - self.metrics.components().data_grid.arrow
+                - 4.0)
+                .max(0.0);
             let (title_x, arrow_x) = if end {
-                let tx = cell.x + cell.width - CELL_PAD - title_w.min(room);
-                (tx, tx - 4.0 - ARROW_DP)
+                let tx = cell.x + cell.width
+                    - self.metrics.components().data_grid.cell_padding
+                    - title_w.min(room);
+                (tx, tx - 4.0 - self.metrics.components().data_grid.arrow)
             } else {
-                let tx = cell.x + CELL_PAD;
+                let tx = cell.x + self.metrics.components().data_grid.cell_padding;
                 (tx, tx + title_w.min(room) + 4.0)
             };
             let text_clip = LayoutRect::new(
-                cell.x + CELL_PAD,
+                cell.x + self.metrics.components().data_grid.cell_padding,
                 cell.y,
-                (cell.width - 2.0 * CELL_PAD).max(0.0),
+                (cell.width - 2.0 * self.metrics.components().data_grid.cell_padding).max(0.0),
                 cell.height,
             );
             out.push(styled_label_command(
@@ -550,8 +557,8 @@ impl Widget for Md3TreeGrid {
                 out.push(TextDrawCommand::vector_path(
                     arrow_path(angle_of(d)),
                     arrow_x,
-                    cell.y + (cell.height - ARROW_DP) * 0.5,
-                    ARROW_DP as u32,
+                    cell.y + (cell.height - self.metrics.components().data_grid.arrow) * 0.5,
+                    self.metrics.components().data_grid.arrow as u32,
                     sc.on_surface.to_linear_f32_rgba(),
                     clip.intersect(cell).to_array(),
                 ));

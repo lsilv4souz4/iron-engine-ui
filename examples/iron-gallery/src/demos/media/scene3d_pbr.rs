@@ -77,12 +77,17 @@ pub fn section() -> FlexContainer {
     )));
     let (scene, camera) = showroom();
     col.add_child(
-        Md3Scene3D::new(SceneHandle::new(scene), camera, host_gpu())
-            .with_size(W, H)
-            .with_label(tr(
-                "3D material showroom: blue plastic and golden metal spheres",
-            ))
-            .with_hint(tr("Arrows rotate, + and - zoom, Home frames the scene")),
+        crate::demos::common::wide(
+            Md3Scene3D::new(SceneHandle::new(scene), camera, host_gpu())
+                .with_size(W, H)
+                .with_label(tr(
+                    "3D material showroom: blue plastic and golden metal spheres",
+                ))
+                .with_hint(tr("Arrows rotate, + and - zoom, Home frames the scene")),
+        )
+        .with_label(tr(
+            "3D material showroom: blue plastic and golden metal spheres",
+        )),
     );
     col
 }

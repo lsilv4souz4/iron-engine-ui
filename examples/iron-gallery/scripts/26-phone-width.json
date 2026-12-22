@@ -1,0 +1,11 @@
+{
+  "name": "Every page on a phone: no serious accessibility finding and no fault in a window 411 dp wide",
+  "page": "*",
+  "platforms": ["desktop"],
+  "steps": [
+    { "tool": "resize_window", "arguments": { "width": 411, "height": 891 } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "inspect_audit", "arguments": { "fail_on": "error" } },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

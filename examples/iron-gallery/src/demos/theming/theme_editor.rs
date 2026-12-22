@@ -1,11 +1,13 @@
 //! The "Theme editor" page. Edits the seed color, the scheme variant,
-//! the contrast and the dark mode, shows the color roles of the resulting
-//! scheme and exports it as Rust code, CSS variables or JSON.
+//! the contrast, the dark mode and the visual profile (one of the factory
+//! profiles, or each facet from a different one), shows the color roles of
+//! the resulting scheme and exports it as Rust code, CSS variables or JSON.
+//! The JSON carries a format version and can be pasted back to import it.
 //!
 //! Only the public API of `iron_engine_ui::design` and `iron_engine_ui::design::color` is used,
 //! so the page works in the default build (the `devtools` feature is not
-//! needed). "Apply to the gallery" applies seed, variant, contrast and dark mode
-//! to the running app through `MainContext`, the same path the preset
+//! needed). "Apply to the gallery" applies seed, variant, contrast, dark mode
+//! and profile to the running app through `MainContext`, the same path the preset
 //! selector of the settings uses.
 
 use crate::catalog::GallerySection;
@@ -19,6 +21,7 @@ use iron_engine_ui::core::widget::{FlexContainer, Widget};
 use iron_engine_ui::css::values::CssValue;
 use iron_engine_ui::design::color::{Argb, ContrastLevel, DynamicScheme, Variant};
 use iron_engine_ui::design::presets::ThemePreset;
+use iron_engine_ui::design::{Facet, ProfileKind, ProfileSources, PROFILE_FORMAT_VERSION};
 use iron_engine_ui::prelude::{untrack, Owner, Signal, TypeRole};
 use iron_engine_ui::widgets::{
     ButtonVariant, DynamicView, Md3Button, Md3SegmentedButton, Md3Select, Md3Slider, Md3Switch,
@@ -63,6 +66,8 @@ pub struct ThemeSpec {
     pub contrast: ContrastLevel,
     /// Dark scheme.
     pub dark: bool,
+    /// The factory profile each facet of the look comes from.
+    pub profile: ProfileSources,
 }
 
 impl ThemeSpec {
@@ -118,9 +123,50 @@ pub fn export_rust(spec: &ThemeSpec) -> String {
          pub const SEED: Argb = Argb(0x{:08X});\n\
          pub const VARIANT: Variant = Variant::{:?};\n\
          pub const CONTRAST: ContrastLevel = ContrastLevel::{:?};\n\
-         pub const DARK: bool = {};\n",
-        spec.seed.0, spec.variant, spec.contrast, spec.dark
+         pub const DARK: bool = {};\n\n{}",
+        spec.seed.0,
+        spec.variant,
+        spec.contrast,
+        spec.dark,
+        profile_rust(&spec.profile)
     )
+}
+
+/// The constructor of a factory profile, such as `md3_glass`.
+fn constructor(kind: ProfileKind) -> &'static str {
+    match kind {
+        ProfileKind::Md3Glass => "md3_glass",
+        ProfileKind::Md3Crisp => "md3_crisp",
+        ProfileKind::Md3Minimal => "md3_minimal",
+        ProfileKind::Md3Default | ProfileKind::Custom => "md3_default",
+    }
+}
+
+/// Rust code that builds the profile: one factory profile, or the built-in
+/// one with each facet that differs taken from another.
+pub fn profile_rust(sources: &ProfileSources) -> String {
+    let mut out = String::from(
+        "use iron_engine_ui::design::{DesignConfig, Facet, VisualProfile};\n\n\
+         // Apply: DesignConfig::default().with_profile(&profile()), or theme.set_profile(&profile()).\n\
+         pub fn profile() -> VisualProfile {\n",
+    );
+    let whole = sources.kind();
+    if whole == ProfileKind::Custom {
+        out.push_str("    VisualProfile::md3_default()\n");
+        for facet in Facet::ALL {
+            let kind = sources.get(facet);
+            if kind != ProfileKind::Md3Default {
+                out.push_str(&format!(
+                    "        .with_facet_from(Facet::{facet:?}, &VisualProfile::{}())\n",
+                    constructor(kind)
+                ));
+            }
+        }
+    } else {
+        out.push_str(&format!("    VisualProfile::{}()\n", constructor(whole)));
+    }
+    out.push_str("}\n");
+    out
 }
 
 /// CSS custom properties (`--md-sys-color-*`) of the scheme, in a `:root` block.
@@ -137,20 +183,67 @@ pub fn export_css(spec: &ThemeSpec) -> String {
     out
 }
 
-/// JSON with the configuration and the color roles.
+/// JSON with the format version, the configuration, the profile of each
+/// facet and the color roles. [`import_json`] reads it back.
 pub fn export_json(spec: &ThemeSpec) -> String {
     let roles: Vec<String> = scheme_roles(&spec.scheme())
         .into_iter()
         .map(|(name, color)| format!("    \"{name}\": \"{}\"", color.to_hex()))
         .collect();
+    let facets: Vec<String> = Facet::ALL
+        .into_iter()
+        .map(|facet| {
+            format!(
+                "    \"{}\": \"{}\"",
+                facet.name(),
+                spec.profile.get(facet).name()
+            )
+        })
+        .collect();
     format!(
-        "{{\n  \"seed\": \"{}\",\n  \"variant\": \"{:?}\",\n  \"contrast\": \"{:?}\",\n  \"dark\": {},\n  \"colors\": {{\n{}\n  }}\n}}\n",
+        "{{\n  \"version\": {PROFILE_FORMAT_VERSION},\n  \"seed\": \"{}\",\n  \"variant\": \"{:?}\",\n  \"contrast\": \"{:?}\",\n  \"dark\": {},\n  \"facets\": {{\n{}\n  }},\n  \"colors\": {{\n{}\n  }}\n}}\n",
         spec.seed.to_hex(),
         spec.variant,
         spec.contrast,
         spec.dark,
+        facets.join(",\n"),
         roles.join(",\n")
     )
+}
+
+/// Reads a theme written by [`export_json`]. The version and the facets are
+/// read by the library (`ProfileSources::from_json`); seed, variant, contrast
+/// and dark mode are optional and keep the values of `current` when absent.
+/// The error is a sentence for the person who pasted the text.
+pub fn import_json(text: &str, current: &ThemeSpec) -> Result<ThemeSpec, String> {
+    let profile = ProfileSources::from_json(text).map_err(|error| error.to_string())?;
+    let json =
+        iron_engine_runtime::common::json::Json::parse(text).map_err(|error| error.to_string())?;
+    let mut spec = ThemeSpec {
+        profile,
+        ..*current
+    };
+    if let Some(seed) = json.get("seed").and_then(|v| v.as_str()) {
+        spec.seed = parse_seed(seed).ok_or_else(|| format!("\"{seed}\" is not a color"))?;
+    }
+    if let Some(name) = json.get("variant").and_then(|v| v.as_str()) {
+        spec.variant = VARIANTS
+            .iter()
+            .find(|(variant, _)| format!("{variant:?}").eq_ignore_ascii_case(name))
+            .map(|(variant, _)| *variant)
+            .ok_or_else(|| format!("unknown variant \"{name}\""))?;
+    }
+    if let Some(name) = json.get("contrast").and_then(|v| v.as_str()) {
+        spec.contrast = CONTRASTS
+            .iter()
+            .find(|(contrast, _)| format!("{contrast:?}").eq_ignore_ascii_case(name))
+            .map(|(contrast, _)| *contrast)
+            .ok_or_else(|| format!("unknown contrast \"{name}\""))?;
+    }
+    if let Some(dark) = json.get("dark").and_then(|v| v.as_bool()) {
+        spec.dark = dark;
+    }
+    Ok(spec)
 }
 
 /// The export of `format` (an index into [`FORMATS`]; unknown indices give Rust).
@@ -190,8 +283,32 @@ fn contrast_index(contrast: ContrastLevel) -> usize {
 }
 
 /// What the preview and the export depend on: seed, variant, contrast, dark
-/// mode and export format.
-type Key = (u32, usize, usize, bool, usize);
+/// mode, export format and the profile of each facet.
+type Key = (u32, usize, usize, bool, usize, [usize; 7]);
+
+/// Index of `kind` in `ProfileKind::FACTORY` (0, the built-in one, when absent).
+fn kind_index(kind: ProfileKind) -> usize {
+    ProfileKind::FACTORY
+        .iter()
+        .position(|k| *k == kind)
+        .unwrap_or(0)
+}
+
+/// The sources for one factory index per facet, in `Facet::ALL` order.
+fn sources_of(facets: [usize; 7]) -> ProfileSources {
+    let mut sources = ProfileSources::default();
+    for (facet, index) in Facet::ALL.into_iter().zip(facets) {
+        if let Some(kind) = ProfileKind::FACTORY.get(index) {
+            sources.set(facet, *kind);
+        }
+    }
+    sources
+}
+
+/// One factory index per facet, in `Facet::ALL` order.
+fn facets_of(sources: &ProfileSources) -> [usize; 7] {
+    Facet::ALL.map(|facet| kind_index(sources.get(facet)))
+}
 
 /// The editor state as graph signals. Copy handles, owned by the page.
 #[derive(Debug, Clone, Copy)]
@@ -207,6 +324,12 @@ struct Editor {
     preset: Signal<usize>,
     /// Index into [`FORMATS`].
     format: Signal<usize>,
+    /// Index into `ProfileKind::FACTORY` for each facet, in `Facet::ALL` order.
+    facets: Signal<[usize; 7]>,
+    /// The text pasted to import.
+    pasted: Signal<String>,
+    /// What the last import said: empty, a confirmation or the reason it failed.
+    import_note: Signal<String>,
     /// Bumped when a preset changes the values, so the controls are rebuilt
     /// with the new selection. Manual edits do not bump it (no focus loss).
     rev: Signal<u32>,
@@ -221,6 +344,9 @@ impl Editor {
             dark: Signal::new(false),
             preset: Signal::new(0),
             format: Signal::new(0),
+            facets: Signal::new([0; 7]),
+            pasted: Signal::new(String::new()),
+            import_note: Signal::new(String::new()),
             rev: Signal::new(0),
         }
     }
@@ -232,7 +358,19 @@ impl Editor {
             self.contrast.try_get().unwrap_or(1),
             self.dark.try_get().unwrap_or(false),
             self.format.try_get().unwrap_or(0),
+            self.facets.try_get().unwrap_or([0; 7]),
         )
+    }
+
+    /// Puts `spec` in the controls and rebuilds them.
+    fn load(self, spec: &ThemeSpec) {
+        self.seed.set(spec.seed.0 & 0x00FF_FFFF);
+        self.variant.set(variant_index(spec.variant));
+        self.contrast.set(contrast_index(spec.contrast));
+        self.dark.set(spec.dark);
+        self.facets.set(facets_of(&spec.profile));
+        self.preset.set(0);
+        self.rev.update(|r| *r = r.wrapping_add(1));
     }
 
     fn spec(self) -> ThemeSpec {
@@ -241,7 +379,7 @@ impl Editor {
 }
 
 fn spec_of_key(key: Key) -> ThemeSpec {
-    let (seed, variant, contrast, dark, _) = key;
+    let (seed, variant, contrast, dark, _, facets) = key;
     ThemeSpec {
         seed: Argb(0xFF00_0000 | seed),
         variant: VARIANTS.get(variant).map_or(Variant::TonalSpot, |v| v.0),
@@ -249,6 +387,7 @@ fn spec_of_key(key: Key) -> ThemeSpec {
             .get(contrast)
             .map_or(ContrastLevel::Standard, |c| c.0),
         dark,
+        profile: sources_of(facets),
     }
 }
 
@@ -273,6 +412,14 @@ pub fn build_theme_editor_page() -> Box<dyn Widget> {
         DynamicView::new(
             move || editor.rev.try_get().unwrap_or(0),
             move |_: &u32| vec![controls(editor)],
+        ),
+    ));
+    page.add_child(section(
+        tr("Visual profile"),
+        tr("One of the factory profiles, or each facet from a different one: shape, surface, measures, anatomy, motion, material and typography."),
+        DynamicView::new(
+            move || editor.rev.try_get().unwrap_or(0),
+            move |_: &u32| vec![profile_controls(editor)],
         ),
     ));
     page.add_child(section(tr("Apply"), "", apply_button(editor)));
@@ -332,6 +479,11 @@ pub fn build_theme_editor_page() -> Box<dyn Widget> {
                 ]
             },
         ),
+    ));
+    page.add_child(section(
+        tr("Import"),
+        tr("Paste a theme exported as JSON. The version is checked, and a text that cannot be read says why."),
+        import_controls(editor),
     ));
     // The page keeps the owner (and so the signals) alive; unmounting drops both.
     Box::new(StateObserver::new(page, move |_| {
@@ -423,6 +575,100 @@ fn controls(e: Editor) -> Box<dyn Widget> {
     Box::new(col)
 }
 
+/// The profile selector and one selector per facet.
+fn profile_controls(e: Editor) -> Box<dyn Widget> {
+    let facets = untrack(|| e.facets.try_get()).unwrap_or([0; 7]);
+    let names: Vec<&str> = ProfileKind::FACTORY.iter().map(|k| k.name()).collect();
+    let mut col = FlexContainer::col();
+    col.style = col.style.with_gap(12.0);
+
+    // The whole profile: "Mixed" when the facets come from more than one.
+    let whole = sources_of(facets).kind();
+    let mut options = vec![tr("Mixed")];
+    options.extend(names.iter().copied());
+    let mut profile = Md3Select::new(tr("Profile"), options);
+    let _ = profile.set_selected_index(Some(if whole == ProfileKind::Custom {
+        0
+    } else {
+        kind_index(whole) + 1
+    }));
+    col.add_child(profile.with_on_change(move |selected| {
+        if let Some(index) = selected.first().and_then(|i| i.checked_sub(1)) {
+            e.facets.set([index; 7]);
+            e.rev.update(|r| *r = r.wrapping_add(1));
+        }
+    }));
+
+    let mut grid = wrap_row(12.0);
+    for (slot, facet) in Facet::ALL.into_iter().enumerate() {
+        let mut select = Md3Select::new(tr(facet_label(facet)), names.clone());
+        let _ = select.set_selected_index(facets.get(slot).copied());
+        // A field of the usual width, or of the screen where it is narrower.
+        let mut field = FlexContainer::col();
+        field.style.width = CssValue::min_of(vec![CssValue::Dp(320.0), CssValue::Percent(100.0)]);
+        field.add_child(select.with_on_change(move |selected| {
+            if let Some(&index) = selected.first() {
+                e.facets.update(|facets| {
+                    if let Some(entry) = facets.get_mut(slot) {
+                        *entry = index;
+                    }
+                });
+                // The profile selector above shows the new whole.
+                e.rev.update(|r| *r = r.wrapping_add(1));
+            }
+        }));
+        grid.add_child(field);
+    }
+    col.add_child(grid);
+    Box::new(col)
+}
+
+/// Display name of a facet.
+fn facet_label(facet: Facet) -> &'static str {
+    match facet {
+        Facet::Shape => "Shape",
+        Facet::Surface => "Surface",
+        Facet::Measures => "Measures",
+        Facet::Anatomy => "Anatomy",
+        Facet::Motion => "Motion",
+        Facet::Material => "Material",
+        Facet::Typography => "Typography",
+    }
+}
+
+/// The field to paste a theme, the import button and what the import said.
+fn import_controls(e: Editor) -> FlexContainer {
+    let mut col = FlexContainer::col();
+    col.style = col.style.with_gap(12.0);
+    col.add_child(
+        Md3TextField::new(tr("Theme (JSON)")).with_on_change(move |text| {
+            e.pasted.set(text.to_owned());
+        }),
+    );
+    col.add_child(
+        Md3Button::new(tr("Import"), ButtonVariant::Tonal).with_on_click(move || {
+            let text = untrack(|| e.pasted.try_get()).unwrap_or_default();
+            match import_json(&text, &e.spec()) {
+                Ok(spec) => {
+                    e.load(&spec);
+                    e.import_note.set(tr("Theme imported.").to_owned());
+                }
+                Err(reason) => e.import_note.set(reason),
+            }
+        }),
+    );
+    col.add_child(DynamicView::new(
+        move || e.import_note.try_get().unwrap_or_default(),
+        |note: &String| {
+            vec![
+                Box::new(Label::new(note.clone()).with_role(TypeRole::BodyMedium))
+                    as Box<dyn Widget>,
+            ]
+        },
+    ));
+    col
+}
+
 /// "Apply to the gallery": applies the configuration to the running app.
 fn apply_button(e: Editor) -> Md3Button {
     Md3Button::new(tr("Apply to the gallery"), ButtonVariant::Filled).with_on_click(move || {
@@ -432,6 +678,7 @@ fn apply_button(e: Editor) -> Md3Button {
                 ctx.set_seed_variant(spec.seed, spec.variant);
                 ctx.set_contrast(spec.contrast);
                 ctx.set_dark_mode(spec.dark);
+                ctx.set_profile(&spec.profile.profile());
             });
         }
     })
@@ -480,7 +727,46 @@ mod tests {
             variant: Variant::TonalSpot,
             contrast: ContrastLevel::Standard,
             dark: false,
+            profile: ProfileSources::default(),
         }
+    }
+
+    #[test]
+    fn a_theme_with_a_mixed_profile_survives_export_and_import() {
+        let mut mixed = ProfileSources::all(ProfileKind::Md3Crisp);
+        mixed.set(Facet::Shape, ProfileKind::Md3Glass);
+        let theme = ThemeSpec {
+            seed: Argb(0xFF15_65C0),
+            variant: Variant::Vibrant,
+            contrast: ContrastLevel::High,
+            dark: true,
+            profile: mixed,
+        };
+        let text = export_json(&theme);
+        assert!(text.contains("\"version\": 1"));
+        assert_eq!(import_json(&text, &spec()), Ok(theme));
+        // The controls show what was imported, and give it back.
+        assert_eq!(sources_of(facets_of(&mixed)), mixed);
+        // Only a profile: the colors of the current theme stay.
+        let only_profile = ProfileSources::all(ProfileKind::Md3Minimal).to_json();
+        let kept = import_json(&only_profile, &theme);
+        assert_eq!(kept.as_ref().map(|k| k.seed), Ok(theme.seed));
+        assert_eq!(kept.map(|k| k.profile.kind()), Ok(ProfileKind::Md3Minimal));
+        // A text that cannot be read says why.
+        assert!(import_json("{}", &theme).is_err_and(|why| why.contains("version")));
+        assert!(import_json(r#"{"version": 9}"#, &theme).is_err());
+        assert!(import_json(r#"{"version": 1, "seed": "red"}"#, &theme).is_err());
+    }
+
+    #[test]
+    fn the_rust_export_builds_the_profile() {
+        assert!(profile_rust(&ProfileSources::all(ProfileKind::Md3Glass))
+            .contains("VisualProfile::md3_glass()"));
+        let mut mixed = ProfileSources::default();
+        mixed.set(Facet::Motion, ProfileKind::Md3Minimal);
+        let code = profile_rust(&mixed);
+        assert!(code.contains(".with_facet_from(Facet::Motion, &VisualProfile::md3_minimal())"));
+        assert!(!code.contains("Facet::Shape"));
     }
 
     #[test]
@@ -513,6 +799,7 @@ mod tests {
                 variant: preset.variant,
                 contrast: preset.contrast,
                 dark: true,
+                profile: ProfileSources::default(),
             };
             assert_eq!(scheme_roles(&spec.scheme()).len(), 32);
         }

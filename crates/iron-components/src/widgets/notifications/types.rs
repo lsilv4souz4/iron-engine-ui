@@ -16,12 +16,6 @@ pub(super) type Waker = Arc<dyn Fn() + Send + Sync>;
 pub const TOAST_FOCUS_KEY: u32 = 117; // F6
 /// Items visible by default.
 pub const DEFAULT_MAX_VISIBLE: usize = 3;
-/// Maximum width of a toast (dp).
-pub const TOAST_MAX_WIDTH: f32 = 360.0;
-/// Margin from the stack to the host edge (dp).
-pub const TOAST_MARGIN: f32 = 16.0;
-/// Space between stacked toasts (dp).
-pub const TOAST_GAP: f32 = 8.0;
 
 pub(super) const ICON: u32 = 20;
 pub(super) const CLOSE_ICON: u32 = 24;

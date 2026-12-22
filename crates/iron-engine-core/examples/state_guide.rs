@@ -172,7 +172,7 @@ fn collections() {
 fn resource() {
     let mut host = HeadlessHost::new();
     let user: Resource<String, String> = Resource::new(&host.handle());
-    user.load(Traits::io(), |_token| Ok("Ana".to_owned()));
+    let _ = user.load(Traits::io(), |_token| Ok("Ana".to_owned()));
     while user.is_loading() {
         let _ = host.drain();
         std::thread::yield_now();

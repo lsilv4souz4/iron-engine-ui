@@ -50,10 +50,6 @@ use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
 use super::expressive_support::{shape, styled_text_width};
 
-/// Width of the side and top edges of a keycap (dp).
-const EDGE_DP: f32 = 1.0;
-/// Width of the bottom edge of a keycap (dp).
-const BOTTOM_EDGE_DP: f32 = 2.0;
 /// Separator between caps on Windows, Linux and the web.
 const PLUS: &str = "+";
 
@@ -199,6 +195,7 @@ pub struct Md3Kbd {
 
 impl Md3Kbd {
     /// Keycaps for `chord` (a fixed chord or a signal).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(chord: impl Into<Prop<KeyChord>>) -> Self {
         let chord = chord.into();
         let current = chord
@@ -287,11 +284,12 @@ impl Md3Kbd {
 
     /// Places the caps and separators; returns the total width.
     fn place(&mut self) {
+        let kbd = self.metrics.components().kbd;
         let style = self.metrics.type_style(TypeRole::LabelMedium);
         let height = self
             .size
             .cap_height()
-            .max(style.line_height + EDGE_DP + BOTTOM_EDGE_DP);
+            .max(style.line_height + kbd.edge + kbd.bottom_edge);
         let gap = self.size.gap();
         let platform = self.platform();
         let mut pieces = Vec::with_capacity(7);
@@ -347,6 +345,9 @@ impl Md3Kbd {
 }
 
 impl Widget for Md3Kbd {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
@@ -388,12 +389,14 @@ impl Widget for Md3Kbd {
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         let s = theme.scheme();
+        let kbd = self.metrics.components().kbd;
         let radius = self.size.radius();
         let top = rect.y + (rect.height - self.height) * 0.5;
         for piece in self.pieces.iter().filter(|p| p.cap) {
             let outer = LayoutRect::new(rect.x + piece.x, top, piece.width, self.height);
-            // The edge is the outer shape; the face sits on it, 1 dp in on
-            // the sides and the top and 2 dp up from the bottom.
+            // The edge is the outer shape; the face sits on it, inset by the
+            // theme's edge on the sides and the top and by its bottom edge
+            // from the bottom.
             out.push(shape(
                 outer,
                 clip,
@@ -403,15 +406,15 @@ impl Widget for Md3Kbd {
                 0.0,
             ));
             let face = LayoutRect::new(
-                outer.x + EDGE_DP,
-                outer.y + EDGE_DP,
-                (outer.width - 2.0 * EDGE_DP).max(0.0),
-                (outer.height - EDGE_DP - BOTTOM_EDGE_DP).max(0.0),
+                outer.x + kbd.edge,
+                outer.y + kbd.edge,
+                (outer.width - 2.0 * kbd.edge).max(0.0),
+                (outer.height - kbd.edge - kbd.bottom_edge).max(0.0),
             );
             out.push(shape(
                 face,
                 clip,
-                [(radius - EDGE_DP).max(0.0); 4],
+                [(radius - kbd.edge).max(0.0); 4],
                 s.surface_container_high,
                 Argb::TRANSPARENT,
                 0.0,
@@ -427,11 +430,12 @@ impl Widget for Md3Kbd {
         out: &mut Vec<TextDrawCommand>,
     ) {
         let s = theme.scheme();
+        let kbd = self.metrics.components().kbd;
         let style = self.metrics.type_style(TypeRole::LabelMedium);
         let top = rect.y + (rect.height - self.height) * 0.5;
         // Centered on the face (the bottom edge is not part of it).
-        let face_height = self.height - EDGE_DP - BOTTOM_EDGE_DP;
-        let baseline = top + EDGE_DP + face_height * 0.5 + baseline_offset(style.size);
+        let face_height = self.height - kbd.edge - kbd.bottom_edge;
+        let baseline = top + kbd.edge + face_height * 0.5 + baseline_offset(style.size);
         let clip = clip.intersect(rect).to_array();
         for piece in &self.pieces {
             let color = if piece.cap {
@@ -475,6 +479,7 @@ mod tests {
         KeyChord::new(KeyCode::P).ctrl().shift()
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn laid_out(mut kbd: Md3Kbd, locale: Locale) -> Md3Kbd {
         let mut engine = LayoutEngine::new();
         let ctx = CssContext::default().with_locale(locale);
@@ -626,11 +631,19 @@ mod tests {
         assert_eq!(shapes.len(), 4);
         let edge = shapes[0].bounds;
         let face = shapes[1].bounds;
-        assert!((face[0] - edge[0] - EDGE_DP).abs() < 0.01);
-        assert!((face[1] - edge[1] - EDGE_DP).abs() < 0.01);
+        assert!(
+            (face[0] - edge[0] - md3_design::ComponentMetrics::MATERIAL3.kbd.edge).abs() < 0.01
+        );
+        assert!(
+            (face[1] - edge[1] - md3_design::ComponentMetrics::MATERIAL3.kbd.edge).abs() < 0.01
+        );
         let edge_bottom = edge[1] + edge[3];
         let face_bottom = face[1] + face[3];
-        assert!((edge_bottom - face_bottom - BOTTOM_EDGE_DP).abs() < 0.01);
+        assert!(
+            (edge_bottom - face_bottom - md3_design::ComponentMetrics::MATERIAL3.kbd.bottom_edge)
+                .abs()
+                < 0.01
+        );
         let mut texts = Vec::new();
         kbd.render_text(rect, rect, &theme, &mut texts);
         assert_eq!(texts.len(), 3, "Ctrl, + and K");

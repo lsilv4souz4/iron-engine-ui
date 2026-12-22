@@ -32,6 +32,8 @@ pub(super) struct Recording {
     finger: Option<Down>,
     /// Last point written for a drag.
     last_move: Option<(f32, f32)>,
+    /// The app's state when the recording started (secrets left out).
+    state: Option<Json>,
 }
 
 struct Down {
@@ -711,12 +713,26 @@ impl McpServer {
                     return Err("already recording; stop first".to_owned());
                 }
                 let user = host.set_input_recording(true);
+                let (state, kept_out) = iron_engine_core::core::hot_state::capture_public_state();
                 let mut rec = Recording {
                     channel: self.request_channel(),
                     agent: args.get("agent").and_then(Json::as_bool).unwrap_or(true),
                     user,
+                    state: (!state.is_empty()).then(|| {
+                        Json::object(
+                            state
+                                .entries()
+                                .map(|(name, text)| (name.clone(), Json::str(text.as_str()))),
+                        )
+                    }),
                     ..Recording::default()
                 };
+                if !kept_out.is_empty() {
+                    rec.note(&format!(
+                        "secret state left out of the starting state: {}",
+                        kept_out.join(", ")
+                    ));
+                }
                 if !user {
                     rec.note(
                         "this host cannot hand over the user's input; only calls are recorded",
@@ -736,14 +752,20 @@ impl McpServer {
                 if rec.truncated {
                     notes.push(format!("only the first {MAX_RECORDED} steps were kept"));
                 }
-                Ok(Json::object([
+                let mut out = vec![
                     ("steps", Json::Array(rec.steps)),
                     (
                         "notes",
                         Json::Array(notes.into_iter().map(Json::String).collect()),
                     ),
-                ])
-                .to_text())
+                ];
+                // The state the recording started from: run_script and
+                // iron test write it back before the first step, so the
+                // steps run where they were recorded.
+                if let Some(state) = rec.state {
+                    out.push(("state", state));
+                }
+                Ok(Json::object(out).to_text())
             }
             "status" => Ok(match &self.recording {
                 Some(rec) => format!(
@@ -904,15 +926,72 @@ fn read_faults(args: &Json) -> Result<String, String> {
     };
     let none = faults.as_array().is_none_or(<[Json]>::is_empty);
     let expect_none = args.get("expect_none").and_then(Json::as_bool) == Some(true);
+    let hangs = iron_engine_runtime::observe::hangs();
+    let longest = hangs
+        .iter()
+        .filter_map(|hang| hang.duration_ms)
+        .fold(0.0, f64::max);
+    let max_hang = match args.get("max_hang_ms") {
+        Some(limit) => Some(limit.as_f64().ok_or("max_hang_ms is a number")?),
+        None => None,
+    };
     if args.get("clear").and_then(Json::as_bool) == Some(true) {
         iron_engine_runtime::observe::clear_faults();
+        iron_engine_runtime::observe::clear_hangs();
     }
-    let text = Json::object([("faults", faults)]).to_text();
+    let watch = Json::object([
+        (
+            "watching",
+            Json::Bool(iron_engine_runtime::observe::watching_hangs()),
+        ),
+        (
+            "limit_ms",
+            Json::Number(iron_engine_runtime::observe::hang_limit().as_secs_f64() * 1000.0),
+        ),
+    ]);
+    let text = Json::object([
+        ("faults", faults),
+        ("hangs", Json::Array(hangs.iter().map(hang_json).collect())),
+        ("hang_watch", watch),
+    ])
+    .to_text();
     if expect_none && !none {
         Err(format!("faults happened: {text}"))
+    } else if max_hang.is_some_and(|limit| longest > limit) {
+        Err(format!(
+            "the UI thread hung for {longest:.0} ms, over max_hang_ms: {text}"
+        ))
     } else {
         Ok(text)
     }
+}
+
+/// One hang of the UI thread, for `read_faults`.
+fn hang_json(hang: &iron_engine_runtime::observe::HangIncident) -> Json {
+    use iron_engine_runtime::observe::HangStack;
+    let list = |items: &[String]| Json::Array(items.iter().map(Json::str).collect());
+    let (stack, no_stack) = match &hang.stack {
+        HangStack::Frames(frames) => (list(frames), Json::Null),
+        HangStack::Unavailable(why) => (Json::Array(Vec::new()), Json::str(*why)),
+    };
+    Json::object([
+        ("at_ms", Json::Number(hang.at_ms)),
+        (
+            "duration_ms",
+            hang.duration_ms
+                .map_or(Json::Null, |ms| Json::Number((ms * 10.0).round() / 10.0)),
+        ),
+        ("limit_ms", Json::Number(hang.limit_ms)),
+        ("cause", Json::str(hang.cause.as_str())),
+        ("doing", Json::str(hang.doing)),
+        ("detail", hang.detail.map_or(Json::Null, Json::str)),
+        ("page", hang.page.as_deref().map_or(Json::Null, Json::str)),
+        ("operations", list(&hang.operations)),
+        ("components", list(&hang.components)),
+        ("stack", stack),
+        ("no_stack", no_stack),
+        ("message", Json::String(hang.message())),
+    ])
 }
 
 /// The faults as JSON, for `read_logs`.

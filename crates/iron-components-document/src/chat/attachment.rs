@@ -21,6 +21,7 @@
 //!
 //! Zero work at rest: nothing ticks; progress changes arrive through the bind.
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
@@ -30,7 +31,7 @@ use iron_engine_core::core::accessibility::{
     announce, AccessibilityRole, AccessibleLive, AccessibleNode,
 };
 use iron_engine_core::core::dirty::{Dirty, RetainedContainer};
-use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
 use iron_engine_core::core::prop::{Bind, Prop};
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{FlexContainer, Widget, WidgetId};
@@ -47,9 +48,6 @@ use iron_controls::image::{Fit, Md3Image};
 use iron_controls::text::{Md3Text, TextOverflow};
 use iron_controls::widget_kit::expressive_support::shape;
 use iron_controls::widget_kit::primitives::Md3Icon;
-
-/// Side of the preview square (dp).
-const PREVIEW: f32 = 48.0;
 
 type IdCallback = Rc<dyn Fn(&str)>;
 
@@ -70,6 +68,8 @@ pub struct Md3Attachment {
     on_remove: Option<IdCallback>,
     locale: Option<Locale>,
     size_text: String,
+    /// The metrics of the theme, from the last layout.
+    metrics: UiMetrics,
     assembled: bool,
     /// The progress bar is mounted (uploading when assembled).
     mounted_uploading: bool,
@@ -92,6 +92,7 @@ impl std::fmt::Debug for Md3Attachment {
 
 impl Md3Attachment {
     /// A card for `info`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(info: AttachmentInfo) -> Self {
         Self {
             max_width: iron_engine_core::css::MaxWidth::dp(360.0),
@@ -107,6 +108,7 @@ impl Md3Attachment {
             on_remove: None,
             locale: None,
             size_text: String::new(),
+            metrics: UiMetrics::default(),
             assembled: false,
             mounted_uploading: false,
             preview_rect: LayoutRect::default(),
@@ -126,6 +128,7 @@ impl Md3Attachment {
 
     /// Live upload progress (0..=1 while uploading, `None` when done); a
     /// signal updates the bar in place.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_progress(mut self, progress: impl Into<Prop<Option<f32>>>) -> Self {
         let (initial, bind) = progress.into().into_parts();
         self.progress = initial.map(clamp_progress);
@@ -204,10 +207,11 @@ impl Md3Attachment {
     }
 
     fn preview(&self) -> Box<dyn Widget> {
+        let side = self.metrics.components().chat.attachment_preview;
         if let (false, Some(source)) = (self.icon_preview(), self.info.preview.as_ref()) {
             return Box::new(
                 Md3Image::new(source.as_ref().clone())
-                    .with_size(PREVIEW, PREVIEW)
+                    .with_size(side, side)
                     .with_fit(Fit::Cover)
                     .decorative(),
             );
@@ -217,14 +221,15 @@ impl Md3Attachment {
             Some(symbol) => Md3Icon::from_symbol(symbol),
             None => Md3Icon::from_path(""),
         };
+        let side = self.metrics.components().chat.attachment_preview;
         let mut square = FlexContainer::row().with_child(
             symbol
                 .with_size(24.0)
                 .with_color_role(md3_design::ColorRole::OnSecondaryContainer),
         );
         square.style = FlexDivStyle::center()
-            .with_width(CssValue::Dp(PREVIEW))
-            .with_height(CssValue::Dp(PREVIEW));
+            .with_width(CssValue::Dp(side))
+            .with_height(CssValue::Dp(side));
         square.style.flex_shrink = 0.0;
         Box::new(square)
     }
@@ -388,6 +393,11 @@ impl Widget for Md3Attachment {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        if self.metrics.components().chat != ctx.ui_metrics.components().chat {
+            // The preview is sized when mounted: mount it again for the new theme.
+            self.assembled = false;
+        }
+        self.metrics = ctx.ui_metrics;
         if self.locale != Some(ctx.locale) {
             self.locale = Some(ctx.locale);
             self.size_text = self
@@ -411,7 +421,7 @@ impl Widget for Md3Attachment {
         let start = engine.slot_cursor();
         self.child_node_ids.clear();
         for child in &mut self.children {
-            let node = child.layout(engine, ctx);
+            let node = child.laid_out(engine, ctx);
             self.child_node_ids.push(node);
         }
         let node = engine
@@ -454,7 +464,7 @@ impl Widget for Md3Attachment {
         }
     }
 
-    fn update_layout_boxes(&mut self, boxes: &std::collections::HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         self.preview_rect = self
             .children
             .first()

@@ -20,6 +20,7 @@ pub fn build_selection_demo() -> Box<dyn Widget> {
     // The library's row (`as_row`): 56 dp, the whole row is the target.
     let mut row_switches = crate::template::column(0.0);
     row_switches.style.width = CssValue::Dp(320.0);
+    row_switches.style.max_width = CssValue::Percent(100.0);
     for (text, on, off) in [
         (tr("Wi-Fi"), true, false),
         (tr("Airplane mode"), false, false),
@@ -99,8 +100,7 @@ pub fn build_selection_demo() -> Box<dyn Widget> {
     disabled_check.disabled = true;
     row_checks.add_child(disabled_check);
 
-    let mut row_chips = FlexContainer::row();
-    row_chips.style.gap_col = CssValue::Dp(12.0);
+    let mut row_chips = crate::demos::common::wrap_row(12.0);
     row_chips.add_child(Observed::for_text(
         Md3Chip::new(tr("Active filter")).selected(),
         &status,

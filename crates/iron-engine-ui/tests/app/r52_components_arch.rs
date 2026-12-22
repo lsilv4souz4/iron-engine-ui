@@ -382,7 +382,7 @@ impl Widget for MotionProbe {
             self.at_layout.set(Some(self.laid_out_with.get()));
         }
         match self.inner.first_mut() {
-            Some(child) => child.layout(engine, ctx),
+            Some(child) => child.laid_out(engine, ctx),
             None => engine.fallback_leaf_node(),
         }
     }

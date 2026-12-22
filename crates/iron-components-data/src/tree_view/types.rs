@@ -8,12 +8,9 @@ pub type NodeId = u64;
 /// Reply to [`TreeProvider::request_children`]: send the children ids.
 pub type ChildReply = ReplySender<Vec<NodeId>>;
 
-/// Default height of a tree row (dp), before density.
+/// Built-in height of a tree row (dp), before density. The tree itself
+/// reads the theme's `ComponentMetrics::tree` group.
 pub const TREE_ROW_DP: f32 = 48.0;
-/// Initial row margin (dp).
-pub(crate) const ROW_PAD: f32 = 12.0;
-/// Icons, chevron and checkbox (dp).
-pub(crate) const GLYPH: f32 = 24.0;
 /// Chevron rest threshold.
 pub(super) const CHEVRON_REST: f32 = 0.002;
 /// Synchronous load rounds in one `refresh` (providers that reply immediately).

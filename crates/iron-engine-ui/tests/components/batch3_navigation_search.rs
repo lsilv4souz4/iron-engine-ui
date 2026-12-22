@@ -6,8 +6,8 @@
 
 use crate::support::widgets::close;
 use crate::support::widgets::key;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_ui::core::accessibility::AccessibilityRole;
@@ -101,7 +101,7 @@ fn paint_overlay(
 /// Registers the overlay geometry as the host does and returns the hit boxes.
 fn overlay_hits(w: &dyn Widget, rect: LayoutRect) -> Vec<WidgetHitBox> {
     let mut hits = Vec::new();
-    w.collect_overlay_hit_boxes(rect, WINDOW, &mut hits, &mut HashMap::new());
+    w.collect_overlay_hit_boxes(rect, WINDOW, &mut hits, &mut LayoutBoxes::default());
     hits
 }
 
@@ -836,6 +836,16 @@ fn suggestions() -> Vec<ListItem> {
     ]
 }
 
+/// The bar kept its 360 dp minimum in a narrower parent and the trailing action
+/// was out of the screen.
+#[test]
+fn search_bar_fits_a_parent_narrower_than_its_minimum() -> Result<(), String> {
+    let mut bar = Md3SearchBar::new("Search fruits");
+    assert_eq!(std_layout(&mut bar, 264.0)?.width, 264.0);
+    assert_eq!(std_layout(&mut bar, 500.0)?.width, 500.0);
+    Ok(())
+}
+
 #[test]
 fn search_bar_collapsed_layout_expand_and_clear() -> Result<(), String> {
     let queries = Rc::new(RefCell::new(Vec::new()));
@@ -1302,12 +1312,12 @@ fn floating_toolbar_vertical_vibrant_collapse_and_disabled() -> Result<(), Strin
 
 // ------------------------------------------------------ pipeline integration
 
-fn render_hits(root: &mut Box<dyn Widget>) -> (Vec<WidgetHitBox>, HashMap<WidgetId, LayoutRect>) {
+fn render_hits(root: &mut Box<dyn Widget>) -> (Vec<WidgetHitBox>, LayoutBoxes) {
     use iron_engine_ui::core::widget::RenderOutput;
     let theme = ThemeManager::default();
     let mut engine = LayoutEngine::new();
     let mut hits: Vec<WidgetHitBox> = Vec::new();
-    let mut boxes = HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     let (mut a, mut b, mut c, mut d) = (vec![], vec![], vec![], vec![]);
     render_widget_tree(
         root,
@@ -1552,7 +1562,7 @@ impl Widget for ReadsWindow {
         ctx: &CssContext,
     ) -> iron_engine_ui::layout::NodeId {
         self.seen.set(ctx.viewport_height);
-        self.inner.layout(engine, ctx)
+        self.inner.laid_out(engine, ctx)
     }
     fn render(
         &self,

@@ -39,7 +39,7 @@ impl WinitApp {
     pub(super) fn pre_acquire_next(&mut self) {
         let now = crate::HostInstant::now();
         let previous = LAST_PRESENT.with(|last| last.replace(Some(now)));
-        if !enabled() || self.surface.holds_image() {
+        if !enabled() || self.surface.holds_image() || super::headless::is_headless() {
             return;
         }
         let continuous = previous

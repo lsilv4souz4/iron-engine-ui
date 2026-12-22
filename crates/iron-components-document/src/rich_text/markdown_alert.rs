@@ -23,9 +23,7 @@ use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
 use iron_engine_core::locale::{Locale, UiStrings};
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
-use super::paint::{
-    ALERT_BORDER, ALERT_GAP, ALERT_HEADER_GAP, ALERT_ICON as ICON, ALERT_PAD_X, ALERT_PAD_Y,
-};
+use md3_design::RichTextMetrics;
 
 /// Markdown alert box (see the module).
 pub(crate) struct MarkdownAlertBox {
@@ -34,6 +32,9 @@ pub(crate) struct MarkdownAlertBox {
     kind: MarkdownAlert,
     strings: &'static UiStrings,
     rtl: bool,
+    /// The sizes of the theme the box was laid out with (`None` before the
+    /// first layout, which applies them).
+    rich: Option<RichTextMetrics>,
 }
 
 impl std::fmt::Debug for MarkdownAlertBox {
@@ -46,16 +47,15 @@ impl std::fmt::Debug for MarkdownAlertBox {
 
 impl MarkdownAlertBox {
     /// Box for the alert `kind` with the body `body` (`None` shows only the title).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub(crate) fn new(kind: MarkdownAlert, body: Option<Md3RichText>) -> Self {
         let strings = UiStrings::of(Locale::default());
         let icon = match md3_icons::find_symbol(kind.icon()) {
             Some(symbol) => Md3Icon::from_symbol(symbol),
             None => Md3Icon::from_path(""),
         }
-        .with_size(ICON)
         .with_color_role(kind.color_role());
         let mut header = FlexContainer::row();
-        header.style.gap_col = CssValue::Dp(ALERT_GAP);
         header.style.align_items = Some(iron_engine_core::layout::AlignItems::Center);
         header.style.flex_shrink = 0.0;
         header.add_child(icon);
@@ -63,13 +63,6 @@ impl MarkdownAlertBox {
         let mut inner = FlexContainer::col();
         inner.style.width = CssValue::Percent(100.0);
         inner.style.flex_shrink = 0.0;
-        inner.style.gap_row = CssValue::Dp(ALERT_HEADER_GAP);
-        inner.style = inner.style.with_padding(
-            ALERT_PAD_Y,
-            ALERT_PAD_X,
-            ALERT_PAD_Y,
-            ALERT_PAD_X + ALERT_BORDER,
-        );
         inner.add_child(header);
         if let Some(body) = body {
             inner.add_child(body);
@@ -80,6 +73,7 @@ impl MarkdownAlertBox {
             kind,
             strings,
             rtl: false,
+            rich: None,
         }
     }
 
@@ -96,16 +90,49 @@ impl MarkdownAlertBox {
 
     /// Padding with the border on the start side (right in RTL).
     fn apply_direction(&mut self) {
-        let (left, right) = if self.rtl {
-            (ALERT_PAD_X, ALERT_PAD_X + ALERT_BORDER)
-        } else {
-            (ALERT_PAD_X + ALERT_BORDER, ALERT_PAD_X)
+        let Some(rich) = self.rich else {
+            return;
         };
-        self.inner.style =
-            self.inner
-                .style
-                .clone()
-                .with_padding(ALERT_PAD_Y, right, ALERT_PAD_Y, left);
+        let (left, right) = if self.rtl {
+            (
+                rich.alert_padding_x,
+                rich.alert_padding_x + rich.alert_border,
+            )
+        } else {
+            (
+                rich.alert_padding_x + rich.alert_border,
+                rich.alert_padding_x,
+            )
+        };
+        self.inner.style = self.inner.style.clone().with_padding(
+            rich.alert_padding_y,
+            right,
+            rich.alert_padding_y,
+            left,
+        );
+    }
+
+    /// Gives the parts the sizes of the theme in force.
+    fn apply_metrics(&mut self, rich: RichTextMetrics) {
+        self.rich = Some(rich);
+        self.inner.style.gap_row = CssValue::Dp(rich.alert_header_gap);
+        self.apply_direction();
+        if let Some(header) = self
+            .inner
+            .children
+            .first_mut()
+            .and_then(|h| h.as_any_mut().downcast_mut::<FlexContainer>())
+        {
+            header.style.gap_col = CssValue::Dp(rich.alert_gap);
+            if let Some(icon) = header
+                .children
+                .first_mut()
+                .and_then(|i| i.as_any_mut().downcast_mut::<Md3Icon>())
+            {
+                icon.size = rich.alert_icon.clamp(8.0, 256.0);
+            }
+            header.mark_dirty(Dirty::LAYOUT | Dirty::PAINT);
+        }
     }
 }
 
@@ -159,6 +186,11 @@ impl Widget for MarkdownAlertBox {
             }
             self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
         }
+        let rich = c.ui_metrics.components().rich_text;
+        if self.rich != Some(rich) {
+            self.apply_metrics(rich);
+            self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+        }
         if c.is_rtl() != self.rtl {
             self.rtl = c.is_rtl();
             self.apply_direction();
@@ -172,7 +204,7 @@ impl Widget for MarkdownAlertBox {
             }
         }
         let start = e.slot_cursor();
-        let node = self.inner.layout(e, c);
+        let node = self.inner.laid_out(e, c);
         self.retained.record(e, start, node, c, &style, key)
     }
 
@@ -184,11 +216,15 @@ impl Widget for MarkdownAlertBox {
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         // The same box that Md3DocumentEditor paints for the alert.
+        let Some(rich) = self.rich.as_ref() else {
+            return;
+        };
         super::paint::alert_frame(
             self.kind,
             rect,
             clip.intersect(rect),
             self.rtl,
+            rich,
             theme.scheme(),
             out,
         );

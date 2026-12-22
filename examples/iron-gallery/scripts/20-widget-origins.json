@@ -1,0 +1,11 @@
+{
+  "name": "Widgets tied to the line of the app that built them",
+  "page": "navigation",
+  "platforms": ["desktop", "android"],
+  "steps": [
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "inspect_tree", "arguments": { "created_in": "navigation/sample.rs" }, "report": true },
+    { "tool": "inspect_reactive", "arguments": { "view": "nodes", "kind": "effect", "at": "navigation/sample.rs", "limit": 5 }, "report": true },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

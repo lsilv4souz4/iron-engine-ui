@@ -1,0 +1,24 @@
+{
+  "name": "Reactive graph, conductors and cleanup read through MCP",
+  "page": "home",
+  "platforms": ["desktop", "android"],
+  "steps": [
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "inspect_reactive", "arguments": {} },
+    { "tool": "inspect_reactive", "arguments": { "view": "owners", "limit": 5 } },
+    { "tool": "inspect_conductors", "arguments": {} },
+    { "tool": "navigate", "arguments": { "page": "anim_timeline" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "navigate", "arguments": { "page": "home" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "inspect_cleanup", "arguments": { "action": "mark" } },
+    { "tool": "observe_causality", "arguments": { "action": "start" } },
+    { "tool": "navigate", "arguments": { "page": "anim_timeline" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "navigate", "arguments": { "page": "home" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "observe_causality", "arguments": { "action": "stop" } },
+    { "tool": "inspect_cleanup", "arguments": { "action": "verify", "expect_clean": true } },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

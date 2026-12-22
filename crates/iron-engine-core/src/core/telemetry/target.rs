@@ -3,6 +3,7 @@
 use super::*;
 use crate::core::accessibility::AccessibleNode;
 use crate::core::selector::{NameMatch, Segment, Selector};
+use crate::layout::engine::LayoutBoxes;
 
 /// The widget an event reached, as far as it can be described without its value.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,11 +32,7 @@ impl TelemetryTarget {
     /// up to the root that exposes an accessibility node gives role, label and
     /// type; otherwise the widget itself gives its type only. Walks the tree
     /// once; call it for clicks, keys and hover changes, not per pointer move.
-    pub fn resolve(
-        root: &dyn Widget,
-        id: WidgetId,
-        boxes: &HashMap<WidgetId, LayoutRect>,
-    ) -> Option<Self> {
+    pub fn resolve(root: &dyn Widget, id: WidgetId, boxes: &LayoutBoxes) -> Option<Self> {
         let mut path: Vec<&dyn Widget> = Vec::new();
         if !path_to(root, id, &mut path) {
             return None;

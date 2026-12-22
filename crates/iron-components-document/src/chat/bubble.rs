@@ -32,7 +32,7 @@
 //! ended.
 
 use iron_engine_core::core::keyboard::vk;
-use std::collections::HashMap;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
@@ -197,7 +197,7 @@ impl Widget for BubbleBody {
         let start = engine.slot_cursor();
         self.child_node_ids.clear();
         for child in &mut self.children {
-            let node = child.layout(engine, ctx);
+            let node = child.laid_out(engine, ctx);
             self.child_node_ids.push(node);
         }
         let node = engine
@@ -310,6 +310,7 @@ impl std::fmt::Debug for Md3ChatBubble {
 impl Md3ChatBubble {
     /// The bubble of `message` (alone in its run; see
     /// [`with_group_position`](Self::with_group_position)).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(message: &ChatMessage) -> Self {
         let body = BubbleBody {
             id: WidgetId::next(),
@@ -354,6 +355,7 @@ impl Md3ChatBubble {
     }
 
     /// Live delivery state (a signal updates the icon and the Retry action).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_state(mut self, state: impl Into<Prop<MessageState>>) -> Self {
         let (initial, bind) = state.into().into_parts();
         self.state = initial;
@@ -365,6 +367,7 @@ impl Md3ChatBubble {
     /// Live text (a signal edits it in place: the text widget, its
     /// selection and its focus are kept while the kind, plain text or
     /// Markdown, stays the same).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_content(mut self, content: impl Into<Prop<ChatContent>>) -> Self {
         let (initial, bind) = content.into().into_parts();
         self.content = initial;
@@ -375,6 +378,7 @@ impl Md3ChatBubble {
 
     /// Live reactions (a signal updates the chips in place while the emojis
     /// stay the same; a new or removed emoji rebuilds only the chip row).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_reactions(mut self, reactions: impl Into<Prop<Vec<ChatReaction>>>) -> Self {
         let (initial, bind) = reactions.into().into_parts();
         self.reactions = initial;
@@ -854,7 +858,7 @@ impl Widget for Md3ChatBubble {
         if std::mem::take(&mut self.pending) || relabel {
             self.sync();
         }
-        self.host.anchor_mut().layout(engine, ctx)
+        self.host.anchor_mut().laid_out(engine, ctx)
     }
 
     fn render(
@@ -939,7 +943,7 @@ impl Widget for Md3ChatBubble {
         rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        _: &mut HashMap<WidgetId, LayoutRect>,
+        _: &mut LayoutBoxes,
     ) {
         self.host.popup_hit_boxes(rect, clip, hits);
     }
@@ -1040,11 +1044,7 @@ mod tests {
         )
     }
 
-    fn lay_out(
-        bubble: &mut Md3ChatBubble,
-        locale: Locale,
-        rtl: bool,
-    ) -> HashMap<WidgetId, LayoutRect> {
+    fn lay_out(bubble: &mut Md3ChatBubble, locale: Locale, rtl: bool) -> LayoutBoxes {
         let mut parent = FlexContainer::col();
         parent.style = FlexDivStyle::col().with_width(CssValue::Dp(400.0));
         let mut ctx = CssContext::new(400.0, 600.0).with_locale(locale);
@@ -1062,7 +1062,7 @@ mod tests {
         let rect = engine
             .get_layout_rect(child, iron_engine_core::layout::Point { x: 0.0, y: 0.0 })
             .unwrap_or_default();
-        let mut boxes = HashMap::new();
+        let mut boxes = LayoutBoxes::default();
         boxes.insert(bubble.id(), rect);
         boxes
     }

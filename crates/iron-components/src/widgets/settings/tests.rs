@@ -1,14 +1,15 @@
 //! Unit tests of the settings page.
 
 use iron_engine_core::core::accessibility::AccessibilityTreeBuild;
-use std::collections::{HashMap, HashSet};
+use iron_engine_core::layout::engine::LayoutBoxes;
+use std::collections::HashSet;
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibilityTree};
 use iron_engine_core::core::graph::Signal;
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{render_widget_tree, RenderOutput, Widget, WidgetId};
 use iron_engine_core::css::values::CssContext;
-use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::layout::engine::LayoutEngine;
 use iron_engine_core::locale::Locale;
 
 use super::slot::Slot;
@@ -79,7 +80,7 @@ fn fixture() -> (Fixture, SettingsSchema) {
 struct Harness {
     root: Box<dyn Widget>,
     engine: LayoutEngine,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 impl Harness {
@@ -87,7 +88,7 @@ impl Harness {
         Self {
             root: Box::new(page),
             engine: LayoutEngine::new(),
-            boxes: HashMap::new(),
+            boxes: LayoutBoxes::default(),
         }
     }
 

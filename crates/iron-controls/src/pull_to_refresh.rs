@@ -76,6 +76,7 @@ impl std::fmt::Debug for Md3PullToRefresh {
 impl Md3PullToRefresh {
     /// `content` is the view that scrolls; `scroll` is the state it was given
     /// with `with_state`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(
         content: impl Widget + 'static,
         scroll: ScrollState,
@@ -266,7 +267,7 @@ impl Widget for Md3PullToRefresh {
         }
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
             self.strings = ctx.strings();
-            self.inner.layout(engine, ctx)
+            self.inner.laid_out(engine, ctx)
         }
         fn tick_idle(&self) -> bool {
             !self.watch.is_pending() && self.inner.tick_idle()

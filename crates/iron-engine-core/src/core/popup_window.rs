@@ -253,6 +253,7 @@ mod tests {
     use crate::core::widget::FlexContainer;
     use crate::js::events::DomEventKind;
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn root() -> Box<dyn Widget> {
         Box::new(FlexContainer::col())
     }

@@ -14,6 +14,7 @@
 
 use iron_controls::widget_kit::callback::Callback;
 use iron_controls::widget_kit::expressive_support::baseline_offset;
+use iron_controls::widget_kit::held_lens::HeldLens;
 use iron_controls::widget_kit::interaction_events::InteractionEvents;
 use std::rc::Rc;
 
@@ -343,7 +344,7 @@ impl TrackAxis {
 
     /// Distances along which the center of the handle (and each tick) travels.
     pub(crate) fn travel(&self) -> (f32, f32) {
-        let inset = self.geometry.track_height * 0.5;
+        let inset = self.geometry.travel_inset();
         (inset, (self.length() - inset).max(inset))
     }
 
@@ -566,10 +567,12 @@ impl TrackPaint<'_> {
         let length = axis.length();
         let track = geometry.track_height;
         let outer = track * 0.5;
+        // With no gap the track runs under the handle in one piece.
+        let gap = geometry.handle_gap;
         let in_gap = |d: f32| {
-            self.handles.iter().any(|(h, w)| {
-                d > h - w * 0.5 - SLIDER_TRACK_GAP && d < h + w * 0.5 + SLIDER_TRACK_GAP
-            })
+            self.handles
+                .iter()
+                .any(|(h, w)| gap > 0.0 && d > h - w * 0.5 - gap && d < h + w * 0.5 + gap)
         };
         let in_active = |d: f32| d >= self.active.0 && d <= self.active.1;
         let segment = |from: f32, to: f32, out: &mut Vec<GpuPrimitiveInstance>| {
@@ -593,8 +596,13 @@ impl TrackPaint<'_> {
         };
         let mut cursor = 0.0_f32;
         for (h, w) in self.handles {
-            segment(cursor, h - w * 0.5 - SLIDER_TRACK_GAP, out);
-            cursor = h + w * 0.5 + SLIDER_TRACK_GAP;
+            if gap > 0.0 {
+                segment(cursor, h - w * 0.5 - gap, out);
+                cursor = h + w * 0.5 + gap;
+            } else {
+                segment(cursor, *h, out);
+                cursor = *h;
+            }
         }
         segment(cursor, length, out);
         let dot = |d: f32, color: Argb, out: &mut Vec<GpuPrimitiveInstance>| {
@@ -760,6 +768,8 @@ pub struct Md3Slider {
     max: f32,
     steps: u32,
     dragging: bool,
+    /// The lens the handle turns into while it is dragged.
+    lens: HeldLens,
     flags: InteractionFlags,
     on_change: Callback<dyn Fn(f32)>,
     /// End of a drag or confirmation by the keyboard.
@@ -810,6 +820,7 @@ impl Md3Slider {
     /// bounds fall back to 0..=1). `name` is the accessible name.
     /// `value` is a number or a graph `Signal<f32>`/`Computed` (a writable
     /// signal also receives the user's changes).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(name: impl Into<String>, min: f32, max: f32, value: impl Into<Prop<f32>>) -> Self {
         let (value, value_bind) = value.into().into_parts();
         let (mut min, mut max) = if min.is_finite() && max.is_finite() {
@@ -834,6 +845,7 @@ impl Md3Slider {
             max,
             steps: 0,
             dragging: false,
+            lens: HeldLens::default(),
             flags: InteractionFlags::default(),
             interaction: InteractionEvents::NONE,
             status: iron_controls::widget_kit::field_status::FieldStatus::new(),
@@ -1063,9 +1075,10 @@ impl Md3Slider {
     }
 
     /// Horizontal span on which the handle center (and every tick) travels:
-    /// the track inset by half its height, so the ends keep their round cap.
+    /// the track inset by half its height, so the ends keep their round cap,
+    /// or by half of a round handle, so it stays inside the box.
     pub fn track_span(&self, rect: LayoutRect) -> (f32, f32) {
-        let inset = self.geometry().track_height * 0.5;
+        let inset = self.geometry().travel_inset();
         let left = rect.x + inset;
         (left, (rect.x + rect.width - inset).max(left))
     }
@@ -1226,7 +1239,11 @@ impl Md3Slider {
         if fading {
             self.retained.mark(Dirty::PAINT);
         }
-        changed || fading
+        let lifting = self.lens.tick(dt, self.dragging);
+        if lifting {
+            self.retained.mark(Dirty::PAINT);
+        }
+        changed || fading || lifting
     }
 
     /// The component's own handling of an event, before the interaction
@@ -1296,6 +1313,9 @@ impl Md3Slider {
 }
 
 impl Widget for Md3Slider {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     iron_controls::autofocus!(widget field autofocus);
     fn id(&self) -> WidgetId {
         self.id
@@ -1310,10 +1330,41 @@ impl Widget for Md3Slider {
         false
     }
 
+    fn requires_ordered_paint(&self) -> bool {
+        self.lens.is_up()
+    }
+
+    fn ordered_paint(
+        &self,
+        _rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        primitives: &[GpuPrimitiveInstance],
+        text: &[TextDrawCommand],
+        overlay: bool,
+        out: &mut Vec<iron_engine_core::scene::PaintCommand>,
+    ) {
+        if overlay || !self.lens.is_up() {
+            iron_engine_core::scene::paint::append_paint(out, primitives, text);
+            return;
+        }
+        // The handle is the last shape.
+        self.lens.paint_handle(
+            primitives.len().saturating_sub(1),
+            usize::from(self.orientation == SliderOrientation::Vertical),
+            clip,
+            theme,
+            (primitives, text),
+            out,
+        );
+    }
+
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.autofocus.on_layout(self.id, !self.disabled);
         self.sync_props();
         self.metrics = ctx.ui_metrics;
+        self.lens
+            .sync(ctx.ui_metrics.anatomy().held_handle, &ctx.motion);
         self.rtl = ctx.is_rtl();
         let state = self.interaction_state();
         let restyled = self
@@ -1476,6 +1527,7 @@ impl Widget for Md3Slider {
 
     fn set_reduced_motion(&mut self, reduced: bool) {
         self.fade.set_reduced_motion(reduced);
+        self.lens.set_reduced_motion(reduced);
         self.parts.set_reduced_motion(reduced);
     }
 

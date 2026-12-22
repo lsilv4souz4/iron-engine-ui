@@ -47,6 +47,28 @@ assert!(vars.contains(&("--iron-comp-menu-item-height".into(), "40dp".into())));
 # Ok::<(), md3_design::UiMetricsError>(())
 ```
 
+A seed taken from a picture, and squarer corners:
+
+```rust
+use md3_design::{
+    color::{quantizer::extract_seed_colors_scored, Argb},
+    tokens::shape::CornerRole,
+    DesignConfig, ThemeManager,
+};
+
+// The picture as opaque ARGB pixels; 128 x 128 is enough.
+let picture = vec![0xFF00_6A60_u32; 128 * 128];
+let seeds = extract_seed_colors_scored(&picture, 4);
+let seed = seeds.first().copied().unwrap_or(Argb::from_rgb(0x42, 0x85, 0xF4));
+
+let config = DesignConfig::default()
+    .with_seed(seed)
+    .with_corner(CornerRole::Medium, 8.0);
+let theme = ThemeManager::from_config(config)?;
+assert_eq!(theme.scheme().primary.a(), 255);
+# Ok::<(), md3_design::UiMetricsError>(())
+```
+
 With the `iron-engine-ui` facade, hand the theme to the window with `WinitApp::with_theme(theme)`.
 
 ## How components read the theme
@@ -68,7 +90,6 @@ In the facade, `CssVarRegistry::from_design_tokens` and `CssVarRegistry::sync_de
 
 ## Current limits
 
-- The state layer opacities and the corner radius scale are resolved tokens, but `DesignConfig` does not yet let them be changed: they follow Material 3.
 - Internal constants of some components (radio ring and dot, slider track, segmented button padding) still live in the widgets themselves.
 - `DockSplitView::new` and the edge zone of docking drag use the default values of `ComponentMetrics::MATERIAL3`, because they do not receive the theme.
 

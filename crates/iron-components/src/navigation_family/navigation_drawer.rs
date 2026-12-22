@@ -19,8 +19,8 @@
 //! window (outside scrollable areas): its 1 dp anchor must be visible
 //! for the overlay to exist.
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::Cell;
-use std::collections::HashMap;
 
 use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
@@ -166,6 +166,7 @@ impl std::fmt::Debug for Md3NavigationDrawer {
 }
 
 impl Md3NavigationDrawer {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn build(
         name: impl Into<String>,
         entries: Vec<DrawerEntry>,
@@ -206,6 +207,7 @@ impl Md3NavigationDrawer {
     }
 
     /// Permanent drawer that takes up space in the layout.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn standard(name: impl Into<String>, entries: Vec<DrawerEntry>) -> Self {
         Self::build(
             name,
@@ -241,6 +243,7 @@ impl Md3NavigationDrawer {
     }
 
     /// Modal drawer controlled by `controller`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn modal(
         name: impl Into<String>,
         entries: Vec<DrawerEntry>,
@@ -866,7 +869,7 @@ impl Widget for Md3NavigationDrawer {
         _rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        _boxes: &mut HashMap<WidgetId, LayoutRect>,
+        _boxes: &mut LayoutBoxes,
     ) {
         if self.variant != DrawerVariant::Modal {
             return;

@@ -61,6 +61,10 @@ pub(crate) struct PageStats {
     /// resize settle). `(owner, idle frames, visible frames)`.
     pub(crate) rest_owners: Vec<(&'static str, u64, u64)>,
     pub(crate) rest_owners_dropped: u64,
+    /// The components whose own time passed the floor in a frame of this
+    /// page, while a recording of component times was on.
+    pub(crate) slow_components: Vec<SlowComponent>,
+    pub(crate) slow_components_dropped: u64,
     pub(crate) hover_frames_without_paint: u64,
     pub(crate) frames_by_cause: [u64; 7],
     pub(crate) cpu: Samples,
@@ -108,6 +112,8 @@ impl PageStats {
             rest_frames_idle: 0,
             rest_owners: Vec::new(),
             rest_owners_dropped: 0,
+            slow_components: Vec::new(),
+            slow_components_dropped: 0,
             hover_frames_without_paint: 0,
             frames_by_cause: [0; 7],
             cpu: Samples::new(PAGE_SAMPLE_CAPACITY),
@@ -175,4 +181,18 @@ pub(crate) struct Issue {
     pub(crate) code: &'static str,
     pub(crate) message: String,
     pub(crate) page: Option<usize>,
+}
+
+/// One kind of component (type, creation line and phase) that was slow on a
+/// page: see `core::widget::timing`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SlowComponent {
+    pub(crate) component: &'static str,
+    /// `file:line` of the app that created it; empty when unknown.
+    pub(crate) at: String,
+    pub(crate) phase: &'static str,
+    /// Frames in which one of them passed the floor.
+    pub(crate) frames: u64,
+    pub(crate) own: Duration,
+    pub(crate) slowest: Duration,
 }

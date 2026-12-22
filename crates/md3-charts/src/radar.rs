@@ -14,8 +14,6 @@ use crate::scale::nice_ticks;
 
 /// Grid rings.
 const RINGS: usize = 4;
-/// Space (dp) for the axis names around it.
-const LABEL_ROOM: f32 = 28.0;
 
 /// Radar data.
 #[derive(Debug, Clone, PartialEq)]
@@ -85,7 +83,9 @@ impl Radar {
         let (cx, cy) = sc.center();
         // Never past the plot, however small it is.
         let half = sc.plot.width.min(sc.plot.height) * 0.5;
-        let r = (half - LABEL_ROOM).max(4.0).min(half.max(0.0));
+        let r = (half - sc.chart.radar_label_room)
+            .max(4.0)
+            .min(half.max(0.0));
         (cx, cy, r)
     }
 
@@ -110,6 +110,7 @@ impl Radar {
 
 impl Md3Plot<Radar> {
     /// Radar chart from the axis names and the series.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn radar(axes: Vec<String>, series: Vec<Series>) -> Self {
         Self::new(Radar::new(axes, series))
     }

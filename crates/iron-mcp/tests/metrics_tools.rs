@@ -103,7 +103,8 @@ impl Client {
             &text,
             Box::new(move |r| *to.borrow_mut() = r),
         );
-        for _ in 0..4 {
+        // `measure` takes a frame per operation and round.
+        for _ in 0..400 {
             if !reply.borrow().is_empty() {
                 break;
             }
@@ -339,6 +340,66 @@ fn runs_outlive_the_server_on_disk_and_names_stay_in_the_folder() -> Result<(), 
     assert!(!error && said.contains("\"baseline_runs\":1"), "{said}");
     assert!(said.contains("\"confidence\":\"low"), "{said}");
     iron_engine_runtime::observe::global().set_enabled(false);
+    let _ = std::fs::remove_dir_all(dir);
+    Ok(())
+}
+
+/// A version measured once is what later ones are compared with.
+#[test]
+#[cfg_attr(target_arch = "wasm32", ignore = "no files in the browser")]
+fn operations_are_measured_and_compared_with_the_last_reference() -> Result<(), McpError> {
+    let _alone = alone();
+    let dir = std::env::temp_dir().join(format!("iron-metric-refs-{}", std::process::id()));
+    let mut c = Client::new()?;
+    c.server.set_baseline_dir(Some(dir.clone()));
+    assert!(
+        c.call("compare_metrics", &[("action", "compare")]).1,
+        "no reference yet"
+    );
+    let measure = |name: &str, reference: bool| {
+        Json::object([
+            ("action", Json::str("measure")),
+            ("name", Json::str(name)),
+            ("filter", Json::str("signals")),
+            ("rounds", Json::Number(4.0)),
+            ("reference", Json::Bool(reference)),
+        ])
+    };
+    let (said, error) = c.call_with("compare_metrics", measure("0.5.0", true));
+    assert!(!error, "{said}");
+    for part in [
+        "\"rounds\":4",
+        "iron.operation.duration{iron.operation.name=signals.read_x1000}",
+        "iron.operation.allocations{iron.operation.name=signals.write_x1000}",
+        "0.5.0: 4 run(s) kept on disk",
+    ] {
+        assert!(said.contains(part), "{part} not in {said}");
+    }
+    // A reference only grows when asked to.
+    let (said, error) = c.call_with("compare_metrics", measure("0.5.0", false));
+    assert!(error && said.contains("is a reference"), "{said}");
+    let (said, error) = c.call_with("compare_metrics", measure("now", false));
+    assert!(!error, "{said}");
+    let (sets, _) = c.call("compare_metrics", &[("action", "list")]);
+    let build = if cfg!(debug_assertions) {
+        "\"build\":\"debug\""
+    } else {
+        "\"build\":\"release\""
+    };
+    assert!(
+        sets.contains("\"name\":\"0.5.0\"") && sets.contains(build),
+        "{sets}"
+    );
+    let (said, error) = c.call(
+        "compare_metrics",
+        &[("action", "compare"), ("candidate", "now")],
+    );
+    assert!(!error && said.contains("\"baseline\":\"0.5.0\""), "{said}");
+    let (said, error) = c.call(
+        "compare_metrics",
+        &[("action", "measure"), ("filter", "no such")],
+    );
+    assert!(error && said.contains("conductor.tell_x1000"), "{said}");
     let _ = std::fs::remove_dir_all(dir);
     Ok(())
 }

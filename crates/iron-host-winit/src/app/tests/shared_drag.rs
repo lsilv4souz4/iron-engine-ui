@@ -7,6 +7,7 @@ use super::*;
 use iron_components::widgets::{Md3DragSource, Md3DropTarget};
 use iron_engine_core::core::drag_drop::{drag_active, drag_session, DragData};
 use iron_engine_core::core::widget::FlexContainer;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -21,7 +22,7 @@ struct Tree {
     manager: InteractionManager,
     root: Box<dyn Widget>,
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 impl Tree {
@@ -31,7 +32,7 @@ impl Tree {
         let mut engine = LayoutEngine::new();
         let (mut main, mut text, mut overlay, mut overlay_text) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let (mut hits, mut boxes) = (Vec::new(), HashMap::new());
+        let (mut hits, mut boxes) = (Vec::new(), LayoutBoxes::default());
         iron_engine_core::core::widget::render_widget_tree(
             &mut root,
             &mut engine,

@@ -5,11 +5,23 @@
 use super::*;
 
 fn square_rect() -> LayoutRect {
-    LayoutRect::new(0.0, 0.0, 200.0, SQUARE_HEIGHT)
+    LayoutRect::new(
+        0.0,
+        0.0,
+        200.0,
+        md3_design::ComponentMetrics::MATERIAL3
+            .spectrum
+            .square_height,
+    )
 }
 
 fn bar_rect() -> LayoutRect {
-    LayoutRect::new(0.0, 0.0, 220.0, BAR_HEIGHT)
+    LayoutRect::new(
+        0.0,
+        0.0,
+        220.0,
+        md3_design::ComponentMetrics::MATERIAL3.spectrum.bar_height,
+    )
 }
 
 fn control_id(picker: &Md3SpectrumPicker, part: Part) -> Option<WidgetId> {
@@ -92,7 +104,10 @@ fn click_in_square_sets_saturation_and_value() {
         id,
         DomEventKind::PointerDown {
             x: 50.0,
-            y: SQUARE_HEIGHT * 0.25,
+            y: md3_design::ComponentMetrics::MATERIAL3
+                .spectrum
+                .square_height
+                * 0.25,
             button: 0,
         },
         square_rect(),

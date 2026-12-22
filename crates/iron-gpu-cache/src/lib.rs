@@ -10,7 +10,7 @@
 //!
 //! `wgpu::Device::create_pipeline_cache` is `unsafe` because the driver
 //! reads the bytes. A header guards them: format version, the wgpu version,
-//! the adapter key (vendor, device, driver) and an FNV-1a checksum. Anything
+//! the adapter key (vendor, device, driver) and a checksum. Anything
 //! that does not match is dropped and the cache starts empty.
 
 // Wasm tests (tools/test-wasm.sh): on wasm32 every `#[test]` of the crate
@@ -22,7 +22,7 @@ extern crate iron_wasm_test;
 use wgpu::{AdapterInfo, Device, Features, PipelineCache, PipelineCacheDescriptor};
 
 const MAGIC: &[u8; 4] = b"IRPC";
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 /// wgpu major version the data belongs to.
 const WGPU: u32 = 30;
 
@@ -38,20 +38,35 @@ pub fn key(info: &AdapterInfo) -> Option<String> {
 
 /// What the header must match: the storage key plus the driver and its
 /// version (a driver update invalidates the data; wgpu checks this too, but
-/// the bytes never reach the driver this way).
+/// the bytes never reach the driver this way) and the size of a pointer,
+/// which wgpu's own header carries: data of a 32-bit build is refused here
+/// by a 64-bit one, instead of being called valid and then dropped.
 fn fingerprint(info: &AdapterInfo) -> Option<String> {
     Some(format!(
-        "{}|{}|{}",
+        "{}|{}|{}|{}",
         key(info)?,
         info.driver,
-        info.driver_info
+        info.driver_info,
+        usize::BITS
     ))
 }
 
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
-        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
-    })
+/// Eight bytes a step: a cache is read and written while the app starts, and
+/// a byte at a time took eight times longer. Each step can be undone, so a
+/// change inside one word always changes the sum.
+fn sum(bytes: &[u8]) -> u64 {
+    const FACTOR: u64 = 0x9E37_79B9_7F4A_7C15;
+    let step = |sum: u64, word: u64| (sum.rotate_left(23) ^ word).wrapping_mul(FACTOR);
+    let (words, rest) = bytes.as_chunks::<8>();
+    let sum = words
+        .iter()
+        .fold(bytes.len() as u64, |s, w| step(s, u64::from_le_bytes(*w)));
+    let mut last = [0; 8];
+    for (to, from) in last.iter_mut().zip(rest) {
+        *to = *from;
+    }
+    let sum = step(sum, u64::from_le_bytes(last));
+    sum ^ (sum >> 32)
 }
 
 /// `data` (from [`PipelineCache::get_data`]) of `device` with the header,
@@ -70,7 +85,7 @@ fn encode_with(info: &AdapterInfo, data: &[u8]) -> Option<Vec<u8>> {
     out.extend_from_slice(&(key.len() as u32).to_le_bytes());
     out.extend_from_slice(key.as_bytes());
     out.extend_from_slice(&(data.len() as u64).to_le_bytes());
-    out.extend_from_slice(&fnv1a(data).to_le_bytes());
+    out.extend_from_slice(&sum(data).to_le_bytes());
     out.extend_from_slice(data);
     Some(out)
 }
@@ -102,8 +117,38 @@ pub fn decode<'a>(info: &AdapterInfo, stored: &'a [u8]) -> Option<&'a [u8]> {
         return None;
     }
     let len = usize::try_from(u64_of(&mut bytes)?).ok()?;
-    let sum = u64_of(&mut bytes)?;
-    (bytes.len() == len && fnv1a(bytes) == sum).then_some(bytes)
+    let stored_sum = u64_of(&mut bytes)?;
+    (bytes.len() == len && sum(bytes) == stored_sum).then_some(bytes)
+}
+
+/// What the stored bytes are for an adapter: the answer a host reports, so a
+/// slow start can be told from a cache that was not there or was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Stored {
+    /// Nothing was stored: the first run, or the storage was cleared.
+    Missing,
+    /// The bytes do not belong to this adapter and driver, or are damaged:
+    /// the cache starts empty.
+    Refused,
+    /// The header matches: this many bytes of cache data seed the cache.
+    Valid(usize),
+}
+
+/// What `stored` is for the adapter `info` (see [`decode`]).
+pub fn stored_state(info: &AdapterInfo, stored: Option<&[u8]>) -> Stored {
+    match stored {
+        None => Stored::Missing,
+        Some(bytes) => {
+            decode(info, bytes).map_or(Stored::Refused, |data| Stored::Valid(data.len()))
+        }
+    }
+}
+
+/// A checksum of stored bytes, to tell that what would be written
+/// is what is already there.
+pub fn checksum(bytes: &[u8]) -> u64 {
+    sum(bytes)
 }
 
 /// A pipeline cache for `device`, seeded with `stored` when it is valid for
@@ -127,8 +172,8 @@ fn seeded(device: &Device, info: &AdapterInfo, stored: Option<&[u8]>) -> Option<
     // - magic and format version of this crate's header;
     // - the wgpu major version (`WGPU`, checked against Cargo.toml by a test);
     // - the adapter key: backend, vendor, device, driver and driver version;
-    // - the stored length equals the bytes left, and their FNV-1a checksum
-    //   matches. FNV-1a detects accidental corruption (a torn or truncated
+    // - the stored length equals the bytes left, and their checksum
+    //   matches. It detects accidental corruption (a torn or truncated
     //   write), not tampering: anything that can write to the user's storage
     //   can forge a blob that passes. The threat model is storage the user
     //   owns.
@@ -162,6 +207,22 @@ mod tests {
     }
 
     #[test]
+    fn the_stored_state_tells_missing_from_refused_from_valid() {
+        let info = info();
+        let stored = encode_with(&info, b"pipelines").unwrap_or_default();
+        assert_eq!(stored_state(&info, None), Stored::Missing);
+        assert_eq!(stored_state(&info, Some(&stored)), Stored::Valid(9));
+        let other = AdapterInfo {
+            driver_info: "2.0".into(),
+            ..info.clone()
+        };
+        assert_eq!(stored_state(&other, Some(&stored)), Stored::Refused);
+        assert_eq!(stored_state(&info, Some(b"junk")), Stored::Refused);
+        assert_eq!(checksum(&stored), checksum(&stored.clone()));
+        assert_ne!(checksum(&stored), checksum(b"junk"));
+    }
+
+    #[test]
     fn round_trips_and_rejects_any_change() {
         let info = info();
         assert!(key(&info).is_some(), "Vulkan has a key");
@@ -182,6 +243,27 @@ mod tests {
         // Truncated or empty files.
         assert_eq!(decode(&info, &stored[..stored.len() - 1]), None);
         assert_eq!(decode(&info, &[]), None);
+    }
+
+    /// Any one bit, any two words swapped and any length: another sum.
+    #[test]
+    fn the_sum_tells_every_small_change() {
+        let bytes: Vec<u8> = (0..67u8).collect();
+        let whole = sum(&bytes);
+        for at in 0..bytes.len() * 8 {
+            let mut other = bytes.clone();
+            if let Some(byte) = other.get_mut(at / 8) {
+                *byte ^= 1 << (at % 8);
+            }
+            assert_ne!(sum(&other), whole, "bit {at}");
+        }
+        let mut swapped = bytes.clone();
+        swapped.rotate_left(8);
+        assert_ne!(sum(&swapped), whole);
+        for n in 0..bytes.len() {
+            assert_ne!(sum(&bytes[..n]), whole, "{n} bytes");
+            assert_ne!(sum(&vec![0; n]), sum(&vec![0; n + 1]), "{n} zeros");
+        }
     }
 
     /// Every field of the header is checked: a wrong magic, format,

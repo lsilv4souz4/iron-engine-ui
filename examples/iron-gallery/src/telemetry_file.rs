@@ -4,7 +4,8 @@
 //! (UTC start time), written once when the session ends (window closed or
 //! probe finished). Folder: `--telemetry-dir=<folder>`; otherwise
 //! `target/telemetry/` when the working folder is the repository; otherwise
-//! `telemetry/` next to the executable.
+//! `telemetry/` next to the executable. A program in a `bin` folder
+//! (`cargo install`) uses the user data folder: other programs live there.
 use iron_engine_ui::core::telemetry::TelemetryRecorder;
 use std::path::{Path, PathBuf};
 
@@ -19,6 +20,14 @@ pub fn default_dir(cwd: &Path, exe: Option<&Path>, data_root: Option<&Path>) -> 
     if let Some(app) = exe.and_then(app_bundle_name) {
         let base = data_root.map_or_else(std::env::temp_dir, Path::to_path_buf);
         return base.join(app).join("telemetry");
+    }
+    let installed = exe
+        .and_then(Path::parent)
+        .and_then(Path::file_name)
+        .is_some_and(|dir| dir == "bin");
+    if installed {
+        let base = data_root.map_or_else(std::env::temp_dir, Path::to_path_buf);
+        return base.join("Iron Gallery").join("telemetry");
     }
     exe.and_then(Path::parent)
         .map_or_else(|| cwd.join("telemetry"), |dir| dir.join("telemetry"))
@@ -153,6 +162,17 @@ mod tests {
         assert_eq!(
             default_dir(&elsewhere, Some(&exe), None),
             elsewhere.join("app").join("telemetry")
+        );
+    }
+
+    #[test]
+    fn an_installed_program_writes_to_the_user_data_folder() {
+        let elsewhere = std::env::temp_dir();
+        let exe = elsewhere.join(".cargo").join("bin").join("iron-gallery");
+        let data = elsewhere.join("data");
+        assert_eq!(
+            default_dir(&elsewhere, Some(&exe), Some(&data)),
+            data.join("Iron Gallery").join("telemetry")
         );
     }
 

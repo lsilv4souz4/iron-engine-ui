@@ -31,6 +31,9 @@ Orchestrated concurrency for Iron Engine UI, modeled on Swift actors. No third-p
 - `MainConductor::drain` runs, in this order, the urgent jobs, the expired timers, the woken listeners and the normal jobs that were in the queue; jobs posted during the drain wait for the next one. `drain_until_idle` also runs those jobs, in new rounds of the same call, while the budget lasts: a "job that posts a job" costs one wake-up and one redraw. A drain called from inside another does nothing (`DrainReport::nested`).
 - The context `C` of `MainConductor<C>` can be a trait (`MainConductor<dyn MyContext>`): jobs see only what the trait exposes.
 - `ConductorGuard::detach`: stops the conductor without waiting for the thread (for use on the UI thread when the worker may be in a slow call).
+- `ConductorGuard::stop_now` / `detach_now`: the same two stops, but the queued messages and the timers are dropped after the message in course (`stop` and `detach` run the queue first). For work whose result nobody wants any more; never for a save.
+- `ConductorHandle::on_end`: called once when the conductor ends, with the reason (`EndReason::Stopped` or `Panicked`) and how many messages never ran. A message that panics ends its conductor; this is where the owner learns it. `ended_conductors()` keeps the last 32 ends.
+- `ConductorInfo::busy_for` (from `conductors()`): how long the current message has run. It keeps growing when a message does not return. An inline conductor reads the clock once every 32 messages, so its value may include up to 31 before.
 - `timer` modules (timers, deadlines, retry) and `sync` (channels), described below.
 
 ### Rules

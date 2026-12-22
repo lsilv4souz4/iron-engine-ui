@@ -5,6 +5,7 @@
 //! switch the tab; the row scrolls horizontally when the tabs do not fit.
 
 use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
@@ -214,6 +215,7 @@ impl std::fmt::Debug for Md3Tabs {
 
 impl Md3Tabs {
     /// `name` is the tab list's accessible name.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(name: impl Into<String>, tabs: Vec<TabItem>, variant: TabsVariant) -> Self {
         Self {
             metrics: Default::default(),
@@ -343,6 +345,7 @@ impl Md3Tabs {
     /// `KeyedList` pattern: when the value changes, the row updates in the
     /// same widget, without rebuilding the tree. Tabs that remain (same
     /// label) keep their id and the selection follows them.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_items_signal(mut self, items: impl Into<Prop<Vec<TabItem>>>) -> Self {
         let items: Prop<Vec<TabItem>> = items.into();
         let (initial, bind) = items.into_parts();
@@ -793,7 +796,7 @@ impl Md3Tabs {
         let lerp = |x: f32, y: f32| x + (y - x) * t;
         if self.compact() {
             // The small indicator of the docking tabs, below the tab.
-            let h = iron_controls::widget_kit::tab_chrome::SMALL_INDICATOR;
+            let h = self.metrics.components().tab_chrome.indicator;
             let (x, w) = (lerp(ra.x, rb.x), lerp(ra.width, rb.width));
             return Some(LayoutRect::new(
                 x + 8.0,
@@ -920,7 +923,7 @@ impl Widget for Md3Tabs {
         rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<iron_engine_core::core::interaction::WidgetHitBox>,
-        _boxes: &mut std::collections::HashMap<WidgetId, LayoutRect>,
+        _boxes: &mut LayoutBoxes,
     ) {
         if self.disabled {
             return;
@@ -990,7 +993,7 @@ impl Widget for Md3Tabs {
         self.retained.record(engine, start, node, ctx, &style, 0)
     }
 
-    fn update_layout_boxes(&mut self, boxes: &std::collections::HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         if let Some(rect) = boxes.get(&self.id).copied() {
             let before = self.scroll;
             if self.reveal_pending {
@@ -1053,7 +1056,7 @@ impl Widget for Md3Tabs {
                 ));
             }
             if self.shows_dot(i) {
-                let d = iron_controls::widget_kit::tab_chrome::DIRTY_DOT;
+                let d = self.metrics.components().tab_chrome.dirty_dot;
                 out.push(shape(
                     centered(slot, d, d),
                     tab_clip,
@@ -1072,7 +1075,7 @@ impl Widget for Md3Tabs {
             } else {
                 s.primary
             };
-            let small = iron_controls::widget_kit::tab_chrome::SMALL_INDICATOR_RADIUS;
+            let small = self.metrics.components().tab_chrome.indicator_radius;
             let radii = match self.variant {
                 _ if self.compact() => [small, small, 0.0, 0.0],
                 TabsVariant::Primary => [
@@ -1456,6 +1459,7 @@ impl std::fmt::Debug for Md3TabPanel {
 }
 
 impl Md3TabPanel {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn new(label: String, content: Option<Box<dyn Widget>>) -> Self {
         Self {
             id: WidgetId::next(),
@@ -1512,7 +1516,7 @@ impl Widget for Md3TabPanel {
         let start = engine.slot_cursor();
         self.child_nodes.clear();
         for child in &mut self.children {
-            self.child_nodes.push(child.layout(engine, ctx));
+            self.child_nodes.push(child.laid_out(engine, ctx));
         }
         let node = engine
             .create_flex_node(&style, ctx)
@@ -1616,6 +1620,7 @@ impl std::fmt::Debug for Md3TabView {
 impl Md3TabView {
     /// One panel per tab, in order. Missing panels are empty; extra panels
     /// are dropped.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(tabs: Md3Tabs, panels: Vec<Box<dyn Widget>>) -> Self {
         let mut panels = panels.into_iter();
         let mut parked: Vec<Option<Box<dyn Widget>>> =
@@ -1737,7 +1742,7 @@ impl Widget for Md3TabView {
         let start = engine.slot_cursor();
         self.child_nodes.clear();
         for child in &mut self.children {
-            self.child_nodes.push(child.layout(engine, ctx));
+            self.child_nodes.push(child.laid_out(engine, ctx));
         }
         let node = engine
             .create_flex_node(&style, ctx)

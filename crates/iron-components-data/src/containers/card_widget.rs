@@ -52,7 +52,7 @@ impl Widget for Md3Card {
         let start = engine.slot_cursor();
         self.child_node_ids.clear();
         for child in &mut self.children {
-            let child_node = child.layout(engine, ctx);
+            let child_node = child.laid_out(engine, ctx);
             self.child_node_ids.push(child_node);
         }
 

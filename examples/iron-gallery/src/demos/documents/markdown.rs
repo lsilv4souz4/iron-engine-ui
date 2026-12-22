@@ -229,9 +229,9 @@ mod tests {
         use iron_engine_ui::core::accessibility::{AccessibilityRole, AccessibilityTree};
         use iron_engine_ui::core::widget::RenderOutput;
         use iron_engine_ui::layout::LayoutEngine;
-        use std::collections::HashMap;
+
         let mut root = markdown_demo();
-        let (mut text, mut boxes) = (Vec::new(), HashMap::new());
+        let (mut text, mut boxes) = (Vec::new(), LayoutBoxes::default());
         render_widget_tree(
             &mut root,
             &mut LayoutEngine::new(),

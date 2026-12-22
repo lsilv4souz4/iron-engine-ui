@@ -7,6 +7,37 @@
 //! Change them through [`DesignConfig::components`](crate::DesignConfig) and
 //! every component that reads the theme follows.
 
+mod chrome;
+pub use chrome::{
+    BadgeMetrics, BlockUiMetrics, BreadcrumbMetrics, InlineAlertMetrics, MenuBarMetrics,
+    MenuScrollMetrics, ModalMetrics, PaletteMetrics, PopoverMetrics, RailCompactMetrics,
+    StatusBarMetrics, TabChromeMetrics, TitleBarMetrics, ToastMetrics, ToolbarItemMetrics,
+};
+mod content;
+pub use content::{
+    ChatMetrics, DataGridMetrics, DescriptionListMetrics, DiffMetrics, EmptyStateMetrics,
+    FindBarMetrics, GridCardMetrics, ListItemMetrics, PaginatorMetrics, RichTextMetrics,
+    TimelineMetrics, TreeMetrics,
+};
+mod feedback;
+pub use feedback::{
+    BezierEditorMetrics, DictationMetrics, HudMetrics, ImagePreviewMetrics, KbdMetrics,
+    LoadingMetrics, MeterMetrics, ProgressMetrics, SkeletonMetrics, TooltipBoxMetrics,
+};
+mod charts;
+pub use charts::ChartMetrics;
+mod controls;
+mod inputs;
+pub use inputs::{
+    ChipsFieldMetrics, PasswordMeterMetrics, RatingMetrics, SegmentedMetrics, SelectMetrics,
+    SpectrumMetrics, StepperMetrics, SuggestionMetrics, WheelMetrics,
+};
+
+pub use controls::{
+    ButtonBaseMetrics, CheckboxMetrics, FieldMetrics, IconButtonBaseMetrics, OtpMetrics,
+    RadioMetrics, SwitchMetrics,
+};
+
 /// Minimum interactive size required by Material 3 for every touch target.
 ///
 /// Alias of [`crate::tokens::MIN_TOUCH_TARGET_DP`], which is the canonical
@@ -296,9 +327,54 @@ pub struct SliderMetrics {
     pub handle_pressed_width: f32,
     /// Height of the handle (M3 Expressive: 44dp).
     pub handle_height: f32,
+    /// Space the track leaves on each side of the handle (M3 Expressive:
+    /// 6dp); 0 runs the track under the handle.
+    pub handle_gap: f32,
 }
 
 impl SliderMetrics {
+    /// The built-in look: a thick track and a bar handle.
+    pub const MATERIAL3: Self = Self {
+        track_height: 16.0,
+        handle_width: 4.0,
+        handle_pressed_width: 2.0,
+        handle_height: 44.0,
+        handle_gap: 6.0,
+    };
+    /// `MD3Glass`: a thin track under a round handle.
+    pub const GLASS: Self = Self {
+        track_height: 6.0,
+        handle_width: 26.0,
+        handle_pressed_width: 30.0,
+        handle_height: 26.0,
+        handle_gap: 0.0,
+    };
+    /// `MD3Crisp`: a hairline track under a small round handle.
+    pub const CRISP: Self = Self {
+        track_height: 4.0,
+        handle_width: 20.0,
+        handle_pressed_width: 18.0,
+        handle_height: 20.0,
+        handle_gap: 0.0,
+    };
+    /// `MD3Minimal`.
+    pub const MINIMAL: Self = Self {
+        track_height: 6.0,
+        handle_width: 16.0,
+        handle_pressed_width: 16.0,
+        handle_height: 16.0,
+        handle_gap: 0.0,
+    };
+    /// How far from the ends of the track the center of the handle stops:
+    /// half the track, or half of a handle that rides over it.
+    pub fn travel_inset(&self) -> f32 {
+        let handle = if self.handle_gap > 0.0 {
+            0.0
+        } else {
+            self.handle_width
+        };
+        self.track_height.max(handle) * 0.5
+    }
     /// Width of the handle at rest or, when `pressed`, while it is pressed
     /// or dragged.
     pub fn handle_width_for(&self, pressed: bool) -> f32 {
@@ -354,6 +430,114 @@ pub struct ComponentMetrics {
     pub popup_padding: f32,
     /// Indentation per tree level.
     pub tree_indent: f32,
+    /// Common button sizes.
+    pub button: ButtonBaseMetrics,
+    /// Common icon button sizes.
+    pub icon_button: IconButtonBaseMetrics,
+    /// Text field sizes.
+    pub field: FieldMetrics,
+    /// One-time code field sizes.
+    pub otp: OtpMetrics,
+    /// Charts and plots.
+    pub chart: ChartMetrics,
+    /// Skeleton placeholders.
+    pub skeleton: SkeletonMetrics,
+    /// Loading indicator.
+    pub loading: LoadingMetrics,
+    /// Progress indicators.
+    pub progress: ProgressMetrics,
+    /// Meter group.
+    pub meter: MeterMetrics,
+    /// Keyboard key.
+    pub kbd: KbdMetrics,
+    /// Full-window image preview.
+    pub image_preview: ImagePreviewMetrics,
+    /// Dictation button.
+    pub dictation: DictationMetrics,
+    /// Bezier curve editor.
+    pub bezier_editor: BezierEditorMetrics,
+    /// Tooltip box.
+    pub tooltip_box: TooltipBoxMetrics,
+    /// Diagnostic overlay.
+    pub hud: HudMetrics,
+    /// List item.
+    pub list_item: ListItemMetrics,
+    /// Empty state.
+    pub empty_state: EmptyStateMetrics,
+    /// Data grid shown as cards.
+    pub grid_card: GridCardMetrics,
+    /// Data grid.
+    pub data_grid: DataGridMetrics,
+    /// Tree view.
+    pub tree: TreeMetrics,
+    /// Paginator.
+    pub paginator: PaginatorMetrics,
+    /// Chat messages.
+    pub chat: ChatMetrics,
+    /// Diff view.
+    pub diff: DiffMetrics,
+    /// Find and replace bar.
+    pub find_bar: FindBarMetrics,
+    /// Rich text and markdown blocks.
+    pub rich_text: RichTextMetrics,
+    /// Description list.
+    pub description_list: DescriptionListMetrics,
+    /// Timeline.
+    pub timeline: TimelineMetrics,
+    /// Breadcrumb: links and separators.
+    pub breadcrumb: BreadcrumbMetrics,
+    /// Navigation rail in its compact form.
+    pub rail_compact: RailCompactMetrics,
+    /// Window title bar and its caption buttons.
+    pub title_bar: TitleBarMetrics,
+    /// Toolbar: text items and separators.
+    pub toolbar_item: ToolbarItemMetrics,
+    /// Blocking overlay: the card with the spinner and the message.
+    pub block_ui: BlockUiMetrics,
+    /// Toasts: the stack at the edge of the window.
+    pub toast: ToastMetrics,
+    /// Command palette.
+    pub palette: PaletteMetrics,
+    /// Status bar.
+    pub status_bar: StatusBarMetrics,
+    /// Popover.
+    pub popover: PopoverMetrics,
+    /// Inline alert.
+    pub inline_alert: InlineAlertMetrics,
+    /// Badge.
+    pub badge: BadgeMetrics,
+    /// Menu bar and tiered menu.
+    pub menu_bar: MenuBarMetrics,
+    /// Scroll thumb of a long menu.
+    pub menu_scroll: MenuScrollMetrics,
+    /// Modal.
+    pub modal: ModalMetrics,
+    /// Small tabs of documents and docks.
+    pub tab_chrome: TabChromeMetrics,
+    /// Segmented button: the inside of a segment.
+    pub segmented: SegmentedMetrics,
+    /// Rating: the glyphs.
+    pub rating: RatingMetrics,
+    /// Chips field: label and chips.
+    pub chips_field: ChipsFieldMetrics,
+    /// Password field: the strength meter.
+    pub password_meter: PasswordMeterMetrics,
+    /// Stepper: the numbered circles and what joins them.
+    pub stepper: StepperMetrics,
+    /// Select: the rows of the list and the field.
+    pub select: SelectMetrics,
+    /// Suggestion panel of an autocomplete field.
+    pub suggestions: SuggestionMetrics,
+    /// Color spectrum picker.
+    pub spectrum: SpectrumMetrics,
+    /// Wheel picker.
+    pub wheel: WheelMetrics,
+    /// Switch sizes.
+    pub switch: SwitchMetrics,
+    /// Checkbox sizes.
+    pub checkbox: CheckboxMetrics,
+    /// Radio button sizes.
+    pub radio: RadioMetrics,
 }
 
 impl ComponentMetrics {
@@ -486,16 +670,532 @@ impl ComponentMetrics {
             padding: 12.0,
             corner_radius: 28.0,
         },
-        slider: SliderMetrics {
-            track_height: 16.0,
-            handle_width: 4.0,
-            handle_pressed_width: 2.0,
-            handle_height: 44.0,
-        },
+        slider: SliderMetrics::MATERIAL3,
         virtual_list_row: 56.0,
         text_area_line: 24.0,
         popup_padding: 8.0,
         tree_indent: 24.0,
+        button: ButtonBaseMetrics::MATERIAL3,
+        icon_button: IconButtonBaseMetrics::MATERIAL3,
+        field: FieldMetrics::MATERIAL3,
+        otp: OtpMetrics::MATERIAL3,
+        chart: ChartMetrics::MATERIAL3,
+        skeleton: SkeletonMetrics::MATERIAL3,
+        loading: LoadingMetrics::MATERIAL3,
+        progress: ProgressMetrics::MATERIAL3,
+        meter: MeterMetrics::MATERIAL3,
+        kbd: KbdMetrics::MATERIAL3,
+        image_preview: ImagePreviewMetrics::MATERIAL3,
+        dictation: DictationMetrics::MATERIAL3,
+        bezier_editor: BezierEditorMetrics::MATERIAL3,
+        tooltip_box: TooltipBoxMetrics::MATERIAL3,
+        hud: HudMetrics::MATERIAL3,
+        list_item: ListItemMetrics::MATERIAL3,
+        empty_state: EmptyStateMetrics::MATERIAL3,
+        grid_card: GridCardMetrics::MATERIAL3,
+        data_grid: DataGridMetrics::MATERIAL3,
+        tree: TreeMetrics::MATERIAL3,
+        paginator: PaginatorMetrics::MATERIAL3,
+        chat: ChatMetrics::MATERIAL3,
+        diff: DiffMetrics::MATERIAL3,
+        find_bar: FindBarMetrics::MATERIAL3,
+        rich_text: RichTextMetrics::MATERIAL3,
+        description_list: DescriptionListMetrics::MATERIAL3,
+        timeline: TimelineMetrics::MATERIAL3,
+        breadcrumb: BreadcrumbMetrics::MATERIAL3,
+        rail_compact: RailCompactMetrics::MATERIAL3,
+        title_bar: TitleBarMetrics::MATERIAL3,
+        toolbar_item: ToolbarItemMetrics::MATERIAL3,
+        block_ui: BlockUiMetrics::MATERIAL3,
+        toast: ToastMetrics::MATERIAL3,
+        palette: PaletteMetrics::MATERIAL3,
+        status_bar: StatusBarMetrics::MATERIAL3,
+        popover: PopoverMetrics::MATERIAL3,
+        inline_alert: InlineAlertMetrics::MATERIAL3,
+        badge: BadgeMetrics::MATERIAL3,
+        menu_bar: MenuBarMetrics::MATERIAL3,
+        menu_scroll: MenuScrollMetrics::MATERIAL3,
+        modal: ModalMetrics::MATERIAL3,
+        tab_chrome: TabChromeMetrics::MATERIAL3,
+        segmented: SegmentedMetrics::MATERIAL3,
+        rating: RatingMetrics::MATERIAL3,
+        chips_field: ChipsFieldMetrics::MATERIAL3,
+        password_meter: PasswordMeterMetrics::MATERIAL3,
+        stepper: StepperMetrics::MATERIAL3,
+        select: SelectMetrics::MATERIAL3,
+        suggestions: SuggestionMetrics::MATERIAL3,
+        spectrum: SpectrumMetrics::MATERIAL3,
+        wheel: WheelMetrics::MATERIAL3,
+        switch: SwitchMetrics::MATERIAL3,
+        checkbox: CheckboxMetrics::MATERIAL3,
+        radio: RadioMetrics::MATERIAL3,
+    };
+
+    /// Sizes of the `MD3Glass` profile: taller controls and roomier menus.
+    pub const GLASS: Self = Self {
+        touch_target: 44.0,
+        control: ControlMetrics {
+            button_height: 44.0,
+            field_height: 48.0,
+            app_bar_height: 56.0,
+            ..Self::MATERIAL3.control
+        },
+        menu: MenuMetrics {
+            item_height: 44.0,
+            min_width: 180.0,
+            vertical_padding: 6.0,
+        },
+        menu_item: MenuItemMetrics {
+            horizontal_padding: 16.0,
+            icon_size: 20.0,
+            container_corner: 10.0,
+            ..Self::MATERIAL3.menu_item
+        },
+        button: ButtonBaseMetrics::GLASS,
+        icon_button: IconButtonBaseMetrics::GLASS,
+        field: FieldMetrics::GLASS,
+        otp: OtpMetrics::GLASS,
+        chart: ChartMetrics::GLASS,
+        skeleton: SkeletonMetrics::GLASS,
+        loading: LoadingMetrics::GLASS,
+        progress: ProgressMetrics::GLASS,
+        meter: MeterMetrics::GLASS,
+        kbd: KbdMetrics::GLASS,
+        image_preview: ImagePreviewMetrics::GLASS,
+        dictation: DictationMetrics::GLASS,
+        bezier_editor: BezierEditorMetrics::GLASS,
+        tooltip_box: TooltipBoxMetrics::GLASS,
+        hud: HudMetrics::GLASS,
+        list_item: ListItemMetrics::GLASS,
+        empty_state: EmptyStateMetrics::GLASS,
+        grid_card: GridCardMetrics::GLASS,
+        data_grid: DataGridMetrics::GLASS,
+        tree: TreeMetrics::GLASS,
+        paginator: PaginatorMetrics::GLASS,
+        chat: ChatMetrics::GLASS,
+        diff: DiffMetrics::GLASS,
+        find_bar: FindBarMetrics::GLASS,
+        rich_text: RichTextMetrics::GLASS,
+        description_list: DescriptionListMetrics::GLASS,
+        timeline: TimelineMetrics::GLASS,
+        breadcrumb: BreadcrumbMetrics::GLASS,
+        rail_compact: RailCompactMetrics::GLASS,
+        title_bar: TitleBarMetrics::GLASS,
+        toolbar_item: ToolbarItemMetrics::GLASS,
+        block_ui: BlockUiMetrics::GLASS,
+        toast: ToastMetrics::GLASS,
+        palette: PaletteMetrics::GLASS,
+        status_bar: StatusBarMetrics::GLASS,
+        popover: PopoverMetrics::GLASS,
+        inline_alert: InlineAlertMetrics::GLASS,
+        badge: BadgeMetrics::GLASS,
+        menu_bar: MenuBarMetrics::GLASS,
+        menu_scroll: MenuScrollMetrics::GLASS,
+        modal: ModalMetrics::GLASS,
+        tab_chrome: TabChromeMetrics::GLASS,
+        segmented: SegmentedMetrics::GLASS,
+        rating: RatingMetrics::GLASS,
+        chips_field: ChipsFieldMetrics::GLASS,
+        password_meter: PasswordMeterMetrics::GLASS,
+        stepper: StepperMetrics::GLASS,
+        select: SelectMetrics::GLASS,
+        suggestions: SuggestionMetrics::GLASS,
+        spectrum: SpectrumMetrics::GLASS,
+        wheel: WheelMetrics::GLASS,
+        slider: SliderMetrics::GLASS,
+        switch: SwitchMetrics::GLASS,
+        checkbox: CheckboxMetrics::GLASS,
+        radio: RadioMetrics::GLASS,
+        tooltip: TooltipMetrics { height: 28.0 },
+        window: WindowMetrics {
+            titlebar_height: 44.0,
+            ..Self::MATERIAL3.window
+        },
+        dock: DockMetrics {
+            tab_bar_height: 36.0,
+            tab_close_size: 20.0,
+            ..Self::MATERIAL3.dock
+        },
+        tabs: TabsMetrics {
+            padding: 16.0,
+            primary_indicator: 3.0,
+            secondary_indicator: 2.0,
+            ..Self::MATERIAL3.tabs
+        },
+        snackbar: SnackbarMetrics {
+            padding_start: 16.0,
+            action_padding: 12.0,
+            action_height: 36.0,
+            ..Self::MATERIAL3.snackbar
+        },
+        navigation: NavigationMetrics {
+            bar_height: 60.0,
+            bar_tall_height: 76.0,
+            bar_indicator_width: 52.0,
+            rail_width: 96.0,
+            rail_item_space: 4.0,
+            item_height: 48.0,
+            item_padding: 14.0,
+            drawer_width: 340.0,
+            drawer_indicator_width: 316.0,
+            drawer_corner_radius: 12.0,
+            icon_size: 22.0,
+            ..Self::MATERIAL3.navigation
+        },
+        sheet: SheetMetrics {
+            drag_handle_width: 36.0,
+            drag_handle_height: 5.0,
+            bottom_corner_radius: 20.0,
+            side_corner_radius: 14.0,
+            side_header_height: 52.0,
+            ..Self::MATERIAL3.sheet
+        },
+        search: SearchMetrics {
+            bar_height: 48.0,
+            docked_header_height: 48.0,
+            docked_corner_radius: 24.0,
+            padding: 14.0,
+            ..Self::MATERIAL3.search
+        },
+        fab_menu: FabMenuMetrics {
+            item_height: 52.0,
+            item_space: 4.0,
+            item_padding: 20.0,
+            close_size: 52.0,
+            ..Self::MATERIAL3.fab_menu
+        },
+        toolbar: ToolbarMetrics {
+            height: 56.0,
+            external_padding: 16.0,
+            item_space: 6.0,
+            padding: 8.0,
+            icon_size: 22.0,
+        },
+        virtual_list_row: 48.0,
+        text_area_line: 24.0,
+        popup_padding: 6.0,
+        tree_indent: 20.0,
+        date_picker: DatePickerMetrics {
+            header_height: 56.0,
+            nav_height: 48.0,
+            weekday_height: 36.0,
+            row_height: 44.0,
+            day_size: 36.0,
+            padding: 12.0,
+            corner_radius: 20.0,
+            ..Self::MATERIAL3.date_picker
+        },
+    };
+
+    /// Sizes of the `MD3Crisp` profile: compact controls.
+    pub const CRISP: Self = Self {
+        touch_target: 40.0,
+        control: ControlMetrics {
+            button_height: 32.0,
+            chip_height: 28.0,
+            field_height: 36.0,
+            app_bar_height: 48.0,
+        },
+        menu: MenuMetrics {
+            item_height: 36.0,
+            min_width: 120.0,
+            vertical_padding: 4.0,
+        },
+        menu_item: MenuItemMetrics {
+            icon_size: 20.0,
+            icon_gap: 8.0,
+            divider_spacing: 4.0,
+            ..Self::MATERIAL3.menu_item
+        },
+        button: ButtonBaseMetrics::CRISP,
+        icon_button: IconButtonBaseMetrics::CRISP,
+        field: FieldMetrics::CRISP,
+        otp: OtpMetrics::CRISP,
+        chart: ChartMetrics::CRISP,
+        skeleton: SkeletonMetrics::CRISP,
+        loading: LoadingMetrics::CRISP,
+        progress: ProgressMetrics::CRISP,
+        meter: MeterMetrics::CRISP,
+        kbd: KbdMetrics::CRISP,
+        image_preview: ImagePreviewMetrics::CRISP,
+        dictation: DictationMetrics::CRISP,
+        bezier_editor: BezierEditorMetrics::CRISP,
+        tooltip_box: TooltipBoxMetrics::CRISP,
+        hud: HudMetrics::CRISP,
+        list_item: ListItemMetrics::CRISP,
+        empty_state: EmptyStateMetrics::CRISP,
+        grid_card: GridCardMetrics::CRISP,
+        data_grid: DataGridMetrics::CRISP,
+        tree: TreeMetrics::CRISP,
+        paginator: PaginatorMetrics::CRISP,
+        chat: ChatMetrics::CRISP,
+        diff: DiffMetrics::CRISP,
+        find_bar: FindBarMetrics::CRISP,
+        rich_text: RichTextMetrics::CRISP,
+        description_list: DescriptionListMetrics::CRISP,
+        timeline: TimelineMetrics::CRISP,
+        breadcrumb: BreadcrumbMetrics::CRISP,
+        rail_compact: RailCompactMetrics::CRISP,
+        title_bar: TitleBarMetrics::CRISP,
+        toolbar_item: ToolbarItemMetrics::CRISP,
+        block_ui: BlockUiMetrics::CRISP,
+        toast: ToastMetrics::CRISP,
+        palette: PaletteMetrics::CRISP,
+        status_bar: StatusBarMetrics::CRISP,
+        popover: PopoverMetrics::CRISP,
+        inline_alert: InlineAlertMetrics::CRISP,
+        badge: BadgeMetrics::CRISP,
+        menu_bar: MenuBarMetrics::CRISP,
+        menu_scroll: MenuScrollMetrics::CRISP,
+        modal: ModalMetrics::CRISP,
+        tab_chrome: TabChromeMetrics::CRISP,
+        segmented: SegmentedMetrics::CRISP,
+        rating: RatingMetrics::CRISP,
+        chips_field: ChipsFieldMetrics::CRISP,
+        password_meter: PasswordMeterMetrics::CRISP,
+        stepper: StepperMetrics::CRISP,
+        select: SelectMetrics::CRISP,
+        suggestions: SuggestionMetrics::CRISP,
+        spectrum: SpectrumMetrics::CRISP,
+        wheel: WheelMetrics::CRISP,
+        slider: SliderMetrics::CRISP,
+        switch: SwitchMetrics::CRISP,
+        checkbox: CheckboxMetrics::CRISP,
+        radio: RadioMetrics::CRISP,
+        tooltip: TooltipMetrics { height: 22.0 },
+        window: WindowMetrics {
+            titlebar_height: 32.0,
+            ..Self::MATERIAL3.window
+        },
+        dock: DockMetrics {
+            tab_bar_height: 30.0,
+            tab_close_size: 16.0,
+            ..Self::MATERIAL3.dock
+        },
+        tabs: TabsMetrics {
+            padding: 12.0,
+            primary_indicator: 2.0,
+            secondary_indicator: 2.0,
+            ..Self::MATERIAL3.tabs
+        },
+        snackbar: SnackbarMetrics {
+            padding_start: 12.0,
+            action_padding: 8.0,
+            action_height: 28.0,
+            ..Self::MATERIAL3.snackbar
+        },
+        navigation: NavigationMetrics {
+            bar_height: 48.0,
+            bar_tall_height: 64.0,
+            bar_indicator_width: 48.0,
+            rail_width: 72.0,
+            rail_item_space: 2.0,
+            item_height: 32.0,
+            item_padding: 10.0,
+            drawer_width: 300.0,
+            drawer_indicator_width: 284.0,
+            drawer_corner_radius: 4.0,
+            icon_size: 20.0,
+            ..Self::MATERIAL3.navigation
+        },
+        sheet: SheetMetrics {
+            drag_handle_width: 32.0,
+            drag_handle_height: 4.0,
+            bottom_corner_radius: 8.0,
+            side_corner_radius: 8.0,
+            side_header_height: 40.0,
+            ..Self::MATERIAL3.sheet
+        },
+        search: SearchMetrics {
+            bar_height: 36.0,
+            docked_header_height: 36.0,
+            docked_corner_radius: 8.0,
+            padding: 10.0,
+            ..Self::MATERIAL3.search
+        },
+        fab_menu: FabMenuMetrics {
+            item_height: 40.0,
+            item_space: 2.0,
+            item_padding: 16.0,
+            close_size: 40.0,
+            ..Self::MATERIAL3.fab_menu
+        },
+        toolbar: ToolbarMetrics {
+            height: 44.0,
+            external_padding: 8.0,
+            item_space: 2.0,
+            padding: 4.0,
+            icon_size: 20.0,
+        },
+        virtual_list_row: 36.0,
+        text_area_line: 24.0,
+        popup_padding: 4.0,
+        tree_indent: 16.0,
+        date_picker: DatePickerMetrics {
+            header_height: 44.0,
+            nav_height: 40.0,
+            weekday_height: 28.0,
+            row_height: 32.0,
+            day_size: 28.0,
+            padding: 8.0,
+            corner_radius: 8.0,
+            ..Self::MATERIAL3.date_picker
+        },
+    };
+
+    /// Sizes of the `MD3Minimal` profile.
+    pub const MINIMAL: Self = Self {
+        touch_target: 40.0,
+        control: ControlMetrics {
+            button_height: 36.0,
+            chip_height: 28.0,
+            field_height: 40.0,
+            app_bar_height: 56.0,
+        },
+        menu: MenuMetrics {
+            item_height: 36.0,
+            vertical_padding: 4.0,
+            ..Self::MATERIAL3.menu
+        },
+        menu_item: MenuItemMetrics {
+            icon_size: 20.0,
+            icon_gap: 8.0,
+            ..Self::MATERIAL3.menu_item
+        },
+        button: ButtonBaseMetrics::MINIMAL,
+        icon_button: IconButtonBaseMetrics::MINIMAL,
+        field: FieldMetrics::MINIMAL,
+        otp: OtpMetrics::MINIMAL,
+        chart: ChartMetrics::MINIMAL,
+        skeleton: SkeletonMetrics::MINIMAL,
+        loading: LoadingMetrics::MINIMAL,
+        progress: ProgressMetrics::MINIMAL,
+        meter: MeterMetrics::MINIMAL,
+        kbd: KbdMetrics::MINIMAL,
+        image_preview: ImagePreviewMetrics::MINIMAL,
+        dictation: DictationMetrics::MINIMAL,
+        bezier_editor: BezierEditorMetrics::MINIMAL,
+        tooltip_box: TooltipBoxMetrics::MINIMAL,
+        hud: HudMetrics::MINIMAL,
+        list_item: ListItemMetrics::MINIMAL,
+        empty_state: EmptyStateMetrics::MINIMAL,
+        grid_card: GridCardMetrics::MINIMAL,
+        data_grid: DataGridMetrics::MINIMAL,
+        tree: TreeMetrics::MINIMAL,
+        paginator: PaginatorMetrics::MINIMAL,
+        chat: ChatMetrics::MINIMAL,
+        diff: DiffMetrics::MINIMAL,
+        find_bar: FindBarMetrics::MINIMAL,
+        rich_text: RichTextMetrics::MINIMAL,
+        description_list: DescriptionListMetrics::MINIMAL,
+        timeline: TimelineMetrics::MINIMAL,
+        breadcrumb: BreadcrumbMetrics::MINIMAL,
+        rail_compact: RailCompactMetrics::MINIMAL,
+        title_bar: TitleBarMetrics::MINIMAL,
+        toolbar_item: ToolbarItemMetrics::MINIMAL,
+        block_ui: BlockUiMetrics::MINIMAL,
+        toast: ToastMetrics::MINIMAL,
+        palette: PaletteMetrics::MINIMAL,
+        status_bar: StatusBarMetrics::MINIMAL,
+        popover: PopoverMetrics::MINIMAL,
+        inline_alert: InlineAlertMetrics::MINIMAL,
+        badge: BadgeMetrics::MINIMAL,
+        menu_bar: MenuBarMetrics::MINIMAL,
+        menu_scroll: MenuScrollMetrics::MINIMAL,
+        modal: ModalMetrics::MINIMAL,
+        tab_chrome: TabChromeMetrics::MINIMAL,
+        segmented: SegmentedMetrics::MINIMAL,
+        rating: RatingMetrics::MINIMAL,
+        chips_field: ChipsFieldMetrics::MINIMAL,
+        password_meter: PasswordMeterMetrics::MINIMAL,
+        stepper: StepperMetrics::MINIMAL,
+        select: SelectMetrics::MINIMAL,
+        suggestions: SuggestionMetrics::MINIMAL,
+        spectrum: SpectrumMetrics::MINIMAL,
+        wheel: WheelMetrics::MINIMAL,
+        slider: SliderMetrics::MINIMAL,
+        switch: SwitchMetrics::MINIMAL,
+        checkbox: CheckboxMetrics::MINIMAL,
+        radio: RadioMetrics::MINIMAL,
+        tooltip: TooltipMetrics { height: 24.0 },
+        window: WindowMetrics {
+            titlebar_height: 36.0,
+            ..Self::MATERIAL3.window
+        },
+        dock: DockMetrics {
+            tab_bar_height: 32.0,
+            tab_close_size: 16.0,
+            ..Self::MATERIAL3.dock
+        },
+        tabs: TabsMetrics {
+            padding: 14.0,
+            primary_indicator: 2.0,
+            secondary_indicator: 2.0,
+            ..Self::MATERIAL3.tabs
+        },
+        snackbar: SnackbarMetrics {
+            padding_start: 16.0,
+            action_padding: 10.0,
+            action_height: 32.0,
+            ..Self::MATERIAL3.snackbar
+        },
+        navigation: NavigationMetrics {
+            bar_height: 56.0,
+            bar_tall_height: 72.0,
+            bar_indicator_width: 48.0,
+            rail_width: 80.0,
+            rail_item_space: 4.0,
+            item_height: 40.0,
+            item_padding: 12.0,
+            drawer_width: 320.0,
+            drawer_indicator_width: 300.0,
+            drawer_corner_radius: 8.0,
+            icon_size: 20.0,
+            ..Self::MATERIAL3.navigation
+        },
+        sheet: SheetMetrics {
+            drag_handle_width: 32.0,
+            drag_handle_height: 4.0,
+            bottom_corner_radius: 12.0,
+            side_corner_radius: 8.0,
+            side_header_height: 48.0,
+            ..Self::MATERIAL3.sheet
+        },
+        search: SearchMetrics {
+            bar_height: 44.0,
+            docked_header_height: 44.0,
+            docked_corner_radius: 12.0,
+            padding: 12.0,
+            ..Self::MATERIAL3.search
+        },
+        fab_menu: FabMenuMetrics {
+            item_height: 48.0,
+            item_space: 4.0,
+            item_padding: 20.0,
+            close_size: 48.0,
+            ..Self::MATERIAL3.fab_menu
+        },
+        toolbar: ToolbarMetrics {
+            height: 52.0,
+            external_padding: 12.0,
+            item_space: 4.0,
+            padding: 6.0,
+            icon_size: 20.0,
+        },
+        virtual_list_row: 44.0,
+        text_area_line: 24.0,
+        popup_padding: 6.0,
+        tree_indent: 20.0,
+        date_picker: DatePickerMetrics {
+            header_height: 48.0,
+            nav_height: 44.0,
+            weekday_height: 32.0,
+            row_height: 40.0,
+            day_size: 32.0,
+            padding: 12.0,
+            corner_radius: 12.0,
+            ..Self::MATERIAL3.date_picker
+        },
     };
 
     /// Virtual list, text area, popup and tree sizes, kept apart so [`Self::entries`] keeps its array length.

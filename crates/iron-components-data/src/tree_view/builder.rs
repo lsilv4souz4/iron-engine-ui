@@ -4,6 +4,7 @@ use super::*;
 
 impl Md3TreeView {
     /// Creates the tree view from the node provider.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(provider: impl TreeProvider + 'static) -> Self {
         Self::from_box(Box::new(provider))
     }
@@ -11,6 +12,7 @@ impl Md3TreeView {
     with_id_builder!();
 
     /// Same as `new`, but takes the provider already boxed.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_box(provider: Box<dyn TreeProvider>) -> Self {
         let metrics = UiMetrics::default();
         let shared = Rc::new(RefCell::new(TreeShared::new(provider, metrics)));
@@ -119,6 +121,7 @@ impl Md3TreeView {
 
     /// Expanded nodes: a list or a signal (a writable signal receives the
     /// user's expansions).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_expanded(mut self, expanded: impl Into<Prop<Vec<NodeId>>>) -> Self {
         let (value, bind) = expanded.into().into_parts();
         self.expanded_bind = bind.map(|b| b.marking(self.retained.handle(), Dirty::LAYOUT));

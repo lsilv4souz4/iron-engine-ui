@@ -178,3 +178,33 @@ fn caches_are_metrics_and_a_notice_empties_them_past_a_broken_one() {
     assert_eq!(of("iron.guardian.reclaimed"), [4096.0]);
     assert_eq!(of("iron.guardian.pressure.count"), [1.0]);
 }
+
+#[test]
+fn a_layout_is_timed_by_part_and_a_frame_without_one_does_not_count() {
+    let o = observer(&[3.0]);
+    o.layout_parts([4.0, 8.0, 1.0, 0.5, 0.25]);
+    o.layout_parts([0.0; 5]);
+    let list = o.metrics();
+    let m = find(&list, "iron.layout.part.duration");
+    let parts: Vec<_> = m
+        .points
+        .iter()
+        .map(|p| {
+            let MetricValue::Histogram(h) = &p.value else {
+                panic!("not a histogram");
+            };
+            (p.attributes[0].1.to_string(), h.count, h.sum)
+        })
+        .collect();
+    let part = |name: &str, ms: f64| (name.to_owned(), 1, ms / 1000.0);
+    assert_eq!(
+        parts,
+        [
+            part("build", 4.0),
+            part("solve", 8.0),
+            part("geometry", 1.0),
+            part("prepare", 0.5),
+            part("boxes", 0.25)
+        ]
+    );
+}

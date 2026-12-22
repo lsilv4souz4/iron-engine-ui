@@ -1,0 +1,4 @@
+{ "name": "Functions: from the start of the program to rest", "page": "home", "platforms": ["desktop"], "steps": [
+  { "tool": "wait_for_idle", "arguments": {} },
+  { "tool": "inspect_tree", "arguments": { "view": "functions", "limit": 40 }, "report": true }
+] }

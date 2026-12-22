@@ -51,6 +51,9 @@ use crate::theme::ThemeManager;
 /// `..Default::default()`. The default value changes nothing.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ThemeOverride {
+    /// A visual profile for the subtree: every facet of it replaces the
+    /// inherited one, and the other fields of this override apply on top.
+    pub profile: Option<Box<crate::profile::VisualProfile>>,
     /// Dark (`true`) or light (`false`) scheme.
     pub dark: Option<bool>,
     /// Seed of the dynamic color scheme; the scheme is regenerated from it.
@@ -125,6 +128,11 @@ impl ThemeOverride {
     /// The light scheme, everything else inherited.
     pub fn light() -> Self {
         Self::default().with_dark(false)
+    }
+    /// A visual profile for the subtree; the other changes apply on top.
+    pub fn with_profile(mut self, profile: &crate::profile::VisualProfile) -> Self {
+        self.profile = Some(Box::new(profile.clone()));
+        self
     }
     /// Dark (`true`) or light (`false`) scheme.
     pub fn with_dark(mut self, dark: bool) -> Self {
@@ -367,6 +375,9 @@ impl ThemeManager {
             return self.clone();
         }
         let mut config = self.config().clone();
+        if let Some(profile) = &changes.profile {
+            config = profile.apply(config);
+        }
         if let Some(dark) = changes.dark {
             config.dark = dark;
         }

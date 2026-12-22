@@ -20,6 +20,9 @@ default = ["components-data"]
 # Data widgets: data grid and its model, paginator,
 # tree view, treegrid, virtual list/grid. Off = those modules are not built.
 components-data = ["iron-controls/components-data"]
+# Where each widget was created, for the inspector and the MCP server
+# (`WidgetId::origin`). Off by default.
+inspector = ["iron-engine-core/inspector", "iron-controls/inspector"]
 # Docking UI (`docking_ui`: workspace view, tab groups, split view, registry,
 # native drag, persistence controller) over `iron_engine_core::docking`. Off by
 # default; `iron-components` turns it on with its `docking` feature.
@@ -28,14 +31,14 @@ docking-ui = ["iron-engine-core/docking-persistence", "dep:iron-platform"]
 persistence-fs = ["docking-ui", "dep:iron-platform-detect"]
 
 [dependencies]
-iron-thread-store = { version = "0.5.0", path = "../iron-thread-store" }
-iron-controls = { version = "0.5.0", path = "../iron-controls", default-features = false }
-iron-engine-core = { version = "0.5.0", path = "../iron-engine-core" }
-md3-design = { version = "0.5.0", path = "../md3-design" }
-iron-engine-runtime = { version = "0.5.0", path = "../iron-engine-runtime" }
-iron-platform = { version = "0.5.0", path = "../iron-platform", optional = true }
-iron-platform-detect = { version = "0.5.0", path = "../iron-platform-detect", optional = true }
-md3-icons = { version = "0.5.0", path = "../md3-icons", default-features = false }
+iron-thread-store = { version = "0.6.0", path = "../iron-thread-store" }
+iron-controls = { version = "0.6.0", path = "../iron-controls", default-features = false }
+iron-engine-core = { version = "0.6.0", path = "../iron-engine-core" }
+md3-design = { version = "0.6.0", path = "../md3-design" }
+iron-engine-runtime = { version = "0.6.0", path = "../iron-engine-runtime" }
+iron-platform = { version = "0.6.0", path = "../iron-platform", optional = true }
+iron-platform-detect = { version = "0.6.0", path = "../iron-platform-detect", optional = true }
+md3-icons = { version = "0.6.0", path = "../md3-icons", default-features = false }
 
 [dev-dependencies]
 # Paint helpers shared by the style tests (`iron_engine_core::testing`).

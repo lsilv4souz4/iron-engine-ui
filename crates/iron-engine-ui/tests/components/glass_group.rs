@@ -5,7 +5,6 @@ use iron_engine_ui::core::widget::RenderOutput;
 use iron_engine_ui::layout::LayoutEngine;
 use iron_engine_ui::prelude::*;
 use iron_engine_ui::render::PaintCommand;
-use std::collections::HashMap;
 
 /// A leaf of a fixed size.
 fn leaf(width: f32) -> FlexContainer {
@@ -30,7 +29,7 @@ fn draw(root: &mut Box<dyn Widget>) -> Vec<PaintCommand> {
 }
 
 fn draw_with(root: &mut Box<dyn Widget>, theme: &ThemeManager) -> Vec<PaintCommand> {
-    let mut boxes = HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     let mut scene = Vec::new();
     for pass in 0..2 {
         scene.clear();

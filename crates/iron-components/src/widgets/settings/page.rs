@@ -196,6 +196,7 @@ impl std::fmt::Debug for Md3SettingsPage {
 impl Md3SettingsPage {
     /// A page for `schema`. The controls are mounted in the first layout
     /// pass (the default texts come from the layout's locale).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(schema: SettingsSchema) -> Self {
         let owner = Owner::new();
         let state = PageState::new(&owner);
@@ -525,6 +526,7 @@ fn flatten<'a>(
 }
 
 /// A column that takes the free width of a row.
+#[cfg_attr(feature = "inspector", track_caller)]
 fn grow(children: Vec<Box<dyn Widget>>) -> FlexContainer {
     let mut column = FlexContainer::col();
     column.style = FlexDivStyle {
@@ -558,6 +560,7 @@ fn texts(item: &SettingItem, state: PageState) -> Vec<Box<dyn Widget>> {
 }
 
 /// One section: heading (its path while searching), description and rows.
+#[cfg_attr(feature = "inspector", track_caller)]
 fn build_section(section: &SettingsSection, info: Rc<SectionInfo>, state: PageState) -> Slot {
     let heading = {
         let (title, path) = (section.title.clone(), info.path.clone());
@@ -624,6 +627,7 @@ fn reset_button(item: &SettingItem, state: PageState) -> Option<Slot> {
 }
 
 /// One item row, mapped to the existing control of its kind.
+#[cfg_attr(feature = "inspector", track_caller)]
 fn build_row(item: &SettingItem, state: PageState) -> Slot {
     let description = item.description.clone().unwrap_or_default();
     let mut row = Slot::row().with_style(
@@ -760,7 +764,7 @@ impl Widget for Md3SettingsPage {
         let start = engine.slot_cursor();
         self.child_node_ids.clear();
         for child in &mut self.children {
-            let node = child.layout(engine, ctx);
+            let node = child.laid_out(engine, ctx);
             self.child_node_ids.push(node);
         }
         let parent = engine

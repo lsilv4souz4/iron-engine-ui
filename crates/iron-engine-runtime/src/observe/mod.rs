@@ -24,11 +24,21 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 mod export;
 mod faults;
+mod hang;
 mod metrics;
 mod record;
 mod snapshot;
 mod types;
 pub use faults::{capture_panics, clear_faults, faults, record_fault, Fault, FAULT_CAPACITY};
+pub use hang::{
+    clear_hangs, doing as hang_doing, hang_metrics, hangs, limit as hang_limit, rest as hang_rest,
+    set_active as set_hang_active, set_components_source as set_hang_components_source,
+    set_limit as set_hang_limit, set_page as set_hang_page,
+    set_stack_source as set_hang_stack_source, set_watching as watch_hangs, total as hangs_total,
+    turn as hang_turn, watching as watching_hangs, HangCause, HangIncident, HangStack, StackSource,
+    DEFAULT_HANG_LIMIT, HANG_CAPACITY,
+};
+pub use metrics::LAYOUT_PARTS;
 pub use metrics::{
     guardian_metrics, Histogram, Metric, MetricKind, MetricSet, MetricValue, Point, Scalar,
 };
@@ -127,6 +137,18 @@ struct State {
     between_ms: VecDeque<f64>,
     last_received: Option<f64>,
     actions: u64,
+    /// The last actions by stage, and each stage since the start.
+    inputs: VecDeque<InputLatency>,
+    stage_ms: [VecDeque<f64>; 7],
+    stage_hist: [metrics::TimeHistogram; 7],
+    /// Latency by action kind.
+    kinds: Vec<metrics::DurationState>,
+    /// Actions that shared their frame with an earlier one.
+    shared_frame: u64,
+    /// Actions the system generated while a frame was being built.
+    mid_frame: u64,
+    /// Start and end of the last two frames, the newest first.
+    last_frames: [Option<(f64, f64)>; 2],
     // pipeline
     queues: Vec<QueueState>,
     drains: DrainHealth,
@@ -134,6 +156,8 @@ struct State {
     // since the start, by range (the windows above keep only the last)
     frame_hist: metrics::TimeHistogram,
     layout_hist: metrics::TimeHistogram,
+    layout_part_hists: [metrics::TimeHistogram; metrics::LAYOUT_PARTS.len()],
+    layout_parts_ms: [VecDeque<f64>; metrics::LAYOUT_PARTS.len()],
     paint_hist: metrics::TimeHistogram,
     tick_hist: metrics::TimeHistogram,
     action_hist: metrics::TimeHistogram,
@@ -423,6 +447,11 @@ impl Observer {
     /// Clears all recorded data (configuration, enabled flag and subscriptions stay).
     pub fn reset(&self) {
         *lock(&self.0.state) = State::default();
+    }
+
+    /// The last user actions followed to the screen, oldest first, by stage.
+    pub fn input_latencies(&self) -> Vec<InputLatency> {
+        lock(&self.0.state).inputs.iter().cloned().collect()
     }
 }
 

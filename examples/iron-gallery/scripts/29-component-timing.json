@@ -1,0 +1,20 @@
+{
+  "name": "Component timing: the frame's cost is told by component, with the line that created each one",
+  "page": "home",
+  "platforms": ["desktop", "android"],
+  "steps": [
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "observe_control", "arguments": { "enabled": true } },
+    { "tool": "inspect_tree", "arguments": { "view": "timing", "floor_us": 100 }, "report": true },
+    { "tool": "navigate", "arguments": { "page": "app_metrics" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "navigate", "arguments": { "page": "typography" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "navigate", "arguments": { "page": "inputs" } },
+    { "tool": "wait_for_frame", "arguments": {} },
+    { "tool": "inspect_tree", "arguments": { "view": "timing", "limit": 12 }, "report": true },
+    { "tool": "inspect_tree", "arguments": { "view": "timing", "action": "stop", "limit": 1 } },
+    { "tool": "read_metrics", "arguments": { "filter": "iron.frame" }, "report": true },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

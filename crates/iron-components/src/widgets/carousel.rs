@@ -4,6 +4,7 @@
 use crate::prelude::*;
 use iron_engine_core::core::dirty::{Dirty, DirtyFlags, RetainedContainer};
 use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use iron_engine_core::locale::{Locale, UiStrings};
 use iron_engine_core::time::Instant;
 use iron_engine_core::{
@@ -293,6 +294,7 @@ impl std::fmt::Debug for Md3Carousel {
 }
 impl Md3Carousel {
     /// Creates the carousel with the pages and the controller.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(pages: Vec<Box<dyn Widget>>, controller: CarouselController) -> Self {
         let initial = controller.selected().min(pages.len().saturating_sub(1)) as f32;
         let dirty = Rc::new(Cell::new(true));
@@ -596,6 +598,7 @@ impl Md3Carousel {
         Self::with_provider(FactoryProvider { len: count, build }, controller)
     }
     /// Sets the on-demand page provider.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_provider(
         provider: impl CarouselPageProvider + 'static,
         controller: CarouselController,
@@ -782,7 +785,7 @@ impl Widget for Md3Carousel {
     fn paints_self(&self) -> bool {
         false
     }
-    fn update_layout_boxes(&mut self, boxes: &std::collections::HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         if let Some(rect) = boxes.get(&self.id) {
             self.rect.set(*rect);
         }
@@ -817,7 +820,7 @@ impl Widget for Md3Carousel {
     fn children_mut(&mut self) -> &mut [Box<dyn Widget>] {
         &mut self.visible
     }
-    fn prepare_layout(&mut self, boxes: &std::collections::HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         let new_width = boxes.get(&self.id).map_or(self.width, |rect| rect.width);
         let changed = (new_width - self.width).abs() > 0.01;
         if changed {
@@ -870,7 +873,7 @@ impl Widget for Md3Carousel {
         let width = self.page_width.min(self.width.max(0.0));
         let mut nodes = vec![];
         for (index, page) in self.indices.iter().zip(&mut self.visible) {
-            let node = page.layout(engine, context);
+            let node = page.laid_out(engine, context);
             if let Some(mut style) = engine.node_style(node) {
                 style.position_type = iron_engine_core::layout::PositionType::Absolute;
                 // In RTL page 0 sits at the right edge and the next
@@ -1106,6 +1109,7 @@ mod tests {
     use super::*;
     use md3_design::motion::DecaySolver;
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn carousel(pages: usize) -> Md3Carousel {
         let pages = (0..pages)
             .map(|_| Box::new(FlexContainer::col()) as Box<dyn Widget>)

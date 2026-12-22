@@ -30,3 +30,6 @@ bindings/js/pkg-web/
 
 __pycache__/
 *.pyc
+
+# Runs of tools/measure-version.sh: they belong to one machine
+/benchmarks/references/

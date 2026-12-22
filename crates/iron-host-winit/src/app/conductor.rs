@@ -271,6 +271,15 @@ impl MainContext for WinitApp {
         self.theme_changed_by_job();
         true
     }
+    fn set_profile(&mut self, profile: &md3_design::VisualProfile) -> bool {
+        let before = self.theme_manager.revision();
+        self.theme_manager.set_profile(profile);
+        let changed = self.theme_manager.revision() != before;
+        if changed {
+            self.theme_changed_by_job();
+        }
+        changed
+    }
     fn set_scroll_edges(&mut self, depth: f32) -> bool {
         let before = self.theme_manager.revision();
         self.theme_manager.set_scroll_edges(depth);
@@ -471,7 +480,7 @@ impl WinitApp {
     /// `wheel`, `type`) starts now: the next frame records its latency, as a
     /// real press does. `kind` is `click`, `key`, `scroll` or `touch`.
     pub fn observe_injected_action(&self, kind: &'static str) {
-        self.observe_action(kind, iron_engine_runtime::observe::now_ms());
+        self.observe_action(kind, iron_engine_runtime::observe::now_ms(), false);
     }
 
     /// Runs pending UI-thread jobs, including the ones they post, within the

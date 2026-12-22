@@ -7,7 +7,7 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 readme = "README.md"
-description = "Material Design 3 widgets, platform services and (optional) docking UI for Iron Engine UI; no GPU, window or wgpu/winit dependency"
+description = "Material Design 3 widgets of Iron Engine UI, blocks that load when needed, platform services and (optional) docking UI; no GPU, window or wgpu/winit dependency"
 homepage.workspace = true
 keywords = ["material-design", "widgets", "gui", "ui", "docking"]
 categories = ["gui"]
@@ -22,6 +22,9 @@ default = ["docking", "persistence-fs", "components-data", "components-media"]
 components-data = ["iron-controls/components-data", "iron-components-data/components-data"]
 # Media widgets (carousel). `image` stays built: `Md3Avatar` embeds `Md3Image`.
 components-media = []
+# Where each widget was created, for the inspector and the MCP server
+# (`WidgetId::origin`). Off by default.
+inspector = ["iron-engine-core/inspector", "iron-controls/inspector", "iron-components-data/inspector", "iron-components-document/inspector"]
 # Docking UI (workspace view, tab groups, split view, native drag, workspace
 # persistence over the serde snapshot of `iron_engine_core::docking`): everything under
 # `iron_components::docking`. The widgets never depend on it. Implies the
@@ -39,18 +42,18 @@ security = ["dep:iron-security"]
 devtools = []
 
 [dependencies]
-iron-thread-store = { version = "0.5.0", path = "../iron-thread-store" }
-iron-engine-runtime = { version = "0.5.0", path = "../iron-engine-runtime" }
-iron-text = { version = "0.5.0", path = "../iron-text" }
-iron-controls = { version = "0.5.0", path = "../iron-controls", default-features = false }
-iron-components-data = { version = "0.5.0", path = "../iron-components-data", default-features = false }
-iron-components-document = { version = "0.5.0", path = "../iron-components-document" }
-iron-security = { version = "0.5.0", path = "../iron-security", optional = true }
-iron-engine-core = { version = "0.5.0", path = "../iron-engine-core" }
-md3-design = { version = "0.5.0", path = "../md3-design" }
-iron-platform = { version = "0.5.0", path = "../iron-platform" }
-iron-platform-detect = { version = "0.5.0", path = "../iron-platform-detect" }
-md3-icons = { version = "0.5.0", path = "../md3-icons", default-features = false }
+iron-thread-store = { version = "0.6.0", path = "../iron-thread-store" }
+iron-engine-runtime = { version = "0.6.0", path = "../iron-engine-runtime" }
+iron-text = { version = "0.6.0", path = "../iron-text" }
+iron-controls = { version = "0.6.0", path = "../iron-controls", default-features = false }
+iron-components-data = { version = "0.6.0", path = "../iron-components-data", default-features = false }
+iron-components-document = { version = "0.6.0", path = "../iron-components-document" }
+iron-security = { version = "0.6.0", path = "../iron-security", optional = true }
+iron-engine-core = { version = "0.6.0", path = "../iron-engine-core" }
+md3-design = { version = "0.6.0", path = "../md3-design" }
+iron-platform = { version = "0.6.0", path = "../iron-platform" }
+iron-platform-detect = { version = "0.6.0", path = "../iron-platform-detect" }
+md3-icons = { version = "0.6.0", path = "../md3-icons", default-features = false }
 
 [dev-dependencies]
 # Paint helpers shared by the style tests (`iron_engine_core::testing`).

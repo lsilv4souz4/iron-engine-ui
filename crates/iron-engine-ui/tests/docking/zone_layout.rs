@@ -1,11 +1,11 @@
 //! Tests for docking zone layout.
 use iron_engine_core::docking::{DockZone, WorkspaceSnapshot};
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::window::HostInstant as Instant;
 use iron_engine_ui::{core::widget::RenderOutput, layout::LayoutEngine, prelude::*};
 use std::{
     cell::Cell,
-    collections::HashMap,
     rc::Rc,
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -18,7 +18,7 @@ struct Frame {
     engine: LayoutEngine,
     p: Vec<GpuPrimitiveInstance>,
     text: Vec<TextDrawCommand>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 impl Frame {
     fn draw(&mut self, root: &mut Box<dyn Widget>, width: f32, height: f32) {
@@ -51,7 +51,7 @@ impl Widget for PaintProbe {
         self.root.id()
     }
     fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_ui::layout::NodeId {
-        self.root.layout(e, c)
+        self.root.laid_out(e, c)
     }
     fn children(&self) -> &[Box<dyn Widget>] {
         self.root.children()
@@ -254,7 +254,7 @@ impl Widget for Oscillator {
     fn id(&self) -> WidgetId {
         self.id
     }
-    fn prepare_layout(&mut self, _: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, _: &LayoutBoxes) -> bool {
         self.width = if self.width == 100.0 { 200.0 } else { 100.0 };
         true
     }

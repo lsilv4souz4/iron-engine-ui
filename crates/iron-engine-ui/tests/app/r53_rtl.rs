@@ -251,9 +251,9 @@ const LTR_GOLDEN: &[(&str, u64)] = &[
     // The weekday headers announce the whole name;
     // with the initials as label the print is the 0x6059_2da5_07ef_00e8 of
     // before the mirroring.
-    ("date_picker", 0x02f0_31d1_c4dc_ba31),
+    ("date_picker", 0xf54a_75ab_7282_0b2d),
     // Neighbouring months' days are shown, as in Md3DatePicker.
-    ("range_picker", 0xfb50_691e_6145_22b0),
+    ("range_picker", 0xaf8c_fda7_2057_2f94),
     ("split_button", 0x7b6d_a279_86e6_1e82),
 ];
 

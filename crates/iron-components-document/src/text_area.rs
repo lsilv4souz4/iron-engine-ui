@@ -512,6 +512,7 @@ pub struct Md3TextArea {
 
 impl Md3TextArea {
     /// Outlined area (the default variant), 3 to 8 rows, auto-resizing.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<String>) -> Self {
         let look = Md3TextField::new(label);
         Self {
@@ -563,11 +564,13 @@ impl Md3TextArea {
     iron_controls::autofocus!(builders field autofocus);
 
     /// Outlined area; same as [`new`](Self::new).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn outlined(label: impl Into<String>) -> Self {
         Self::new(label)
     }
 
     /// Filled area ([`TextFieldVariant::Filled`]).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn filled(label: impl Into<String>) -> Self {
         Self::new(label).with_variant(TextFieldVariant::Filled)
     }
@@ -601,6 +604,7 @@ impl Md3TextArea {
 
     /// Initial text, or a text source (a reactive signal replaces the
     /// text; not an edit: no `on_change` and no undo).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_value_prop(mut self, text: impl Into<Prop<String>>) -> Self {
         let (text, bind) = text.into().into_parts();
         self.set_text(&text);
@@ -2703,6 +2707,7 @@ mod r67_access_visible_rows {
         std::env::var_os("IRON_TIME_BUDGETS").is_some()
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn area(lines: usize) -> Md3TextArea {
         let text = (0..lines)
             .map(|i| format!("linha {i} ação"))
@@ -2940,6 +2945,7 @@ mod plain_variant_tests {
         out.iter().map(|c| c.text.to_string()).collect()
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn focused(mut area: Md3TextArea) -> Md3TextArea {
         area.set_focus(true);
         area

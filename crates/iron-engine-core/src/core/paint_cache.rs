@@ -21,6 +21,7 @@
 use crate::core::id_hash::IdBuildHasher;
 use crate::core::interaction::WidgetHitBox;
 use crate::core::widget::{TextDrawCommand, WidgetId};
+use crate::layout::engine::LayoutBoxes;
 use crate::layout::LayoutRect;
 use crate::scene::instance::GpuPrimitiveInstance;
 use std::collections::HashMap;
@@ -203,8 +204,39 @@ impl Place {
     }
 }
 
+impl Place {
+    /// The rectangle it was made from.
+    fn rect(self) -> LayoutRect {
+        let [x, y, width, height, ..] = self.0.map(f32::from_bits);
+        LayoutRect::new(x, y, width, height)
+    }
+}
+
+fn moved(rect: LayoutRect, dx: f32, dy: f32) -> LayoutRect {
+    LayoutRect::new(rect.x + dx, rect.y + dy, rect.width, rect.height)
+}
+
+/// The box around `rect` and every box of `boxes`.
+fn enclose(rect: LayoutRect, boxes: &[(WidgetId, LayoutRect)]) -> LayoutRect {
+    let (mut x0, mut y0) = (rect.x, rect.y);
+    let (mut x1, mut y1) = (rect.x + rect.width, rect.y + rect.height);
+    for (_, b) in boxes {
+        x0 = x0.min(b.x);
+        y0 = y0.min(b.y);
+        x1 = x1.max(b.x + b.width);
+        y1 = y1.max(b.y + b.height);
+    }
+    LayoutRect::new(x0, y0, x1 - x0, y1 - y0)
+}
+
+/// Whose record it is: the id, and how many widgets right above share it. A
+/// wrapper often answers with the id of what it wraps; each keeps what it
+/// painted itself and never takes the record of the other.
+pub(crate) type Owner = (WidgetId, u8);
+
 #[derive(Debug, Clone)]
 struct Entry {
+    level: u8,
     place: Place,
     instances: Range<u32>,
     text: Range<u32>,
@@ -218,12 +250,26 @@ struct Entry {
 /// ranges of instances, texts, hit areas and rectangles.
 #[derive(Debug, Clone)]
 pub(crate) struct SubtreeEntry {
+    level: u8,
     place: Place,
     instances: Range<u32>,
     text: Range<u32>,
     hits: Range<u32>,
     boxes: Range<u32>,
     seen: u64,
+    /// Set when every widget in it was out of sight and drew nothing.
+    quiet: Option<Quiet>,
+}
+
+/// A subtree out of sight: what is needed to move it without walking it.
+#[derive(Debug, Clone, Copy)]
+struct Quiet {
+    /// Encloses the box of every widget in it.
+    bounds: LayoutRect,
+    /// Moves left before it is walked again. A move adds its distance to
+    /// boxes that a walk adds up from the root: the last bits differ, and
+    /// walking now and then keeps that from growing.
+    moves: u8,
 }
 
 /// What makes an old range valid: the same theme (colors, metrics, shape,
@@ -247,6 +293,8 @@ pub struct PaintCache {
     entries: IdMap<Entry>,
     /// Clean subtrees that can be copied whole.
     subtrees: IdMap<SubtreeEntry>,
+    /// Widgets that were in sight so far (their paint generated or copied).
+    drawn: u64,
     prev_hits: Vec<WidgetHitBox>,
     /// Rectangles of the frame, in paint order (to rebuild the `box_map`).
     box_log: Vec<(WidgetId, LayoutRect)>,
@@ -511,12 +559,15 @@ impl PaintCache {
     /// Can widget `id` reuse its strip from the previous frame?
     pub(crate) fn reusable(
         &self,
-        id: WidgetId,
+        (id, level): Owner,
         rect: LayoutRect,
         clip: LayoutRect,
     ) -> Option<(Range<u32>, Range<u32>)> {
         let entry = self.entries.get(&id)?;
-        if entry.place != Place::new(rect, clip) || entry.seen + 1 != self.frame {
+        if entry.level != level
+            || entry.place != Place::new(rect, clip)
+            || entry.seen + 1 != self.frame
+        {
             return None;
         }
         Some((entry.instances.clone(), entry.text.clone()))
@@ -558,7 +609,7 @@ impl PaintCache {
     /// Records the range the widget now occupies in the frame's buffers.
     pub(crate) fn record(
         &mut self,
-        id: WidgetId,
+        (id, level): Owner,
         rect: LayoutRect,
         clip: LayoutRect,
         instances: Range<usize>,
@@ -579,6 +630,7 @@ impl PaintCache {
             self.entries.get(&id).map_or(self.frame, |e| e.generated_at)
         };
         let entry = Entry {
+            level,
             place: Place::new(rect, clip),
             instances: instances.start as u32..instances.end as u32,
             text: text.start as u32..text.end as u32,
@@ -657,7 +709,7 @@ impl PaintCache {
     /// painted whole in the previous frame, in the same rectangle and clip.
     pub(crate) fn reusable_subtree(
         &self,
-        id: WidgetId,
+        (id, level): Owner,
         rect: LayoutRect,
         clip: LayoutRect,
     ) -> Option<SubtreeEntry> {
@@ -665,7 +717,8 @@ impl PaintCache {
         // The host drops last frame's hit boxes when a window hides or
         // suspends: a range no longer there means walking the subtree again.
         let fits = |r: &Range<u32>, len: usize| r.end as usize <= len;
-        (entry.place == Place::new(rect, clip)
+        (entry.level == level
+            && entry.place == Place::new(rect, clip)
             && entry.seen + 1 == self.frame
             && fits(&entry.instances, self.prev_instances.len())
             && fits(&entry.text, self.prev_text.len())
@@ -678,14 +731,17 @@ impl PaintCache {
     /// its entries again (of each widget and of the subtree) for this frame.
     pub(crate) fn copy_subtree(
         &mut self,
-        id: WidgetId,
+        (id, level): Owner,
         entry: SubtreeEntry,
         instances: &mut Vec<GpuPrimitiveInstance>,
         text: &mut Vec<TextDrawCommand>,
         hits: &mut Vec<WidgetHitBox>,
-        box_map: &mut HashMap<WidgetId, LayoutRect>,
+        box_map: &mut LayoutBoxes,
     ) {
         let span = |r: &Range<u32>| r.start as usize..r.end as usize;
+        if entry.quiet.is_none() {
+            self.drawn += 1;
+        }
         let (i0, t0, h0, b0) = (instances.len(), text.len(), hits.len(), self.box_log.len());
         if let Some(slice) = self.prev_instances.get(span(&entry.instances)) {
             instances.extend_from_slice(slice);
@@ -710,6 +766,10 @@ impl PaintCache {
         if let Some(slice) = self.prev_box_log.get(span(&entry.boxes)) {
             for &(widget, rect) in slice {
                 box_map.insert(widget, rect);
+                // Nothing inside has paint of its own to keep track of.
+                if entry.quiet.is_some() {
+                    continue;
+                }
                 if let Some(e) = self
                     .entries
                     .get_mut(&widget)
@@ -737,12 +797,14 @@ impl PaintCache {
                             moved(&s.boxes, &entry.boxes, b0),
                         ) {
                             *s = SubtreeEntry {
+                                level: s.level,
                                 place: s.place,
                                 instances: i,
                                 text: t,
                                 hits: h,
                                 boxes: b,
                                 seen: frame,
+                                quiet: s.quiet,
                             };
                         }
                     }
@@ -755,14 +817,97 @@ impl PaintCache {
         self.subtrees.insert(
             id,
             SubtreeEntry {
+                level,
                 place: entry.place,
                 instances: i0 as u32..instances.len() as u32,
                 text: t0 as u32..text.len() as u32,
                 hits: h0 as u32..hits.len() as u32,
                 boxes: b0 as u32..self.box_log.len() as u32,
                 seen: frame,
+                quiet: entry.quiet,
             },
         );
+    }
+
+    /// The subtree of `id` as the previous frame left it, when it was out of
+    /// sight then and only its place changed, with the box that encloses it
+    /// at `rect`. It can be moved ([`move_subtree`](Self::move_subtree)) if
+    /// that box is out of sight too.
+    pub(crate) fn quiet_subtree(
+        &self,
+        (id, level): Owner,
+        rect: LayoutRect,
+    ) -> Option<(SubtreeEntry, LayoutRect)> {
+        let entry = self.subtrees.get(&id)?;
+        let quiet = entry.quiet.filter(|quiet| quiet.moves > 0)?;
+        let old = entry.place.rect();
+        let same = (old.width, old.height) == (rect.width, rect.height);
+        let there = entry.hits.end as usize <= self.prev_hits.len()
+            && entry.boxes.end as usize <= self.prev_box_log.len();
+        (entry.level == level && same && there && entry.seen + 1 == self.frame).then(|| {
+            let bounds = moved(quiet.bounds, rect.x - old.x, rect.y - old.y);
+            (entry.clone(), bounds)
+        })
+    }
+
+    /// Puts the boxes and hit boxes of a subtree out of sight where `rect`
+    /// is now, without visiting its widgets.
+    pub(crate) fn move_subtree(
+        &mut self,
+        (id, level): Owner,
+        entry: SubtreeEntry,
+        (rect, bounds, clip): (LayoutRect, LayoutRect, LayoutRect),
+        hits: &mut Vec<WidgetHitBox>,
+        box_map: &mut LayoutBoxes,
+    ) {
+        let span = |r: &Range<u32>| r.start as usize..r.end as usize;
+        let old = entry.place.rect();
+        let (dx, dy) = (rect.x - old.x, rect.y - old.y);
+        let (h0, b0) = (hits.len(), self.box_log.len());
+        for hit in self.prev_hits.get(span(&entry.hits)).unwrap_or_default() {
+            hits.push(WidgetHitBox {
+                rect: moved(hit.rect, dx, dy),
+                clip: if hit.clip.is_empty() { hit.clip } else { clip },
+                ..hit.clone()
+            });
+        }
+        for &(widget, at) in (self.prev_box_log.get(span(&entry.boxes))).unwrap_or_default() {
+            // The subtree's own box is exact: the next frame compares it.
+            let at = if widget == id {
+                rect
+            } else {
+                moved(at, dx, dy)
+            };
+            box_map.insert(widget, at);
+            self.box_log.push((widget, at));
+        }
+        self.stats.widgets_culled += (self.box_log.len() - b0) as u64;
+        self.subtrees.insert(
+            id,
+            SubtreeEntry {
+                level,
+                place: Place::new(rect, clip),
+                instances: 0..0,
+                text: 0..0,
+                hits: h0 as u32..hits.len() as u32,
+                boxes: b0 as u32..self.box_log.len() as u32,
+                seen: self.frame,
+                quiet: entry.quiet.map(|quiet| Quiet {
+                    bounds,
+                    moves: quiet.moves - 1,
+                }),
+            },
+        );
+    }
+
+    /// See the field.
+    pub(crate) fn drawn(&self) -> u64 {
+        self.drawn
+    }
+
+    /// A widget in sight was painted.
+    pub(crate) fn note_drawn(&mut self) {
+        self.drawn += 1;
     }
 
     /// Records what the subtree of `id`, painted whole and clean, produced
@@ -770,24 +915,46 @@ impl PaintCache {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn record_subtree(
         &mut self,
-        id: WidgetId,
+        (id, level): Owner,
         rect: LayoutRect,
         clip: LayoutRect,
         instances: Range<usize>,
         text: Range<usize>,
-        hits: Range<usize>,
+        (hit_start, hits): (usize, &[WidgetHitBox]),
         boxes: Range<usize>,
+        drawn_before: u64,
     ) {
+        let own_hits = hits.get(hit_start..).unwrap_or_default();
+        // A clip of its own (a box inside that clips) would have to be made
+        // again, except an empty one: out of sight it stays empty.
+        let quiet = (self.drawn == drawn_before
+            && instances.is_empty()
+            && text.is_empty()
+            && own_hits
+                .iter()
+                .all(|hit| (hit.clip == clip || hit.clip.is_empty()) && hit.geometry.is_none()))
+        .then(|| {
+            let inside = self.box_log.get(boxes.clone()).unwrap_or_default();
+            Quiet {
+                bounds: enclose(rect, inside),
+                // Not the same for every row, so that they are not all
+                // walked in the same frame.
+                moves: 32 + (id.0 % 32) as u8,
+            }
+        });
+        let hits = hit_start..hits.len();
         let r = |r: Range<usize>| r.start as u32..r.end as u32;
         self.subtrees.insert(
             id,
             SubtreeEntry {
+                level,
                 place: Place::new(rect, clip),
                 instances: r(instances),
                 text: r(text),
                 hits: r(hits),
                 boxes: r(boxes),
                 seen: self.frame,
+                quiet,
             },
         );
     }

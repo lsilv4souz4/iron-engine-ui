@@ -259,7 +259,7 @@ pub fn build_with(dialogs: FileDialogService) -> Box<dyn Widget> {
                 SegmentedButtonMode::Single,
             )
             .map(|group| {
-                Box::new(
+                Box::new(crate::demos::common::wide(
                     group
                         .with_selected_indices(selected)
                         .with_on_change(move |indices| {
@@ -268,7 +268,7 @@ pub fn build_with(dialogs: FileDialogService) -> Box<dyn Widget> {
                                 state.showing_file.set(false);
                             }
                         }),
-                ) as Box<dyn Widget>
+                )) as Box<dyn Widget>
             })
             .into_iter()
             .collect()
@@ -500,11 +500,7 @@ fn preview(
 
 /// Color swatch, hex and "Apply" button (filled for the color already applied).
 fn candidate_row(state: State, rank: usize, color: Argb) -> FlexContainer {
-    let mut row = FlexContainer::row();
-    row.style = row
-        .style
-        .with_gap(12.0)
-        .with_align_items(iron_engine_ui::layout::AlignItems::Center);
+    let mut row = crate::template::wrap(12.0);
     row.add_child(
         Label::new("■■■■")
             .with_color(color)

@@ -35,6 +35,38 @@ pub(super) fn changes(old: &Snapshot, new: &Snapshot) -> String {
     out
 }
 
+/// The changes of structure from `old` to `new`, one text line each: nodes
+/// mounted (`+`), unmounted (`-`) and nodes with another parent or role
+/// (`~`). What a frame changes without mounting anything (label, value,
+/// bounds, state) is not a change here.
+pub(super) fn structure_changes(old: &Snapshot, new: &Snapshot) -> Vec<String> {
+    let before: HashMap<u64, &NodeView> = old.nodes.iter().map(|n| (n.id, n)).collect();
+    let after: HashSet<u64> = new.nodes.iter().map(|n| n.id).collect();
+    let mut lines = Vec::new();
+    let mut line = |sign: char, node: &NodeView| {
+        let mut text = String::new();
+        push_line(&mut text, sign, node);
+        // The depth of a node says nothing next to lines of other parents.
+        lines.push(format!(
+            "{sign} {}",
+            text.get(2..).unwrap_or_default().trim_start()
+        ));
+    };
+    for node in &new.nodes {
+        match before.get(&node.id) {
+            None => line('+', node),
+            Some(prev) if prev.parent != node.parent || prev.role != node.role => line('~', node),
+            Some(_) => {}
+        }
+    }
+    for node in &old.nodes {
+        if !after.contains(&node.id) {
+            line('-', node);
+        }
+    }
+    lines
+}
+
 /// One node as the text format prints it, with its sign in front.
 fn push_line(out: &mut String, sign: char, node: &NodeView) {
     let one = Snapshot {

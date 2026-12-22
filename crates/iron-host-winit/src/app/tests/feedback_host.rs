@@ -5,11 +5,14 @@ use super::feedback::platform_feedback_kind;
 use super::*;
 use iron_components::widgets::{ButtonVariant, Md3Button};
 use iron_engine_core::core::feedback::{
-    pending_feedback_requests, request_feedback, FeedbackKind, FeedbackOutcome, FeedbackSettings,
+    pending_feedback_requests, request_feedback, take_feedback_requests, FeedbackKind,
+    FeedbackOutcome, FeedbackSettings,
 };
 use iron_platform::mock::{FeedbackCall, FeedbackChannel, MockPlatform};
 
 fn app() -> WinitApp {
+    // Tests share a thread on wasm32: what another one asked for is not ours.
+    let _ = take_feedback_requests();
     let mut app =
         WinitApp::new("Feedback", 320, 240).with_root(Md3Button::new("Go", ButtonVariant::Filled));
     app.scale_factor = 1.0;

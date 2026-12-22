@@ -60,7 +60,8 @@ impl Model {
             DiffMode::Inline => 2.0,
             DiffMode::SideBySide => 1.0,
         };
-        self.gutter * numbers + SIGN_DP + PAD_DP * 0.5
+        let diff = self.diff();
+        self.gutter * numbers + diff.sign + diff.padding * 0.5
     }
 
     /// The panes of `rect` (a row or the list viewport), mirrored in RTL.
@@ -111,7 +112,11 @@ impl Model {
         };
         let area = (pane - self.text_offset(self.mode)).max(0.0);
         let widest = self.widest_line();
-        let content = if widest > 0.0 { widest + PAD_DP } else { 0.0 };
+        let content = if widest > 0.0 {
+            widest + self.diff().padding
+        } else {
+            0.0
+        };
         self.hscroll.set_extents((area, 0.0), (content, 0.0))
     }
 
@@ -219,10 +224,20 @@ impl Model {
         self.metrics.font_size(CODE_PT)
     }
 
+    /// The sizes of the theme in force.
+    pub(super) fn diff(&self) -> md3_design::DiffMetrics {
+        self.metrics.components().diff
+    }
+
     pub(super) fn row_height(&self) -> f32 {
-        self.metrics
-            .text_height(ROW_DP)
-            .max(self.font_size() as f32)
+        Self::row_height_in(&self.metrics)
+    }
+
+    /// Row height under `metrics`.
+    pub(super) fn row_height_in(metrics: &UiMetrics) -> f32 {
+        metrics
+            .text_height(metrics.components().diff.row)
+            .max(metrics.font_size(CODE_PT) as f32)
             .ceil()
     }
 
@@ -237,7 +252,7 @@ impl Model {
             .max()
             .unwrap_or(0);
         let digits = max_no.max(99).to_string().len() as f32;
-        self.gutter = digits * self.digit + PAD_DP * 2.0;
+        self.gutter = digits * self.digit + self.diff().padding * 2.0;
     }
 
     /// Exact width of the widest line, every line shaped once per input,

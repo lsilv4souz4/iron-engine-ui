@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "Direct3D 11 renderer of Iron Engine UI for Windows: the automatic choice there, drawing the same scene as the wgpu one with a fraction of its memory"
+description = "Direct3D 11 renderer of Iron Engine UI for Windows and the automatic choice there: the same scene as the wgpu one, glass optics included, checked against one backend contract"
 homepage.workspace = true
 keywords = ["direct3d11", "renderer", "windows", "gui", "gpu"]
 categories = ["rendering", "gui"]
@@ -16,7 +16,7 @@ readme = "README.md"
 workspace = true
 
 [dependencies]
-iron-engine-core = { version = "0.5.0", path = "../iron-engine-core", features = ["gpu-pod"] }
+iron-engine-core = { version = "0.6.0", path = "../iron-engine-core", features = ["gpu-pod"] }
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"], optional = true }
 
 [features]

@@ -69,6 +69,14 @@ pub(crate) use without_wgpu::forget_device;
 #[cfg(all(test, feature = "wgpu"))]
 pub(crate) use {frame::uses_ordered_executor, record::render_ordered_scene};
 
+/// The names of what a backend declares it may refuse to draw, for the
+/// telemetry.
+pub(crate) fn refusal_names(
+    offer: &iron_engine_core::scene::backend_contract::BackendCapabilities,
+) -> Vec<String> {
+    offer.refusals().map(|r| r.as_str().to_owned()).collect()
+}
+
 /// The image a frame is drawn into.
 pub(crate) enum FrameImage {
     /// The window's next swapchain image.
@@ -85,4 +93,14 @@ pub(crate) enum FrameCommands {
     Wgpu(Encoder),
     /// Direct3D 11 takes each command as it is drawn.
     Done,
+}
+
+/// What the backend of `api` declares.
+pub(super) fn capabilities_of(
+    api: super::GraphicsApi,
+) -> iron_engine_core::scene::backend_contract::BackendCapabilities {
+    match api {
+        super::GraphicsApi::Wgpu => iron_gpu_wgpu::CAPABILITIES,
+        super::GraphicsApi::Direct3d11 => iron_gpu_d3d11::CAPABILITIES,
+    }
 }

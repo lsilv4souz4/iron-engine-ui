@@ -8,7 +8,8 @@
 extern crate iron_wasm_test;
 
 use iron_layout::{
-    AlignItems, AvailableSpace, LayoutError, LayoutTree, Length, MeasureFn, Size, Style,
+    AlignItems, AvailableSpace, FlexDirection, LayoutError, LayoutTree, Length, MeasureFn, Size,
+    Style,
 };
 
 /// Text of `chars` characters: 10 pt each, 10 pt lines, wrapping at the
@@ -62,6 +63,41 @@ fn a_measured_leaf_narrowed_by_its_maximum_is_measured_at_that_width() -> Result
     )?;
     let layout = tree.layout(leaf)?;
     assert_eq!((layout.width, layout.height), (60.0, 30.0));
+    Ok(())
+}
+
+/// A column with a maximum width inside another column: the text wraps at
+/// that maximum, and the column is as tall as the lines it wraps to, also
+/// when the room around it would have held it in fewer.
+#[test]
+fn a_column_narrowed_by_its_maximum_is_as_tall_as_its_wrapped_text() -> Result<(), LayoutError> {
+    let column = || Style {
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::FlexStart,
+        ..Style::default()
+    };
+    for max in [Length::Points(60.0), Length::Percent(30.0)] {
+        let mut tree = LayoutTree::new();
+        let root = tree.new_node(Style {
+            size: Size::new(Length::Points(200.0), Length::Auto),
+            ..column()
+        });
+        let bubble = tree.new_node(Style {
+            max_size: Size::new(max, Length::Auto),
+            ..column()
+        });
+        let leaf = tree.new_node(Style::default());
+        tree.set_measure(leaf, Some(text(18)))?;
+        tree.set_children(bubble, &[leaf])?;
+        tree.set_children(root, &[bubble])?;
+        tree.compute_layout(
+            root,
+            Size::new(AvailableSpace::Definite(200.0), AvailableSpace::MaxContent),
+        )?;
+        let (outer, inner) = (tree.layout(bubble)?, tree.layout(leaf)?);
+        assert_eq!((outer.width, outer.height), (60.0, 30.0), "{max:?}");
+        assert_eq!((inner.width, inner.height), (60.0, 30.0), "{max:?}");
+    }
     Ok(())
 }
 

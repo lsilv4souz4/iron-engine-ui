@@ -7,7 +7,6 @@
 use iron_engine_ui::core::accessibility::AccessibilityTreeBuild;
 use iron_engine_ui::core::native_accessibility::AccessKitExt;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_ui::core::accessibility::{
@@ -271,7 +270,7 @@ fn radio_group_arrow_keys_move_and_select_with_one_callback_each() -> Result<(),
     g.handle_event(&key(SPACE), rect);
     assert_eq!(changes.borrow().len(), 7);
     let tree_root: Box<dyn Widget> = Box::new(g);
-    let mut boxes = HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     boxes.insert(tree_root.id(), rect);
     let tree = AccessibilityTree::build_from_tree(tree_root.as_ref(), &boxes);
     let options: Vec<_> = tree
@@ -826,7 +825,7 @@ fn native_increment_and_set_value_reach_the_slider() -> Result<(), &'static str>
         vec![],
         vec![],
         vec![],
-        std::collections::HashMap::new(),
+        LayoutBoxes::default(),
     );
     render_widget_tree(
         &mut root,

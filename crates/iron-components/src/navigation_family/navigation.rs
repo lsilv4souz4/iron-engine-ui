@@ -5,6 +5,7 @@
 
 use iron_controls::widget_kit::expressive_support::baseline_offset;
 use iron_engine_core::core::dirty::{Dirty, Retained, RetainedContainer};
+use iron_engine_core::layout::engine::LayoutBoxes;
 use iron_engine_core::layout::NodeId;
 use md3_design::tokens::WindowSizeClass;
 use std::cell::Cell;
@@ -47,6 +48,7 @@ pub struct Md3TopAppBar {
 
 impl Md3TopAppBar {
     /// Creates a top bar with the given title.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             metrics: UiMetrics::default(),
@@ -516,6 +518,7 @@ impl Clone for Md3AdaptiveScaffold {
 
 impl Md3AdaptiveScaffold {
     /// Creates the navigation with the given items.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(items: Vec<NavigationItem>) -> Self {
         let selected_index = items.iter().position(|i| i.is_selected).unwrap_or(0);
         Self {
@@ -852,7 +855,7 @@ impl Md3AdaptiveScaffold {
 }
 
 impl Widget for Md3AdaptiveScaffold {
-    fn prepare_layout(&mut self, boxes: &std::collections::HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         let old_width = self.allocated_width;
         self.allocated_width = boxes.get(&self.id).map(|r| r.width);
         self.layout_dirty = false;
@@ -997,7 +1000,7 @@ impl Widget for Md3AdaptiveScaffold {
         let start = engine.slot_cursor();
         self.child_node_ids.clear();
         if let Some(c) = &mut self.content {
-            self.child_node_ids.push(c.layout(engine, ctx));
+            self.child_node_ids.push(c.laid_out(engine, ctx));
         }
         let node = engine
             .create_flex_node(&style, ctx)
@@ -1175,7 +1178,7 @@ impl Widget for Md3AdaptiveScaffold {
             _ => EventResponse::Ignored,
         }
     }
-    fn update_layout_boxes(&mut self, boxes: &std::collections::HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         if let Some(r) = boxes.get(&self.id) {
             let old = self.navigation_mode(self.allocated_width.unwrap_or(0.0));
             if self.allocated_width != Some(r.width) {
@@ -1246,6 +1249,7 @@ struct StatusBarFrame {
 }
 
 impl StatusBarFrame {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn new(content: Option<Box<dyn Widget>>, mut bar: Md3StatusBar) -> Self {
         bar.set_docked(true);
         let has_content = content.is_some();
@@ -1317,7 +1321,7 @@ impl Widget for StatusBarFrame {
         let start = engine.slot_cursor();
         self.child_node_ids.clear();
         for child in &mut self.children {
-            let node = child.layout(engine, ctx);
+            let node = child.laid_out(engine, ctx);
             self.child_node_ids.push(node);
         }
         let node = engine

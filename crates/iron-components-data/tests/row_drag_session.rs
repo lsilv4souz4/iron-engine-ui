@@ -5,7 +5,7 @@
 
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
-use std::collections::HashMap;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 use iron_components_data::data_grid::{CellValue, Column, Md3DataGrid, VecRowProvider};
 use iron_components_data::tree_grid::Md3TreeGrid;
@@ -16,7 +16,6 @@ use iron_engine_core::core::drag_drop::{drag_active, drag_effect, drag_target, D
 use iron_engine_core::core::interaction::{InteractionManager, WidgetHitBox};
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{Widget, WidgetId};
-use iron_engine_core::layout::engine::LayoutRect;
 use iron_engine_core::testing::render;
 
 /// A grid in a window, driven through an interaction manager.
@@ -24,7 +23,7 @@ struct Page {
     root: Box<dyn Widget>,
     manager: InteractionManager,
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 impl Page {

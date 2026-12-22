@@ -19,7 +19,6 @@
 //! - Retained layout contract and zero work at rest.
 
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::rc::Rc;
 

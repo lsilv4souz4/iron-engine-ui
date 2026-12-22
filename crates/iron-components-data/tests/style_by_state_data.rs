@@ -12,7 +12,7 @@
 #![cfg(feature = "components-data")]
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
-use std::collections::HashMap;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 use iron_components_data::data_grid::{
     CellValue, Column, DataGridView, Md3DataGrid, VecRowProvider,
@@ -72,7 +72,7 @@ impl Rig {
 
     /// One frame: layout and paint of the whole tree.
     fn frame(&mut self, theme: &ThemeManager) -> Vec<GpuPrimitiveInstance> {
-        let (mut main, mut boxes) = (Vec::new(), HashMap::new());
+        let (mut main, mut boxes) = (Vec::new(), LayoutBoxes::default());
         render_widget_tree(
             &mut self.root,
             &mut self.engine,

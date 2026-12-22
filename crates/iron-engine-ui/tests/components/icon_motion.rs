@@ -6,14 +6,13 @@ use iron_engine_ui::layout::LayoutEngine;
 use iron_engine_ui::prelude::motion::*;
 use iron_engine_ui::prelude::*;
 use iron_engine_ui::render::PaintCommand;
-use std::collections::HashMap;
 
 const HEART: &str = "M4 4h16v16h-16z";
 const STAR: &str = "M2 2h20v20h-20z";
 
 fn draw_with(root: &mut Box<dyn Widget>, theme: &ThemeManager) -> Vec<PaintCommand> {
     let (mut p, mut t, mut op, mut ot, mut h) = Default::default();
-    let (mut scene, mut overlay, mut boxes) = (Vec::new(), Vec::new(), HashMap::new());
+    let (mut scene, mut overlay, mut boxes) = (Vec::new(), Vec::new(), LayoutBoxes::default());
     let mut out = RenderOutput::new(&mut p, &mut t, &mut op, &mut ot, &mut h, &mut boxes);
     out.scene = Some(&mut scene);
     out.overlay_scene = Some(&mut overlay);

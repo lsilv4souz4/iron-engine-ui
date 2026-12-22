@@ -1,6 +1,7 @@
 //! "Getting started": the smallest program that opens a window, for
 //! whoever arrives at the gallery asking how to start. The code is the
-//! repository's own `readme_quickstart` example, so it always compiles.
+//! repository's own `readme_quickstart` example, so it always compiles (a
+//! copy in `assets/`; a test keeps the two equal).
 
 use crate::catalog::GallerySection;
 use crate::i18n::tr;
@@ -16,8 +17,7 @@ const DEPENDENCY: &str = concat!(
     env!("CARGO_PKG_VERSION_MINOR"),
     "\""
 );
-const PROGRAM: &str =
-    include_str!("../../../../../crates/iron-engine-ui/examples/readme_quickstart.rs");
+const PROGRAM: &str = include_str!("../../../assets/readme_quickstart.rs");
 const RUN: &str = "cargo run -p iron-engine-ui --example readme_quickstart";
 
 pub const PAGE: Page = Page::new(
@@ -41,10 +41,7 @@ fn build_getting_started() -> Box<dyn Widget> {
     ));
     col.add_child(section(
         tr("1. Add the dependency"),
-        tr(
-            "In your app's Cargo.toml. With the published version, replace the path with the \
-            version number.",
-        ),
+        tr("In your app's Cargo.toml."),
         code_view("Cargo.toml", DEPENDENCY),
     ));
     col.add_child(section(
@@ -76,4 +73,22 @@ fn build_getting_started() -> Box<dyn Widget> {
         column(0.0),
     ));
     Box::new(col)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The package carries a copy of the example; outside the repository there
+    /// is nothing to compare it with.
+    #[test]
+    fn the_program_is_the_example_of_the_library() {
+        let example = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/iron-engine-ui/examples/readme_quickstart.rs"
+        );
+        if let Ok(example) = std::fs::read_to_string(example) {
+            assert_eq!(PROGRAM.replace("\r\n", "\n"), example.replace("\r\n", "\n"));
+        }
+    }
 }

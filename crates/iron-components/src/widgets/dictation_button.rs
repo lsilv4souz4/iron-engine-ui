@@ -66,8 +66,8 @@
 //! All texts come from `UiStrings` (`dictation_*`), resolved in layout. RTL
 //! puts the bubble on the left of the button.
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -92,6 +92,7 @@ use iron_engine_core::text::edit::{
     key_command, EditCommand, EditOutcome, FixedAdvance, TextEditState,
 };
 use iron_platform::{SpeechError, SpeechEvent, SpeechInbox, SpeechOptions};
+use md3_design::{ComponentMetrics, DictationMetrics};
 
 use super::icon_button::{IconButtonVariant, Md3IconButton};
 use super::text::{Md3Text, TextOverflow};
@@ -100,14 +101,6 @@ use super::text::{Md3Text, TextOverflow};
 const START_ICON: &str = "mic";
 /// Icon while listening.
 const STOP_ICON: &str = "stop";
-/// Gap between the button and the status text.
-const GAP: f32 = 8.0;
-/// Horizontal padding of the interim text bubble.
-const BUBBLE_PAD: f32 = 8.0;
-/// Widest status text before it ends in an ellipsis.
-const STATUS_MAX_WIDTH: f32 = 280.0;
-/// Ring stroke width.
-const RING_WIDTH: f32 = 2.0;
 /// Pulse period where the platform reports no level (seconds).
 const PULSE_PERIOD: f32 = 1.6;
 /// Metric the signal history's editing core is driven with (it never lays
@@ -201,6 +194,8 @@ pub struct Md3DictationButton {
     has_level: bool,
     pulse_phase: f32,
     reduced_motion: bool,
+    /// Sizes of the theme, as of the last layout.
+    theme: DictationMetrics,
     inbox: SpeechInbox,
     /// Set by the inner button's click.
     clicked: Rc<Cell<bool>>,
@@ -238,6 +233,7 @@ impl Default for Md3DictationButton {
 
 impl Md3DictationButton {
     /// A dictation button in the system language, with interim results.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new() -> Self {
         Self {
             motion_seen: Default::default(),
@@ -258,6 +254,7 @@ impl Md3DictationButton {
             has_level: false,
             pulse_phase: 0.0,
             reduced_motion: false,
+            theme: ComponentMetrics::MATERIAL3.dictation,
             inbox: SpeechInbox::new(),
             clicked: Rc::default(),
             history: TextEditState::new(),
@@ -635,7 +632,7 @@ impl Md3DictationButton {
         } else {
             status.with_color_role(md3_design::ColorRole::OnSurfaceVariant)
         };
-        status.style.max_width = CssValue::Dp(STATUS_MAX_WIDTH);
+        status.style.max_width = CssValue::Dp(self.theme.status_max_width);
         status.style.flex_shrink = 1.0;
         self.children = vec![Box::new(button), Box::new(status)];
         if let Some(wake) = &self.wake {
@@ -655,7 +652,11 @@ impl Md3DictationButton {
             .get_mut(1)
             .and_then(|c| c.as_any_mut().downcast_mut::<Md3Text>())
         {
-            let pad = if bubble { BUBBLE_PAD } else { 0.0 };
+            let pad = if bubble {
+                self.theme.bubble_padding
+            } else {
+                0.0
+            };
             if status.style.padding_left != CssValue::Dp(pad) {
                 status.style.padding_left = CssValue::Dp(pad);
                 status.style.padding_right = CssValue::Dp(pad);
@@ -688,7 +689,7 @@ impl Md3DictationButton {
     fn flex_style(&self) -> FlexDivStyle {
         let mut style = FlexDivStyle::row();
         style.align_items = Some(iron_engine_core::layout::AlignItems::Center);
-        style.gap_col = CssValue::Dp(GAP);
+        style.gap_col = CssValue::Dp(self.theme.gap);
         style.flex_shrink = 0.0;
         style
     }
@@ -772,6 +773,22 @@ impl Widget for Md3DictationButton {
             self.rtl = ctx.is_rtl();
             self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
         }
+        let theme = ctx.ui_metrics.components().dictation;
+        if self.theme != theme {
+            self.theme = theme;
+            // The status text was sized for the previous theme.
+            if let Some(status) = self
+                .children
+                .get_mut(1)
+                .and_then(|c| c.as_any_mut().downcast_mut::<Md3Text>())
+            {
+                status.style.max_width = CssValue::Dp(theme.status_max_width);
+                status.style.padding_left = CssValue::Dp(0.0);
+                status.style.padding_right = CssValue::Dp(0.0);
+            }
+            self.sync_status();
+            self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+        }
         if self.supported.is_none() {
             let supported = iron_platform_detect::with_speech_recognizer(|r| r.is_supported());
             self.supported = Some(supported);
@@ -791,7 +808,7 @@ impl Widget for Md3DictationButton {
         let start = engine.slot_cursor();
         self.child_node_ids.clear();
         for child in &mut self.children {
-            let child_node = child.layout(engine, ctx);
+            let child_node = child.laid_out(engine, ctx);
             self.child_node_ids.push(child_node);
         }
         let parent_node = engine
@@ -833,16 +850,16 @@ impl Widget for Md3DictationButton {
                 clip_bounds: clip.to_array(),
                 corner_radii: [r, r, r, r],
                 border_color: ring,
-                notch_data: [0.0, 0.0, RING_WIDTH, 0.0],
+                notch_data: [0.0, 0.0, self.theme.ring, 0.0],
                 ..GpuPrimitiveInstance::default()
             });
         }
         if self.shows_bubble() {
-            let text_w = (rect.width - target_w - GAP).max(0.0);
+            let text_w = (rect.width - target_w - self.theme.gap).max(0.0);
             let x = if self.rtl {
                 rect.x
             } else {
-                button_x + target_w + GAP
+                button_x + target_w + self.theme.gap
             };
             let height = 32.0_f32.min(rect.height);
             let radius = height / 2.0;
@@ -871,11 +888,7 @@ impl Widget for Md3DictationButton {
     /// Ctrl+Z / Ctrl+Shift+Z (Cmd on macOS, the text fields' map) undo and
     /// redo the signal target's dictation while the button has focus (the
     /// focused button ignores the chord, so it bubbles here).
-    fn handle_global_shortcut(
-        &mut self,
-        event: &DomEvent,
-        boxes: &HashMap<WidgetId, LayoutRect>,
-    ) -> EventResponse {
+    fn handle_global_shortcut(&mut self, event: &DomEvent, boxes: &LayoutBoxes) -> EventResponse {
         let focused = key_event_focus();
         if focused.is_some() && focused == self.inner_id && self.signal_target().is_some() {
             // The chord is the button's, even with nothing to undo.

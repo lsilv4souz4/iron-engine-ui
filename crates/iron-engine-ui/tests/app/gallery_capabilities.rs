@@ -1,20 +1,21 @@
 //! Public controls required by the native gallery, verified without GPU/window access.
 use crate::support::widgets::key;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::{
     core::widget::RenderOutput,
     js::events::{DomEvent, DomEventKind},
     layout::LayoutEngine,
     prelude::*,
 };
-use std::{cell::Cell, collections::HashMap, rc::Rc};
-fn frame(root: &mut Box<dyn Widget>, w: f32, h: f32) -> HashMap<WidgetId, LayoutRect> {
+use std::{cell::Cell, rc::Rc};
+fn frame(root: &mut Box<dyn Widget>, w: f32, h: f32) -> LayoutBoxes {
     let (mut p, mut t, mut o, mut ot, mut hits, mut boxes) = (
         Vec::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),
-        HashMap::new(),
+        LayoutBoxes::default(),
     );
     render_widget_tree(
         root,

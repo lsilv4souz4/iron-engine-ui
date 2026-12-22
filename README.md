@@ -12,17 +12,17 @@
 
 [![The Iron Gallery home page: navigation rail, search, and cards that open live component examples](.github/images/gallery-home.png)](https://lsilv4souz4.github.io/iron-engine-ui/)
 
-> **Version 0.5, pre-1.0:** the API still changes between minor versions (see [CHANGELOG.md](CHANGELOG.md)). **Windows** and **Android** are the tested platforms; the browser build (wasm32 + WebGPU) runs in Chrome and Edge. Linux, macOS and iOS have platform code that compiles but has not been run yet.
+> **Version 0.6, pre-1.0:** the API still changes between minor versions (see [CHANGELOG.md](CHANGELOG.md)). **Windows** and **Android** are the tested platforms; the browser build (wasm32 + WebGPU) runs in Chrome and Edge. Linux, macOS and iOS have platform code that compiles but has not been run yet.
 
 ## Why Iron Engine UI
 
 | | What you get |
 |---|---|
-| **AI agents and E2E tests drive the real app** | An optional MCP server inside your app exposes the live accessibility tree, theme and telemetry, and acts like a user (click, type, scroll, navigate). It also diagnoses: metrics with OpenTelemetry names, each problem with its evidence, and a before/after comparison that tells a gain from noise. `iron test` turns it into end-to-end scripts on desktop, Android and the browser. Off by default, loopback-only, token and scope protected, every call audited. |
+| **AI agents and E2E tests drive the real app** | An optional MCP server inside your app exposes the live accessibility tree, theme and telemetry, and acts like a user (click, type, scroll, navigate). It also explains: each widget knows the line of code that created it, each frame the action behind it, each problem comes with its evidence, and the state of the app can be saved and restored. `iron test` turns it into end-to-end scripts on desktop (also without a window), Android and the browser. Off by default, loopback-only, token and scope protected, every call audited. |
 | **A complete Material Design 3 kit** | More than 140 components: fields with validation (sync and async), selects with multiple choice and filter, date and time pickers with limits and 12 calendar systems, data grid, treegrid, menus, dialogs, charts and panel docking (also across native windows). |
-| **Modern materials and motion** | Glass that adapts to what is behind it, joins and fades (progressive blur); mesh gradients, particles, glow, vector animation files and your own WGSL effects; springs, shared-element and zoom transitions, components in perspective. The theme turns them on for the whole app; reduced motion and reduced transparency are respected. |
-| **One theme, applied everywhere** | `md3-design` is the single source of color (HCT), shape, density, motion and component metrics. Local overrides are explicit (`ThemeScope`, per-instance style), so an app stays consistent by default. |
-| **Fast by construction** | GPU rendering with SDF shaders, our own Flexbox/Grid engine, fine-grained reactivity (`Signal`, `Computed`, `Effect`) and an idle loop that draws 0 frames when nothing changes. On Windows, with Direct3D 11, our two-window test app takes about 16 MB of private memory and 22 MB of video memory while animating. |
+| **Modern materials and motion** | Glass that bends light at its rim, adapts to what is behind it, joins and fades (progressive blur); handles that turn into a lens while held; mesh gradients, particles, glow, vector animation files and your own WGSL effects; springs, shared-element and zoom transitions, components in perspective. The theme turns them on for the whole app; reduced motion and reduced transparency are respected. |
+| **One theme, any character** | `md3-design` is the single source of color (HCT), shape, density, motion and component metrics. Four visual profiles (default, glass, crisp, minimal) change the look of the whole app in one line, and any mixture of their facets is a profile too. Local overrides are explicit (`ThemeScope`, per-instance style), so an app stays consistent by default. |
+| **Screens that load when needed** | Blocks and whole screens can wait until they are visible, idle, touched or asked for, with a placeholder, a loading state that never flashes, and an error that can try again. The idle loop draws nothing when nothing changes. |
 | **Safe by default** | `unsafe` is denied in the workspace and forbidden in the core, layout, wgpu renderer, host, component and design crates; operating system and graphics driver calls are isolated in the platform crates, the Direct3D 11 renderer and the video bridge. |
 | **Few dependencies, in-house core** | Layout, JSON, JSON-RPC, the MCP server, PNG/BMP decoding and store packaging (MSIX, Android App Bundle) are written in-house. A missing platform service answers `Unsupported` instead of pretending to work. |
 | **Accessible and international** | Native accessibility through AccessKit on desktop and a DOM mirror in the browser; IME, right-to-left layout, text at 200%, six built-in locales (en-US, pt-BR, es-ES, de-DE, fr-FR, ja-JP). |
@@ -32,7 +32,7 @@
 
 ```toml
 [dependencies]
-iron-engine-ui = "0.5"
+iron-engine-ui = "0.6"
 ```
 
 ```rust
@@ -65,7 +65,13 @@ This is [`readme_quickstart.rs`](crates/iron-engine-ui/examples/readme_quickstar
 
 ```powershell
 cargo run --release -p iron-engine-ui --example readme_quickstart
-cargo run --release -p iron-gallery
+```
+
+To see every component on your own machine, without cloning anything:
+
+```powershell
+cargo install iron-gallery --locked
+iron-gallery
 ```
 
 The gallery shows every component live, with a command palette (Ctrl+K) and settings for text size, density, contrast, font and motion. See [examples/iron-gallery/README.md](examples/iron-gallery/README.md), also for the web version, or open the [live gallery](https://lsilv4souz4.github.io/iron-engine-ui/) in the browser.
@@ -78,7 +84,9 @@ An app can run a [Model Context Protocol](https://modelcontextprotocol.io) serve
 
 - **Reads the app as it is:** accessibility tree with stable ids, theme tokens, current page, telemetry and window captures.
 - **Acts like a user:** focus, click, type, key chords, scroll, select, navigate; finds nodes by id, label or role.
-- **Finds what is wrong:** `read_metrics`, `diagnose` and `compare_metrics` report memory, GPU, caches and frame times, point to the source, and say whether a change helped beyond the noise.
+- **Finds what is wrong:** `diagnose` lists each problem with its evidence and the place in the source: something stuck, a screen that shows old content, memory that keeps growing, work that ignores a cancel. `read_metrics` uses OpenTelemetry names.
+- **Reproduces it:** the named state of the app and its navigation can be saved, compared and restored.
+- **Shares the app safely:** a call decided on a screen that has changed since is refused, with nothing done.
 - **Waits for frames, not timers:** `wait_for` answers after the next settled frame, so scripts need no sleeps.
 - **One server for production and tests:** end-user automation in a shipped app; screenshot baselines, assertions, environment changes (theme, locale, direction, motion) and fault reports in a development build.
 - **Secure:** enabled only by the app's security profile; per-session token, scopes (read, interact, environment, debug, capture), rate limit, session expiry, masked passwords and an audit log of every call and refusal.

@@ -35,8 +35,6 @@ use super::expressive_support::{
     KEY_UP, MIN_TOUCH_TARGET_DP,
 };
 
-/// Star glyph size in dp (inside the 48 dp touch target).
-pub const RATING_GLYPH_DP: f32 = 24.0;
 /// Initial spring scale when the star becomes filled.
 const POP_FROM_SCALE: f32 = 0.6;
 /// Name of the default symbol (Material Symbols).
@@ -95,6 +93,8 @@ pub struct Md3Rating {
     springs: Vec<ExpressiveSpring>,
     /// Touch target (theme), read from the `CssContext` at layout.
     min_touch: f32,
+    /// Metrics of the theme (star glyph size), read from the `CssContext` at layout.
+    metrics: iron_engine_core::core::metrics::UiMetrics,
     /// Per-instance state styles over the theme's `Rating` slot.
     style: StyleOverride,
     /// Style of the current interaction state, and the change between states.
@@ -132,6 +132,7 @@ fn make_springs(count: u32) -> Vec<ExpressiveSpring> {
 impl Md3Rating {
     /// Rating with `max` = 5 and whole precision. `label` is the accessible name;
     /// `value` is a number or a `Signal<f32>` (a writable signal receives the user's input).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<String>, value: impl Into<Prop<f32>>) -> Self {
         let (value, value_bind) = value.into().into_parts();
         let mut rating = Self {
@@ -154,6 +155,7 @@ impl Md3Rating {
             readonly_bind: None,
             springs: make_springs(5),
             min_touch: MIN_TOUCH_TARGET_DP,
+            metrics: Default::default(),
             style: StyleOverride::NONE,
             fade: StateFade::default(),
             retained: Retained::new(),
@@ -208,6 +210,7 @@ impl Md3Rating {
     }
 
     /// Read-only mode: shows the value, ignores pointer and keyboard.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_readonly(mut self, readonly: impl Into<Prop<bool>>) -> Self {
         let (readonly, bind) = readonly.into().into_parts();
         self.readonly = readonly;
@@ -526,6 +529,9 @@ impl Md3Rating {
 }
 
 impl Widget for Md3Rating {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     iron_controls::interactive_leaf!(retained, interaction);
 
     fn id(&self) -> WidgetId {
@@ -548,6 +554,7 @@ impl Widget for Md3Rating {
             }
         }
         self.sync_props();
+        self.metrics = ctx.ui_metrics;
         self.min_touch = ctx.ui_metrics.components().touch_target;
         self.rtl = ctx.is_rtl();
         let state = self.interaction_state();
@@ -657,7 +664,9 @@ impl Widget for Md3Rating {
                 continue;
             };
             let scale = spring.value().max(0.0);
-            let size = (RATING_GLYPH_DP * scale).round().max(1.0) as u32;
+            let size = (self.metrics.components().rating.glyph * scale)
+                .round()
+                .max(1.0) as u32;
             let x = cell.x + (cell.width - size as f32) * 0.5;
             let y = cell.y + (cell.height - size as f32) * 0.5;
             let fraction = (self.current() - index as f32).clamp(0.0, 1.0);

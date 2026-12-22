@@ -164,6 +164,7 @@ impl BoxPlot {
 
 impl Md3Plot<BoxPlot> {
     /// Box plot from groups `(name, values)`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn box_plot(groups: Vec<(String, Vec<f64>)>) -> Self {
         Self::new(BoxPlot::from_groups(groups))
     }

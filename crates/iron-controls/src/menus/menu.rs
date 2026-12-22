@@ -359,6 +359,7 @@ impl Md3ContextMenu {
     /// let menu = Md3ContextMenu::new(vec![Md3MenuItem::new("recortar", "Recortar")]);
     /// # let _ = menu;
     /// ```
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(items: Vec<Md3MenuItem>) -> Self {
         Self {
             metrics: Default::default(),
@@ -552,6 +553,7 @@ impl Md3ContextMenu {
 
     /// Accessible name of the `Menu` node of a standalone context menu
     /// (`aria-label`). The menu button and the breadcrumb use their own label.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(mut self, label: impl Into<Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         self.label = Some(label);
@@ -895,6 +897,7 @@ impl Md3ContextMenu {
             self.content_height(),
             self.scroll_offset,
             self.rtl,
+            &self.mm().scroll,
         )
     }
 
@@ -1582,6 +1585,7 @@ impl Md3Tooltip {
     /// let tip = Md3Tooltip::new("Save changes");
     /// # let _ = tip;
     /// ```
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             metrics: Default::default(),
@@ -1936,6 +1940,7 @@ mod measure_tests {
     }
 
     /// The same menu with nothing measured yet.
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn from_scratch(menu: &Md3ContextMenu) -> Md3ContextMenu {
         let mut fresh = menu.clone();
         fresh.measured = MenuMeasure::default();

@@ -1,4 +1,5 @@
 //! Tests for motion and layout.
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::prelude::motion::Md3MotionView;
 use iron_engine_ui::prelude::motion::MotionController;
@@ -15,7 +16,6 @@ use iron_engine_ui::{
     layout::LayoutEngine,
     prelude::*,
 };
-use std::collections::HashMap;
 #[derive(Default)]
 struct Frame {
     p: Vec<GpuPrimitiveInstance>,
@@ -23,7 +23,7 @@ struct Frame {
     o: Vec<GpuPrimitiveInstance>,
     ot: Vec<TextDrawCommand>,
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 impl Frame {
     fn draw(&mut self, root: &mut Box<dyn Widget>, width: f32, height: f32) {

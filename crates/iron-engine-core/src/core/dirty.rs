@@ -264,6 +264,146 @@ fn bump() {
     MARKS.with(|m| m.set(m.get().wrapping_add(1)));
 }
 
+/// Something a resting widget answers for changed while painting (it came
+/// into view): the idle and clean records are dropped, as by a mark.
+pub(crate) fn note_change() {
+    #[cfg(feature = "inspector")]
+    if crate::core::widget::paint_check::looking() {
+        return;
+    }
+    bump();
+}
+
+iron_thread_store::thread_store! {
+    /// Marks the scheduler made after a `tick` ([`DirtyFlags::mark_ticked`]).
+    static TICKED: Cell<u64> = const { Cell::new(0) };
+    /// The open [`ScrollMarks::inside`]: how many marks its scrolling widgets
+    /// made on themselves, and which ones they are (0: none open).
+    static SCOPE: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
+    static SCROLL_SERIAL: Cell<u64> = const { Cell::new(0) };
+}
+
+/// The marks a widget that scrolls makes on itself when its offset changes.
+///
+/// A scroll changes the widget that scrolls, not its content, yet its mark
+/// drops the idle and clean records of the whole tree ([`marks`]), and every
+/// row of a long list was asked again on every frame of a scroll. Marks made
+/// through here still drop the records of everything around the widget; the
+/// ones of its content, asked [`inside`](Self::inside), are kept until
+/// something else is marked.
+///
+/// Inside, the paint mark the scheduler puts on a widget after its `tick`
+/// ([`tick_child`](crate::core::widget::tick_child)) is not a change either:
+/// it says what to paint again, and no idle or clean answer reads it.
+#[derive(Debug)]
+pub struct ScrollMarks {
+    serial: u64,
+    count: Cell<u64>,
+    open: Cell<bool>,
+    layouts: Cell<u64>,
+}
+
+impl Default for ScrollMarks {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Closes a scope of [`ScrollMarks`], also when a child panics.
+struct ScrollScope<'a> {
+    marks: &'a ScrollMarks,
+    outer: u64,
+}
+
+impl Drop for ScrollScope<'_> {
+    fn drop(&mut self) {
+        self.marks.open.set(false);
+        SCOPE.with(|s| {
+            let own = self.marks.count.get();
+            s.set((s.get().0.wrapping_sub(own), self.outer));
+        });
+    }
+}
+
+impl ScrollMarks {
+    /// No mark made yet.
+    pub fn new() -> Self {
+        let serial = Self::next_serial();
+        Self {
+            serial,
+            count: Cell::new(0),
+            open: Cell::new(false),
+            layouts: Cell::new(serial),
+        }
+    }
+
+    fn next_serial() -> u64 {
+        SCROLL_SERIAL.with(|s| {
+            s.set(s.get().wrapping_add(1));
+            s.get()
+        })
+    }
+
+    /// Marks `flags`, the ones of the widget that scrolls, because its offset
+    /// (or its scrollbar) changed and nothing in its content did.
+    pub fn mark(&self, flags: &DirtyFlags, kinds: Dirty) {
+        #[cfg(feature = "inspector")]
+        if crate::core::widget::paint_check::looking() {
+            return;
+        }
+        flags.mark(kinds);
+        self.count.set(self.count.get().wrapping_add(1));
+        if self.open.get() {
+            SCOPE.with(|s| s.set((s.get().0.wrapping_add(1), s.get().1)));
+        }
+    }
+
+    /// Runs `f`, which asks, ticks or lays out the content.
+    pub fn inside<R>(&self, f: impl FnOnce() -> R) -> R {
+        if self.open.replace(true) {
+            return f();
+        }
+        let outer = SCOPE.with(|s| {
+            let (exempt, tag) = s.get();
+            // Which widgets the count leaves out is part of the key: the same
+            // number counted for others is another moment.
+            let own = tag
+                .rotate_left(7)
+                .wrapping_add(self.serial)
+                .wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            s.set((exempt.wrapping_add(self.count.get()), own.max(1)));
+            tag
+        });
+        let _scope = ScrollScope { marks: self, outer };
+        f()
+    }
+
+    /// The content was laid out again (it was not clean, or under another
+    /// context): boxes kept from before say nothing of it any more.
+    pub fn content_laid_out(&self) {
+        self.layouts.set(Self::next_serial());
+    }
+
+    /// Which layout of its content this is: another number after each
+    /// [`content_laid_out`](Self::content_laid_out), and never the one of
+    /// another widget, not even of the one it took the place and the id of.
+    pub fn content_layout(&self) -> u64 {
+        self.layouts.get()
+    }
+}
+
+/// When a record was taken, and inside which scrolling widgets.
+fn record_key() -> (u64, u64) {
+    let (exempt, tag) = SCOPE.with(Cell::get);
+    if tag == 0 {
+        return (marks(), 0);
+    }
+    let now = marks()
+        .wrapping_sub(exempt)
+        .wrapping_sub(TICKED.with(Cell::get));
+    (now, tag)
+}
+
 /// Dirty marks of a widget. Cloning shares the same state, so a
 /// `Bind` or a subscription can keep a clone and mark the widget without
 /// referencing it. A new widget starts fully dirty (never measured nor
@@ -301,6 +441,10 @@ impl DirtyFlags {
     }
     /// Marks `kinds` as dirty (and the widget as "needs tick").
     pub fn mark(&self, kinds: Dirty) {
+        #[cfg(feature = "inspector")]
+        if crate::core::widget::paint_check::looking() {
+            return;
+        }
         self.0.bits.set(self.0.bits.get() | kinds.0 | Dirty::TICK.0);
         bump();
         // Tell the ancestors, up to the first one already told.
@@ -314,16 +458,29 @@ impl DirtyFlags {
             }
         }
     }
+    /// The widget was ticked and may look different: paint it again.
+    pub(crate) fn mark_ticked(&self) {
+        #[cfg(feature = "inspector")]
+        if crate::core::widget::paint_check::looking() {
+            return;
+        }
+        self.mark(Dirty::PAINT);
+        TICKED.with(|t| t.set(t.get().wrapping_add(1)));
+    }
     /// Links these marks to those of the nearest retained ancestor, so that
     /// [`mark`](Self::mark) notifies its subtree. Done by painting.
     pub(crate) fn link_parent(&self, parent: &DirtyFlags) {
+        #[cfg(feature = "inspector")]
+        if crate::core::widget::paint_check::looking() {
+            return;
+        }
         let current = self.0.parent.borrow().upgrade();
         if !current.is_some_and(|p| Rc::ptr_eq(&p, &parent.0)) {
+            // The parent is not told of the marks already here: painting is
+            // inside it and visits this widget next, which clears them. Told
+            // now, it would stay told with its own ancestors not told, and
+            // the next mark would stop at it and never reach them.
             *self.0.parent.borrow_mut() = Rc::downgrade(&parent.0);
-            // A new parent has not seen this subtree yet.
-            if self.0.subtree.get() {
-                parent.0.subtree.set(true);
-            }
         }
     }
     /// This widget or a linked descendant was marked since the last
@@ -334,6 +491,10 @@ impl DirtyFlags {
     /// Painting entered this widget (before the children, so that a
     /// mark made during the traversal propagates up again).
     pub(crate) fn enter_paint(&self) {
+        #[cfg(feature = "inspector")]
+        if crate::core::widget::paint_check::looking() {
+            return;
+        }
         self.0.subtree.set(false);
     }
     /// Current marks.
@@ -356,6 +517,10 @@ impl DirtyFlags {
     }
     /// Clears `kinds` (whoever consumed the change). Does not change [`marks`].
     pub fn clear(&self, kinds: Dirty) {
+        #[cfg(feature = "inspector")]
+        if crate::core::widget::paint_check::looking() {
+            return;
+        }
         self.0.bits.set(self.0.bits.get() & !kinds.0);
     }
 }
@@ -366,15 +531,13 @@ impl DirtyFlags {
 #[derive(Debug, Clone)]
 pub struct LayoutMemo {
     engine: u64,
-    start: usize,
-    count: usize,
+    /// The nodes the widget claimed, its own last.
+    span: Option<crate::layout::SlotSpan>,
     node: crate::layout::NodeId,
-    /// Claim numbers of the first and last slot (see
-    /// `LayoutEngine::slot_serials`): the record is stale once another widget
-    /// claimed them.
-    serials: Option<(u64, u64)>,
-    ctx: crate::css::values::CssContext,
-    style: crate::css::flexbox::FlexDivStyle,
+    /// Shared with the other widgets laid out with the same ones: the rows of a
+    /// list have a few styles, not one each.
+    ctx: Rc<crate::css::values::CssContext>,
+    style: Rc<crate::css::flexbox::FlexDivStyle>,
     key: u64,
     /// The layout read the environment (viewport units, `env()`,
     /// `CssContext::env`): only then does a change of it invalidate the record.
@@ -392,15 +555,12 @@ impl LayoutMemo {
         style: &crate::css::flexbox::FlexDivStyle,
         key: u64,
     ) -> Self {
-        let end = engine.slot_cursor();
         Self {
             engine: engine.id(),
-            start,
-            count: end.saturating_sub(start),
+            span: engine.span_since(start).filter(|span| span.ends_in(node)),
             node,
-            serials: engine.slot_serials(start, end),
-            ctx: *ctx,
-            style: style.clone(),
+            ctx: engine.shared_context(ctx),
+            style: engine.shared_style(style),
             key,
             env_dependent: engine.env_read_since(start),
         }
@@ -421,7 +581,7 @@ impl LayoutMemo {
             memo.engine == engine.id()
                 && memo.key == key
                 && memo.ctx.same_as(ctx, memo.env_dependent)
-                && memo.style == *style
+                && *memo.style == *style
         })
     }
 
@@ -441,7 +601,7 @@ impl LayoutMemo {
         }
         let memo = memo.as_ref()?;
         engine
-            .reuse_slots(memo.start, memo.count, memo.node, memo.serials)
+            .reuse_span_here(memo.span.as_ref()?)
             .then_some(memo.node)
     }
 }
@@ -523,7 +683,7 @@ impl Retained {
     /// The last layout was made with `style` (a public style field
     /// written since makes the widget unclean; see [`Retained::fields_match`]).
     pub fn laid_with(&self, style: &crate::css::flexbox::FlexDivStyle) -> bool {
-        self.memo.as_ref().is_some_and(|memo| memo.style == *style)
+        self.memo.as_ref().is_some_and(|memo| *memo.style == *style)
     }
     /// Start of layout: if the widget is clean and nothing it reads has changed
     /// (`ctx`, `style`, `key`), returns the node from the previous pass without recreating it.
@@ -590,7 +750,8 @@ impl SubtreeRecord {
     ) -> bool {
         // Only the debug check below reads `what`.
         let _ = what;
-        let key = (marks(), children_key);
+        let (now, inside) = record_key();
+        let key = (now, children_key ^ inside);
         if self.0.get() == Some(key) {
             #[cfg(debug_assertions)]
             {
@@ -622,6 +783,7 @@ pub struct RetainedContainer {
     own: Retained,
     clean_record: SubtreeRecord,
     idle_record: SubtreeRecord,
+    place_record: SubtreeRecord,
 }
 
 impl Clone for RetainedContainer {
@@ -656,13 +818,7 @@ impl RetainedContainer {
     }
     /// Summarizes the children's ids: changes when the list changes, even without a mark.
     pub fn children_key(children: &[Box<dyn crate::core::widget::Widget>]) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        children.len().hash(&mut hasher);
-        for child in children {
-            child.id().hash(&mut hasher);
-        }
-        hasher.finish()
+        crate::core::id_hash::sequence_key(children.iter().map(|child| child.id().0))
     }
     /// The container and all descendants can be skipped by layout.
     pub fn clean(&self, children: &[Box<dyn crate::core::widget::Widget>]) -> bool {
@@ -673,6 +829,16 @@ impl RetainedContainer {
             .holds(children, Self::children_key(children), "clean", |child| {
                 child.retained_layout() && child.layout_clean()
             })
+    }
+    /// No descendant cares where on the window it is
+    /// ([`Widget::ignores_position`](crate::core::widget::Widget::ignores_position)).
+    pub fn ignores_position(&self, children: &[Box<dyn crate::core::widget::Widget>]) -> bool {
+        self.place_record.holds(
+            children,
+            Self::children_key(children),
+            "position",
+            |child| child.ignores_position(),
+        )
     }
     /// The container and all descendants are idle for `tick`.
     pub fn idle(&self, children: &[Box<dyn crate::core::widget::Widget>]) -> bool {
@@ -795,5 +961,67 @@ mod tests {
         assert_eq!(marks(), before + 1);
         flags.clear(Dirty::PAINT);
         assert_eq!(marks(), before + 1, "clearing is not a mark");
+    }
+
+    /// A scroll keeps the records of its own content and of nothing else.
+    #[test]
+    fn a_scroll_leaves_the_records_of_its_content_alone() {
+        let (outer, inner) = (ScrollMarks::new(), ScrollMarks::new());
+        let (page, other) = (DirtyFlags::new(), DirtyFlags::new());
+        let in_outer = || outer.inside(record_key);
+        let in_inner = || outer.inside(|| inner.inside(record_key));
+
+        let (around, content, nested) = (record_key(), in_outer(), in_inner());
+        outer.mark(&page, Dirty::LAYOUT | Dirty::PAINT);
+        assert!(page.is_dirty(Dirty::LAYOUT), "the view itself is marked");
+        assert_ne!(record_key(), around, "what is around it is asked again");
+        assert_eq!(in_outer(), content);
+        assert_eq!(in_inner(), nested);
+
+        inner.mark(&page, Dirty::PAINT);
+        assert_ne!(
+            in_outer(),
+            content,
+            "the inner view is content of the outer"
+        );
+        assert_eq!(in_inner(), nested, "and what it scrolls is not");
+
+        let content = in_outer();
+        other.mark(Dirty::PAINT);
+        assert_ne!(in_outer(), content, "any other mark counts");
+        assert_ne!(in_inner(), nested);
+
+        // As many marks, but not the same ones: another moment.
+        assert_ne!(in_outer(), inner.inside(record_key));
+        assert_ne!(in_outer().1, 0);
+        assert_eq!(record_key().1, 0, "every scope was closed");
+    }
+
+    #[test]
+    fn no_two_contents_share_a_layout() {
+        let (old, new) = (ScrollMarks::new(), ScrollMarks::new());
+        let mut seen = std::collections::HashSet::new();
+        for marks in [&old, &new, &old, &new] {
+            assert!(seen.insert(marks.content_layout()));
+            marks.content_laid_out();
+        }
+    }
+
+    /// Marks made while the content is being asked count the same.
+    #[test]
+    fn a_scroll_inside_its_own_scope_is_left_out_too() {
+        let (view, page) = (ScrollMarks::new(), DirtyFlags::new());
+        let before = view.inside(record_key);
+        view.inside(|| {
+            view.mark(&page, Dirty::PAINT);
+            assert_eq!(record_key(), before);
+            // Asked again by a wrapper: one scope, not two.
+            assert_eq!(view.inside(record_key), before);
+            page.mark_ticked();
+            assert_eq!(record_key(), before, "a tick only asks for paint");
+        });
+        assert_eq!(view.inside(record_key), before);
+        page.mark(Dirty::PAINT);
+        assert_ne!(view.inside(record_key), before);
     }
 }

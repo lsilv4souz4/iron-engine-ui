@@ -53,16 +53,40 @@ impl McpServer {
                 }
                 result
             }
-            "lifecycle" => lifecycle(host, args),
+            "lifecycle" => {
+                let action = args
+                    .get("action")
+                    .and_then(Json::as_str)
+                    .unwrap_or_default();
+                let navigation = self.hooks.navigation_state.clone();
+                match self.state.states.handle(action, args, navigation.as_ref()) {
+                    Some(result) => {
+                        if result.is_ok() && action == "restore_state" {
+                            host.request_frame();
+                        }
+                        result
+                    }
+                    None => lifecycle(host, args),
+                }
+            }
             "dialog_answer" => dialog_answer(args),
             "windows" => self.windows(host, args),
             "animation_list" => animation_list(args),
-            "animation_seek" => animation_seek(host, args),
-            "animation_speed" => animation_speed(host, args),
-            "animation_pause" => animation_pause(host, args),
-            "read_platform_accessibility" => host
-                .platform_accessibility()
-                .ok_or_else(|| "this host has no platform accessibility bridge".to_owned()),
+            "animation_control" => match args.get("action").and_then(Json::as_str) {
+                Some("seek") => animation_seek(host, args),
+                Some("speed") => animation_speed(host, args),
+                Some("pause") => animation_pause(host, args, true),
+                Some("resume") => animation_pause(host, args, false),
+                _ => Err("action must be \"seek\", \"speed\", \"pause\" or \"resume\"".to_owned()),
+            },
+            "read_platform_accessibility" => {
+                if args.get("check").and_then(Json::as_bool) == Some(true) {
+                    platform_check(host, args)
+                } else {
+                    host.platform_accessibility()
+                        .ok_or_else(|| "this host has no platform accessibility bridge".to_owned())
+                }
+            }
             _ => return None,
         })
     }
@@ -83,6 +107,30 @@ impl McpServer {
         (pending.waited >= ADVANCE_FRAMES)
             .then(|| Err("animations did not play the advanced time".to_owned()))
     }
+}
+
+/// `read_platform_accessibility` with `check`: what the screen reader
+/// receives against what the widgets declared.
+fn platform_check(host: &mut dyn McpHost, args: &Json) -> Result<String, String> {
+    let (checked, problems) = host
+        .platform_accessibility_mismatches()
+        .ok_or_else(|| "this host has no platform accessibility bridge".to_owned())?;
+    let report = Json::object([
+        ("checked", Json::Number(checked as f64)),
+        ("clean", Json::Bool(problems.is_empty())),
+        (
+            "problems",
+            Json::Array(problems.iter().cloned().map(Json::str).collect()),
+        ),
+    ])
+    .to_text();
+    if !problems.is_empty() && args.get("expect_clean").and_then(Json::as_bool) == Some(true) {
+        return Err(format!(
+            "{} difference(s) between the widgets and the screen reader: {report}",
+            problems.len()
+        ));
+    }
+    Ok(report)
 }
 
 /// Whether `args` is a `clock advance` (it waits for frames).
@@ -197,8 +245,7 @@ fn animation_speed(host: &mut dyn McpHost, args: &Json) -> Result<String, String
     Ok(answer)
 }
 
-fn animation_pause(host: &mut dyn McpHost, args: &Json) -> Result<String, String> {
-    let paused = args.get("paused").and_then(Json::as_bool).unwrap_or(true);
+fn animation_pause(host: &mut dyn McpHost, args: &Json, paused: bool) -> Result<String, String> {
     let word = if paused { "paused" } else { "resumed" };
     let answer = match animation_target(args)? {
         Some(info) => {
@@ -372,7 +419,7 @@ fn lifecycle(host: &mut dyn McpHost, args: &Json) -> Result<String, String> {
         Some("close") => LifecycleEvent::CloseRequested,
         _ => {
             return Err(
-                "action must be background, memory_warning, gpu_exhausted or close".to_owned(),
+                "action must be background, memory_warning, gpu_exhausted, close, list_state, save_state, restore_state or diff_state".to_owned(),
             )
         }
     };

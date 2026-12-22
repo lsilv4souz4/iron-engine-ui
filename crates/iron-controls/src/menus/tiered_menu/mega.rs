@@ -1,6 +1,7 @@
 //! Mega menu: category bar and overlay with columns ([`Md3MegaMenu`]).
 
 use super::*;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 // ------------------------------------------------------------------ MegaMenu
 /// Mega menu: category bar and an overlay with columns (see the module).
@@ -67,6 +68,7 @@ impl Md3MegaMenu {
     crate::style_override_builders!();
 
     /// Creates the mega menu from the given categories.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(categories: Vec<MegaMenuCategory>) -> Self {
         let title_ids = categories.iter().map(|_| WidgetId::next()).collect();
         Self {
@@ -156,16 +158,17 @@ impl Md3MegaMenu {
     /// Rectangles of the category titles, computed from `rect`.
     pub fn title_rects(&self, rect: LayoutRect) -> Vec<LayoutRect> {
         let style = self.metrics.type_style(TypeRole::LabelLarge);
-        let mut x = rect.x + BAR_INSET;
+        let mut x = rect.x + self.metrics.components().menu_bar.bar_inset;
         self.categories
             .iter()
             .map(|c| {
-                let w = styled_text_width(&parse_mnemonic(&c.label).text, &style) + TITLE_PAD * 2.0;
+                let w = styled_text_width(&parse_mnemonic(&c.label).text, &style)
+                    + self.metrics.components().menu_bar.title_padding * 2.0;
                 let r = LayoutRect::new(
                     x,
-                    rect.y + BAR_INSET,
+                    rect.y + self.metrics.components().menu_bar.bar_inset,
                     w,
-                    (rect.height - BAR_INSET * 2.0).max(0.0),
+                    (rect.height - self.metrics.components().menu_bar.bar_inset * 2.0).max(0.0),
                 );
                 x += w;
                 r
@@ -288,7 +291,8 @@ impl Widget for Md3MegaMenu {
         {
             self.touched();
         }
-        let height = self.metrics.row_height(40.0, 20.0, 10.0) + BAR_INSET * 2.0;
+        let height = self.metrics.row_height(40.0, 20.0, 10.0)
+            + self.metrics.components().menu_bar.bar_inset * 2.0;
         let mut style = FlexDivStyle::row()
             .with_width(CssValue::Percent(100.0))
             .with_height(CssValue::Dp(height));
@@ -384,7 +388,7 @@ impl Widget for Md3MegaMenu {
                 });
             out.push(styled_label_command(
                 &parse_mnemonic(&cat.label).text,
-                r.x + TITLE_PAD,
+                r.x + self.metrics.components().menu_bar.title_padding,
                 r,
                 &style,
                 color,
@@ -504,7 +508,7 @@ impl Widget for Md3MegaMenu {
             if let Some(column) = columns.get(c) {
                 out.push(styled_label_command(
                     &column.title,
-                    head.x + TITLE_PAD,
+                    head.x + self.metrics.components().menu_bar.title_padding,
                     *head,
                     &heading,
                     s.primary,
@@ -543,7 +547,7 @@ impl Widget for Md3MegaMenu {
         rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        _: &mut HashMap<WidgetId, LayoutRect>,
+        _: &mut LayoutBoxes,
     ) {
         self.bar_rect.set(rect);
         self.viewport.set(clip);

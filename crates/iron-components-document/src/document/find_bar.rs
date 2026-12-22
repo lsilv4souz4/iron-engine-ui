@@ -23,6 +23,7 @@ use iron_engine_core::locale::UiStrings;
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use iron_engine_core::text::grapheme_clusters;
 use iron_engine_core::text::layout::TextLayout;
+use md3_design::FindBarMetrics;
 
 /// Which bar field has the keyboard focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -85,24 +86,8 @@ pub(crate) struct FieldState {
 /// Number of edits that Ctrl+Z can take back in the bar.
 const HISTORY: usize = 200;
 
-/// Height of each row of the bar, in dp.
-const ROW: f32 = 48.0;
-/// Internal horizontal spacing, in dp.
-const PAD: f32 = 12.0;
-/// Height of the fields and buttons, in dp.
-const FIELD_H: f32 = 36.0;
-/// Side of the chips and icon buttons, in dp.
-const BTN: f32 = 36.0;
-/// Width of the text buttons of the replace row, in dp.
-const TEXT_BTN_W: f32 = 120.0;
-/// Space between elements of the same row, in dp.
-const GAP: f32 = 8.0;
-/// Smaller space between neighboring buttons, in dp.
-const GAP_S: f32 = 4.0;
-/// Fixed width of the status text ("2 of 5"), in dp.
-const STATUS_W: f32 = 110.0;
-/// Internal space to the left of the text of the fields, in dp.
-const FIELD_PAD: f32 = 12.0;
+// The sizes of the bar (rows, fields, buttons, gaps) come from the theme
+// (`FindBarMetrics`).
 /// Width of the cursor (caret), in dp.
 const CARET_W: f32 = 2.0;
 
@@ -122,36 +107,37 @@ struct Geometry {
 }
 
 /// Single geometry used by painting and by click hit testing.
-fn geometry(bar: LayoutRect) -> Geometry {
-    let y1 = bar.y + (ROW - FIELD_H) / 2.0;
-    let y2 = bar.y + ROW + (ROW - FIELD_H) / 2.0;
-    let right = bar.x + bar.width - PAD;
+fn geometry(bar: LayoutRect, m: &FindBarMetrics) -> Geometry {
+    let (row, pad, field_h, btn) = (m.row, m.padding, m.field_height, m.button);
+    let y1 = bar.y + (row - field_h) / 2.0;
+    let y2 = bar.y + row + (row - field_h) / 2.0;
+    let right = bar.x + bar.width - pad;
 
-    let close_x = right - BTN;
-    let next_x = close_x - GAP_S - BTN;
-    let prev_x = next_x - GAP_S - BTN;
-    let word_x = prev_x - GAP - BTN;
-    let case_x = word_x - GAP_S - BTN;
-    let status_x = case_x - GAP - STATUS_W;
-    let query_x = bar.x + PAD;
-    let query_w = (status_x - GAP - query_x).max(0.0);
+    let close_x = right - btn;
+    let next_x = close_x - m.small_gap - btn;
+    let prev_x = next_x - m.small_gap - btn;
+    let word_x = prev_x - m.gap - btn;
+    let case_x = word_x - m.small_gap - btn;
+    let status_x = case_x - m.gap - m.status_width;
+    let query_x = bar.x + pad;
+    let query_w = (status_x - m.gap - query_x).max(0.0);
 
-    let all_x = right - TEXT_BTN_W;
-    let one_x = all_x - GAP - TEXT_BTN_W;
-    let rep_x = bar.x + PAD;
-    let rep_w = (one_x - GAP - rep_x).max(0.0);
+    let all_x = right - m.text_button_width;
+    let one_x = all_x - m.gap - m.text_button_width;
+    let rep_x = bar.x + pad;
+    let rep_w = (one_x - m.gap - rep_x).max(0.0);
 
     Geometry {
-        query: LayoutRect::new(query_x, y1, query_w, FIELD_H),
-        status: LayoutRect::new(status_x, y1, STATUS_W, FIELD_H),
-        case_chip: LayoutRect::new(case_x, y1, BTN, BTN),
-        word_chip: LayoutRect::new(word_x, y1, BTN, BTN),
-        prev: LayoutRect::new(prev_x, y1, BTN, BTN),
-        next: LayoutRect::new(next_x, y1, BTN, BTN),
-        close: LayoutRect::new(close_x, y1, BTN, BTN),
-        replacement: LayoutRect::new(rep_x, y2, rep_w, FIELD_H),
-        replace_one: LayoutRect::new(one_x, y2, TEXT_BTN_W, FIELD_H),
-        replace_all: LayoutRect::new(all_x, y2, TEXT_BTN_W, FIELD_H),
+        query: LayoutRect::new(query_x, y1, query_w, field_h),
+        status: LayoutRect::new(status_x, y1, m.status_width, field_h),
+        case_chip: LayoutRect::new(case_x, y1, btn, btn),
+        word_chip: LayoutRect::new(word_x, y1, btn, btn),
+        prev: LayoutRect::new(prev_x, y1, btn, btn),
+        next: LayoutRect::new(next_x, y1, btn, btn),
+        close: LayoutRect::new(close_x, y1, btn, btn),
+        replacement: LayoutRect::new(rep_x, y2, rep_w, field_h),
+        replace_one: LayoutRect::new(one_x, y2, m.text_button_width, field_h),
+        replace_all: LayoutRect::new(all_x, y2, m.text_button_width, field_h),
     }
 }
 
@@ -205,14 +191,14 @@ fn baseline(rect: LayoutRect, style: &TypeStyle) -> f32 {
 
 /// Starting X of a field's text. When the field has focus, the text scrolls
 /// to the left so that the cursor at the end stays visible.
-fn field_text_x(field: LayoutRect, text_w: f32, focused: bool) -> f32 {
-    let inner = (field.width - 2.0 * FIELD_PAD).max(0.0);
+fn field_text_x(field: LayoutRect, text_w: f32, focused: bool, m: &FindBarMetrics) -> f32 {
+    let inner = (field.width - 2.0 * m.field_padding).max(0.0);
     let scroll = if focused {
         (text_w + CARET_W - inner).max(0.0)
     } else {
         0.0
     };
-    field.x + FIELD_PAD - scroll
+    field.x + m.field_padding - scroll
 }
 
 /// Style of the fields' text. Painting rectangles (`render`) does not receive
@@ -235,21 +221,15 @@ fn printable(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).collect()
 }
 
-#[cfg(test)]
-impl FindBar {
-    /// Height of the one-row bar, in dp (used only by tests).
-    pub(crate) const ROW: f32 = ROW;
-}
-
 impl FindBar {
     /// Height taken by the bar: 0 when closed, one row, or two with replace.
-    pub(crate) fn height(&self) -> f32 {
+    pub(crate) fn height(&self, m: &FindBarMetrics) -> f32 {
         if !self.open {
             0.0
         } else if self.replace {
-            2.0 * ROW
+            2.0 * m.row
         } else {
-            ROW
+            m.row
         }
     }
 
@@ -386,13 +366,14 @@ impl FindBar {
         bar: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
+        m: &FindBarMetrics,
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         if !self.open {
             return;
         }
         let eff = clip.intersect(bar);
-        let g = geometry(bar);
+        let g = geometry(bar, m);
         let s = theme.scheme();
         // Fields and chips are `Small` corners of the theme.
         let radius = theme
@@ -431,7 +412,7 @@ impl FindBar {
                 let composed = self.composition_of(which);
                 let text_w = text_width(text, &body);
                 let w = text_w + text_width(composed, &body);
-                let text_x = field_text_x(field, w, true);
+                let text_x = field_text_x(field, w, true, m);
                 let caret_h = body.size as f32 * 1.2;
                 let text_y = field.y + (field.height - caret_h) / 2.0;
                 if self.all_selected && !text.is_empty() {
@@ -511,7 +492,8 @@ impl FindBar {
             return;
         }
         let eff = clip.intersect(bar);
-        let g = geometry(bar);
+        let m = metrics.components().find_bar;
+        let g = geometry(bar, &m);
         let s = theme.scheme();
         let body = metrics.type_style(TypeRole::BodyMedium);
         let label = metrics.type_style(TypeRole::LabelLarge);
@@ -539,7 +521,7 @@ impl FindBar {
             let field_clip = field.intersect(eff);
             let composed = self.composition_of(which);
             if text.is_empty() && composed.is_empty() {
-                let x = field_text_x(field, 0.0, focused);
+                let x = field_text_x(field, 0.0, focused, &m);
                 out.push(TextDrawCommand::styled(
                     placeholder.to_owned(),
                     x,
@@ -550,7 +532,7 @@ impl FindBar {
                 ));
             } else {
                 let text_w = text_width(text, &body);
-                let x = field_text_x(field, text_w + text_width(composed, &body), focused);
+                let x = field_text_x(field, text_w + text_width(composed, &body), focused, &m);
                 if !text.is_empty() {
                     out.push(TextDrawCommand::styled(
                         text.to_owned(),
@@ -633,11 +615,17 @@ impl FindBar {
 
     /// Pointer hit at `(x, y)`: focuses a field, toggles an option or
     /// triggers a button. Returns the action for the editor to execute.
-    pub(crate) fn click(&mut self, bar: LayoutRect, x: f32, y: f32) -> FindAction {
+    pub(crate) fn click(
+        &mut self,
+        bar: LayoutRect,
+        m: &FindBarMetrics,
+        x: f32,
+        y: f32,
+    ) -> FindAction {
         if !self.open || !bar.contains_point(x, y) {
             return FindAction::None;
         }
-        let g = geometry(bar);
+        let g = geometry(bar, m);
         let hit = |r: LayoutRect| r.contains_point(x, y);
 
         if hit(g.query) {
@@ -787,6 +775,10 @@ mod tests {
     use super::*;
     use iron_engine_core::locale::Locale;
 
+    fn metrics() -> FindBarMetrics {
+        md3_design::ComponentMetrics::MATERIAL3.find_bar
+    }
+
     const BAR: LayoutRect = LayoutRect::new(0.0, 0.0, 800.0, 96.0);
 
     fn center(r: LayoutRect) -> (f32, f32) {
@@ -806,19 +798,19 @@ mod tests {
     #[test]
     fn open_close_and_height() {
         let mut bar = FindBar::default();
-        assert_eq!(bar.height(), 0.0);
+        assert_eq!(bar.height(&metrics()), 0.0);
         bar.open(false);
         assert!(bar.open);
         assert!(!bar.replace);
         assert_eq!(bar.focus, FindField::Query);
-        assert_eq!(bar.height(), FindBar::ROW);
+        assert_eq!(bar.height(&metrics()), metrics().row);
         bar.open(true);
         assert!(bar.replace);
-        assert_eq!(bar.height(), 2.0 * FindBar::ROW);
+        assert_eq!(bar.height(&metrics()), 2.0 * metrics().row);
         bar.close();
         assert!(!bar.open);
         assert_eq!(bar.focus, FindField::None);
-        assert_eq!(bar.height(), 0.0);
+        assert_eq!(bar.height(&metrics()), 0.0);
     }
 
     #[test]
@@ -894,72 +886,72 @@ mod tests {
     #[test]
     fn click_on_case_chip_toggles_option() {
         let mut bar = open_bar(false);
-        let (x, y) = center(geometry(BAR).case_chip);
+        let (x, y) = center(geometry(BAR, &metrics()).case_chip);
         assert!(!bar.options.match_case);
-        assert_eq!(bar.click(BAR, x, y), FindAction::OptionsChanged);
+        assert_eq!(bar.click(BAR, &metrics(), x, y), FindAction::OptionsChanged);
         assert!(bar.options.match_case);
-        assert_eq!(bar.click(BAR, x, y), FindAction::OptionsChanged);
+        assert_eq!(bar.click(BAR, &metrics(), x, y), FindAction::OptionsChanged);
         assert!(!bar.options.match_case);
     }
 
     #[test]
     fn click_on_word_chip_toggles_whole_word() {
         let mut bar = open_bar(false);
-        let (x, y) = center(geometry(BAR).word_chip);
-        assert_eq!(bar.click(BAR, x, y), FindAction::OptionsChanged);
+        let (x, y) = center(geometry(BAR, &metrics()).word_chip);
+        assert_eq!(bar.click(BAR, &metrics(), x, y), FindAction::OptionsChanged);
         assert!(bar.options.whole_word);
     }
 
     #[test]
     fn click_on_close_returns_close() {
         let mut bar = open_bar(false);
-        let (x, y) = center(geometry(BAR).close);
-        assert_eq!(bar.click(BAR, x, y), FindAction::Close);
+        let (x, y) = center(geometry(BAR, &metrics()).close);
+        assert_eq!(bar.click(BAR, &metrics(), x, y), FindAction::Close);
     }
 
     #[test]
     fn click_on_navigation_buttons() {
         let mut bar = open_bar(false);
-        let g = geometry(BAR);
+        let g = geometry(BAR, &metrics());
         let (x, y) = center(g.prev);
-        assert_eq!(bar.click(BAR, x, y), FindAction::Previous);
+        assert_eq!(bar.click(BAR, &metrics(), x, y), FindAction::Previous);
         let (x, y) = center(g.next);
-        assert_eq!(bar.click(BAR, x, y), FindAction::Next);
+        assert_eq!(bar.click(BAR, &metrics(), x, y), FindAction::Next);
     }
 
     #[test]
     fn click_on_query_focuses_it() {
         let mut bar = open_bar(true);
         bar.focus = FindField::Replace;
-        let (x, y) = center(geometry(BAR).query);
-        assert_eq!(bar.click(BAR, x, y), FindAction::None);
+        let (x, y) = center(geometry(BAR, &metrics()).query);
+        assert_eq!(bar.click(BAR, &metrics(), x, y), FindAction::None);
         assert_eq!(bar.focus, FindField::Query);
-        let (x, y) = center(geometry(BAR).replacement);
-        assert_eq!(bar.click(BAR, x, y), FindAction::None);
+        let (x, y) = center(geometry(BAR, &metrics()).replacement);
+        assert_eq!(bar.click(BAR, &metrics(), x, y), FindAction::None);
         assert_eq!(bar.focus, FindField::Replace);
     }
 
     #[test]
     fn replace_buttons_only_when_replace_row_visible() {
-        let g = geometry(BAR);
+        let g = geometry(BAR, &metrics());
         let mut bar = open_bar(false);
         let (x, y) = center(g.replace_one);
-        assert_eq!(bar.click(BAR, x, y), FindAction::None);
+        assert_eq!(bar.click(BAR, &metrics(), x, y), FindAction::None);
 
         let mut bar = open_bar(true);
         let (x, y) = center(g.replace_one);
-        assert_eq!(bar.click(BAR, x, y), FindAction::ReplaceOne);
+        assert_eq!(bar.click(BAR, &metrics(), x, y), FindAction::ReplaceOne);
         let (x, y) = center(g.replace_all);
-        assert_eq!(bar.click(BAR, x, y), FindAction::ReplaceAll);
+        assert_eq!(bar.click(BAR, &metrics(), x, y), FindAction::ReplaceAll);
     }
 
     #[test]
     fn click_outside_bar_or_closed_does_nothing() {
         let mut bar = open_bar(false);
-        assert_eq!(bar.click(BAR, -5.0, -5.0), FindAction::None);
+        assert_eq!(bar.click(BAR, &metrics(), -5.0, -5.0), FindAction::None);
         bar.close();
-        let (x, y) = center(geometry(BAR).close);
-        assert_eq!(bar.click(BAR, x, y), FindAction::None);
+        let (x, y) = center(geometry(BAR, &metrics()).close);
+        assert_eq!(bar.click(BAR, &metrics(), x, y), FindAction::None);
     }
 
     #[test]

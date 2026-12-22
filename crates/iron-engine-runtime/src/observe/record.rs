@@ -4,6 +4,92 @@
 
 use super::*;
 
+/// Actions kept by stage for [`Observer::input_latencies`].
+const INPUTS_KEPT: usize = 64;
+/// Action kinds with their own latency; the hosts have four.
+const KINDS_KEPT: usize = 16;
+
+/// The stages of one action. `frames` are the last frames, to tell an event
+/// the system generated while one of them was being built.
+fn by_stage(a: &ActionRecord, latency_ms: f64, frames: &[Option<(f64, f64)>]) -> InputLatency {
+    let span = |from: f64, to: f64| {
+        let ms = to - from;
+        (ms.is_finite() && ms >= 0.0).then_some(ms)
+    };
+    let cpu = |ms: f64| if ms.is_finite() { ms.max(0.0) } else { 0.0 };
+    let in_frame = a.frame_start_ms.is_some();
+    let (layout, paint) = (cpu(a.cpu_layout_ms), cpu(a.cpu_paint_ms));
+    let stages_ms = [
+        a.system_ms.and_then(|at| span(at, a.received_ms)),
+        span(a.received_ms, a.handled_ms),
+        a.frame_start_ms
+            .map(|start| span(a.handled_ms, start).unwrap_or(0.0)),
+        in_frame.then_some(layout),
+        in_frame.then_some(paint),
+        a.frame_start_ms
+            .zip(a.frame_submitted_ms)
+            .and_then(|(start, end)| span(start, end))
+            .map(|frame| (frame - layout - paint).max(0.0)),
+        a.frame_submitted_ms
+            .zip(a.presented_ms)
+            .and_then(|(from, to)| span(from, to)),
+    ];
+    let mid_frame = a.system_ms.is_some_and(|at| {
+        frames
+            .iter()
+            .flatten()
+            .any(|(start, end)| *end <= a.received_ms && (*start..=*end).contains(&at))
+    });
+    InputLatency {
+        kind: a.kind,
+        received_ms: a.received_ms,
+        stages_ms,
+        latency_ms,
+        present_source: if a.presented_ms.is_some() {
+            a.present_source
+        } else {
+            PresentSource::Submit
+        },
+        actions_in_frame: a.actions_in_frame.max(1),
+        mid_frame,
+    }
+}
+
+impl State {
+    /// Adds one action to the stage and kind histograms and the counters.
+    fn note_input(&mut self, window: usize, input: &InputLatency) {
+        for ((recent, histogram), ms) in self
+            .stage_ms
+            .iter_mut()
+            .zip(&mut self.stage_hist)
+            .zip(input.stages_ms)
+        {
+            if let Some(ms) = ms {
+                histogram.add(ms);
+                push_cap(recent, window, ms);
+            }
+        }
+        let at = match self.kinds.iter().position(|k| k.name == input.kind) {
+            Some(at) => Some(at),
+            None if self.kinds.len() < KINDS_KEPT => {
+                self.kinds.push(metrics::DurationState {
+                    name: input.kind,
+                    histogram: metrics::TimeHistogram::default(),
+                    recent: VecDeque::new(),
+                });
+                Some(self.kinds.len() - 1)
+            }
+            None => None,
+        };
+        if let Some(kind) = at.and_then(|at| self.kinds.get_mut(at)) {
+            kind.histogram.add(input.latency_ms);
+            push_cap(&mut kind.recent, window, input.latency_ms);
+        }
+        self.shared_frame += u64::from(input.actions_in_frame.saturating_sub(1));
+        self.mid_frame += u64::from(input.mid_frame);
+    }
+}
+
 impl Observer {
     // ---- system load ----
 
@@ -141,6 +227,22 @@ impl Observer {
 
     // ---- frames and actions ----
 
+    /// The layout time of one frame by part, in ms, in the order of
+    /// [`LAYOUT_PARTS`]. A frame that laid nothing out
+    /// is not one of them.
+    pub fn layout_parts(&self, parts: [f64; super::LAYOUT_PARTS.len()]) {
+        if parts.iter().all(|ms| *ms <= 0.0) {
+            return;
+        }
+        self.record(|o, s, _| {
+            let hists = s.layout_part_hists.iter_mut();
+            for ((ms, hist), recent) in parts.into_iter().zip(hists).zip(&mut s.layout_parts_ms) {
+                hist.add(ms);
+                push_cap(recent, o.hist(), ms);
+            }
+        });
+    }
+
     /// Records one frame; raises `jank` and `frame_pacing`.
     pub fn frame(&self, f: FrameRecord) {
         self.record(|o, s, out| {
@@ -177,6 +279,8 @@ impl Observer {
                 .last_frame_end
                 .is_some_and(|end| f.start_ms - end <= IDLE_GAP_BUDGETS * budget);
             s.last_frame_end = Some(f.end_ms);
+            let [newest, _] = s.last_frames;
+            s.last_frames = [Some((f.start_ms, f.end_ms)), newest];
             if continuous {
                 push_cap(&mut s.pace_ms, o.hist(), dur);
             }
@@ -222,6 +326,8 @@ impl Observer {
                 if lat >= 0.0 {
                     push_cap(&mut s.action_ms, o.hist(), lat);
                     s.action_hist.add(lat);
+                    let input = by_stage(&a, lat, &s.last_frames);
+                    s.note_input(o.hist(), &input);
                     if lat > o.0.cfg.thresholds.input_latency_ms {
                         s.raise(
                             out,
@@ -229,9 +335,17 @@ impl Observer {
                             Severity::Warn,
                             Area::Input,
                             end,
-                            || format!("{} took {lat:.1} ms to reach the screen", a.kind),
+                            || match input.slowest() {
+                                Some((stage, ms)) => format!(
+                                    "{} took {lat:.1} ms to reach the screen, {ms:.1} ms of it in {}",
+                                    a.kind,
+                                    stage.as_str()
+                                ),
+                                None => format!("{} took {lat:.1} ms to reach the screen", a.kind),
+                            },
                         );
                     }
+                    push_cap(&mut s.inputs, INPUTS_KEPT, input);
                 }
             }
             o.trace(

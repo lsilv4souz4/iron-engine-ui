@@ -1,6 +1,7 @@
 //! Implementation of `Md3InternalWindow`: construction, state and layout.
 
 use super::*;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 impl Md3InternalWindow {
     /// Standard-density default; the theme's value is
@@ -10,6 +11,7 @@ impl Md3InternalWindow {
         .titlebar_height;
 
     /// Creates a window with a title and rectangle.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(title: impl Into<String>, x: f32, y: f32, width: f32, height: f32) -> Self {
         Self {
             metrics: UiMetrics::default(),
@@ -365,7 +367,7 @@ impl Md3InternalWindow {
         r: LayoutRect,
         c: LayoutRect,
         hits: &mut Vec<iron_engine_core::core::interaction::WidgetHitBox>,
-        boxes: &mut std::collections::HashMap<WidgetId, LayoutRect>,
+        boxes: &mut LayoutBoxes,
     ) {
         if self.is_minimized {
             return;
@@ -403,7 +405,7 @@ impl Md3InternalWindow {
     // Shared with iron-components.
     #[doc(hidden)]
     pub fn update_content_geometry(&mut self, r: LayoutRect) {
-        let mut boxes = std::collections::HashMap::new();
+        let mut boxes = LayoutBoxes::default();
         self.collect_content_boxes(r, r, &mut Vec::new(), &mut boxes);
         if let Some(child) = &mut self.child {
             child.update_layout_boxes(&boxes);

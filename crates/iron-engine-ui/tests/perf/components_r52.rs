@@ -294,7 +294,7 @@ fn components_r52_toast_passes() {
     let theme = host_app.theme();
     let passes = time_us(400, || {
         let (mut shapes, mut text) = (Vec::new(), Vec::new());
-        let (mut hits, mut boxes) = (Vec::new(), std::collections::HashMap::new());
+        let (mut hits, mut boxes) = (Vec::new(), LayoutBoxes::default());
         toasts.render_overlay(rect, rect, theme, &mut shapes);
         toasts.render_overlay_text(rect, rect, theme, &mut text);
         toasts.collect_overlay_hit_boxes(rect, rect, &mut hits, &mut boxes);

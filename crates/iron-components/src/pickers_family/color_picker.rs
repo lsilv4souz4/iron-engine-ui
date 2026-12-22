@@ -184,6 +184,7 @@ impl Default for Md3ColorPicker {
 }
 impl Md3ColorPicker {
     /// Creates the picker from the seed color.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(seed: Argb) -> Self {
         let color = Hct::from_argb(seed);
         let mut style = FlexDivStyle::col().with_width(CssValue::Percent(100.0));
@@ -329,6 +330,7 @@ impl Md3ColorPicker {
 
     /// Disabled: the palette does not respond to pointer or keyboard. Accepts a
     /// fixed value or a reactive signal.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_disabled(mut self, disabled: impl Into<Prop<bool>>) -> Self {
         let (disabled, bind) = disabled.into().into_parts();
         self.disabled = disabled;

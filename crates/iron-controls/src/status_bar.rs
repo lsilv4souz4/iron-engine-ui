@@ -53,33 +53,7 @@ use iron_engine_core::text::layout::TextLayout;
 use super::extras::Md3LinearProgress;
 use super::text::{Md3Text, TextOverflow};
 use crate::widget_kit::primitives::Md3Icon;
-
-/// Default (compact) height of the bar, in dp.
-const DEFAULT_HEIGHT: f32 = 24.0;
-/// Tallest height `with_height` accepts, in dp.
-const MAX_HEIGHT: f32 = 28.0;
-/// Horizontal padding of the bar, in dp.
-const PADDING_H: f32 = 8.0;
-/// Space between regions, in dp.
-const REGION_GAP: f32 = 16.0;
-/// Space between items of a region, in dp.
-const ITEM_GAP: f32 = 12.0;
-/// Space between an item and a separator, in dp.
-const SEPARATED_GAP: f32 = 8.0;
-/// Icon size inside the bar, in dp.
-const ICON_SIZE: f32 = 16.0;
-/// Space between an icon and its text, in dp.
-const ICON_GAP: f32 = 4.0;
-/// Width of a progress item, in dp.
-const PROGRESS_WIDTH: f32 = 80.0;
-/// Thickness of a progress item, in dp.
-const PROGRESS_HEIGHT: f32 = 4.0;
-/// Height of a compact button, in dp.
-const BUTTON_HEIGHT: f32 = 20.0;
-/// Horizontal padding of a compact button, in dp.
-const BUTTON_PAD: f32 = 8.0;
-/// Height of a separator, in dp.
-const SEPARATOR_HEIGHT: f32 = 12.0;
+use md3_design::StatusBarMetrics;
 
 const MUTED: md3_design::ColorRole = md3_design::ColorRole::OnSurfaceVariant;
 
@@ -193,7 +167,9 @@ impl StatusItem {
                     Some(symbol) => Md3Icon::from_symbol(symbol),
                     None => Md3Icon::from_path(""),
                 };
-                let icon = Box::new(symbol.with_size(ICON_SIZE).with_color_role(MUTED));
+                let icon = Box::new(StatusIcon {
+                    icon: symbol.with_color_role(MUTED),
+                });
                 match text {
                     Some(text) => {
                         Box::new(StatusRegion::group(vec![icon, Box::new(status_text(text))]))
@@ -208,6 +184,7 @@ impl StatusItem {
     }
 }
 
+#[cfg_attr(feature = "inspector", track_caller)]
 fn status_text(text: Prop<String>) -> Md3Text {
     Md3Text::new(text)
         .with_role(TypeRole::BodySmall)
@@ -228,7 +205,9 @@ fn status_text(text: Prop<String>) -> Md3Text {
 /// ```
 pub struct Md3StatusBar {
     id: WidgetId,
-    height: f32,
+    /// Height asked with `with_height`; `None` follows the theme.
+    height: Option<f32>,
+    metrics: UiMetrics,
     separators: bool,
     hide_when_compact: bool,
     hidden: bool,
@@ -249,7 +228,7 @@ impl std::fmt::Debug for Md3StatusBar {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Md3StatusBar")
             .field("id", &self.id)
-            .field("height", &self.height)
+            .field("height", &self.height())
             .field("separators", &self.separators)
             .field("hide_when_compact", &self.hide_when_compact)
             .field("hidden", &self.hidden)
@@ -265,10 +244,12 @@ impl Default for Md3StatusBar {
 
 impl Md3StatusBar {
     /// Creates an empty 24 dp status bar.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new() -> Self {
         Self {
             id: WidgetId::next(),
-            height: DEFAULT_HEIGHT,
+            height: None,
+            metrics: UiMetrics::default(),
             separators: false,
             hide_when_compact: false,
             hidden: false,
@@ -292,7 +273,7 @@ impl Md3StatusBar {
     /// Height in dp, from 24 (default) to 28.
     pub fn with_height(mut self, height: f32) -> Self {
         if height.is_finite() {
-            self.height = height.clamp(DEFAULT_HEIGHT, MAX_HEIGHT);
+            self.height = Some(height);
         }
         self
     }
@@ -329,7 +310,13 @@ impl Md3StatusBar {
 
     /// Height of the bar in dp.
     pub fn height(&self) -> f32 {
-        self.height
+        Self::height_for(self.height, &self.metrics)
+    }
+
+    /// Height asked for, clamped between the theme's height and its tallest bar.
+    fn height_for(asked: Option<f32>, metrics: &UiMetrics) -> f32 {
+        let bar = metrics.components().status_bar;
+        asked.map_or(bar.height, |h| h.clamp(bar.height, bar.max_height))
     }
 
     /// `true` when the last layout hid the bar (Compact class with
@@ -343,7 +330,7 @@ impl Md3StatusBar {
         if self.hides_in(ctx) {
             0.0
         } else {
-            self.height
+            Self::height_for(self.height, &ctx.ui_metrics)
         }
     }
 
@@ -394,22 +381,27 @@ impl Md3StatusBar {
                     }
                     children.push(item.into_widget());
                 }
-                let gap = if separators { SEPARATED_GAP } else { ITEM_GAP };
+                let gap = if separators {
+                    RegionGap::Separated
+                } else {
+                    RegionGap::Items
+                };
                 Box::new(StatusRegion::new(children, justify, grow, gap)) as Box<dyn Widget>
             })
             .collect();
     }
 
     fn flex_style(&self) -> FlexDivStyle {
-        let height = if self.hidden { 0.0 } else { self.height };
+        let bar = self.metrics.components().status_bar;
+        let height = if self.hidden { 0.0 } else { self.height() };
         let mut style = FlexDivStyle::row()
             .with_width(CssValue::Percent(100.0))
             .with_height(CssValue::Dp(height))
-            .with_gap(REGION_GAP)
+            .with_gap(bar.region_gap)
             .with_align_items(AlignItems::Center);
         if !self.hidden {
             // The top padding keeps the items clear of the 1 dp border.
-            style = style.with_padding(1.0, PADDING_H, 0.0, PADDING_H);
+            style = style.with_padding(1.0, bar.padding, 0.0, bar.padding);
         }
         style.min_height = CssValue::Dp(height);
         style.flex_shrink = 0.0;
@@ -441,6 +433,7 @@ impl Widget for Md3StatusBar {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.metrics = ctx.ui_metrics;
         self.assemble();
         self.strings = ctx.strings();
         let hidden = self.hides_in(ctx);
@@ -459,7 +452,7 @@ impl Widget for Md3StatusBar {
         self.child_node_ids.clear();
         if !self.hidden {
             for child in &mut self.children {
-                let child_node = child.layout(engine, ctx);
+                let child_node = child.laid_out(engine, ctx);
                 self.child_node_ids.push(child_node);
             }
         }
@@ -543,14 +536,61 @@ struct StatusRegion {
     id: WidgetId,
     justify: JustifyContent,
     grow: bool,
-    gap: f32,
+    gap: RegionGap,
     children: Vec<Box<dyn Widget>>,
     child_node_ids: Vec<NodeId>,
     retained: RetainedContainer,
 }
 
+/// What the space between the children of a region stands for; the theme
+/// gives the number at every layout.
+#[derive(Debug, Clone, Copy)]
+enum RegionGap {
+    /// Between items.
+    Items,
+    /// Between an item and a separator.
+    Separated,
+    /// Between an icon and its text.
+    Icon,
+}
+
+/// Icon of an item: its size follows the theme at every layout.
+#[derive(Debug)]
+struct StatusIcon {
+    icon: Md3Icon,
+}
+
+impl Widget for StatusIcon {
+    iron_engine_core::delegate_widget! {
+        icon;
+        fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+            let size = ctx.ui_metrics.components().status_bar.icon;
+            if size.is_finite() {
+                // The icon notices the new field in its own layout.
+                self.icon.size = size.clamp(8.0, 256.0);
+            }
+            self.icon.laid_out(engine, ctx)
+        }
+        // Writing `layout` stops the forwarding of these two, and without
+        // them the bar would never be clean and would lay out every frame.
+        // The icon keeps its own retained layout: the size is in its style.
+        fn retained_layout(&self) -> bool {
+            self.icon.retained_layout()
+        }
+        fn layout_clean(&self) -> bool {
+            self.icon.layout_clean()
+        }
+    }
+}
+
 impl StatusRegion {
-    fn new(children: Vec<Box<dyn Widget>>, justify: JustifyContent, grow: bool, gap: f32) -> Self {
+    #[cfg_attr(feature = "inspector", track_caller)]
+    fn new(
+        children: Vec<Box<dyn Widget>>,
+        justify: JustifyContent,
+        grow: bool,
+        gap: RegionGap,
+    ) -> Self {
         Self {
             id: WidgetId::next(),
             justify,
@@ -563,13 +603,19 @@ impl StatusRegion {
     }
 
     /// Icon and text side by side.
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn group(children: Vec<Box<dyn Widget>>) -> Self {
-        Self::new(children, JustifyContent::FlexStart, false, ICON_GAP)
+        Self::new(children, JustifyContent::FlexStart, false, RegionGap::Icon)
     }
 
-    fn flex_style(&self) -> FlexDivStyle {
+    fn flex_style(&self, bar: &StatusBarMetrics) -> FlexDivStyle {
+        let gap = match self.gap {
+            RegionGap::Items => bar.item_gap,
+            RegionGap::Separated => bar.separated_gap,
+            RegionGap::Icon => bar.icon_gap,
+        };
         let mut style = FlexDivStyle::row()
-            .with_gap(self.gap)
+            .with_gap(gap)
             .with_align_items(AlignItems::Center)
             .with_justify_content(self.justify);
         if self.grow {
@@ -591,7 +637,7 @@ impl Widget for StatusRegion {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
-        let style = self.flex_style();
+        let style = self.flex_style(&ctx.ui_metrics.components().status_bar);
         let key = RetainedContainer::children_key(&self.children);
         if self.retained.clean(&self.children) {
             if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
@@ -601,7 +647,7 @@ impl Widget for StatusRegion {
         let start = engine.slot_cursor();
         self.child_node_ids.clear();
         for child in &mut self.children {
-            let child_node = child.layout(engine, ctx);
+            let child_node = child.laid_out(engine, ctx);
             self.child_node_ids.push(child_node);
         }
         let node = engine
@@ -641,6 +687,7 @@ struct Separator {
 }
 
 impl Separator {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn new() -> Self {
         Self {
             id: WidgetId::next(),
@@ -663,7 +710,9 @@ impl Widget for Separator {
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         let mut style = FlexDivStyle::row()
             .with_width(CssValue::Dp(1.0))
-            .with_height(CssValue::Dp(SEPARATOR_HEIGHT));
+            .with_height(CssValue::Dp(
+                ctx.ui_metrics.components().status_bar.separator_height,
+            ));
         style.flex_shrink = 0.0;
         if let Some(node) = self.retained.recall(engine, ctx, &style, 0) {
             return node;
@@ -725,6 +774,7 @@ impl std::fmt::Debug for StatusButton {
 }
 
 impl StatusButton {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn new(label: Prop<String>, on_click: Rc<dyn Fn()>) -> Self {
         let retained = Retained::new();
         let (label, label_bind) = label.into_parts();
@@ -851,9 +901,10 @@ impl Widget for StatusButton {
         let text_width = TextLayout::shape_styled(&self.label, &self.type_style())
             .width
             .ceil();
+        let bar = self.metrics.components().status_bar;
         let mut style = FlexDivStyle::row()
-            .with_width(CssValue::Dp(text_width + 2.0 * BUTTON_PAD))
-            .with_height(CssValue::Dp(BUTTON_HEIGHT));
+            .with_width(CssValue::Dp(text_width + 2.0 * bar.button_padding))
+            .with_height(CssValue::Dp(bar.button_height));
         style.flex_shrink = 0.0;
         let key = layout_key(&self.label.as_str());
         if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
@@ -1019,6 +1070,7 @@ struct StatusProgress {
 }
 
 impl StatusProgress {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn new(progress: Prop<Option<f32>>) -> Self {
         let retained = Retained::new();
         let (initial, bind) = progress.into_parts();
@@ -1102,9 +1154,10 @@ impl Widget for StatusProgress {
             self.bar.set_progress(Self::clean_value(value));
         }
         self.strings = ctx.strings();
+        let bar = ctx.ui_metrics.components().status_bar;
         let mut style = FlexDivStyle::row()
-            .with_width(CssValue::Dp(PROGRESS_WIDTH))
-            .with_height(CssValue::Dp(PROGRESS_HEIGHT));
+            .with_width(CssValue::Dp(bar.progress_width))
+            .with_height(CssValue::Dp(bar.progress_height));
         style.flex_shrink = 0.0;
         if let Some(node) = self.retained.recall(engine, ctx, &style, 0) {
             return node;
@@ -1141,6 +1194,7 @@ impl Widget for StatusProgress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use iron_engine_core::layout::engine::LayoutBoxes;
 
     /// The status button reads the theme's central opacities: a different
     /// hover opacity changes its layer, and the state layer turned off
@@ -1172,13 +1226,12 @@ mod tests {
     use iron_engine_core::core::theme::TextDirection;
     use iron_engine_core::core::widget::{render_widget_tree, RenderOutput};
     use std::cell::Cell;
-    use std::collections::HashMap;
 
     /// Window without a host: the same layout engine between frames.
     struct Window {
         engine: LayoutEngine,
         theme: ThemeManager,
-        boxes: HashMap<WidgetId, LayoutRect>,
+        boxes: LayoutBoxes,
     }
 
     impl Window {
@@ -1186,7 +1239,7 @@ mod tests {
             Self {
                 engine: LayoutEngine::new(),
                 theme: ThemeManager::default(),
-                boxes: HashMap::new(),
+                boxes: LayoutBoxes::default(),
             }
         }
 
@@ -1232,6 +1285,7 @@ mod tests {
             .collect()
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn three_regions() -> Md3StatusBar {
         Md3StatusBar::new()
             .with_leading(StatusItem::text("Ln 1, Col 1"))
@@ -1248,13 +1302,19 @@ mod tests {
         assert_eq!(ids.len(), 3);
         let [lead, center, trail] = [0, 1, 2].map(|i| window.rect(ids[i]));
         let bar_rect = window.rect(root.id());
-        assert_eq!(bar_rect.height, DEFAULT_HEIGHT);
+        assert_eq!(bar_rect.height, StatusBarMetrics::MATERIAL3.height);
         assert!(
             lead.x < center.x && center.x < trail.x,
             "{lead:?} {center:?} {trail:?}"
         );
-        assert!(lead.x <= bar_rect.x + PADDING_H + 0.5, "{lead:?}");
-        assert!(trail.x + trail.width >= bar_rect.x + bar_rect.width - PADDING_H - 0.5);
+        assert!(
+            lead.x <= bar_rect.x + StatusBarMetrics::MATERIAL3.padding + 0.5,
+            "{lead:?}"
+        );
+        assert!(
+            trail.x + trail.width
+                >= bar_rect.x + bar_rect.width - StatusBarMetrics::MATERIAL3.padding - 0.5
+        );
         // The center item is centered in the bar.
         let middle = center.x + center.width * 0.5;
         assert!((middle - bar_rect.width * 0.5).abs() < 1.0, "{center:?}");
@@ -1334,7 +1394,7 @@ mod tests {
         assert!(button.is_focusable());
         let id = button.id();
         let rect = window.rect(id);
-        assert_eq!(rect.height, BUTTON_HEIGHT);
+        assert_eq!(rect.height, StatusBarMetrics::MATERIAL3.button_height);
         let (x, y) = (rect.x + 2.0, rect.y + 2.0);
         let _ = button.handle_event(&DomEvent::click(x, y), rect);
         assert_eq!(clicks.get(), 1);
@@ -1408,7 +1468,10 @@ mod tests {
         window.frames(&mut root, CssContext::new(900.0, 600.0));
         assert!(bar(root.as_ref()).is_some_and(|b| !b.is_hidden()));
         assert_eq!(root.children().len(), 3);
-        assert_eq!(window.rect(root.id()).height, DEFAULT_HEIGHT);
+        assert_eq!(
+            window.rect(root.id()).height,
+            StatusBarMetrics::MATERIAL3.height
+        );
     }
 
     #[test]

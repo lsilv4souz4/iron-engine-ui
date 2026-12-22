@@ -514,7 +514,7 @@ fn automatic_ordered_scene_preserves_multiple_batches_and_material_foreground(
         prelude::*,
         render::{OrderedFrame, OrderedRenderer, PaintCommand},
     };
-    use std::collections::HashMap;
+
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = block_on(instance.request_adapter(&Default::default()))?;
     let (device, queue) = block_on(adapter.request_device(&Default::default()))?;
@@ -553,7 +553,7 @@ fn automatic_ordered_scene_preserves_multiple_batches_and_material_foreground(
         vec![],
         vec![],
         vec![],
-        HashMap::new(),
+        LayoutBoxes::default(),
         vec![],
         vec![],
     );
@@ -2292,7 +2292,7 @@ fn global_text_zoom_is_independent_of_physical_dpi_and_matches_explicit_type_siz
     use iron_engine_ui::{
         core::widget::RenderOutput, layout::LayoutEngine, prelude::*, render::PaintCommand,
     };
-    use std::collections::HashMap;
+
     fn commands(theme: &ThemeManager, size: u32, line: f32) -> Vec<PaintCommand> {
         let mut root: Box<dyn Widget> = Box::new(
             Md3Text::new("Texto café e\u{301} 200%")
@@ -2305,7 +2305,7 @@ fn global_text_zoom_is_independent_of_physical_dpi_and_matches_explicit_type_siz
             vec![],
             vec![],
             vec![],
-            HashMap::new(),
+            LayoutBoxes::default(),
             vec![],
         );
         let mut out = RenderOutput::new(&mut p, &mut t, &mut o, &mut ot, &mut hits, &mut boxes);

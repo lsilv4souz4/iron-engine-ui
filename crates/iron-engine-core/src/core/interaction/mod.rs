@@ -79,8 +79,8 @@
 //! bar uses it to give focus back); if no one had it, leaving the bar requests
 //! [`request_focus_clear`] and focus returns to no widget.
 
+use crate::layout::engine::LayoutBoxes;
 use crate::time::Instant;
-use std::collections::HashMap;
 
 use crate::core::coords::LogicalPoint;
 use crate::core::widget::{EventResponse, Widget, WidgetId};
@@ -349,7 +349,7 @@ impl InteractionManager {
     /// Release references to unmounted nodes after a keyed view or workspace update.
     /// Surviving nodes retain focus/capture; a removed press cannot become a click
     /// on a newly mounted node occupying the same position.
-    pub fn reconcile_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    pub fn reconcile_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         let mut changed = false;
         if self
             .gesture_capture
@@ -411,7 +411,7 @@ impl InteractionManager {
         event: &DomEvent,
         root: &mut Box<dyn Widget>,
         hits: &[WidgetHitBox],
-        boxes: &HashMap<WidgetId, LayoutRect>,
+        boxes: &LayoutBoxes,
     ) -> EventResponse {
         use crate::js::events::{DomEventKind, GesturePhase};
         let DomEventKind::Pinch { x, y, phase, .. } = event.kind else {
@@ -551,7 +551,7 @@ impl InteractionManager {
         root: &dyn Widget,
         point: LogicalPoint,
         under: Option<WidgetId>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> bool {
         if self.touch_input {
             return false;
@@ -576,11 +576,7 @@ impl InteractionManager {
     }
 
     /// Release transient input on suspension without transferring widget ownership.
-    pub fn deactivate(
-        &mut self,
-        root: &mut Box<dyn Widget>,
-        boxes: &HashMap<WidgetId, LayoutRect>,
-    ) {
+    pub fn deactivate(&mut self, root: &mut Box<dyn Widget>, boxes: &LayoutBoxes) {
         self.pending_focus_restore = None;
         self.pending_reveal = None;
         self.cancel_interaction(root, boxes);
@@ -598,11 +594,7 @@ impl InteractionManager {
 
     /// Pause transient input, restoring focus only to the same eligible widget on
     /// the next valid layout. Repeated pauses preserve the original candidate.
-    pub fn pause_input(
-        &mut self,
-        root: &mut Box<dyn Widget>,
-        boxes: &HashMap<WidgetId, LayoutRect>,
-    ) {
+    pub fn pause_input(&mut self, root: &mut Box<dyn Widget>, boxes: &LayoutBoxes) {
         let prior = self.focused_widget.or(self.pending_focus_restore);
         let visible = self.focus_visible;
         self.deactivate(root, boxes);
@@ -617,7 +609,7 @@ impl InteractionManager {
     pub fn cancel_interaction(
         &mut self,
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> EventResponse {
         crate::js::events::set_pointer_is_touch(self.touch_input);
         if crate::core::drag_drop::drag_active() {
@@ -658,6 +650,21 @@ impl InteractionManager {
         event: &DomEvent,
         rect: LayoutRect,
     ) -> EventResponse {
+        // The widget the user's input reached, for the operation the host
+        // opened for that input (nothing while no recording is on).
+        if matches!(
+            event.kind,
+            crate::js::events::DomEventKind::PointerDown { .. }
+                | crate::js::events::DomEventKind::PointerUp { .. }
+                | crate::js::events::DomEventKind::Click
+                | crate::js::events::DomEventKind::DoubleClick
+                | crate::js::events::DomEventKind::KeyDown { .. }
+                | crate::js::events::DomEventKind::TextInput(_)
+                | crate::js::events::DomEventKind::Wheel { .. }
+        ) && iron_engine_runtime::conductor::operation::current() != 0
+        {
+            iron_engine_runtime::conductor::operation::note_widget(target.0);
+        }
         root.dispatch_event_to_target(target, event, rect)
     }
 }
@@ -686,7 +693,7 @@ mod tests {
             is_focusable: false,
         }];
 
-        let mut box_map = HashMap::new();
+        let mut box_map = LayoutBoxes::default();
         box_map.insert(target_id, LayoutRect::new(0.0, 0.0, 100.0, 100.0));
 
         // Estrutura mock
@@ -789,7 +796,7 @@ mod tests {
             }
             fn handle_event(&mut self, ev: &DomEvent, _: LayoutRect) -> EventResponse {
                 let name = match ev.kind {
-                    DomEventKind::PointerDown { .. } => "down",
+                    crate::js::events::DomEventKind::PointerDown { .. } => "down",
                     DomEventKind::PointerMove { .. } => "move",
                     DomEventKind::PointerUp { .. } => "up",
                     DomEventKind::Click => "click",
@@ -812,7 +819,7 @@ mod tests {
             z_layer: 0,
             is_focusable: false,
         }];
-        let mut box_map = HashMap::new();
+        let mut box_map = LayoutBoxes::default();
         box_map.insert(target_id, rect);
         let seen: Seen = Arc::default();
         let mut widget: Box<dyn Widget> = Box::new(Recorder(target_id, seen.clone()));
@@ -897,7 +904,7 @@ mod tests {
             }
             fn handle_event(&mut self, ev: &DomEvent, _: LayoutRect) -> EventResponse {
                 let name = match ev.kind {
-                    DomEventKind::PointerDown { .. } => "down",
+                    crate::js::events::DomEventKind::PointerDown { .. } => "down",
                     DomEventKind::PointerMove { .. } => "move",
                     DomEventKind::PointerUp { .. } => "up",
                     _ => return EventResponse::Ignored,
@@ -919,7 +926,7 @@ mod tests {
             z_layer: 0,
             is_focusable: false,
         }];
-        let mut box_map = HashMap::new();
+        let mut box_map = LayoutBoxes::default();
         box_map.insert(target_id, rect);
         let seen: Seen = Arc::default();
         let mut widget: Box<dyn Widget> = Box::new(Recorder(target_id, seen.clone()));
@@ -994,7 +1001,7 @@ mod tests {
         }
         fn handle_event(&mut self, ev: &DomEvent, _: LayoutRect) -> EventResponse {
             match ev.kind {
-                DomEventKind::PointerDown { .. } => {
+                crate::js::events::DomEventKind::PointerDown { .. } => {
                     self.pressed.set(true);
                     EventResponse::Handled
                 }
@@ -1012,7 +1019,7 @@ mod tests {
         }
     }
 
-    fn two_boxes(a: WidgetId, b: WidgetId) -> (Vec<WidgetHitBox>, HashMap<WidgetId, LayoutRect>) {
+    fn two_boxes(a: WidgetId, b: WidgetId) -> (Vec<WidgetHitBox>, LayoutBoxes) {
         let ra = LayoutRect::new(0.0, 0.0, 100.0, 100.0);
         let rb = LayoutRect::new(200.0, 0.0, 100.0, 100.0);
         let hit = |id, rect| WidgetHitBox {
@@ -1023,7 +1030,7 @@ mod tests {
             z_layer: 0,
             is_focusable: true,
         };
-        let mut map = HashMap::new();
+        let mut map = LayoutBoxes::default();
         map.insert(a, ra);
         map.insert(b, rb);
         (vec![hit(a, ra), hit(b, rb)], map)
@@ -1088,7 +1095,7 @@ mod tests {
         // The pressed widget is gone from the hit boxes; `b` now sits under the pointer.
         let (after, after_map) = {
             let rb = LayoutRect::new(0.0, 0.0, 400.0, 400.0);
-            let mut m = HashMap::new();
+            let mut m = LayoutBoxes::default();
             m.insert(b, rb);
             (
                 vec![WidgetHitBox {

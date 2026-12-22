@@ -19,6 +19,7 @@
 //! clock is the conductor's (`Clock`, virtual under `TestRuntime`).
 
 use iron_controls::widget_kit::expressive_support::baseline_offset;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
@@ -403,6 +404,7 @@ impl std::fmt::Debug for Md3Snackbar {
 
 impl Md3Snackbar {
     /// Creates the snackbar widget bound to the given controller.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(controller: SnackbarController) -> Self {
         let shown = controller.current();
         let visible = if shown.is_some() { 1.0 } else { 0.0 };
@@ -1004,7 +1006,7 @@ impl Widget for Md3Snackbar {
         rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        _: &mut HashMap<WidgetId, LayoutRect>,
+        _: &mut LayoutBoxes,
     ) {
         if !self.overlay || self.shown.is_none() || rect.height <= 0.0 {
             return;

@@ -9,7 +9,7 @@
 //! marker and the alert header (icon and title). This way the same input
 //! comes out with the same primitives in both widgets.
 
-use super::layout::{BlockGeom, Line, CODE_PAD, INDENT};
+use super::layout::{BlockGeom, Line};
 use super::{Block, BlockKind, MarkdownAlert, SpanStyle};
 use iron_controls::widget_kit::expressive_support::baseline_offset;
 use iron_controls::widget_kit::expressive_support::shape;
@@ -19,25 +19,13 @@ use iron_engine_core::layout::engine::LayoutRect;
 use iron_engine_core::locale::UiStrings;
 use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use md3_design::color::{Argb, DynamicScheme};
+use md3_design::RichTextMetrics;
 
-/// Thickness of the alert's colored border, in dp.
-pub(crate) const ALERT_BORDER: f32 = 4.0;
-/// Inner margin of the alert above and below, in dp.
-pub(crate) const ALERT_PAD_Y: f32 = 12.0;
-/// Inner margin of the alert between the border and the content (and on the other side),
-/// in dp.
-pub(crate) const ALERT_PAD_X: f32 = 16.0;
-/// Size of the alert title icon, in dp.
-pub(crate) const ALERT_ICON: f32 = 20.0;
-/// Space between the icon and the title, in dp.
-pub(crate) const ALERT_GAP: f32 = 8.0;
-/// Space between the alert header and body, in dp.
-pub(crate) const ALERT_HEADER_GAP: f32 = 4.0;
+// The sizes of the alert (border, margins, icon, gaps) come from the theme
+// (`RichTextMetrics`).
 
 /// Role of the language text in the code block header.
 pub(crate) const CODE_LABEL_ROLE: TypeRole = TypeRole::LabelMedium;
-/// Indentation of the language text in the code block header.
-pub(crate) const CODE_LABEL_PAD: f32 = 12.0;
 
 /// Height of the header with the language above a fenced
 /// code block in the editor.
@@ -47,7 +35,11 @@ pub(crate) fn code_header_height(metrics: &UiMetrics) -> f32 {
 
 /// Height of the alert header (icon or title line, whichever is larger).
 pub(crate) fn alert_header_height(metrics: &UiMetrics) -> f32 {
-    ALERT_ICON.max(metrics.type_style(TypeRole::TitleSmall).line_height)
+    metrics
+        .components()
+        .rich_text
+        .alert_icon
+        .max(metrics.type_style(TypeRole::TitleSmall).line_height)
 }
 
 fn rect(bounds: [f32; 4], clip: LayoutRect, color: Argb) -> GpuPrimitiveInstance {
@@ -84,6 +76,7 @@ pub(crate) fn alert_frame(
     bounds: LayoutRect,
     clip: LayoutRect,
     rtl: bool,
+    rich: &RichTextMetrics,
     s: &DynamicScheme,
     out: &mut Vec<GpuPrimitiveInstance>,
 ) {
@@ -96,12 +89,12 @@ pub(crate) fn alert_frame(
         0.0,
     ));
     let x = if rtl {
-        bounds.x + bounds.width - ALERT_BORDER
+        bounds.x + bounds.width - rich.alert_border
     } else {
         bounds.x
     };
     out.push(shape(
-        LayoutRect::new(x, bounds.y, ALERT_BORDER, bounds.height),
+        LayoutRect::new(x, bounds.y, rich.alert_border, bounds.height),
         clip,
         [0.0; 4],
         kind.color_role().color(s),
@@ -125,27 +118,29 @@ pub(crate) fn alert_header(
     out: &mut Vec<TextDrawCommand>,
 ) {
     let color = kind.color_role().color(s).to_linear_f32_rgba();
+    let rich = metrics.components().rich_text;
     let header = alert_header_height(metrics);
-    let top = bounds.y + ALERT_PAD_Y;
+    let top = bounds.y + rich.alert_padding_y;
     let style = metrics.type_style(TypeRole::TitleSmall);
     let title = kind.title(strings);
     let title_w =
         iron_engine_core::text::layout::TextLayout::shape_weighted(title, style.size, style.weight)
             .width;
     let (icon_x, title_x) = if rtl {
-        let icon_x = bounds.x + bounds.width - ALERT_BORDER - ALERT_PAD_X - ALERT_ICON;
-        (icon_x, icon_x - ALERT_GAP - title_w)
+        let icon_x =
+            bounds.x + bounds.width - rich.alert_border - rich.alert_padding_x - rich.alert_icon;
+        (icon_x, icon_x - rich.alert_gap - title_w)
     } else {
-        let icon_x = bounds.x + ALERT_BORDER + ALERT_PAD_X;
-        (icon_x, icon_x + ALERT_ICON + ALERT_GAP)
+        let icon_x = bounds.x + rich.alert_border + rich.alert_padding_x;
+        (icon_x, icon_x + rich.alert_icon + rich.alert_gap)
     };
     if let Some(symbol) = md3_icons::find_symbol(kind.icon()) {
         out.push(TextDrawCommand::symbol(
             symbol.codepoint,
             md3_icons::MaterialSymbolStyle::Outlined,
             icon_x,
-            top + (header - ALERT_ICON) * 0.5,
-            ALERT_ICON.round() as u32,
+            top + (header - rich.alert_icon) * 0.5,
+            rich.alert_icon.round() as u32,
             color,
             clip,
         ));
@@ -250,6 +245,7 @@ impl Painter<'_> {
         &self,
         block: &Block,
         geom: &BlockGeom,
+        rich: &RichTextMetrics,
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         let (ox, oy, s, clip) = (self.ox, self.oy, self.s, self.clip);
@@ -257,7 +253,7 @@ impl Painter<'_> {
         let top = oy + geom.top;
         match block.kind {
             BlockKind::CodeBlock | BlockKind::FencedCode(_) => {
-                let x0 = (geom.indent - CODE_PAD).max(0.0);
+                let x0 = (geom.indent - rich.code_padding).max(0.0);
                 out.push(GpuPrimitiveInstance {
                     corner_radii: [self.block_corner; 4],
                     ..rect(
@@ -268,7 +264,7 @@ impl Painter<'_> {
                 });
             }
             BlockKind::Raw => {
-                let x0 = (geom.indent - CODE_PAD).max(0.0);
+                let x0 = (geom.indent - rich.code_padding).max(0.0);
                 out.push(raw_frame(
                     LayoutRect::new(ox + x0, top, self.fill_width - x0, h),
                     clip,
@@ -291,12 +287,13 @@ impl Painter<'_> {
                 s.outline_variant,
             )),
             BlockKind::Alert(kind) => {
-                let x0 = INDENT * f32::from(block.depth);
+                let x0 = rich.indent * f32::from(block.depth);
                 alert_frame(
                     kind,
                     LayoutRect::new(ox + x0, top, self.fill_width - x0, h),
                     clip,
                     geom.rtl,
+                    rich,
                     s,
                     out,
                 );
@@ -382,7 +379,7 @@ impl Painter<'_> {
             let x = if geom.rtl {
                 ox + self.width - geom.indent + 6.0
             } else {
-                ox + geom.indent - INDENT + 4.0
+                ox + geom.indent - metrics.components().rich_text.indent + 4.0
             };
             out.push(TextDrawCommand::styled(
                 marker,
@@ -397,11 +394,11 @@ impl Painter<'_> {
             if self.code_header && !lang.is_empty() {
                 // The language as in the Md3Markdown header.
                 let style = metrics.type_style(CODE_LABEL_ROLE);
-                let x0 = (geom.indent - CODE_PAD).max(0.0);
+                let x0 = (geom.indent - metrics.components().rich_text.code_padding).max(0.0);
                 let h = code_header_height(metrics);
                 out.push(TextDrawCommand::styled(
                     lang.as_str().to_owned(),
-                    ox + x0 + CODE_LABEL_PAD,
+                    ox + x0 + metrics.components().rich_text.code_label_padding,
                     oy + geom.top - h + h * 0.5 + baseline_offset(style.size),
                     &style,
                     s.on_surface_variant.to_linear_f32_rgba(),
@@ -410,7 +407,7 @@ impl Painter<'_> {
             }
         }
         if let BlockKind::Alert(kind) = block.kind {
-            let x0 = INDENT * f32::from(block.depth);
+            let x0 = metrics.components().rich_text.indent * f32::from(block.depth);
             alert_header(
                 kind,
                 LayoutRect::new(ox + x0, oy + geom.top, self.fill_width - x0, 0.0),

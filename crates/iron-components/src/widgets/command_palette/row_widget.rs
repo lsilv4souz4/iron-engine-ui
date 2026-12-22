@@ -151,7 +151,7 @@ impl Widget for PaletteRowWidget {
         let children: Vec<iron_engine_core::layout::NodeId> = self
             .kbd
             .iter_mut()
-            .map(|child| child.layout(engine, ctx))
+            .map(|child| child.laid_out(engine, ctx))
             .collect();
         let node = engine
             .create_flex_node(&style, ctx)

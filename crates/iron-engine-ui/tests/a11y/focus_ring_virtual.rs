@@ -4,6 +4,7 @@
 //! ring is requested from the owner and must match the painted part, or not
 //! exist when the owner draws its own ring.
 
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::{
     core::{
@@ -16,7 +17,6 @@ use iron_engine_ui::{
     widgets::{Md3SplitPane, SplitPaneAxis},
 };
 use md3_icons::Md3IconPaths;
-use std::collections::HashMap;
 
 const TAB: u32 = 9;
 const RIGHT: u32 = 39;
@@ -29,7 +29,7 @@ struct Frame {
     op: Vec<GpuPrimitiveInstance>,
     ot: Vec<TextDrawCommand>,
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 impl Frame {

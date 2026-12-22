@@ -202,7 +202,7 @@ impl<K: PartialEq + 'static> Widget for DynamicView<K> {
             self.inner.mark_dirty(Dirty::ALL);
         }
         self.inner.style = self.style.clone();
-        self.inner.layout(e, c)
+        self.inner.laid_out(e, c)
     }
     fn set_wakeup_notifier(&mut self, wakeup: std::sync::Arc<dyn Fn() + Send + Sync>) {
         self.key_watch.set_wake(wakeup.clone());

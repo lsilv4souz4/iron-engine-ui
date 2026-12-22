@@ -2,6 +2,7 @@
 
 use super::focus_request::{FOCUS_CLEAR, FOCUS_HINT, FOCUS_NOW, FOCUS_PATH_REQUEST};
 use super::*;
+use crate::layout::engine::LayoutBoxes;
 
 iron_thread_store::thread_store! {
     /// What [`focus_visible`] reports: the last manager's decision.
@@ -210,7 +211,7 @@ impl InteractionManager {
     pub(super) fn tab_order(
         root: &dyn Widget,
         boxes: &[WidgetHitBox],
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
         scope: Option<&KeyboardFocusScope>,
     ) -> Vec<WidgetId> {
         let mut scroll = Vec::new();
@@ -241,7 +242,7 @@ impl InteractionManager {
     pub fn tab_targets(
         root: &dyn Widget,
         boxes: &[WidgetHitBox],
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
         focused: Option<WidgetId>,
     ) -> (bool, bool) {
         let scope = root.keyboard_focus_scope();
@@ -257,7 +258,7 @@ impl InteractionManager {
         &mut self,
         root: &mut Box<dyn Widget>,
         boxes: &[WidgetHitBox],
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) {
         if FOCUS_CLEAR.with(|c| c.replace(false)) {
             self.set_keyboard_focus(None, root, box_map);
@@ -284,7 +285,7 @@ impl InteractionManager {
         &mut self,
         root: &mut Box<dyn Widget>,
         boxes: &[WidgetHitBox],
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> bool {
         let before = self.focused_widget;
         let mut changed = self.reconcile_focus(root, boxes, box_map, true);
@@ -316,7 +317,7 @@ impl InteractionManager {
         &mut self,
         root: &mut Box<dyn Widget>,
         boxes: &[WidgetHitBox],
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> bool {
         let Some(super::focus_request::TextCommit {
             target,
@@ -379,7 +380,7 @@ impl InteractionManager {
         &mut self,
         root: &mut Box<dyn Widget>,
         boxes: &[WidgetHitBox],
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> bool {
         let changed = false;
         // A focus request waiting for this layout.
@@ -440,7 +441,7 @@ impl InteractionManager {
         &mut self,
         root: &mut Box<dyn Widget>,
         boxes: &[WidgetHitBox],
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
         after_layout: bool,
     ) -> bool {
         let scope = root.keyboard_focus_scope();
@@ -453,7 +454,7 @@ impl InteractionManager {
         &mut self,
         root: &mut Box<dyn Widget>,
         boxes: &[WidgetHitBox],
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
         after_layout: bool,
         scope: Option<&KeyboardFocusScope>,
     ) -> bool {
@@ -549,7 +550,7 @@ impl InteractionManager {
         &mut self,
         next: Option<WidgetId>,
         root: &mut Box<dyn Widget>,
-        boxes: &HashMap<WidgetId, LayoutRect>,
+        boxes: &LayoutBoxes,
     ) {
         if next.is_some() {
             // A widget takes focus: a restore still waiting is superseded.
@@ -591,7 +592,7 @@ impl InteractionManager {
         &self,
         root: &dyn Widget,
         hits: &[WidgetHitBox],
-        boxes: &HashMap<WidgetId, LayoutRect>,
+        boxes: &LayoutBoxes,
         theme: &crate::core::theme::ThemeManager,
         out: &mut Vec<crate::scene::instance::GpuPrimitiveInstance>,
     ) {
@@ -829,7 +830,7 @@ impl InteractionManager {
         &mut self,
         before: Option<WidgetId>,
         root: &dyn Widget,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) {
         let role_at = |id: WidgetId| {
             let rect = box_map.get(&id).copied()?;
@@ -871,7 +872,7 @@ impl InteractionManager {
         &mut self,
         before: Option<WidgetId>,
         root: &dyn Widget,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) {
         let causes =
             super::focus_request::REBUILD_CAUSES.with(|c| std::mem::take(&mut *c.borrow_mut()));

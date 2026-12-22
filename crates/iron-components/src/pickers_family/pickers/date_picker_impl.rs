@@ -13,6 +13,7 @@ const DAY_INDICATOR_DP: f32 = 40.0;
 impl Md3DatePicker {
     /// Creates a picker for month `month` of year `year` (Gregorian), with
     /// no selected date.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(year: i32, month: u8) -> Self {
         let rules = DateRules::default();
         let first = rules.clamp(CalendarDate::new(year, month.clamp(1, 12), 1));

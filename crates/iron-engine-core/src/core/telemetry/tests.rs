@@ -1,6 +1,8 @@
 use super::*;
 use crate::core::accessibility::AccessibleNode;
 use crate::core::widget::FlexContainer;
+use crate::layout::engine::LayoutBoxes;
+use crate::layout::engine::LayoutRect;
 
 /// Tiny recursive-descent JSON validator (RFC 8259 grammar), enough to prove
 /// the hand-written serializer emits well-formed documents.
@@ -226,7 +228,7 @@ fn ring_buffer_is_bounded_and_counts_what_it_dropped() {
 fn keys_text_and_values_never_reach_the_document() {
     let t = TelemetryRecorder::new("test", "0");
     let (root, id) = field_tree(false);
-    let target = TelemetryTarget::resolve(&root, id, &HashMap::new());
+    let target = TelemetryTarget::resolve(&root, id, &LayoutBoxes::default());
     assert_eq!(
         target.as_ref().and_then(|t| t.role),
         Some(AccessibilityRole::TextField)
@@ -289,7 +291,7 @@ fn rage_dead_and_disabled_clicks_are_detected() {
     }
     assert_eq!(t.events().iter().filter(|e| e.rage_click).count(), 1);
     let (root, id) = field_tree(true);
-    let disabled = TelemetryTarget::resolve(&root, id, &HashMap::new());
+    let disabled = TelemetryTarget::resolve(&root, id, &LayoutBoxes::default());
     assert!(disabled.as_ref().is_some_and(|t| t.disabled));
     t.pointer_button(true, 0, [900.0, 0.0], disabled.clone(), false);
     t.pointer_button(false, 0, [900.0, 0.0], disabled, false);
@@ -305,6 +307,38 @@ fn rage_dead_and_disabled_clicks_are_detected() {
     let json = t.to_json();
     assert!(validator::validate(&json).is_ok(), "{json}");
     assert!(json.contains("\"rage_click\": true"));
+}
+
+/// The latency of an input is told in two parts: until the frame that shows
+/// it started, and that frame.
+#[test]
+fn input_latency_is_split_at_the_start_of_its_frame() {
+    let t = TelemetryRecorder::new("test", "0");
+    t.key_down(13, false, false, None, true);
+    let handled = Instant::now();
+    t.frame_begin_at(None, handled + Duration::from_millis(20));
+    t.frame_end_at(None, handled + Duration::from_millis(26));
+    let json = t.to_json();
+    assert!(validator::validate(&json).is_ok(), "{json}");
+    let mean = |key: &str| {
+        let after = json
+            .split_once(&format!("\"{key}\""))
+            .map(|(_, after)| after)?;
+        let (_, after) = after.split_once("\"mean\":")?;
+        after
+            .split([',', '}'])
+            .next()
+            .and_then(|number| number.trim().parse::<f64>().ok())
+    };
+    let (until, within) = (mean("latency_until_frame_ms"), mean("latency_in_frame_ms"));
+    assert!(
+        until.is_some_and(|ms| (20.0..24.0).contains(&ms)),
+        "{until:?}"
+    );
+    assert!(
+        within.is_some_and(|ms| (5.9..6.1).contains(&ms)),
+        "{within:?}"
+    );
 }
 
 #[test]
@@ -639,7 +673,7 @@ fn only_whole_clicks_are_judged_dead() {
     let t = TelemetryRecorder::new("test", "0");
     t.record_navigation("p");
     let (root, id) = field_tree(false);
-    let field = TelemetryTarget::resolve(&root, id, &HashMap::new());
+    let field = TelemetryTarget::resolve(&root, id, &LayoutBoxes::default());
     // Press ignored, release (and its Click) handled: a select opening on
     // release. Not dead.
     t.pointer_button(true, 0, [10.0, 10.0], field.clone(), false);
@@ -1154,7 +1188,7 @@ fn dialog_with_tagged_button() -> (Named, WidgetId) {
 fn an_event_target_carries_its_test_tag_and_a_selector_path() -> Result<(), String> {
     let t = TelemetryRecorder::new("test", "0");
     let (root, button) = dialog_with_tagged_button();
-    let target = TelemetryTarget::resolve(&root, button, &HashMap::new());
+    let target = TelemetryTarget::resolve(&root, button, &LayoutBoxes::default());
     t.pointer_button(true, 0, [10.0, 10.0], target.clone(), true);
     t.pointer_button(false, 0, [10.0, 10.0], target, true);
     let json = t.to_json_compact(Some(10));
@@ -1177,7 +1211,7 @@ fn an_untagged_target_keeps_its_old_fields_and_adds_the_new_ones_after_them() ->
         label: "Save",
         child: None,
     };
-    let target = TelemetryTarget::resolve(&root, root.id, &HashMap::new());
+    let target = TelemetryTarget::resolve(&root, root.id, &LayoutBoxes::default());
     t.pointer_button(true, 0, [10.0, 10.0], target.clone(), true);
     t.pointer_button(false, 0, [10.0, 10.0], target, true);
     let json = t.to_json_compact(Some(10));
@@ -1256,4 +1290,30 @@ fn feedback_requests_are_recorded_by_kind_and_are_not_input() {
         "{json}"
     );
     assert!(json.contains("\"feedback\":\"error\""), "{json}");
+}
+
+/// While a recording of component times is on, a page's telemetry names the
+/// components that were slow on it.
+#[cfg(feature = "inspector")]
+#[test]
+fn a_page_names_its_slow_components_while_their_times_are_recorded() {
+    use crate::core::widget::timing;
+    let t = TelemetryRecorder::new("app", "1");
+    t.record_navigation("home");
+    let mut seen = 0;
+    let recorded = timing::tests_support::one_slow_frame();
+    // The frame the helper drew is told apart from the ones before.
+    assert!(timing::frame_since(&mut seen).is_some_and(|frame| !frame.is_empty()));
+    assert!(timing::frame_since(&mut seen).is_none());
+    drop(recorded);
+
+    let recorded = timing::tests_support::one_slow_frame();
+    t.frame_begin(None);
+    t.frame_end(None);
+    drop(recorded);
+    let json: String = t.to_json().split_whitespace().collect();
+    let found = json
+        .split_once("\"slow_components\":[{")
+        .is_some_and(|(_, text)| text.contains("\"phase\":\"paint\"") && text.contains("Slow"));
+    assert!(found, "{json}");
 }

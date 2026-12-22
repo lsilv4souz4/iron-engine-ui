@@ -172,6 +172,15 @@ pub(super) struct TimeHistogram {
 }
 
 impl TimeHistogram {
+    pub(super) const fn new() -> Self {
+        Self {
+            buckets: [0; BOUNDS_MS.len() + 1],
+            count: 0,
+            sum_ms: 0.0,
+            range_ms: None,
+        }
+    }
+
     pub(super) fn add(&mut self, ms: f64) {
         if !ms.is_finite() {
             return;
@@ -186,7 +195,7 @@ impl TimeHistogram {
         self.range_ms = Some((low.min(ms), high.max(ms)));
     }
 
-    fn point(
+    pub(super) fn point(
         &self,
         attributes: Vec<(&'static str, Cow<'static, str>)>,
         recent: &VecDeque<f64>,
@@ -221,7 +230,17 @@ pub(super) struct DurationState {
     pub(super) recent: VecDeque<f64>,
 }
 
-fn times(name: &'static str, description: &'static str, points: Vec<Option<Point>>) -> Metric {
+/// The parts of a layout, in the order they run: the widgets build their
+/// nodes, the solver runs (with the texts it measures), the rectangle of every
+/// widget is collected, the widgets that depend on theirs adjust, and every
+/// widget is handed its final one.
+pub const LAYOUT_PARTS: [&str; 5] = ["build", "solve", "geometry", "prepare", "boxes"];
+
+pub(super) fn times(
+    name: &'static str,
+    description: &'static str,
+    points: Vec<Option<Point>>,
+) -> Metric {
     Metric {
         points: points.into_iter().flatten().collect(),
         ..Metric::new(name, "s", MetricKind::Histogram, description)
@@ -277,6 +296,18 @@ impl Observer {
                     phase("paint", &s.paint_hist, &s.paint_ms),
                 ],
             ),
+            times(
+                "iron.layout.part.duration",
+                "CPU time of a frame's layout by part, for the frames that laid something out",
+                LAYOUT_PARTS
+                    .into_iter()
+                    .zip(&s.layout_part_hists)
+                    .zip(&s.layout_parts_ms)
+                    .map(|((name, h), recent)| {
+                        h.point(vec![("iron.layout.part", name.into())], recent)
+                    })
+                    .collect(),
+            ),
             Metric::new(
                 "iron.frame.jank.count",
                 "{frame}",
@@ -289,6 +320,42 @@ impl Observer {
                 "From a user's action to the frame that shows it",
                 vec![s.action_hist.point(Vec::new(), &s.action_ms)],
             ),
+            times(
+                "iron.input.stage.duration",
+                "A user's action on its way to the screen, by stage",
+                InputStage::ALL
+                    .into_iter()
+                    .zip(s.stage_hist.iter().zip(&s.stage_ms))
+                    .map(|(stage, (h, recent))| {
+                        h.point(vec![("iron.input.stage", stage.as_str().into())], recent)
+                    })
+                    .collect(),
+            ),
+            times(
+                "iron.input.kind.latency",
+                "From a user's action to the frame that shows it, by kind of action",
+                s.kinds
+                    .iter()
+                    .map(|k| {
+                        k.histogram
+                            .point(vec![("iron.input.kind", k.name.into())], &k.recent)
+                    })
+                    .collect(),
+            ),
+            Metric::new(
+                "iron.input.shared_frame.count",
+                "{action}",
+                Counter,
+                "Actions that waited for a frame another action was already waiting for",
+            )
+            .value((s.actions > 0).then_some(s.shared_frame as f64)),
+            Metric::new(
+                "iron.input.mid_frame.count",
+                "{action}",
+                Counter,
+                "Actions the system generated while the app was building a frame",
+            )
+            .value((s.actions > 0).then_some(s.mid_frame as f64)),
             times(
                 "iron.gpu.frame.duration",
                 "Time the GPU worked on a frame, by its own clock",

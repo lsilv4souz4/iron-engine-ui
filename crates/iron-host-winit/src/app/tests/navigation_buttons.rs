@@ -13,6 +13,7 @@ use iron_engine_core::core::keyboard::KeyCode;
 use iron_engine_core::core::widget::FlexContainer;
 use iron_engine_core::css::flexbox::FlexDivStyle;
 use iron_engine_core::css::values::{CssContext, CssValue};
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -73,7 +74,7 @@ impl Widget for Shortcuts {
         engine: &mut LayoutEngine,
         ctx: &CssContext,
     ) -> iron_engine_core::layout::NodeId {
-        self.inner.layout(engine, ctx)
+        self.inner.laid_out(engine, ctx)
     }
     fn render(
         &self,
@@ -93,11 +94,7 @@ impl Widget for Shortcuts {
     fn handle_event(&mut self, _: &DomEvent, _: LayoutRect) -> EventResponse {
         EventResponse::Ignored
     }
-    fn handle_global_shortcut(
-        &mut self,
-        event: &DomEvent,
-        _: &HashMap<WidgetId, LayoutRect>,
-    ) -> EventResponse {
+    fn handle_global_shortcut(&mut self, event: &DomEvent, _: &LayoutBoxes) -> EventResponse {
         if let DomEventKind::KeyDown { key_code, .. } = event.kind {
             self.heard.borrow_mut().push(key_code);
             if self.takes.get() {

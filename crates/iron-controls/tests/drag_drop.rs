@@ -5,8 +5,8 @@
 
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -29,7 +29,6 @@ use iron_engine_core::core::widget::{tick_child, EventResponse, FlexContainer, W
 use iron_engine_core::css::flexbox::FlexDivStyle;
 use iron_engine_core::css::values::CssValue;
 use iron_engine_core::js::events::{set_pointer_is_touch, DomEvent, DomEventKind};
-use iron_engine_core::layout::engine::LayoutRect;
 use iron_engine_core::testing::render;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -58,7 +57,7 @@ struct Page {
     root: Box<dyn Widget>,
     manager: InteractionManager,
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 impl Page {

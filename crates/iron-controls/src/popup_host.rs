@@ -17,8 +17,8 @@
 //! The popup implements [`PopupContent`]; `Md3ContextMenu` is the first.
 //! Popups as operating-system windows are in the backlog.
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 
 use iron_engine_core::core::animation::InteractiveTransition;
 use iron_engine_core::core::interaction::WidgetHitBox;
@@ -366,6 +366,7 @@ impl<P: PopupContent + 'static> Widget for PopupMirror<P> {
 
 impl<A: Widget, P: PopupContent + 'static> PopupHost<A, P> {
     /// Creates the host with the anchor and the popup, initially closed.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(anchor: A, popup: P) -> Self {
         Self {
             anchor,
@@ -1060,7 +1061,7 @@ impl<A: Widget + 'static, P: PopupContent + 'static> Widget for PopupHost<A, P> 
         }
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> iron_engine_core::layout::NodeId {
             self.layout_popup(engine, ctx);
-            self.anchor.layout(engine, ctx)
+            self.anchor.laid_out(engine, ctx)
         }
 
         fn requires_ordered_paint(&self) -> bool {
@@ -1125,7 +1126,7 @@ impl<A: Widget + 'static, P: PopupContent + 'static> Widget for PopupHost<A, P> 
             rect: LayoutRect,
             clip: LayoutRect,
             hits: &mut Vec<WidgetHitBox>,
-            boxes: &mut HashMap<WidgetId, LayoutRect>,
+            boxes: &mut LayoutBoxes,
         ) {
             self.anchor
                 .collect_overlay_hit_boxes(rect, clip, hits, boxes);

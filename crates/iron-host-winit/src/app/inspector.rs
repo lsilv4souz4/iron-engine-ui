@@ -19,6 +19,7 @@ use crate::inspector::{
 };
 use iron_engine_core::core::accessibility::AccessibilityTree;
 use iron_engine_core::core::diagnostics::FrameCounters;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 /// Panel shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -158,7 +159,7 @@ impl InspectorState {
         &mut self,
         tree: &AccessibilityTree,
         root: &dyn Widget,
-        boxes: &HashMap<WidgetId, LayoutRect>,
+        boxes: &LayoutBoxes,
         cursor: LogicalPoint,
         scene: SceneView<'_>,
         base: [f32; 3],

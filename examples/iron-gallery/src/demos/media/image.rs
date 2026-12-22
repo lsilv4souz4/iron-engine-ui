@@ -289,14 +289,14 @@ pub fn image_demo() -> Box<dyn Widget> {
     pattern_frame(&mut first, 0);
     match TextureHandle::create(pw, ph, first) {
         Ok(texture) => {
-            col.add_child(
+            col.add_child(crate::demos::common::wide(
                 Md3Image::new(ImageSource::Texture(texture))
                     .with_size(384.0, 216.0)
                     .with_fit(Fit::Contain)
                     .with_shape(ShapeCorner::Medium)
                     .with_alt(tr("Animated test pattern"))
                     .with_preview(true),
-            );
+            ));
             col.add_child(PatternTicker::new(texture, running));
         }
         Err(error) => col.add_child(Label::new(if is_pt() {
@@ -311,6 +311,7 @@ pub fn image_demo() -> Box<dyn Widget> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use iron_engine_ui::layout::engine::LayoutBoxes;
 
     #[test]
     fn pattern_ticker_runs_only_while_toggled_on() {
@@ -342,7 +343,7 @@ mod tests {
         let mut root = image_demo();
         let theme = ThemeManager::default();
         let (mut a, mut b, mut c, mut d) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let (mut hits, mut boxes) = (Vec::new(), std::collections::HashMap::new());
+        let (mut hits, mut boxes) = (Vec::new(), LayoutBoxes::default());
         let mut scene = Vec::new();
         let mut overlays = Vec::new();
         let mut engine = LayoutEngine::new();

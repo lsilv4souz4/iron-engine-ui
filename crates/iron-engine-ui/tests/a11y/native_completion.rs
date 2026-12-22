@@ -263,7 +263,7 @@ fn native_text_geometry_is_per_grapheme_directional_and_password_safe() -> Resul
         assert!(run.positions.windows(2).all(|p| p[0] <= p[1] + 0.001));
         assert!(run.bounds.height < rect.height);
     }
-    let boxes = std::collections::HashMap::from([(field.id(), rect)]);
+    let boxes = LayoutBoxes::from_iter([(field.id(), rect)]);
     let tree = AccessibilityTree::build_from_tree(&field, &boxes);
     let update = tree.to_accesskit(1.25).ok_or("native")?;
     let runs: Vec<_> = update
@@ -410,7 +410,7 @@ fn modal_exit_is_visual_only_and_reduced_motion_leaves_no_timer() -> Result<(), 
         core::{interaction::WidgetHitBox, widget::RenderOutput},
         render::PaintCommand,
     };
-    use std::collections::HashMap;
+
     let controller = ModalController::default();
     let field = Md3TextField::new("Name");
     let field_id = field.id();
@@ -428,7 +428,7 @@ fn modal_exit_is_visual_only_and_reduced_motion_leaves_no_timer() -> Result<(), 
             vec![],
             vec![],
             Vec::<WidgetHitBox>::new(),
-            HashMap::new(),
+            LayoutBoxes::default(),
             vec![],
             vec![],
         );

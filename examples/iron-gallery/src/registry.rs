@@ -87,6 +87,7 @@ pub const PAGES: &[Page] = &[
     crate::demos::theming::theme_editor::PAGE,
     crate::demos::theming::color_from_image::PAGE,
     crate::demos::theming::theme_scope::PAGE,
+    crate::demos::theming::visual_profiles::PAGE,
     crate::demos::foundations::getting_started::PAGE,
     crate::demos::platforms::catalog_by_platform::PAGE,
     crate::demos::media::canvas::PAGE,
@@ -104,6 +105,7 @@ pub const PAGES: &[Page] = &[
     crate::demos::inputs::date_limits::PAGE,
     crate::demos::platforms::system_effects::PAGE,
     crate::demos::foundations::app_metrics::PAGE,
+    crate::demos::foundations::deferred_loading::PAGE,
 ];
 
 #[cfg(test)]
@@ -196,6 +198,7 @@ mod tests {
                 "theme-editor",
                 "color-from-image",
                 "theme_scope",
+                "visual_profiles",
                 "getting_started",
                 "platforms",
                 "canvas",
@@ -213,6 +216,7 @@ mod tests {
                 "date_limits",
                 "system_effects",
                 "app_metrics",
+                "deferred_loading",
             ]
         );
         let with_notes = super::PAGES.iter().filter(|p| p.a11y.is_some()).count();

@@ -4,6 +4,7 @@ use super::*;
 
 impl Md3Accordion {
     /// Creates the accordion with the given items.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(items: Vec<AccordionItem>) -> Self {
         let count = items.len();
         let mut children: Vec<Box<dyn Widget>> = Vec::with_capacity(count);
@@ -47,6 +48,7 @@ impl Md3Accordion {
 
     /// Open state per section: a vector or a signal (a writable signal
     /// receives the user's toggles). Missing entries are closed.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_expanded(mut self, expanded: impl Into<Prop<Vec<bool>>>) -> Self {
         let (value, bind) = expanded.into().into_parts();
         self.expanded_bind = bind.map(|b| b.marking(self.retained.handle(), Dirty::LAYOUT));

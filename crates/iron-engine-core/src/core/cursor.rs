@@ -24,11 +24,10 @@
 //! or for the whole window
 //! ([`InteractionManager::set_disabled_cursor`](crate::core::interaction::InteractionManager::set_disabled_cursor)).
 
-use std::collections::HashMap;
+use crate::layout::engine::LayoutBoxes;
 
 use crate::core::coords::LogicalPoint;
 use crate::core::widget::{Widget, WidgetId};
-use crate::layout::engine::LayoutRect;
 
 /// Pointer cursor shapes, the CSS `cursor` keywords the systems share.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -236,7 +235,7 @@ pub fn resolve_cursor(
     root: &dyn Widget,
     target: WidgetId,
     point: LogicalPoint,
-    boxes: &HashMap<WidgetId, LayoutRect>,
+    boxes: &LayoutBoxes,
     disabled: Option<CursorIcon>,
 ) -> CursorIcon {
     walk(root, target, point, boxes, disabled)
@@ -250,7 +249,7 @@ fn walk(
     widget: &dyn Widget,
     target: WidgetId,
     point: LogicalPoint,
-    boxes: &HashMap<WidgetId, LayoutRect>,
+    boxes: &LayoutBoxes,
     disabled: Option<CursorIcon>,
 ) -> Option<Option<CursorIcon>> {
     let own = |w: &dyn Widget| {

@@ -270,7 +270,7 @@ fn mdi_window_buttons_are_named_icons_and_act_on_release_or_assistive_action(
     assert_eq!(closed.get(), 2);
 
     // Keyboard: Ctrl+F9 minimizes through the global shortcut route.
-    let boxes = std::collections::HashMap::new();
+    let boxes = LayoutBoxes::default();
     assert_eq!(
         win.handle_global_shortcut(&key_with(120, false, true), &boxes),
         EventResponse::Consumed
@@ -826,7 +826,7 @@ fn native_click_reaches_mdi_and_tab_virtual_buttons() -> Result<(), &'static str
             vec![],
             vec![],
             vec![],
-            std::collections::HashMap::new(),
+            LayoutBoxes::default(),
         );
         render_widget_tree(
             root,
@@ -908,7 +908,7 @@ fn native_click_on_an_open_select_closes_it_without_choosing() {
             vec![],
             vec![],
             vec![],
-            std::collections::HashMap::new(),
+            LayoutBoxes::default(),
         );
         render_widget_tree(
             root,

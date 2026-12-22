@@ -3,8 +3,8 @@
 
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -29,7 +29,7 @@ use support::interaction_contract::{keeps_the_repeat_contract, Bench, Probe};
 /// A tree laid out in a frame, with the box of every widget.
 struct Tree {
     root: Box<dyn Widget>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 impl Tree {

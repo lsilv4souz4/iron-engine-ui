@@ -23,6 +23,7 @@ use iron_engine_core::core::dirty::Dirty;
 use iron_engine_core::core::drag_drop::{self, DragEffect, DragMode, DropHint};
 use iron_engine_core::docking::model::DockRect;
 use iron_engine_core::docking::DockZone;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 /// Where a keyboard move can put the panel.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -284,7 +285,7 @@ impl DockWorkspaceView {
     }
 
     /// The places as boxes of this frame, so the session can walk them.
-    pub(super) fn collect_keyboard_places(&self, boxes: &mut HashMap<WidgetId, LayoutRect>) {
+    pub(super) fn collect_keyboard_places(&self, boxes: &mut LayoutBoxes) {
         let Some(drag) = keyboard_drag() else {
             return;
         };

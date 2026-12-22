@@ -1,4 +1,5 @@
 //! Responsive row/column composition using the actual allocated width.
+use iron_engine_core::layout::engine::LayoutBoxes;
 use iron_engine_core::{
     core::{
         dirty::{Dirty, DirtyFlags, RetainedContainer},
@@ -9,7 +10,6 @@ use iron_engine_core::{
     layout::{LayoutEngine, LayoutRect},
     scene::instance::GpuPrimitiveInstance,
 };
-use std::collections::HashMap;
 #[derive(Debug)]
 /// Box that stacks its children in a column when the width falls below the breakpoint.
 pub struct AdaptiveBox {
@@ -26,6 +26,7 @@ pub struct AdaptiveBox {
 }
 impl AdaptiveBox {
     /// Creates the box with the given breakpoint.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(breakpoint: f32) -> Self {
         Self {
             style: FlexDivStyle::row()
@@ -53,7 +54,7 @@ impl AdaptiveBox {
     }
 }
 impl Widget for AdaptiveBox {
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         let before = self.is_stacked();
         self.width = boxes.get(&self.id()).map(|r| r.width);
         self.dirty = false;
@@ -106,7 +107,7 @@ impl Widget for AdaptiveBox {
             }
         }
         let start = e.slot_cursor();
-        let node = self.inner.layout(e, c);
+        let node = self.inner.laid_out(e, c);
         self.retained.record(e, start, node, c, &style, key)
     }
     fn render(
@@ -123,7 +124,7 @@ impl Widget for AdaptiveBox {
     fn children_mut(&mut self) -> &mut [Box<dyn Widget>] {
         self.inner.children_mut()
     }
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         let before = self.is_stacked();
         self.width = boxes.get(&self.id()).map(|r| r.width);
         self.dirty |= before != self.is_stacked();

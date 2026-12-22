@@ -36,6 +36,7 @@ fn changed_fields(a: &NodeView, b: &NodeView) -> Vec<&'static str> {
         (a.parent != b.parent, "parent"),
         (a.role != b.role, "role"),
         (a.label != b.label, "label"),
+        (a.origin != b.origin, "at"),
         (a.value != b.value, "value"),
         (a.bounds != b.bounds, "bounds"),
         (a.focusable != b.focusable, "focusable"),

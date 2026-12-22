@@ -20,19 +20,22 @@ default = ["components-data"]
 # The compact cell editor of `Md3NumberField` used by the data grid of
 # `iron-components`.
 components-data = []
+# Where each widget was created, for the inspector and the MCP server
+# (`WidgetId::origin`). Off by default.
+inspector = ["iron-engine-core/inspector"]
 # PNG/BMP sources of `Md3Image`; raw RGBA and textures need no feature.
 image-png = ["iron-engine-core/image-png"]
 
 [dependencies]
-iron-thread-store = { version = "0.5.0", path = "../iron-thread-store" }
-iron-engine-core = { version = "0.5.0", path = "../iron-engine-core" }
-md3-design = { version = "0.5.0", path = "../md3-design" }
-iron-platform = { version = "0.5.0", path = "../iron-platform" }
+iron-thread-store = { version = "0.6.0", path = "../iron-thread-store" }
+iron-engine-core = { version = "0.6.0", path = "../iron-engine-core" }
+md3-design = { version = "0.6.0", path = "../md3-design" }
+iron-platform = { version = "0.6.0", path = "../iron-platform" }
 # `widget_kit`: platform services, async dialog replies, popup faults.
-iron-platform-detect = { version = "0.5.0", path = "../iron-platform-detect" }
-iron-engine-runtime = { version = "0.5.0", path = "../iron-engine-runtime" }
+iron-platform-detect = { version = "0.6.0", path = "../iron-platform-detect" }
+iron-engine-runtime = { version = "0.6.0", path = "../iron-engine-runtime" }
 raw-window-handle = "0.6.2"
-md3-icons = { version = "0.5.0", path = "../md3-icons", default-features = false }
+md3-icons = { version = "0.6.0", path = "../md3-icons", default-features = false }
 
 [dev-dependencies]
 # Paint helpers shared by the style tests (`iron_engine_core::testing`).

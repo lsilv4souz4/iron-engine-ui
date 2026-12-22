@@ -55,7 +55,7 @@ impl Widget for Shell {
         self.id
     }
     fn layout(&mut self, e: &mut LayoutEngine, c: &CssContext) -> iron_engine_ui::layout::NodeId {
-        self.child.layout(e, c)
+        self.child.laid_out(e, c)
     }
     fn render(
         &self,

@@ -144,6 +144,7 @@ impl Md3ColorField {
     ///     .with_on_change(|c| println!("{}", c.to_hex()));
     /// assert_eq!(field.text(), "#6750A4");
     /// ```
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<String>, color: Argb) -> Self {
         let pending = Rc::new(Pending::default());
         let strings = UiStrings::of(Locale::default());

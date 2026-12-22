@@ -72,7 +72,7 @@
 
 use iron_controls::widget_kit::interaction_events::{HoldPoll, HoldTimer, HoldTiming};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -118,12 +118,10 @@ pub const DEFAULT_CONTEXT: usize = 3;
 /// Default height of the view, in dp.
 pub const DEFAULT_DIFF_HEIGHT: f32 = 400.0;
 
-/// Code size (pt) and row height (dp) before the text scale, as in the code editor.
+/// Code size (pt) before the text scale, as in the code editor. The row
+/// height, the sign column and the padding come from the theme
+/// (`DiffMetrics`).
 const CODE_PT: u32 = 13;
-const ROW_DP: f32 = 22.0;
-/// Space of the `+`/`-` column and the padding around columns.
-const SIGN_DP: f32 = 16.0;
-const PAD_DP: f32 = 8.0;
 /// Fixed green hue of added lines (HCT).
 const ADDED_HUE: f64 = 145.0;
 const ADDED_MIN_CHROMA: f64 = 36.0;
@@ -138,8 +136,6 @@ const MENU_COPY: &str = "copy";
 const MENU_SELECT_ALL: &str = "select_all";
 // Virtual-key code of the Menu (context menu) key.
 use iron_controls::widget_kit::expressive_support::KEY_CONTEXT_MENU as VK_APPS;
-/// Height of the horizontal scrollbar's hit strip at the bottom of the list.
-const HSCROLL_DP: f32 = 12.0;
 
 /// One column with both line numbers, or old and new side by side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -282,6 +278,7 @@ impl std::fmt::Debug for Md3DiffView {
 }
 
 impl Md3DiffView {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn with_source(source: Source) -> Self {
         let retained = RetainedContainer::new();
         let flags = retained.handle();
@@ -347,6 +344,7 @@ impl Md3DiffView {
     }
 
     /// Compares two texts (fixed or signals: a new value compares again).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_texts(old: impl Into<Prop<String>>, new: impl Into<Prop<String>>) -> Self {
         Self::with_source(Source::Texts(old.into(), new.into()))
     }
@@ -354,6 +352,7 @@ impl Md3DiffView {
     /// Shows a unified patch (`git diff`, `diff -u`), with one title row per
     /// file and per hunk. A patch that cannot be read shows nothing and
     /// reports [`patch_error`](Self::patch_error).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_patch(patch: impl Into<Prop<String>>) -> Self {
         Self::with_source(Source::Patch(patch.into()))
     }
@@ -361,6 +360,7 @@ impl Md3DiffView {
     with_id_builder!();
 
     /// Inline (default) or side by side; a signal switches the mode live.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_mode(mut self, mode: impl Into<Prop<DiffMode>>) -> Self {
         let (mode, bind) = mode.into().into_parts();
         self.mode_bind =

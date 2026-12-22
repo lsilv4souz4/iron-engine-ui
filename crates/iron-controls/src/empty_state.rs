@@ -21,7 +21,7 @@ use iron_engine_core::layout::NodeId;
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 use iron_engine_core::core::dirty::RetainedContainer;
-use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
 use iron_engine_core::core::prop::Prop;
 use iron_engine_core::core::theme::ThemeManager;
 use iron_engine_core::core::widget::{FlexContainer, Widget, WidgetId};
@@ -33,10 +33,6 @@ use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use super::actions::{ButtonVariant, Md3Button};
 use super::text::{Md3Text, TextAlign};
 use crate::widget_kit::primitives::Md3Icon;
-
-/// Widest the title and text get, so long lines stay readable.
-const MAX_TEXT_WIDTH: f32 = 360.0;
-const ACTION_GAP: f32 = 8.0;
 
 /// Size of an empty state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -105,6 +101,8 @@ pub struct Md3EmptyState {
     children: Vec<Box<dyn Widget>>,
     child_node_ids: Vec<NodeId>,
     retained: RetainedContainer,
+    /// Metrics of the last layout; the theme sizes of the block read it.
+    metrics: UiMetrics,
 }
 
 impl std::fmt::Debug for Md3EmptyState {
@@ -119,6 +117,7 @@ impl std::fmt::Debug for Md3EmptyState {
 
 impl Md3EmptyState {
     /// Creates an empty state with a title (fixed text or a signal).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(title: impl Into<Prop<String>>) -> Self {
         Self {
             max_width: None,
@@ -133,6 +132,7 @@ impl Md3EmptyState {
             children: Vec::new(),
             child_node_ids: Vec::new(),
             retained: RetainedContainer::new(),
+            metrics: UiMetrics::default(),
         }
     }
 
@@ -142,7 +142,8 @@ impl Md3EmptyState {
         /// The widest the block gets, in dp. The default is 360 for
         /// the text plus the padding of the variant; `None` lets it take
         /// all the room its container gives.
-        themed field max_width, default |this| MAX_TEXT_WIDTH + 2.0 * this.variant.padding()
+        themed field max_width, default |this| this.metrics.components().empty_state.max_text_width
+            + 2.0 * this.variant.padding()
     );
 
     /// Page (default) or inline size.
@@ -226,7 +227,8 @@ impl Md3EmptyState {
         }
         if self.primary.is_some() || self.secondary.is_some() {
             let mut row = FlexContainer::row();
-            row.style = FlexDivStyle::row().with_gap(ACTION_GAP);
+            row.style =
+                FlexDivStyle::row().with_gap(self.metrics.components().empty_state.action_gap);
             for (action, variant) in [
                 (self.primary.take(), ButtonVariant::Tonal),
                 (self.secondary.take(), ButtonVariant::Text),
@@ -238,6 +240,30 @@ impl Md3EmptyState {
             children.push(Box::new(row));
         }
         self.children = children;
+    }
+
+    /// Applies the theme's gap to the row of actions, which is built once.
+    fn sync_action_gap(&mut self) {
+        let style = FlexDivStyle::row().with_gap(self.metrics.components().empty_state.action_gap);
+        // Looked at without the mutable access, which counts as a change of
+        // the child: at rest nothing is touched and the frame is skipped.
+        let stale = self
+            .children
+            .last()
+            .and_then(|child| child.downcast_ref::<FlexContainer>())
+            .is_some_and(|row| row.style != style);
+        if !stale {
+            return;
+        }
+        if let Some(row) = self
+            .children
+            .last_mut()
+            .and_then(|child| child.downcast_mut::<FlexContainer>())
+        {
+            if row.style != style {
+                row.style = style;
+            }
+        }
     }
 
     fn flex_style(&self) -> FlexDivStyle {
@@ -263,7 +289,9 @@ impl Widget for Md3EmptyState {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.metrics = ctx.ui_metrics;
         self.assemble();
+        self.sync_action_gap();
         let style = self.flex_style();
         let key = RetainedContainer::children_key(&self.children);
         if self.retained.clean(&self.children) {
@@ -274,7 +302,7 @@ impl Widget for Md3EmptyState {
         let start = engine.slot_cursor();
         self.child_node_ids.clear();
         for child in &mut self.children {
-            let child_node = child.layout(engine, ctx);
+            let child_node = child.laid_out(engine, ctx);
             self.child_node_ids.push(child_node);
         }
         let parent_node = engine

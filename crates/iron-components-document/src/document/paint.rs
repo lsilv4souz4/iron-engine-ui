@@ -55,7 +55,7 @@ impl Md3DocumentEditor {
             // The table grid.
             self.paint_cell_frame(index, ox, oy, clip, s, out);
         } else {
-            painter.block_decoration(block, geom, out);
+            painter.block_decoration(block, geom, &self.metrics.components().rich_text, out);
         }
         painter.fragment_decorations(block, geom, &layout.lines, out);
     }

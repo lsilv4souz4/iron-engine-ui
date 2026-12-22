@@ -1,0 +1,6 @@
+{ "name": "Functions: the engine operations of compare_metrics", "page": "home", "platforms": ["desktop"], "steps": [
+  { "tool": "wait_for_idle", "arguments": {} },
+  { "tool": "inspect_tree", "arguments": { "view": "functions", "action": "start" } },
+  { "tool": "compare_metrics", "arguments": { "action": "measure", "rounds": 2, "name": "functions" } },
+  { "tool": "inspect_tree", "arguments": { "view": "functions", "limit": 40 }, "report": true }
+] }

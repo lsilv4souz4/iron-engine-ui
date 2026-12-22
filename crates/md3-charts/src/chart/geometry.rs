@@ -35,17 +35,18 @@ impl Md3Chart {
 
     pub(super) fn compute_geometry(&self, rect: LayoutRect) -> ChartGeometry {
         self.geometry_count.set(self.geometry_count.get() + 1);
-        let mut top = rect.y + PAD;
+        let m = self.metrics.components().chart;
+        let mut top = rect.y + m.padding;
         let title = if self.title.is_empty() {
             None
         } else {
             let r = LayoutRect::new(
-                rect.x + PAD,
+                rect.x + m.padding,
                 top,
-                (rect.width - 2.0 * PAD).max(0.0),
-                TITLE_DP,
+                (rect.width - 2.0 * m.padding).max(0.0),
+                m.title,
             );
-            top += TITLE_DP;
+            top += m.title;
             Some(r)
         };
         let has_legend = self.legend && (self.series.len() > 1 || self.kind.is_radial());
@@ -68,18 +69,19 @@ impl Md3Chart {
                         .unwrap_or_default()
                 }
             };
-            let max_lines = ((rect.height * 0.3 / LEGEND_DP) as usize).clamp(1, 3);
+            let max_lines = ((rect.height * 0.3 / m.legend) as usize).clamp(1, 3);
             legend_layout(
                 count,
-                |i| SWATCH_DP + 6.0 + TextLayout::shape_styled(&name(i), &label_style).width,
+                |i| m.swatch + 6.0 + TextLayout::shape_styled(&name(i), &label_style).width,
                 |rest| TextLayout::shape_styled(&self.legend_more_text(rest), &label_style).width,
-                (rect.width - 2.0 * PAD).max(1.0),
+                (rect.width - 2.0 * m.padding).max(1.0),
+                m.surface_legend_gap,
                 max_lines,
             )
         } else {
             LegendLayout::default()
         };
-        let bottom = rect.y + rect.height - PAD - legend.lines as f32 * LEGEND_DP;
+        let bottom = rect.y + rect.height - m.padding - legend.lines as f32 * m.legend;
         let view = self.current_view();
         let mut geo = ChartGeometry {
             title,
@@ -92,7 +94,7 @@ impl Md3Chart {
         };
         if self.kind.is_radial() {
             let h = (bottom - top).max(0.0);
-            let side = h.min((rect.width - 2.0 * PAD).max(0.0));
+            let side = h.min((rect.width - 2.0 * m.padding).max(0.0));
             geo.plot = LayoutRect::new(rect.x + (rect.width - side) * 0.5, top, side, side);
         } else if self.is_horizontal() {
             // Categories on the left (top to bottom), values at the
@@ -106,9 +108,9 @@ impl Md3Chart {
             } else {
                 self.widest_category(0, n - 1, &label_style)
             };
-            let left = rect.x + PAD + label_w.max(16.0) + 8.0;
-            let right = rect.x + rect.width - PAD - 12.0;
-            let plot_bottom = bottom - X_LABELS_DP;
+            let left = rect.x + m.padding + label_w.max(16.0) + 8.0;
+            let right = rect.x + rect.width - m.padding - 12.0;
+            let plot_bottom = bottom - m.x_labels;
             geo.plot = LayoutRect::new(
                 left,
                 top + 4.0,
@@ -147,8 +149,8 @@ impl Md3Chart {
                 .iter()
                 .map(|l| TextLayout::shape_styled(l, &label_style).width)
                 .fold(0.0f32, f32::max);
-            let left = rect.x + PAD + label_w.max(16.0) + 8.0;
-            let mut right = rect.x + rect.width - PAD - 4.0;
+            let left = rect.x + m.padding + label_w.max(16.0) + 8.0;
+            let mut right = rect.x + rect.width - m.padding - 4.0;
             if self.has_secondary() {
                 // Labels of the secondary axis on the right.
                 let w2 = self
@@ -158,7 +160,7 @@ impl Md3Chart {
                     .fold(0.0f32, f32::max);
                 right -= w2.max(16.0) + 4.0;
             }
-            let plot_bottom = bottom - X_LABELS_DP;
+            let plot_bottom = bottom - m.x_labels;
             geo.plot = LayoutRect::new(
                 left,
                 top + 4.0,
@@ -181,10 +183,10 @@ impl Md3Chart {
         }
         let place = |s: LegendSlot| {
             let item = LayoutRect::new(
-                rect.x + PAD + s.x,
-                bottom + s.line as f32 * LEGEND_DP,
+                rect.x + m.padding + s.x,
+                bottom + s.line as f32 * m.legend,
                 s.width,
-                LEGEND_DP,
+                m.legend,
             );
             // Right to left, the legend starts at the right.
             if self.rtl {

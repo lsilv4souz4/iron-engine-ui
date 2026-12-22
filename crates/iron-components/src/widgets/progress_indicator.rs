@@ -25,6 +25,7 @@ use std::sync::Arc;
 use iron_engine_core::layout::NodeId;
 use md3_design::color::Argb;
 use md3_design::motion::{CubicBezier, SpringPreset};
+use md3_design::{ComponentMetrics, ProgressMetrics};
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode, AccessibleRange};
 use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
@@ -39,24 +40,10 @@ use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use super::expressive_support::ExpressiveSpring;
 use super::progress::{ProgressController, ProgressSnapshot};
 
-/// Thickness of the indicator and track (dp).
-pub const PROGRESS_THICKNESS_DP: f32 = 4.0;
-/// Gap between the active indicator and the track (dp).
-pub const PROGRESS_TRACK_GAP_DP: f32 = 4.0;
-/// Diameter of the stop dot at the end of the linear track (dp).
-pub const PROGRESS_STOP_SIZE_DP: f32 = 4.0;
-/// Height of the wavy linear container (dp).
-pub const LINEAR_WAVY_HEIGHT_DP: f32 = 10.0;
-/// Maximum amplitude of the linear wave (dp).
-pub const LINEAR_WAVE_AMPLITUDE_DP: f32 = 3.0;
 /// Wavelength of the determinate linear, in dp.
 pub const LINEAR_DETERMINATE_WAVELENGTH_DP: f32 = 40.0;
 /// Wavelength of the indeterminate linear, in dp.
 pub const LINEAR_INDETERMINATE_WAVELENGTH_DP: f32 = 20.0;
-/// Diameter of the flat circular indicator (dp).
-pub const CIRCULAR_SIZE_DP: f32 = 40.0;
-/// Diameter of the wavy circular indicator (dp).
-pub const CIRCULAR_WAVY_SIZE_DP: f32 = 48.0;
 /// Wave amplitude of the circular, in dp.
 pub const CIRCULAR_WAVE_AMPLITUDE_DP: f32 = 1.6;
 /// Wavelength of the circular, in dp.
@@ -97,10 +84,17 @@ struct ProgressCore {
     wake: Rc<RefCell<Option<HostWake>>>,
     subscription: Option<Rc<DisposableSubscription>>,
     wavy: bool,
-    amplitude: f32,
+    /// Circular indicators keep their own amplitude; linear ones follow the theme.
+    circular: bool,
+    /// Amplitude set by the app; `None` follows the default of the shape.
+    amplitude: Option<f32>,
     wavelength: Option<f32>,
-    thickness: f32,
-    track_gap: f32,
+    /// Thickness set by the app; `None` follows the theme.
+    thickness: Option<f32>,
+    /// Track gap set by the app; `None` follows the theme.
+    track_gap: Option<f32>,
+    /// Sizes of the theme, as of the last layout.
+    theme: ProgressMetrics,
     reduced: bool,
     /// Updated in `render`: the clipped area is non-empty.
     visibility: PaintVisibility,
@@ -123,7 +117,7 @@ impl std::fmt::Debug for ProgressCore {
 }
 
 impl ProgressCore {
-    fn new(label: String, progress: Option<f32>, amplitude: f32) -> Self {
+    fn new(label: String, progress: Option<f32>, circular: bool) -> Self {
         let progress = progress.map(|p| {
             if p.is_finite() {
                 p.clamp(0.0, 1.0)
@@ -140,10 +134,12 @@ impl ProgressCore {
             wake: Rc::new(RefCell::new(None)),
             subscription: None,
             wavy: false,
-            amplitude,
+            circular,
+            amplitude: None,
             wavelength: None,
-            thickness: PROGRESS_THICKNESS_DP,
-            track_gap: PROGRESS_TRACK_GAP_DP,
+            thickness: None,
+            track_gap: None,
+            theme: ComponentMetrics::MATERIAL3.progress,
             reduced: false,
             visibility: PaintVisibility::optimistic(),
             displayed: ExpressiveSpring::new(shown, SpringPreset::DefaultEffects, 0.0005),
@@ -156,6 +152,33 @@ impl ProgressCore {
             wave_offset: 0.0,
             strings: UiStrings::of(Locale::default()),
         }
+    }
+
+    /// Stroke thickness: the app's, or the theme's.
+    fn thickness(&self) -> f32 {
+        self.thickness.unwrap_or(self.theme.thickness)
+    }
+
+    /// Gap between the active indicator and the track.
+    fn track_gap(&self) -> f32 {
+        self.track_gap.unwrap_or(self.theme.track_gap)
+    }
+
+    /// Maximum wave amplitude in dp.
+    fn amplitude(&self) -> f32 {
+        match self.amplitude {
+            Some(amplitude) => amplitude.clamp(0.0, self.thickness().max(1.0)),
+            None if self.circular => CIRCULAR_WAVE_AMPLITUDE_DP,
+            None => self.theme.wave_amplitude,
+        }
+    }
+
+    /// Takes the theme sizes; true when they changed.
+    fn follow_theme(&mut self, ctx: &CssContext) -> bool {
+        let theme = ctx.ui_metrics.components().progress;
+        let changed = self.theme != theme;
+        self.theme = theme;
+        changed
     }
 
     fn amplitude_target(progress: Option<f32>) -> f32 {
@@ -222,7 +245,7 @@ impl ProgressCore {
 
     fn amplitude_now(&self) -> f32 {
         if self.wavy {
-            self.amplitude * self.amplitude_motion.value().clamp(0.0, 1.0)
+            self.amplitude() * self.amplitude_motion.value().clamp(0.0, 1.0)
         } else {
             0.0
         }
@@ -301,7 +324,7 @@ macro_rules! progress_builders {
         /// Maximum wave amplitude in dp (clamped to 0..=thickness).
         pub fn with_amplitude(mut self, amplitude_dp: f32) -> Self {
             if amplitude_dp.is_finite() {
-                self.core.amplitude = amplitude_dp.clamp(0.0, self.core.thickness.max(1.0));
+                self.core.amplitude = Some(amplitude_dp);
             }
             self
         }
@@ -317,7 +340,7 @@ macro_rules! progress_builders {
         /// Stroke thickness of indicator and track (1..=16 dp).
         pub fn with_thickness(mut self, thickness_dp: f32) -> Self {
             if thickness_dp.is_finite() {
-                self.core.thickness = thickness_dp.clamp(1.0, 16.0);
+                self.core.thickness = Some(thickness_dp.clamp(1.0, 16.0));
             }
             self
         }
@@ -325,7 +348,7 @@ macro_rules! progress_builders {
         /// Gap between the active indicator and the track (0 hides no track).
         pub fn with_track_gap(mut self, gap_dp: f32) -> Self {
             if gap_dp.is_finite() {
-                self.core.track_gap = gap_dp.max(0.0);
+                self.core.track_gap = Some(gap_dp.max(0.0));
             }
             self
         }
@@ -404,11 +427,12 @@ pub struct Md3LinearProgressIndicator {
 impl Md3LinearProgressIndicator {
     with_id_builder!();
     /// Determinate indicator; `label` is the accessible name.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn determinate(label: impl Into<String>, value: f32) -> Self {
         Self {
             motion_seen: Default::default(),
             id: WidgetId::next(),
-            core: ProgressCore::new(label.into(), Some(value), LINEAR_WAVE_AMPLITUDE_DP),
+            core: ProgressCore::new(label.into(), Some(value), false),
             stop_indicator: true,
             width: None,
             retained: Retained::new(),
@@ -416,11 +440,12 @@ impl Md3LinearProgressIndicator {
     }
 
     /// Indeterminate linear indicator; `label` is the accessible name.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn indeterminate(label: impl Into<String>) -> Self {
         Self {
             motion_seen: Default::default(),
             id: WidgetId::next(),
-            core: ProgressCore::new(label.into(), None, LINEAR_WAVE_AMPLITUDE_DP),
+            core: ProgressCore::new(label.into(), None, false),
             stop_indicator: true,
             width: None,
             retained: Retained::new(),
@@ -454,9 +479,12 @@ impl Md3LinearProgressIndicator {
     /// Allocation height: thickness, or the 10 dp wave container.
     pub fn container_height(&self) -> f32 {
         if self.core.wavy {
-            LINEAR_WAVY_HEIGHT_DP.max(self.core.thickness + 2.0 * self.core.amplitude)
+            self.core
+                .theme
+                .wavy_height
+                .max(self.core.thickness() + 2.0 * self.core.amplitude())
         } else {
-            self.core.thickness
+            self.core.thickness()
         }
     }
 
@@ -481,8 +509,9 @@ impl Md3LinearProgressIndicator {
 
     /// Geometry of the indicator inside `rect`.
     pub fn geometry(&self, rect: LayoutRect) -> LinearProgressGeometry {
-        let thickness = self.core.thickness;
-        let gap = self.core.track_gap;
+        let thickness = self.core.thickness();
+        let gap = self.core.track_gap();
+        let stop_size = self.core.theme.stop;
         let (x0, w) = (rect.x, rect.width.max(0.0));
         let x1 = x0 + w;
         let active: Vec<(f32, f32)> = self
@@ -509,9 +538,10 @@ impl Md3LinearProgressIndicator {
             .then(|| track.last().copied())
             .flatten()
             .filter(|&(_, end)| (end - x1).abs() < 0.01)
-            .filter(|&(start, end)| end - start >= PROGRESS_STOP_SIZE_DP)
+            .filter(|_| stop_size > 0.0)
+            .filter(|&(start, end)| end - start >= stop_size)
             .map(|_| {
-                let s = PROGRESS_STOP_SIZE_DP.min(thickness);
+                let s = stop_size.min(thickness);
                 LayoutRect::new(x1 - (thickness + s) * 0.5, center_y - s * 0.5, s, s)
             });
         LinearProgressGeometry {
@@ -525,6 +555,9 @@ impl Md3LinearProgressIndicator {
 }
 
 impl Widget for Md3LinearProgressIndicator {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     // Its `render` records whether it is on screen.
     fn renders_out_of_sight(&self) -> bool {
         true
@@ -570,6 +603,9 @@ impl Widget for Md3LinearProgressIndicator {
             self.set_reduced_motion(reduced);
         }
         self.core.strings = ctx.strings();
+        if self.core.follow_theme(ctx) {
+            self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+        }
         let mut style = FlexDivStyle::row().with_height(CssValue::Dp(self.container_height()));
         style.width = self.width.map_or(CssValue::Percent(100.0), CssValue::Dp);
         style.min_height = CssValue::Dp(self.container_height());
@@ -594,7 +630,7 @@ impl Widget for Md3LinearProgressIndicator {
         self.core.mark_painted(rect, clip);
         let s = theme.scheme();
         let geometry = self.geometry(rect);
-        let t = self.core.thickness;
+        let t = self.core.thickness();
         let cy = geometry.center_y;
         for &(a, b) in &geometry.track {
             out.push(progress_bar(
@@ -683,22 +719,24 @@ pub struct Md3CircularProgressIndicator {
 impl Md3CircularProgressIndicator {
     with_id_builder!();
     /// Determinate circular indicator; `label` is the accessible name.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn determinate(label: impl Into<String>, value: f32) -> Self {
         Self {
             motion_seen: Default::default(),
             id: WidgetId::next(),
-            core: ProgressCore::new(label.into(), Some(value), CIRCULAR_WAVE_AMPLITUDE_DP),
+            core: ProgressCore::new(label.into(), Some(value), true),
             size: None,
             retained: Retained::new(),
         }
     }
 
     /// Indeterminate circular indicator; `label` is the accessible name.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn indeterminate(label: impl Into<String>) -> Self {
         Self {
             motion_seen: Default::default(),
             id: WidgetId::next(),
-            core: ProgressCore::new(label.into(), None, CIRCULAR_WAVE_AMPLITUDE_DP),
+            core: ProgressCore::new(label.into(), None, true),
             size: None,
             retained: Retained::new(),
         }
@@ -715,9 +753,9 @@ impl Md3CircularProgressIndicator {
     /// Diameter in dp (default 40, or 48 when wavy).
     pub fn diameter(&self) -> f32 {
         self.size.unwrap_or(if self.core.wavy {
-            CIRCULAR_WAVY_SIZE_DP
+            self.core.theme.circular_wavy
         } else {
-            CIRCULAR_SIZE_DP
+            self.core.theme.circular
         })
     }
 
@@ -727,11 +765,11 @@ impl Md3CircularProgressIndicator {
 
     fn radius(&self) -> f32 {
         let max_amp = if self.core.wavy {
-            self.core.amplitude
+            self.core.amplitude()
         } else {
             0.0
         };
-        ((self.diameter() - self.core.thickness) * 0.5 - max_amp).max(1.0)
+        ((self.diameter() - self.core.thickness()) * 0.5 - max_amp).max(1.0)
     }
 
     fn active_arcs(&self) -> Vec<(f32, f32)> {
@@ -754,7 +792,7 @@ impl Md3CircularProgressIndicator {
     pub fn geometry(&self, _rect: LayoutRect) -> CircularProgressGeometry {
         let radius = self.radius();
         let gap_turns =
-            (self.core.track_gap + self.core.thickness) / (std::f32::consts::TAU * radius);
+            (self.core.track_gap() + self.core.thickness()) / (std::f32::consts::TAU * radius);
         let active: Vec<_> = self
             .active_arcs()
             .into_iter()
@@ -782,6 +820,9 @@ impl Md3CircularProgressIndicator {
 }
 
 impl Widget for Md3CircularProgressIndicator {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     // Its `render` records whether it is on screen.
     fn renders_out_of_sight(&self) -> bool {
         true
@@ -827,6 +868,9 @@ impl Widget for Md3CircularProgressIndicator {
             self.set_reduced_motion(reduced);
         }
         self.core.strings = ctx.strings();
+        if self.core.follow_theme(ctx) {
+            self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
+        }
         let d = self.diameter();
         let mut style = FlexDivStyle::center()
             .with_width(CssValue::Dp(d))
@@ -855,7 +899,7 @@ impl Widget for Md3CircularProgressIndicator {
         let s = theme.scheme();
         let g = self.geometry(rect);
         let (cx, cy) = (rect.x + rect.width * 0.5, rect.y + rect.height * 0.5);
-        let t = self.core.thickness;
+        let t = self.core.thickness();
         let waves = (std::f32::consts::TAU * g.radius / self.wavelength())
             .round()
             .max(1.0);

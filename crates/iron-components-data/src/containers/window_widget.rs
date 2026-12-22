@@ -3,6 +3,7 @@
 use super::*;
 use iron_controls::widget_kit::expressive_support::baseline_offset;
 use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 impl Md3InternalWindow {
     /// The resize handle under `(x, y)` for the window at `rect`, if any
@@ -123,11 +124,7 @@ impl Widget for Md3InternalWindow {
     /// The frame is not a Tab stop (the content is); the keyboard reaches the
     /// buttons through Ctrl+F4 (close), Ctrl+F9 (minimize) and Ctrl+F10
     /// (maximize), the same shortcuts as DockWorkspaceView.
-    fn handle_global_shortcut(
-        &mut self,
-        event: &DomEvent,
-        boxes: &std::collections::HashMap<WidgetId, LayoutRect>,
-    ) -> EventResponse {
+    fn handle_global_shortcut(&mut self, event: &DomEvent, boxes: &LayoutBoxes) -> EventResponse {
         if let Some(child) = &mut self.child {
             let response = child.handle_global_shortcut(event, boxes);
             if response != EventResponse::Ignored {
@@ -160,7 +157,7 @@ impl Widget for Md3InternalWindow {
         r: LayoutRect,
         c: LayoutRect,
         hits: &mut Vec<iron_engine_core::core::interaction::WidgetHitBox>,
-        boxes: &mut std::collections::HashMap<WidgetId, LayoutRect>,
+        boxes: &mut LayoutBoxes,
     ) {
         let start = hits.len();
         self.collect_content_boxes(r, c, hits, boxes);
@@ -168,7 +165,7 @@ impl Widget for Md3InternalWindow {
             hit.z_layer = 20 + hit.z_layer.min(99);
         }
     }
-    fn update_layout_boxes(&mut self, boxes: &std::collections::HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         if let Some(r) = boxes.get(&self.id) {
             self.update_content_geometry(*r);
         }
@@ -200,7 +197,7 @@ impl Widget for Md3InternalWindow {
             child.dispatch_event_to_target(target, event, rect)
         })
     }
-    fn prepare_layout(&mut self, _: &std::collections::HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, _: &LayoutBoxes) -> bool {
         false
     }
     fn set_reduced_motion(&mut self, reduced: bool) {

@@ -642,7 +642,9 @@ impl WinitApp {
             &win,
             self.main_handle.clone(),
         ));
-        win.set_visible(true);
+        if !super::headless::is_headless() {
+            win.set_visible(true);
+        }
 
         let phys_size = super::gpu::surface_size(&win);
         let phys_width = phys_size.width.max(1);
@@ -691,7 +693,7 @@ impl WinitApp {
                 layout_engine: LayoutEngine::new(),
                 last_cursor_logical: LogicalPoint::new(0.0, 0.0),
                 hit_boxes: Vec::with_capacity(128),
-                box_map: HashMap::with_capacity(128),
+                box_map: LayoutBoxes::with_capacity_and_hasher(128, Default::default()),
                 panel_id,
                 instances_buf: Vec::with_capacity(256),
                 text_commands_buf: Vec::with_capacity(128),

@@ -25,6 +25,7 @@
 //! [`ObserveHud::with_frame_budget_ms`] (default 16.67) so the sparkline can
 //! draw its budget line and color the bars.
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -42,14 +43,13 @@ use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 use iron_engine_runtime::observe::{Health, Observer, Severity, Snapshot};
 use md3_design::color::Argb;
 use md3_design::tokens::Elevation;
+use md3_design::HudMetrics;
 
-/// Panel width in dp.
+/// Panel width in dp in the built-in Material 3 theme. The panel itself reads
+/// the width from the theme's `hud` group.
 pub const OBSERVE_HUD_WIDTH_DP: f32 = 360.0;
 const DEFAULT_REFRESH_MS: f64 = 250.0;
 const DEFAULT_BUDGET_MS: f64 = 16.67;
-const MARGIN: f32 = 12.0;
-const PADDING: f32 = 12.0;
-const SPARK_HEIGHT: f32 = 36.0;
 const SPARK_BAR: f32 = 2.0;
 const SPARK_PITCH: f32 = 3.0;
 const MAX_ISSUES: usize = 5;
@@ -144,6 +144,7 @@ pub struct ObserveHud {
 
 impl ObserveHud {
     /// A closed HUD that reads `observer`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(observer: Observer) -> Self {
         let retained = Retained::new();
         Self {
@@ -206,8 +207,14 @@ impl ObserveHud {
         &self.observer
     }
 
-    fn panel_width(viewport: LayoutRect) -> f32 {
-        OBSERVE_HUD_WIDTH_DP.min((viewport.width - 2.0 * MARGIN).max(1.0))
+    /// Theme sizes of the panel, as of the last layout.
+    fn theme(&self) -> HudMetrics {
+        self.metrics.components().hud
+    }
+
+    fn panel_width(&self, viewport: LayoutRect) -> f32 {
+        let hud = self.theme();
+        hud.width.min((viewport.width - 2.0 * hud.margin).max(1.0))
     }
 
     /// Lays the whole HUD out as paint items inside a panel of `width` whose
@@ -216,11 +223,11 @@ impl ObserveHud {
         let body = self.metrics.type_style(TypeRole::BodySmall);
         let title = self.metrics.type_style(TypeRole::TitleSmall);
         let line = body.line_height;
-        let x = x0 + PADDING;
-        let inner = (width - 2.0 * PADDING).max(1.0);
+        let x = x0 + self.theme().padding;
+        let inner = (width - 2.0 * self.theme().padding).max(1.0);
         let max_chars = ((inner / (body.size as f32 * 0.55)) as usize).max(8);
         let mut items = Vec::new();
-        let mut y = y0 + PADDING;
+        let mut y = y0 + self.theme().padding;
         let text = |items: &mut Vec<Item>, x: f32, y: f32, s: String, tone: Tone| {
             items.push(Item::Text {
                 x,
@@ -250,7 +257,7 @@ impl ObserveHud {
         };
         let badge_w = 52.0;
         let badge = LayoutRect::new(
-            x0 + width - PADDING - badge_w,
+            x0 + width - self.theme().padding - badge_w,
             y + 2.0,
             badge_w,
             title.line_height - 4.0,
@@ -280,7 +287,7 @@ impl ObserveHud {
                 Tone::Muted,
             );
             y += line;
-            return (items, y - y0 + PADDING);
+            return (items, y - y0 + self.theme().padding);
         };
 
         let section = |items: &mut Vec<Item>, y: &mut f32, name: &str| {
@@ -379,7 +386,7 @@ impl ObserveHud {
             Tone::Text,
         );
         self.sparkline(&mut items, s, x, y + 2.0, inner);
-        y += SPARK_HEIGHT + 4.0;
+        y += self.theme().spark_height + 4.0;
 
         // 5. Actions.
         section(&mut items, &mut y, "Actions");
@@ -487,7 +494,7 @@ impl ObserveHud {
             );
         }
 
-        (items, y - y0 + PADDING)
+        (items, y - y0 + self.theme().padding)
     }
 
     /// Bar graph of the frame history and the budget line.
@@ -502,12 +509,13 @@ impl ObserveHud {
             .copied()
             .fold(self.budget_ms * 2.0, f64::max)
             .max(f64::EPSILON);
-        let base = y + SPARK_HEIGHT;
+        let base = y + self.theme().spark_height;
         for (i, v) in samples.enumerate() {
             if !v.is_finite() {
                 continue;
             }
-            let h = ((v / top) as f32 * SPARK_HEIGHT).clamp(1.0, SPARK_HEIGHT);
+            let h = ((v / top) as f32 * self.theme().spark_height)
+                .clamp(1.0, self.theme().spark_height);
             let tone = if v > self.budget_ms * 2.0 {
                 Tone::Bad
             } else if v > self.budget_ms {
@@ -522,7 +530,8 @@ impl ObserveHud {
                 alpha: 0xFF00_0000,
             });
         }
-        let line_h = ((self.budget_ms / top) as f32 * SPARK_HEIGHT).clamp(0.0, SPARK_HEIGHT);
+        let line_h = ((self.budget_ms / top) as f32 * self.theme().spark_height)
+            .clamp(0.0, self.theme().spark_height);
         items.push(Item::Rect {
             rect: LayoutRect::new(x, base - line_h, width, 1.0),
             tone: Tone::Muted,
@@ -532,9 +541,9 @@ impl ObserveHud {
     }
 
     fn panel_rect(&self, viewport: LayoutRect) -> (LayoutRect, Vec<Item>) {
-        let width = Self::panel_width(viewport);
-        let x = viewport.x + viewport.width - width - MARGIN;
-        let y = viewport.y + MARGIN;
+        let width = self.panel_width(viewport);
+        let x = viewport.x + viewport.width - width - self.theme().margin;
+        let y = viewport.y + self.theme().margin;
         let (items, height) = self.compose(x.max(viewport.x), y, width);
         (LayoutRect::new(x.max(viewport.x), y, width, height), items)
     }
@@ -691,11 +700,7 @@ impl Widget for ObserveHud {
         }
     }
 
-    fn handle_global_shortcut(
-        &mut self,
-        event: &DomEvent,
-        _: &std::collections::HashMap<WidgetId, LayoutRect>,
-    ) -> EventResponse {
+    fn handle_global_shortcut(&mut self, event: &DomEvent, _: &LayoutBoxes) -> EventResponse {
         if self.handle.is_open() && iron_controls::widget_kit::overlay_core::is_escape(event) {
             self.set_open(false);
             return EventResponse::Consumed;

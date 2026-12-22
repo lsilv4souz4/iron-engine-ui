@@ -151,6 +151,55 @@ pub(super) fn tool_schema(name: &str) -> Json {
         "inspect_tree" => {
             props.push(("format", prop("string", "\"text\" (default) or \"json\"")));
             props.push((
+                "view",
+                prop(
+                    "string",
+                    "\"tree\" (default), \"timing\": what each component costs, \"paint_check\": whether the screen that is reused is the one a painting from nothing gives, or \"functions\": what each function costs, in a build marked for it; the last three as JSON",
+                ),
+            ));
+            props.push((
+                "action",
+                prop(
+                    "string",
+                    "view timing and paint_check: start, read or stop (default: start when it is off, read otherwise). view functions: start (again from zero) or read (default); it records from the start of the program",
+                ),
+            ));
+            props.push((
+                "expect_clean",
+                prop(
+                    "boolean",
+                    "view paint_check: the call fails when a frame kept something old",
+                ),
+            ));
+            props.push((
+                "floor_us",
+                prop(
+                    "integer",
+                    "view timing: own time, in microseconds, under which a component is left out of last_frame (default 250)",
+                ),
+            ));
+            props.push((
+                "limit",
+                prop(
+                    "integer",
+                    "view timing: most kinds of component in since_start (default 15); view functions: most functions (default 30)",
+                ),
+            ));
+            props.push((
+                "filter",
+                prop(
+                    "string",
+                    "view functions: only those whose name contains this text, such as md3_design or paint",
+                ),
+            ));
+            props.push((
+                "created_in",
+                prop(
+                    "string",
+                    "Only the widgets created in a file whose path contains this text (as their \"at file:line\" shows), with their ancestors",
+                ),
+            ));
+            props.push((
                 "baseline",
                 prop(
                     "string",
@@ -167,6 +216,13 @@ pub(super) fn tool_schema(name: &str) -> Json {
         }
         "inspect_audit" => {
             props.push(("format", prop("string", "\"text\" (default) or \"json\"")));
+            props.push((
+                "fail_on",
+                prop(
+                    "string",
+                    "\"error\" or \"warning\": the call fails when a finding is that severe or worse (the report is the error text)",
+                ),
+            ));
         }
         "capture_screenshot" => {
             props.extend(target);
@@ -206,6 +262,10 @@ pub(super) fn tool_schema(name: &str) -> Json {
             props.push((
                 "max_ratio",
                 prop("number", "Allowed differing ratio (default 0)"),
+            ));
+            props.push((
+                "record_missing",
+                prop("boolean", "With no baseline of that name (in memory or in the baseline folder), keep this capture as the baseline and pass"),
             ));
             props.push((
                 "ignore",
@@ -271,6 +331,20 @@ pub(super) fn tool_schema(name: &str) -> Json {
                 "stop_on_error",
                 prop("boolean", "Stop at the first failure (default true)"),
             ));
+            props.push((
+                "atomic",
+                prop(
+                    "boolean",
+                    "All the steps or none: the app's named state is taken before the first step and written back if a step fails (the answer has rolled_back). Stops at the first failure. Needs the lifecycle tool. Not undone: unnamed state, secrets, effects outside the app",
+                ),
+            ));
+            props.push((
+                "state",
+                prop(
+                    "object",
+                    "State to start from, as record or lifecycle list_state gives it: written back before the first step",
+                ),
+            ));
             required.push("steps");
         }
         "set_environment" => {
@@ -281,6 +355,20 @@ pub(super) fn tool_schema(name: &str) -> Json {
             ));
             props.push(("rtl", prop("boolean", "Right-to-left direction")));
             props.push(("reduced_motion", prop("boolean", "Reduced motion")));
+            props.push((
+                "profile",
+                prop(
+                    "string",
+                    "Visual profile: MD3Default, MD3Glass, MD3Crisp or MD3Minimal",
+                ),
+            ));
+            props.push((
+                "facets",
+                prop(
+                    "object",
+                    "Single facets from a profile, after profile: shape, surface, measures, anatomy, motion, material, typography, each a profile name",
+                ),
+            ));
         }
         "resize_window" => {
             props.push(("width", prop("number", "Client width in dp")));
@@ -320,7 +408,20 @@ pub(super) fn tool_schema(name: &str) -> Json {
             required.push("y");
         }
         "observe_control" => {
-            props.push(("enabled", prop("boolean", "Turn recording on or off")));
+            props.push((
+                "enabled",
+                prop(
+                    "boolean",
+                    "Turn recording on or off, and with it the watch for hangs of the UI thread",
+                ),
+            ));
+            props.push((
+                "hang_ms",
+                prop(
+                    "integer",
+                    "How long a callback of the UI loop may take before it is a hang (default 250)",
+                ),
+            ));
             props.push(("tracing", prop("boolean", "Turn span tracing on or off")));
             props.push(("reset", prop("boolean", "Clear all recorded data")));
             props.push((
@@ -343,25 +444,64 @@ pub(super) fn tool_schema(name: &str) -> Json {
             required.push("action");
         }
         "read_metrics" => {
-            props.push(("format", prop("string", "\"summary\" (default) or \"otlp\"")));
+            props.push((
+                "format",
+                prop("string", "\"summary\" (default) or \"otlp\""),
+            ));
             props.push((
                 "filter",
-                prop("string", "Only metrics whose name contains this, such as \"process.\""),
+                prop(
+                    "string",
+                    "Only metrics whose name contains this, such as \"process.\"",
+                ),
             ));
         }
         "diagnose" => {
-            props.push(("include_info", prop("boolean", "Also the informative notes")));
+            props.push((
+                "include_info",
+                prop("boolean", "Also the informative notes"),
+            ));
         }
         "compare_metrics" => {
             props.push((
                 "action",
-                prop("string", "\"start\", \"save\", \"compare\" or \"delete\""),
+                prop(
+                    "string",
+                    "\"start\", \"save\", \"measure\", \"compare\", \"list\" or \"delete\"",
+                ),
             ));
-            props.push(("name", prop("string", "save, delete: the set of runs")));
-            props.push(("baseline", prop("string", "compare: the runs before")));
+            props.push((
+                "name",
+                prop("string", "save, measure, delete: the set of runs"),
+            ));
+            props.push((
+                "baseline",
+                prop(
+                    "string",
+                    "compare: the runs before (default: the reference saved last)",
+                ),
+            ));
             props.push((
                 "candidate",
-                prop("string", "compare: the runs after (default: the run being measured)"),
+                prop(
+                    "string",
+                    "compare: the runs after (default: the run being measured)",
+                ),
+            ));
+            props.push((
+                "reference",
+                prop(
+                    "boolean",
+                    "save, measure: keep the set as it is, to compare later versions with",
+                ),
+            ));
+            props.push((
+                "filter",
+                prop("string", "measure: only operations with this in their name"),
+            ));
+            props.push((
+                "rounds",
+                prop("integer", "measure: runs to make (default 8, at most 20)"),
             ));
             props.push((
                 "fail_on_regression",
@@ -422,21 +562,116 @@ pub(super) fn tool_schema(name: &str) -> Json {
                 prop("boolean", "Also list the finished animations"),
             ));
         }
-        "animation_seek" | "animation_speed" | "animation_pause" => {
+        "animation_control" => {
+            props.push(("action", prop("string", "seek, speed, pause or resume")));
             props.push(("id", prop("integer", "Id from animation_list")));
             props.push(("name", prop("string", "Name from animation_list")));
-            match name {
-                "animation_seek" => {
-                    props.push(("time", prop("number", "Seconds")));
-                    props.push(("progress", prop("number", "From 0 to 1")));
-                    props.push(("label", prop("string", "A label of the timeline")));
-                }
-                "animation_speed" => {
-                    props.push(("scale", prop("number", "1 = normal, 0 stops")));
-                    required.push("scale");
-                }
-                _ => props.push(("paused", prop("boolean", "false resumes (default true)"))),
-            }
+            props.push(("time", prop("number", "seek: seconds")));
+            props.push(("progress", prop("number", "seek: from 0 to 1")));
+            props.push(("label", prop("string", "seek: a label of the timeline")));
+            props.push(("scale", prop("number", "speed: 1 = normal, 0 stops")));
+            required.push("action");
+        }
+        "inspect_reactive" => {
+            props.push((
+                "view",
+                prop("string", "summary (default), nodes, trace or owners"),
+            ));
+            props.push((
+                "id",
+                prop("string", "trace: a node id; owners: an owner id to open"),
+            ));
+            props.push((
+                "widget",
+                prop(
+                    "string",
+                    "trace: a widget id from inspect_tree (as text: ids pass 2^53); traces the effect its constructor made (where its reactive values come from)",
+                ),
+            ));
+            props.push((
+                "name",
+                prop("string", "The name of a named signal (nodes: part of it)"),
+            ));
+            props.push(("kind", prop("string", "nodes: signal, computed or effect")));
+            props.push((
+                "at",
+                prop(
+                    "string",
+                    "nodes, owners: part of the file:line that created them",
+                ),
+            ));
+            props.push((
+                "owner",
+                prop("string", "nodes: only the nodes of this owner id"),
+            ));
+            props.push((
+                "without_owner",
+                prop("boolean", "nodes: only the ones no owner will free"),
+            ));
+            props.push((
+                "depth",
+                prop("integer", "trace: links to follow (default 4, at most 16)"),
+            ));
+            props.push((
+                "limit",
+                prop("integer", "Most entries to list (at most 1000)"),
+            ));
+        }
+        "inspect_conductors" => {
+            props.push((
+                "view",
+                prop(
+                    "string",
+                    "summary (default), conductors, tasks or cancellation",
+                ),
+            ));
+        }
+        "observe_causality" => {
+            props.push(("action", prop("string", "start, read, stop or status")));
+            props.push((
+                "expect_no_waste",
+                prop(
+                    "boolean",
+                    "read, stop: fail when work that changed nothing was recorded",
+                ),
+            ));
+            props.push((
+                "limit",
+                prop(
+                    "integer",
+                    "Most events and chains to list, or frames in the frames view (default 40)",
+                ),
+            ));
+            props.push((
+                "view",
+                prop("string", "read, stop: summary (default), frames or input"),
+            ));
+            props.push((
+                "expect_finished",
+                prop(
+                    "boolean",
+                    "read, stop: fail when a load or a worker's write started in the recording has not ended",
+                ),
+            ));
+            required.push("action");
+        }
+        "inspect_cleanup" => {
+            props.push(("action", prop("string", "report (default), mark or verify")));
+            props.push((
+                "expect_clean",
+                prop(
+                    "boolean",
+                    "verify: fail when something held since the mark was not given back",
+                ),
+            ));
+            props.push((
+                "keep_mark",
+                prop("boolean", "verify: keep the mark for another round"),
+            ));
+            props.push((
+                "limit",
+                prop("integer", "verify: most kinds to list (default 40)"),
+            ));
         }
         "clock" => {
             props.push((
@@ -486,7 +721,32 @@ pub(super) fn tool_schema(name: &str) -> Json {
                 "action",
                 prop(
                     "string",
-                    "background, memory_warning, gpu_exhausted or close",
+                    "background, memory_warning, gpu_exhausted, close, list_state, save_state, restore_state or diff_state",
+                ),
+            ));
+            props.push((
+                "name",
+                prop(
+                    "string",
+                    "save_state / restore_state: the capture's name (default \"last\")",
+                ),
+            ));
+            props.push((
+                "state",
+                prop(
+                    "object",
+                    "restore_state: name to value, as list_state gives it (instead of name)",
+                ),
+            ));
+            props.push((
+                "from",
+                prop("string", "diff_state: a saved capture (default \"last\")"),
+            ));
+            props.push((
+                "to",
+                prop(
+                    "string",
+                    "diff_state: another saved capture (default: the state now)",
                 ),
             ));
             required.push("action");
@@ -637,7 +897,17 @@ pub(super) fn tool_schema(name: &str) -> Json {
             ));
         }
         "read_faults" => {
-            props.push(("clear", prop("boolean", "Forget the faults after reading")));
+            props.push((
+                "clear",
+                prop("boolean", "Forget the faults and the hangs after reading"),
+            ));
+            props.push((
+                "max_hang_ms",
+                prop(
+                    "number",
+                    "Fail when the UI thread hung for longer than this (0: any hang)",
+                ),
+            ));
             props.push((
                 "expect_none",
                 prop("boolean", "Fail when there is any fault"),
@@ -645,6 +915,19 @@ pub(super) fn tool_schema(name: &str) -> Json {
             props.push((
                 "ignore",
                 array_of(text_item(), "Kinds that do not count for expect_none and are left out (e.g. [\"focused_subtree_rebuilt\"] in a stress test)"),
+            ));
+        }
+        "read_platform_accessibility" => {
+            props.push((
+                "check",
+                prop(
+                    "boolean",
+                    "Instead of the tree, compare it with what the widgets declared: nodes not sent, names changed, actions dropped, interactive nodes with no name or role, children out of order",
+                ),
+            ));
+            props.push((
+                "expect_clean",
+                prop("boolean", "With check: fail when there is any difference"),
             ));
         }
         "read_feedback" => {
@@ -664,6 +947,21 @@ pub(super) fn tool_schema(name: &str) -> Json {
             ));
         }
         _ => {}
+    }
+    // Every tool that acts on the UI can be tied to the structure the
+    // client decided on.
+    if crate::auth::tool_scope(name) == Some(crate::auth::Scope::Interact) {
+        props.push((
+            "if_revision",
+            prop(
+                "integer",
+                if name == "run_script" {
+                    "Run only if the UI structure is still at this revision (the number inspect_tree gave): checked before the first step. A stale one is refused with the current revision and what changed. A step can give its own"
+                } else {
+                    "Act only if the UI structure is still at this revision (the number inspect_tree gave). A stale one is refused, nothing done, with the current revision and what was mounted or unmounted since"
+                },
+            ),
+        ));
     }
     Json::object([
         ("type", Json::str("object")),

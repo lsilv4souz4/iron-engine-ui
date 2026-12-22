@@ -3,3 +3,4 @@
 pub mod color_from_image;
 pub mod theme_editor;
 pub mod theme_scope;
+pub mod visual_profiles;

@@ -117,9 +117,16 @@ pub(crate) struct Store {
     /// Rest frames by owner (idle, visible) over the process,
     /// across pages and resets; bounded like a page's.
     pub(super) rest_owner_totals: Vec<(&'static str, u64, u64)>,
+    /// The last frame of the component times already added to a page.
+    #[cfg(feature = "inspector")]
+    pub(super) component_frames_seen: u64,
     pub(super) click_slop: f32,
     pub(crate) gpu_ms: Samples,
     pub(crate) latency: Samples,
+    /// The two parts of `latency`: from the event to the start of the frame
+    /// that shows it, and that frame.
+    pub(crate) latency_until_frame: Samples,
+    pub(crate) latency_in_frame: Samples,
     pub(crate) slow: VecDeque<SlowFrame>,
     pub(crate) slow_dropped: u64,
     pub(crate) pointer_moves: u64,

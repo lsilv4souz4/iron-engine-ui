@@ -30,8 +30,8 @@
 //!   `MenuItemCheckBox` and `MenuItemRadio` items; the lit item is the active descendant.
 
 use iron_engine_core::core::keyboard::vk;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
@@ -75,9 +75,6 @@ use md3_design::app_style::{InteractionState, StyleSlot};
 
 type ActionCallback = dyn Fn(&str);
 
-/// Horizontal padding of each title, in dp.
-const TITLE_PAD: f32 = 12.0;
-const BAR_INSET: f32 = 4.0;
 const KEY_ALT: u32 = vk::Alt;
 const KEY_F10: u32 = vk::F10;
 
@@ -221,6 +218,7 @@ fn collect_accelerators(items: &[Md3MenuItem], out: &mut Vec<(KeyChord, String)>
 
 impl Md3MenuBar {
     /// Creates the menu bar with the given menus.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(menus: Vec<MenuModel>) -> Self {
         let mut accelerators = Vec::new();
         for menu in &menus {
@@ -393,16 +391,17 @@ impl Md3MenuBar {
     /// Rectangles of the titles within the bar `rect`.
     pub fn title_rects(&self, rect: LayoutRect) -> Vec<LayoutRect> {
         let style = self.label_style();
-        let mut x = rect.x + BAR_INSET;
+        let mut x = rect.x + self.metrics.components().menu_bar.bar_inset;
         self.menus
             .iter()
             .map(|m| {
-                let w = styled_text_width(&parse_mnemonic(&m.label).text, &style) + TITLE_PAD * 2.0;
+                let w = styled_text_width(&parse_mnemonic(&m.label).text, &style)
+                    + self.metrics.components().menu_bar.title_padding * 2.0;
                 let r = LayoutRect::new(
                     x,
-                    rect.y + BAR_INSET,
+                    rect.y + self.metrics.components().menu_bar.bar_inset,
                     w,
-                    (rect.height - BAR_INSET * 2.0).max(0.0),
+                    (rect.height - self.metrics.components().menu_bar.bar_inset * 2.0).max(0.0),
                 );
                 x += w;
                 r
@@ -892,7 +891,8 @@ impl Widget for Md3MenuBar {
         let height = if native {
             0.0
         } else {
-            self.metrics.row_height(40.0, 20.0, 10.0) + BAR_INSET * 2.0
+            self.metrics.row_height(40.0, 20.0, 10.0)
+                + self.metrics.components().menu_bar.bar_inset * 2.0
         };
         let mut style = FlexDivStyle::row()
             .with_width(CssValue::Percent(100.0))
@@ -968,7 +968,9 @@ impl Widget for Md3MenuBar {
                 let m = parse_mnemonic(&menu.label);
                 if let Some(index) = m.index {
                     let ch: String = m.text[index..].chars().take(1).collect();
-                    let x = r.x + TITLE_PAD + styled_text_width(&m.text[..index], &style);
+                    let x = r.x
+                        + self.metrics.components().menu_bar.title_padding
+                        + styled_text_width(&m.text[..index], &style);
                     let y = r.y + r.height * 0.5 + style.line_height * 0.5 - 2.0;
                     out.push(shape(
                         LayoutRect::new(x, y, styled_text_width(&ch, &style).max(1.0), 1.0),
@@ -1016,7 +1018,7 @@ impl Widget for Md3MenuBar {
                 });
             out.push(styled_label_command(
                 &parse_mnemonic(&menu.label).text,
-                r.x + TITLE_PAD,
+                r.x + self.metrics.components().menu_bar.title_padding,
                 r,
                 &style,
                 color,
@@ -1121,7 +1123,7 @@ impl Widget for Md3MenuBar {
         rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        _: &mut HashMap<WidgetId, LayoutRect>,
+        _: &mut LayoutBoxes,
     ) {
         self.bar_rect.set(rect);
         self.viewport.set(clip);
@@ -1177,11 +1179,7 @@ impl Widget for Md3MenuBar {
         response
     }
 
-    fn handle_global_shortcut(
-        &mut self,
-        event: &DomEvent,
-        _boxes: &HashMap<WidgetId, LayoutRect>,
-    ) -> EventResponse {
+    fn handle_global_shortcut(&mut self, event: &DomEvent, _boxes: &LayoutBoxes) -> EventResponse {
         if self.is_native_menu() {
             // Only accelerators: Alt, F10 and mnemonics belong to the in-window bar.
             let chord =

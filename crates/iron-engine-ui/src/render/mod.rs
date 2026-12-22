@@ -13,7 +13,7 @@ pub use iron_gpu_wgpu::{
     BorderStyle, BoxFilter, BoxMask, BoxShadow, BoxStyle, Canvas2D, CanvasBackend, CanvasColor,
     CanvasFilter, CanvasFont, CanvasPaint, CanvasState, CanvasStats, CanvasText, ColorMatrix,
     ColorStop, CompositionStats, CornerGeometry, FillRule, FlatDamageState, FlatWholeReason,
-    GlassOptics, GlassVariant, GpuAdmissionError, GpuAdmissionStats, GpuFrameGovernor,
+    GlassOptics, GlassShadow, GlassVariant, GpuAdmissionError, GpuAdmissionStats, GpuFrameGovernor,
     GpuFramePermit, GpuFramePolicy, GpuMemoryKind, GpuMemoryObservation, GpuMemorySnapshot,
     GpuMemoryTracker, GpuPrimitiveInstance, GpuProfileCounters, GpuTimingSample, Gradient,
     GradientStop, GroupEffects, ImageData, ImageDraw, ImageFilter, IntermediatePrecision,

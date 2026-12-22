@@ -12,6 +12,11 @@
 //! theme, so every widget that already stores its metrics reads component
 //! sizes (menu item height, title bar, touch target…) from the same source.
 //!
+//! The component sizes are several hundred numbers and every widget keeps a
+//! copy of its `UiMetrics`, so `UiMetrics` holds them by reference: each
+//! distinct set is kept once for the life of the program and shared. A copy
+//! of `UiMetrics` stays small whatever the number of component groups.
+//!
 //! ```
 //! use md3_design::{UiDensity, UiMetrics};
 //!
@@ -23,6 +28,46 @@
 
 use crate::components::ComponentMetrics;
 use crate::tokens::{TextStyle, TypographyScale};
+use std::sync::Mutex;
+
+/// The factory sets, shared without a lookup.
+static FACTORY_SETS: [ComponentMetrics; 4] = [
+    ComponentMetrics::MATERIAL3,
+    ComponentMetrics::GLASS,
+    ComponentMetrics::CRISP,
+    ComponentMetrics::MINIMAL,
+];
+
+/// Every other set an app has used, each kept once.
+static SHARED_SETS: Mutex<Vec<&'static ComponentMetrics>> = Mutex::new(Vec::new());
+
+/// The one shared copy of `components`.
+///
+/// A set that was never seen is kept for the life of the program: a theme
+/// has one, and an app that tunes a size live adds one per distinct value.
+fn shared(components: ComponentMetrics) -> &'static ComponentMetrics {
+    if let Some(found) = FACTORY_SETS.iter().find(|set| **set == components) {
+        return found;
+    }
+    let mut sets = SHARED_SETS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(found) = sets.iter().copied().find(|set| **set == components) {
+        return found;
+    }
+    let kept: &'static ComponentMetrics = Box::leak(Box::new(components));
+    sets.push(kept);
+    kept
+}
+
+/// How many component size sets beyond the factory ones the program keeps
+/// (each lives until the program ends).
+pub fn shared_component_sets() -> usize {
+    SHARED_SETS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .len()
+}
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 /// How tight rows and paddings are.
@@ -86,20 +131,35 @@ impl std::error::Error for UiMetricsError {}
 
 /// Validated per-tree metrics. Font sizes and line heights are logical dp;
 /// raster/device scale is applied later by the renderer, exactly once.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy)]
 pub struct UiMetrics {
     text_scale: f32,
     density: UiDensity,
-    components: ComponentMetrics,
+    /// Shared: see the module documentation.
+    components: &'static ComponentMetrics,
     typography: TypographyScale,
+    anatomy: crate::profile::ComponentAnatomy,
+}
+impl PartialEq for UiMetrics {
+    fn eq(&self, other: &Self) -> bool {
+        // Equal sets share one copy, so the pointers settle the common case
+        // without comparing every number.
+        self.text_scale == other.text_scale
+            && self.density == other.density
+            && (std::ptr::eq(self.components, other.components)
+                || self.components == other.components)
+            && self.typography == other.typography
+            && self.anatomy == other.anatomy
+    }
 }
 impl Default for UiMetrics {
     fn default() -> Self {
         Self {
             text_scale: 1.0,
             density: UiDensity::Standard,
-            components: ComponentMetrics::MATERIAL3,
+            components: &FACTORY_SETS[0],
             typography: TypographyScale::default(),
+            anatomy: crate::profile::ComponentAnatomy::default(),
         }
     }
 }
@@ -112,8 +172,9 @@ impl UiMetrics {
         Ok(Self {
             text_scale,
             density,
-            components: ComponentMetrics::MATERIAL3,
+            components: &FACTORY_SETS[0],
             typography: TypographyScale::default(),
+            anatomy: crate::profile::ComponentAnatomy::default(),
         })
     }
     /// Text scale factor.
@@ -126,7 +187,7 @@ impl UiMetrics {
     }
     /// Standard-density component sizes resolved by the theme.
     pub fn components(&self) -> &ComponentMetrics {
-        &self.components
+        self.components
     }
     /// Same metrics with another density.
     pub fn with_density(self, density: UiDensity) -> Self {
@@ -137,12 +198,25 @@ impl UiMetrics {
         Ok(Self {
             components: self.components,
             typography: self.typography,
+            anatomy: self.anatomy,
             ..Self::new(scale, self.density)?
         })
     }
     /// Same metrics with other component sizes (normally set by the theme).
     pub fn with_components(self, components: ComponentMetrics) -> Self {
-        Self { components, ..self }
+        Self {
+            components: shared(components),
+            ..self
+        }
+    }
+    /// Same metrics with another internal arrangement of the components
+    /// (normally set by the theme).
+    pub fn with_anatomy(self, anatomy: crate::profile::ComponentAnatomy) -> Self {
+        Self { anatomy, ..self }
+    }
+    /// Internal arrangement of the components resolved by the theme.
+    pub fn anatomy(&self) -> &crate::profile::ComponentAnatomy {
+        &self.anatomy
     }
     /// Same metrics with another type scale (normally set by the theme).
     pub fn with_typography(self, typography: TypographyScale) -> Self {
@@ -307,5 +381,46 @@ impl TypeStyle {
     /// `top` with height `height` (same rule the widgets used: center + 0.35 em).
     pub fn centered_baseline(&self, top: f32, height: f32) -> f32 {
         top + height * 0.5 + self.size as f32 * 0.35
+    }
+}
+
+#[cfg(test)]
+mod shared_sets {
+    use super::*;
+
+    /// Every widget keeps a `UiMetrics` and the layout passes it down level
+    /// by level. With the component sizes inside it (1416 bytes when the
+    /// profiles added their groups) a deep tree overflowed a 2 MB stack.
+    #[test]
+    fn a_copy_stays_small_whatever_the_number_of_component_groups() {
+        assert!(std::mem::size_of::<ComponentMetrics>() > 1000);
+        assert!(
+            std::mem::size_of::<UiMetrics>() <= 320,
+            "UiMetrics is {} bytes",
+            std::mem::size_of::<UiMetrics>()
+        );
+    }
+
+    #[test]
+    fn equal_sets_share_one_copy() {
+        let base = UiMetrics::default();
+        let glass = base.with_components(ComponentMetrics::GLASS);
+        assert!(std::ptr::eq(
+            glass.components(),
+            base.with_components(ComponentMetrics::GLASS).components()
+        ));
+        assert_ne!(base, glass);
+        assert_eq!(base, glass.with_components(ComponentMetrics::MATERIAL3));
+
+        let mut own = ComponentMetrics::MATERIAL3;
+        own.menu.item_height = 41.5;
+        let before = shared_component_sets();
+        let first = base.with_components(own);
+        let second = base.with_components(own);
+        assert!(std::ptr::eq(first.components(), second.components()));
+        assert_eq!(first, second);
+        assert_eq!(first.components().menu.item_height, 41.5);
+        // Kept once, however many times it is asked for.
+        assert!(shared_component_sets() <= before + 1);
     }
 }

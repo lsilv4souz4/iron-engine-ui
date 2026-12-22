@@ -51,8 +51,8 @@
 //! (`SheetController::set_state`) is silent; `on_state_change` fires once
 //! per change made by the user.
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
@@ -379,7 +379,7 @@ macro_rules! delegate_sheet_widget {
                 self.core.predictive_back(progress)
             }
             fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
-                self.core.layout(engine, ctx)
+                self.core.laid_out(engine, ctx)
             }
             fn children(&self) -> &[Box<dyn Widget>] {
                 self.core.children()
@@ -465,14 +465,14 @@ macro_rules! delegate_sheet_widget {
                 r: LayoutRect,
                 c: LayoutRect,
                 hits: &mut Vec<WidgetHitBox>,
-                boxes: &mut HashMap<WidgetId, LayoutRect>,
+                boxes: &mut LayoutBoxes,
             ) {
                 self.core.collect_overlay_hit_boxes(r, c, hits, boxes)
             }
-            fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+            fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
                 self.core.prepare_layout(boxes)
             }
-            fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+            fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
                 self.core.update_layout_boxes(boxes)
             }
             fn dispatch_event_to_target(
@@ -489,7 +489,7 @@ macro_rules! delegate_sheet_widget {
             fn handle_global_shortcut(
                 &mut self,
                 event: &DomEvent,
-                boxes: &HashMap<WidgetId, LayoutRect>,
+                boxes: &LayoutBoxes,
             ) -> EventResponse {
                 self.core.handle_global_shortcut(event, boxes)
             }

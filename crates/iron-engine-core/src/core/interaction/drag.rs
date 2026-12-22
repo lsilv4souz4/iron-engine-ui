@@ -6,10 +6,11 @@ use super::*;
 use crate::core::drag_drop::{self, DragEffect, DragMode};
 use crate::core::keyboard::vk;
 use crate::js::events::DomEventKind;
+use crate::layout::engine::LayoutBoxes;
 
 /// Asks every widget with a box, in tree order, whether it takes the
 /// payload (the session lists the ones that accept).
-fn survey(widget: &mut dyn Widget, box_map: &HashMap<WidgetId, LayoutRect>) {
+fn survey(widget: &mut dyn Widget, box_map: &LayoutBoxes) {
     if let Some(&rect) = box_map.get(&widget.id()) {
         if !rect.is_empty() {
             let event = DomEvent::with_coords(
@@ -65,11 +66,7 @@ impl InteractionManager {
         }
     }
 
-    fn drag_leave(
-        target: WidgetId,
-        root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
-    ) {
+    fn drag_leave(target: WidgetId, root: &mut Box<dyn Widget>, box_map: &LayoutBoxes) {
         if let Some(&rect) = box_map.get(&target) {
             Self::dispatch_to_widget(root, target, &DomEvent::new(DomEventKind::DragLeave), rect);
         }
@@ -82,7 +79,7 @@ impl InteractionManager {
         next: Option<(WidgetId, DragEffect)>,
         at: LogicalPoint,
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> bool {
         if prev.map(|t| t.0) == next.map(|t| t.0) {
             drag_drop::set_target(next);
@@ -121,7 +118,7 @@ impl InteractionManager {
         pos: LogicalPoint,
         boxes: &[WidgetHitBox],
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> bool {
         if !drag_drop::drag_active() {
             return false;
@@ -152,11 +149,7 @@ impl InteractionManager {
     /// target in this tree leaves. Hosts call it on every window but the
     /// one under the pointer. Returns whether the window has to repaint (a
     /// target left or the preview was here).
-    pub fn drag_exit(
-        &mut self,
-        root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
-    ) -> bool {
+    pub fn drag_exit(&mut self, root: &mut Box<dyn Widget>, box_map: &LayoutBoxes) -> bool {
         if !drag_drop::drag_active() {
             return false;
         }
@@ -181,7 +174,7 @@ impl InteractionManager {
         pos: LogicalPoint,
         boxes: &[WidgetHitBox],
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> bool {
         if !drag_drop::drag_active() || drag_drop::dropped() {
             return false;
@@ -206,12 +199,7 @@ impl InteractionManager {
 
     /// Whether `pos` is in the window: its bounds, or the box of the root
     /// `root` when the host gave none.
-    fn in_window(
-        &self,
-        pos: LogicalPoint,
-        root: WidgetId,
-        box_map: &HashMap<WidgetId, LayoutRect>,
-    ) -> bool {
+    fn in_window(&self, pos: LogicalPoint, root: WidgetId, box_map: &LayoutBoxes) -> bool {
         self.window_bounds
             .or_else(|| box_map.get(&root).copied())
             .is_none_or(|window| window.contains_point(pos.x, pos.y))
@@ -246,11 +234,7 @@ impl InteractionManager {
 
     /// `Drop` to the current target, when it is in this tree. A target that
     /// ignores it is no target any more.
-    fn deliver_drop(
-        pos: LogicalPoint,
-        root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
-    ) -> bool {
+    fn deliver_drop(pos: LogicalPoint, root: &mut Box<dyn Widget>, box_map: &LayoutBoxes) -> bool {
         let Some((target, _)) = drag_drop::target() else {
             return false;
         };
@@ -274,7 +258,7 @@ impl InteractionManager {
         &mut self,
         cancelled: bool,
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> EventResponse {
         let dropped = drag_drop::dropped();
         if !dropped {
@@ -323,11 +307,7 @@ impl InteractionManager {
     /// hears `DragEnd { cancelled: true, .. }`). Escape, a cancelled pointer
     /// and a window that loses the input do it through
     /// [`Self::cancel_interaction`]. Returns whether a drag was cancelled.
-    pub fn cancel_drag(
-        &mut self,
-        root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
-    ) -> bool {
+    pub fn cancel_drag(&mut self, root: &mut Box<dyn Widget>, box_map: &LayoutBoxes) -> bool {
         if !drag_drop::drag_active() || !self.owns_drag(root.as_ref(), true) {
             return false;
         }
@@ -345,7 +325,7 @@ impl InteractionManager {
     pub fn window_deactivated(
         &mut self,
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> bool {
         if !drag_drop::drag_active() {
             return false;
@@ -367,7 +347,7 @@ impl InteractionManager {
         pos: LogicalPoint,
         boxes: &[WidgetHitBox],
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> bool {
         if !self.owns_drag(root.as_ref(), false)
             || drag_drop::drag_mode() != Some(DragMode::Pointer)
@@ -397,7 +377,7 @@ impl InteractionManager {
         pos: LogicalPoint,
         boxes: &[WidgetHitBox],
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> bool {
         self.host_drag_button(false, root, box_map);
         if !self.owns_drag(root.as_ref(), true) || drag_drop::drag_mode() != Some(DragMode::Pointer)
@@ -416,7 +396,7 @@ impl InteractionManager {
     pub(super) fn drag_release_end(
         &mut self,
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> EventResponse {
         if drag_drop::drag_active() && self.owns_drag(root.as_ref(), true) {
             self.finish_drag(false, root, box_map)
@@ -427,11 +407,7 @@ impl InteractionManager {
 
     /// A press while a keyboard drag is in progress cancels it; a press
     /// while the host drives the session is [`Self::host_drag_button`].
-    pub(super) fn drag_pressed(
-        &mut self,
-        root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
-    ) {
+    pub(super) fn drag_pressed(&mut self, root: &mut Box<dyn Widget>, box_map: &LayoutBoxes) {
         self.host_drag_button(true, root, box_map);
         if drag_drop::drag_mode() == Some(DragMode::Keyboard) {
             self.cancel_drag(root, box_map);
@@ -450,7 +426,7 @@ impl InteractionManager {
         &mut self,
         pressed: bool,
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) {
         if !drag_drop::drag_hosted() {
             return;
@@ -470,7 +446,7 @@ impl InteractionManager {
         &mut self,
         event: &DomEvent,
         root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
     ) -> Option<EventResponse> {
         let escape = matches!(
             event.kind,
@@ -533,12 +509,7 @@ impl InteractionManager {
     /// payload becomes the target, wrapping around. Targets are asked in
     /// tree order; the source itself and anything outside an open focus
     /// scope (a modal) are left out.
-    fn drag_step(
-        &mut self,
-        forward: bool,
-        root: &mut Box<dyn Widget>,
-        box_map: &HashMap<WidgetId, LayoutRect>,
-    ) {
+    fn drag_step(&mut self, forward: bool, root: &mut Box<dyn Widget>, box_map: &LayoutBoxes) {
         let source = drag_drop::drag_source();
         drag_drop::begin_survey();
         survey(root.as_mut(), box_map);
@@ -580,7 +551,7 @@ impl InteractionManager {
     /// it returns at once without a session.
     pub fn paint_drag_preview(
         root: &dyn Widget,
-        box_map: &HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
         theme: &crate::core::theme::ThemeManager,
         viewport: LayoutRect,
         instances: &mut Vec<crate::scene::instance::GpuPrimitiveInstance>,
@@ -630,6 +601,7 @@ mod tests {
     }
 
     impl Part {
+        #[cfg_attr(feature = "inspector", track_caller)]
         fn new(id: u64, name: &'static str, log: &Log) -> Self {
             Self {
                 id: WidgetId(id),
@@ -773,13 +745,13 @@ mod tests {
         manager: InteractionManager,
         root: Box<dyn Widget>,
         hits: Vec<WidgetHitBox>,
-        boxes: HashMap<WidgetId, LayoutRect>,
+        boxes: LayoutBoxes,
     }
 
     impl Window {
         /// A row of parts, each 100 dp wide, in the order given.
         fn new(root_id: u64, parts: Vec<Part>) -> Self {
-            let mut boxes = HashMap::new();
+            let mut boxes = LayoutBoxes::default();
             let mut hits = Vec::new();
             let mut root = FlexContainer::row().with_id(WidgetId(root_id));
             let width = 100.0 * parts.len() as f32;
@@ -842,12 +814,14 @@ mod tests {
         }
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn source(id: u64, log: &Log) -> Part {
         let mut part = Part::new(id, "source", log);
         part.source = true;
         part
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn target(id: u64, name: &'static str, log: &Log) -> Part {
         let mut part = Part::new(id, name, log);
         part.accepts = true;

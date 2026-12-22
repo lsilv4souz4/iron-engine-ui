@@ -1,0 +1,28 @@
+{
+  "name": "Revision: a call decided on a UI that changed is refused, and an atomic script undoes itself",
+  "page": "home",
+  "platforms": ["desktop"],
+  "steps": [
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "inspect_tree", "arguments": { "format": "json" }, "save": { "rev": "/revision" } },
+    { "tool": "navigate", "arguments": { "page": "inputs", "if_revision": "{rev}" }, "report": true },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "focus", "arguments": { "tag": "fields.outlined.name", "if_revision": "{rev}" }, "expect_error": "stale revision", "report": true },
+    { "tool": "inspect_tree", "arguments": { "format": "json" }, "save": { "rev": "/revision" } },
+    { "tool": "focus", "arguments": { "tag": "fields.outlined.name", "if_revision": "{rev}" }, "report": true },
+    { "tool": "press_keys", "arguments": { "keys": "Ctrl+A" } },
+    { "tool": "paste", "arguments": { "text": "Bia" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "inspect_tree", "arguments": { "format": "json" }, "save": { "rev": "/revision" } },
+    { "tool": "run_script", "arguments": { "atomic": true, "if_revision": "{rev}", "steps": [
+        { "tool": "focus", "arguments": { "tag": "fields.outlined.name" } },
+        { "tool": "press_keys", "arguments": { "keys": "Ctrl+A" } },
+        { "tool": "paste", "arguments": { "text": "Ada" } },
+        { "tool": "assert", "arguments": { "tag": "fields.outlined.name", "value_equals": "Ada" } },
+        { "tool": "click", "arguments": { "label": "A control this page does not have", "label_exact": true } }
+      ] }, "expect_error": "rolled_back", "report": true },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "assert", "arguments": { "tag": "fields.outlined.name", "value_equals": "Bia" } },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

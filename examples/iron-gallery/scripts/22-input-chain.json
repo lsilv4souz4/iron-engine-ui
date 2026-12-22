@@ -1,0 +1,13 @@
+{
+  "name": "Causal chain: a click, what it wrote and the frame that showed it",
+  "page": "inputs",
+  "platforms": ["desktop", "android"],
+  "steps": [
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "observe_causality", "arguments": { "action": "start" } },
+    { "tool": "click", "arguments": { "role": "button", "label": "Open" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "observe_causality", "arguments": { "action": "stop", "view": "frames" }, "report": true },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

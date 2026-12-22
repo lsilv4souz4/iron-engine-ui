@@ -94,10 +94,10 @@ pub use recovery::{
 mod native_queries;
 
 pub use app::{
-    post_cursor_move, FlatDamageTally, FrameCaptureError, FrameImage, GpuCacheStorage, GraphicsApi,
-    IncomingUrlStats, InputRecorder, KeyValueStateStore, MainCloseOutcome, PanelDockingError,
-    PresentedFrameReadError, PresentedFrameReader, UserInput, UserTouch, WindowIconError, WinitApp,
-    SAVED_STATE_KEY,
+    is_headless, post_cursor_move, FlatDamageTally, FrameCaptureError, FrameImage, GpuCacheStorage,
+    GraphicsApi, IncomingUrlStats, InputRecorder, KeyValueStateStore, MainCloseOutcome,
+    PanelDockingError, PresentedFrameReadError, PresentedFrameReader, UserInput, UserTouch,
+    WindowIconError, WinitApp, HEADLESS_VARIABLE, SAVED_STATE_KEY,
 };
 // The inspector lives in the core, so the MCP needs no winit.
 #[cfg(feature = "inspector")]

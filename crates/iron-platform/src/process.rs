@@ -117,9 +117,109 @@ pub struct GpuProcessUsage {
     pub shared_bytes: Option<u64>,
 }
 
+/// Which cores of a processor with two kinds of them a thread runs on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CoreKind {
+    /// The cores made for speed.
+    Fast,
+    /// The cores made to save energy: the same work takes longer there.
+    Slow,
+}
+
+/// The cores of the machine and how fast each is, to tell which kind one is.
+#[derive(Clone, Debug, Default)]
+pub struct CoreMap {
+    /// Number of the core and its speed, in any unit; the larger, the faster.
+    speeds: Vec<(u32, u32)>,
+}
+
+impl CoreMap {
+    /// The cores with their number and speed (in any unit that grows with it).
+    pub fn new(speeds: impl IntoIterator<Item = (u32, u32)>) -> Self {
+        Self {
+            speeds: speeds.into_iter().collect(),
+        }
+    }
+
+    /// The cores as Linux and Android tell them; `read` gives the text of a
+    /// file, `None` when it is not there.
+    pub fn from_sysfs(read: impl Fn(&str) -> Option<String>) -> Self {
+        let speed = |file: String| read(&file)?.trim().parse::<u32>().ok();
+        let all = |file: &str| -> Vec<(u32, u32)> {
+            (0u32..1024)
+                .map_while(|n| Some((n, speed(format!("/sys/devices/system/cpu/cpu{n}/{file}"))?)))
+                .collect()
+        };
+        let capacity = all("cpu_capacity");
+        Self {
+            speeds: if capacity.is_empty() {
+                all("cpufreq/cpuinfo_max_freq")
+            } else {
+                capacity
+            },
+        }
+    }
+
+    /// The kind of a core. `None` when the machine has only one kind, or does
+    /// not tell. Slow is under two thirds of the fastest: the few percent
+    /// between cores of the same design are not another kind.
+    pub fn kind(&self, core: u32) -> Option<CoreKind> {
+        let fastest = self.speeds.iter().map(|(_, s)| *s).max()?;
+        let slow = |speed: u32| u64::from(speed) * 3 < u64::from(fastest) * 2;
+        if !self.speeds.iter().any(|(_, s)| slow(*s)) {
+            return None;
+        }
+        let (_, speed) = self.speeds.iter().find(|(n, _)| *n == core)?;
+        Some(if slow(*speed) {
+            CoreKind::Slow
+        } else {
+            CoreKind::Fast
+        })
+    }
+}
+
+/// The core a thread last ran on, from its `/proc/.../stat` line.
+pub fn core_from_proc_stat(stat: &str) -> Option<u32> {
+    // Field 39; the first one after the name is field 3.
+    let rest = stat.get(stat.rfind(')')? + 1..)?;
+    rest.split_ascii_whitespace().nth(36)?.parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_core_is_slow_next_to_the_fastest_of_the_machine() {
+        // Two kinds, as Windows ranks them.
+        let two = CoreMap::new([(0, 1), (1, 1), (2, 0), (3, 0)]);
+        assert_eq!(two.kind(1), Some(CoreKind::Fast));
+        assert_eq!(two.kind(2), Some(CoreKind::Slow));
+        assert_eq!(two.kind(9), None);
+        // One kind, with the favored core a little faster.
+        let one = CoreMap::new([(0, 5_600), (1, 5_400), (2, 5_400)]);
+        assert_eq!(one.kind(0), None);
+        assert_eq!(CoreMap::default().kind(0), None);
+        // A phone: little, middle and big cores.
+        let phone = CoreMap::from_sysfs(|file| {
+            let speeds = ["325", "325", "870", "1024"];
+            let n = file
+                .strip_prefix("/sys/devices/system/cpu/cpu")?
+                .strip_suffix("/cpu_capacity")?;
+            Some(format!("{}\n", speeds.get(n.parse::<usize>().ok()?)?))
+        });
+        assert_eq!(phone.kind(0), Some(CoreKind::Slow));
+        assert_eq!(phone.kind(2), Some(CoreKind::Fast));
+        assert_eq!(phone.kind(3), Some(CoreKind::Fast));
+    }
+
+    #[test]
+    fn the_core_is_field_39_of_the_stat_line() {
+        let after: Vec<String> = (4..=52).map(|n| n.to_string()).collect();
+        let line = format!("7 (a (b) c) S {}", after.join(" "));
+        assert_eq!(core_from_proc_stat(&line), Some(39));
+        assert_eq!(core_from_proc_stat("7 (a) S 1"), None);
+    }
 
     #[test]
     fn proc_files_fill_the_sample() {

@@ -11,6 +11,12 @@
 //!
 //! A sample over a disabled node is not judged (both criteria exempt
 //! inactive controls).
+//!
+//! The rules read flat fills only. A vector scene (a gradient, a chart, an
+//! illustration) or a texture (an image, a video frame) has no single colour
+//! to read, so a text or mark over one is **not judged**: measuring it against
+//! the fill underneath the picture would report a contrast nobody sees.
+//! [`SceneSamples::with_unread_areas`] records those areas.
 
 use super::audit::{audit, AuditConfig, AuditReport, Finding, Rule};
 use super::contrast::{
@@ -19,7 +25,10 @@ use super::contrast::{
 };
 use super::snapshot::{Rect, Snapshot};
 use crate::core::widget::TextDrawCommand;
+use crate::layout::LayoutRect;
 use crate::scene::instance::GpuPrimitiveInstance;
+use crate::scene::paint::PaintCommand;
+use crate::scene::transform::Affine2;
 
 /// What a non-text mark is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +61,9 @@ pub struct SceneSamples {
     pub painted: Vec<PaintedRect>,
     /// Linear RGB of the window background.
     pub base: [f32; 3],
+    /// Areas drawn by a vector scene or a texture, whose colours the rules
+    /// cannot read: a sample over one is not judged.
+    pub unread: Vec<Rect>,
 }
 
 /// Most text pieces and marks taken from one frame.
@@ -136,6 +148,63 @@ impl SceneSamples {
         }
         out
     }
+
+    /// Records the areas of `commands` drawn by a vector scene or a texture
+    /// (through the transforms and clips around them). Samples over them are
+    /// left out of the contrast rules.
+    pub fn with_unread_areas(mut self, commands: &[PaintCommand]) -> Self {
+        collect_unread(commands, None, &mut self.unread);
+        self
+    }
+
+    /// Whether the point is over an area the rules cannot read.
+    fn unread_at(&self, x: f32, y: f32) -> bool {
+        self.unread.iter().any(|r| r.contains(x, y))
+    }
+}
+
+/// The outer transform and clip a command is drawn with.
+type Outer = (Affine2, LayoutRect);
+
+fn collect_unread(commands: &[PaintCommand], outer: Option<Outer>, out: &mut Vec<Rect>) {
+    for command in commands {
+        let area = match command {
+            PaintCommand::Transform {
+                matrix,
+                clip,
+                commands,
+                ..
+            } => {
+                // Nested transforms are rare; the area of the inner one is
+                // taken through both, clipped by the outer clip.
+                let next = match outer {
+                    Some((m, c)) => (matrix.then(m), c.intersect(m.bounds(*clip))),
+                    None => (*matrix, *clip),
+                };
+                collect_unread(commands, Some(next), out);
+                continue;
+            }
+            PaintCommand::Effects { commands, .. } => {
+                collect_unread(commands, outer, out);
+                continue;
+            }
+            PaintCommand::ExternalTexture { .. } => command.texture_area(),
+            PaintCommand::Vector { .. } => command.vector_area(),
+            _ => continue,
+        };
+        let area = match outer {
+            Some((m, c)) => m.bounds(area.intersect(c)),
+            None => area,
+        };
+        if area.width > 0.0 && area.height > 0.0 && out.len() < MAX_SAMPLES {
+            out.push(Rect {
+                x: area.x,
+                y: area.y,
+                width: area.width,
+                height: area.height,
+            });
+        }
+    }
 }
 
 /// Whether the centre of `rect` is inside `clip`.
@@ -170,6 +239,10 @@ pub fn audit_scene(
             .map(|n| (n.id, n.disabled))
     };
     for issue in check_contrast(&samples.texts, &samples.painted, samples.base) {
+        let (x, y) = text_sample_point(&issue.sample.rect);
+        if samples.unread_at(x, y) {
+            continue;
+        }
         let at = node_at(&issue.sample.rect);
         if at.is_some_and(|(_, disabled)| disabled) {
             continue;
@@ -190,6 +263,12 @@ pub fn audit_scene(
         }
         let at = node_at(&mark.rect);
         if at.is_some_and(|(_, disabled)| disabled) {
+            continue;
+        }
+        if samples.unread_at(
+            mark.rect.x + mark.rect.width * 0.5,
+            mark.rect.y + mark.rect.height * 0.5,
+        ) {
             continue;
         }
         let ratio = contrast_ratio(mark.color, mark_background(mark, samples));
@@ -259,6 +338,7 @@ mod tests {
         let samples = SceneSamples {
             base: [1.0; 3],
             painted: Vec::new(),
+            unread: Vec::new(),
             marks: vec![MarkSample {
                 rect: Rect {
                     x: 20.0,
@@ -329,6 +409,7 @@ mod tests {
         let samples = SceneSamples {
             base: [1.0; 3],
             painted: Vec::new(),
+            unread: Vec::new(),
             marks: vec![MarkSample {
                 rect: Rect {
                     x: 20.0,
@@ -373,6 +454,40 @@ mod tests {
     }
 
     /// What a clip hides was not painted, so it is not sampled. The
+    /// A white title over a gradient drawn as a vector scene was measured
+    /// against the page under the gradient (1.10:1) although it reads well:
+    /// over an area the rules cannot read, nothing is judged.
+    #[test]
+    fn text_over_an_unread_area_is_not_judged() {
+        let snapshot = Snapshot::capture(&AccessibilityTree::new());
+        let text = TextSample {
+            text: "Title".into(),
+            rect: estimate_text_rect("Title", 20.0, 40.0, 22),
+            size_pt: 22,
+            weight: 400,
+            color: [1.0; 4],
+        };
+        let mut samples = SceneSamples {
+            base: [1.0; 3],
+            texts: vec![text],
+            ..SceneSamples::default()
+        };
+        let judged = audit_scene(&snapshot, &samples, AuditConfig::default());
+        assert!(judged.has(Rule::LowContrastText), "{}", judged.to_text());
+        samples.unread.push(Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 400.0,
+            height: 100.0,
+        });
+        let left_out = audit_scene(&snapshot, &samples, AuditConfig::default());
+        assert!(
+            !left_out.has(Rule::LowContrastText),
+            "{}",
+            left_out.to_text()
+        );
+    }
+
     /// gallery pass flagged two badges below the window (white "12" and "3"
     /// at 1.05:1): their red pills were clipped out, their text was not.
     #[test]

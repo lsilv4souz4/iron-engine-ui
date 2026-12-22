@@ -1,19 +1,20 @@
 //! Independent layout of an embedded viewport using the same tree pipeline as native roots.
+use crate::layout::engine::LayoutBoxes;
 use crate::{
     core::{
         interaction::WidgetHitBox,
         metrics::UiMetrics,
         theme::ThemeManager,
         widget::{
-            layout_widget_tree_in, render_widget_recursive, RaisedScope, RaisedStack, RenderOutput,
-            TextDrawCommand, Widget, WidgetId,
+            layout_widget_tree_in, render_widget_recursive, PaintLink, RaisedScope, RaisedStack,
+            RenderOutput, TextDrawCommand, Widget, WidgetId,
         },
     },
     css::values::CssContext,
     layout::{LayoutEngine, LayoutRect},
     scene::GpuPrimitiveInstance,
 };
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
 type PaintCache = (LayoutRect, LayoutRect, ThemeManager, Rc<SubtreePaint>);
 #[derive(Debug, Default)]
 pub struct SubtreeLayout {
@@ -103,7 +104,7 @@ impl SubtreeLayout {
         let mut commands = Vec::new();
         let mut overlays = Vec::new();
         let mut hits = Vec::new();
-        let mut boxes = HashMap::new();
+        let mut boxes = LayoutBoxes::default();
         let mut output = RenderOutput::new(
             &mut p,
             &mut text,
@@ -131,7 +132,7 @@ impl SubtreeLayout {
                 (clip.intersect(rect), clip.intersect(rect)),
                 theme,
                 &mut window,
-                (None, false),
+                PaintLink::default(),
             );
         }
         output.swap_raised(&mut raised);
@@ -158,7 +159,7 @@ impl SubtreeLayout {
         rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        boxes: &mut HashMap<WidgetId, LayoutRect>,
+        boxes: &mut LayoutBoxes,
     ) {
         if self.root != Some(root.id()) {
             return;
@@ -187,7 +188,7 @@ impl SubtreeLayout {
         clip: LayoutRect,
         viewport: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        boxes: &mut HashMap<WidgetId, LayoutRect>,
+        boxes: &mut LayoutBoxes,
     ) {
         let r = self
             .engine

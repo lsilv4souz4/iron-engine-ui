@@ -158,6 +158,7 @@ impl Candlestick {
 
 impl Md3Plot<Candlestick> {
     /// Candlestick from the name and the periods.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn candlestick(name: impl Into<String>, candles: Vec<Candle>) -> Self {
         Self::new(Candlestick::new(name, candles))
     }

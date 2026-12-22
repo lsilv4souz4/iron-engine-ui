@@ -24,9 +24,11 @@ pub fn rating_demo() -> Box<dyn Widget> {
     col.add_child(section(
         tr("Ten stars"),
         "",
-        Md3Rating::new(tr("Satisfaction"), 7.0)
-            .with_max(10)
-            .with_on_change(|_| {}),
+        crate::demos::common::wide(
+            Md3Rating::new(tr("Satisfaction"), 7.0)
+                .with_max(10)
+                .with_on_change(|_| {}),
+        ),
     ));
     col.add_child(section(
         tr("Read-only"),

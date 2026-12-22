@@ -6,12 +6,12 @@ impl Md3DocumentEditor {
     // ------------------------------------------------------------ geometry
 
     pub(super) fn text_view(&self, r: LayoutRect) -> LayoutRect {
-        let top = r.y + self.find.height();
+        let top = r.y + self.find.height(&self.metrics.components().find_bar);
         LayoutRect::new(
             r.x + PAD,
             top + PAD * 0.5,
             (r.width - 2.0 * PAD - SCROLLBAR).max(1.0),
-            (r.height - self.find.height() - PAD).max(1.0),
+            (r.height - self.find.height(&self.metrics.components().find_bar) - PAD).max(1.0),
         )
     }
 

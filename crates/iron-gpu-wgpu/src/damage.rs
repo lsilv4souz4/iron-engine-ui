@@ -629,13 +629,16 @@ fn material_bounds(
     viewport: LayoutRect,
     scale: f32,
 ) -> LayoutRect {
-    if let PaintCommand::Material { rect, clip, .. } = command {
+    if let PaintCommand::Material {
+        rect, clip, style, ..
+    } = command
+    {
         let mut all = clips.to_vec();
         all.push(TransformClip {
             rect: *clip,
             transform: m,
         });
-        transformed(*rect, m, &all, viewport, scale)
+        transformed(style.painted_rect(*rect, 1.0), m, &all, viewport, scale)
     } else {
         LayoutRect::default()
     }

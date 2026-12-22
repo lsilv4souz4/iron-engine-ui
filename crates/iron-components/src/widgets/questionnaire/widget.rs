@@ -273,6 +273,7 @@ impl std::fmt::Debug for Md3Questionnaire {
 impl Md3Questionnaire {
     /// A questionnaire over `questions`, reading and writing `answers` (the
     /// app keeps this signal: the answers outlive the widget).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(questions: Vec<Question>, answers: Signal<Answers>) -> Self {
         let owner = Owner::new();
         let retained = RetainedContainer::new();
@@ -336,6 +337,7 @@ impl Md3Questionnaire {
 
     /// Accessible name of the questionnaire and of its progress steps: a
     /// fixed text or a signal the questionnaire follows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(mut self, label: impl Into<Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         self.apply_label(label);
@@ -502,6 +504,7 @@ fn step_text(sh: &Shared) -> String {
     }
 }
 
+#[cfg_attr(feature = "inspector", track_caller)]
 fn column(gap: f32) -> FlexContainer {
     FlexContainer::new(
         FlexDivStyle::col()
@@ -510,6 +513,7 @@ fn column(gap: f32) -> FlexContainer {
     )
 }
 
+#[cfg_attr(feature = "inspector", track_caller)]
 fn heading(text: impl Into<Prop<String>>) -> Md3Text {
     Md3Text::new(text)
         .with_role(TypeRole::TitleLarge)
@@ -518,6 +522,7 @@ fn heading(text: impl Into<Prop<String>>) -> Md3Text {
         .with_selectable(true)
 }
 
+#[cfg_attr(feature = "inspector", track_caller)]
 fn back_button(sh: &Rc<Shared>, step: QuestionnaireStep) -> Md3Button {
     let label = {
         let sh = sh.clone();
@@ -529,6 +534,7 @@ fn back_button(sh: &Rc<Shared>, step: QuestionnaireStep) -> Md3Button {
     })
 }
 
+#[cfg_attr(feature = "inspector", track_caller)]
 fn nav_row(children: Vec<Box<dyn Widget>>) -> FlexContainer {
     let justify = if children.len() > 1 {
         iron_engine_core::layout::JustifyContent::SpaceBetween
@@ -641,6 +647,7 @@ fn shows_own_error(kind: &QuestionKind) -> bool {
     )
 }
 
+#[cfg_attr(feature = "inspector", track_caller)]
 fn input(
     sh: &Rc<Shared>,
     owner: &Owner,
@@ -916,7 +923,7 @@ impl Widget for Md3Questionnaire {
         let start = engine.slot_cursor();
         self.child_nodes.clear();
         for child in &mut self.children {
-            self.child_nodes.push(child.layout(engine, ctx));
+            self.child_nodes.push(child.laid_out(engine, ctx));
         }
         let node = engine
             .create_flex_node(&style, ctx)

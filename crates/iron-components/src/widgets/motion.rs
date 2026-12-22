@@ -420,6 +420,7 @@ pub struct Md3MotionView {
 }
 impl Md3MotionView {
     /// Creates a motion view for `kind` driven by `controller`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(kind: MotionKind, controller: MotionController) -> Self {
         let mut style = FlexDivStyle::col()
             .with_width(CssValue::Percent(100.0))

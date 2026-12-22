@@ -73,7 +73,7 @@ impl Widget for TestChild {
         if self.probe.panic_layout.get() {
             panic!("layout exploded");
         }
-        self.inner.layout(engine, ctx)
+        self.inner.laid_out(engine, ctx)
     }
     fn render(
         &self,

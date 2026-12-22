@@ -29,8 +29,6 @@ use crate::plot::{
     PlotScales, PlotSpec, TableValue,
 };
 
-const NODE_DP: f32 = 12.0;
-const NODE_GAP_DP: f32 = 10.0;
 const RELAX_PASSES: usize = 8;
 const CURVE_STEPS: usize = 24;
 
@@ -209,12 +207,14 @@ impl Sankey {
     fn layout(&self, sc: &PlotScales) -> Arc<Layout> {
         let plot = sc.plot;
         let local = LayoutRect::new(0.0, 0.0, plot.width, plot.height);
+        // The theme's node sizes shape the layout: they are part of its key.
+        let key = [sc.chart.sankey_node, sc.chart.sankey_node_gap];
         if sc.mirror {
             // Right to left the flow runs from the right: the
             // sources are on the right. Each link keeps its source first, so
             // it grows from the source in the entry.
-            return self.mirrored.get(plot.width, plot.height, || {
-                let mut lay = self.compute(local);
+            return self.mirrored.get_with(plot.width, plot.height, key, || {
+                let mut lay = self.compute(local, sc.chart);
                 let w = plot.width;
                 for n in &mut lay.nodes {
                     n.x = w - n.x - n.width;
@@ -226,11 +226,12 @@ impl Sankey {
                 lay
             });
         }
-        self.layout
-            .get(plot.width, plot.height, || self.compute(local))
+        self.layout.get_with(plot.width, plot.height, key, || {
+            self.compute(local, sc.chart)
+        })
     }
 
-    fn compute(&self, plot: LayoutRect) -> Layout {
+    fn compute(&self, plot: LayoutRect, chart: md3_design::ChartMetrics) -> Layout {
         let n = self.nodes.len();
         let cols = self.column.iter().copied().max().map_or(0, |m| m + 1);
         let mut out = Layout {
@@ -269,9 +270,10 @@ impl Sankey {
         let longest = by_col.iter().map(Vec::len).max().unwrap_or(1).max(1);
         let min_h = (plot.height / longest as f32).clamp(0.0, 1.0);
         let gap = if longest > 1 {
-            ((plot.height - longest as f32 * min_h) / (longest - 1) as f32).clamp(0.0, NODE_GAP_DP)
+            ((plot.height - longest as f32 * min_h) / (longest - 1) as f32)
+                .clamp(0.0, chart.sankey_node_gap)
         } else {
-            NODE_GAP_DP
+            chart.sankey_node_gap
         };
         let gaps = |c: &[usize]| gap * (c.len() as f32 - 1.0).max(0.0);
         let scale_for = |reserve: bool| {
@@ -308,7 +310,7 @@ impl Sankey {
             }
         }
         let step = if cols > 1 {
-            (plot.width - NODE_DP) / (cols - 1) as f32
+            (plot.width - chart.sankey_node) / (cols - 1) as f32
         } else {
             0.0
         };
@@ -322,7 +324,8 @@ impl Sankey {
                 h[i] = height(values[i], ky);
                 y[i] = cursor;
                 cursor += h[i] + gap;
-                out.nodes[i] = LayoutRect::new(plot.x + step * c as f32, 0.0, NODE_DP, h[i]);
+                out.nodes[i] =
+                    LayoutRect::new(plot.x + step * c as f32, 0.0, chart.sankey_node, h[i]);
             }
         }
         // Relaxation: weighted center of the neighbours, and collisions.
@@ -538,6 +541,7 @@ fn resolve(col: &mut [usize], y: &mut [f32], h: &[f32], plot: LayoutRect, gap: f
 
 impl Md3Plot<Sankey> {
     /// Sankey diagram from the node names and the links.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn sankey(nodes: Vec<String>, links: Vec<SankeyLink>) -> Self {
         Self::new(Sankey::new(nodes, links))
     }
@@ -865,6 +869,7 @@ mod tests {
             x: crate::plot::AxisMap::None,
             y: crate::plot::AxisMap::None,
             mirror: false,
+            chart: md3_design::ComponentMetrics::MATERIAL3.chart,
         });
         for r in &lay.nodes {
             assert!(r.y >= -0.01 && r.y + r.height <= 300.01, "{r:?}");

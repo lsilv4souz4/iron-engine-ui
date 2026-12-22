@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "Native, GPU-rendered Material Design 3 interfaces in pure Rust: 140+ components, glass and motion effects, docking, accessibility, and an optional MCP server so AI agents and tests drive the real app. Windows, Android and the browser"
+description = "Native, GPU-rendered Material Design 3 interfaces in pure Rust: 140+ components, visual profiles for a different character per app, glass and motion effects, docking, accessibility, and an optional MCP server so AI agents and tests drive the real app"
 homepage.workspace = true
 readme = "README.md"
 keywords = ["gui", "ui", "material-design", "widgets", "gpu"]
@@ -51,7 +51,7 @@ components-media = ["iron-components/components-media"]
 # the default costs the web nothing (55 KB less in a minimal app).
 native-accessibility = ["window-host", "iron-host-winit/native-accessibility"]
 # Runtime inspector prototype (iron-inspector via iron-host-winit). Off by default.
-inspector = ["window-host", "iron-host-winit/inspector"]
+inspector = ["window-host", "iron-host-winit/inspector", "iron-components/inspector", "md3-charts?/inspector"]
 # Embedded text families: Geist Sans is the default family,
 # Roboto the first fallback. 169 KB + 489 KB. Without them the system faces
 # are used as before.
@@ -71,7 +71,7 @@ webview = ["dep:iron-webview"]
 # Security policies (`iron_engine_ui::security`). Off by default.
 security = ["iron-components/security", "iron-webview?/security"]
 # MCP server (`iron_engine_ui::mcp`, crate iron-mcp). Off by default.
-mcp = ["dep:iron-mcp", "security", "window-host"]
+mcp = ["dep:iron-mcp", "security", "window-host", "iron-components/inspector", "md3-charts?/inspector"]
 # Runtime inspector overlay (F12 / Ctrl+Shift+I) and theme export
 # (`iron_engine_ui::devtools`). Off by default; zero work while closed.
 devtools = ["iron-components/devtools"]
@@ -82,25 +82,25 @@ symbols-rounded = ["md3-icons/symbols-rounded"]
 symbols-sharp = ["md3-icons/symbols-sharp"]
 
 [dependencies]
-iron-thread-store = { version = "0.5.0", path = "../iron-thread-store" }
-md3-design = { version = "0.5.0", path = "../md3-design" }
-md3-charts = { version = "0.5.0", path = "../md3-charts", optional = true }
-iron-scene3d = { version = "0.5.0", path = "../iron-scene3d", optional = true }
-md3-icons = { version = "0.5.0", path = "../md3-icons", default-features = false }
-iron-engine-runtime = { version = "0.5.0", path = "../iron-engine-runtime" }
-iron-engine-core = { version = "0.5.0", path = "../iron-engine-core" }
-iron-platform = { version = "0.5.0", path = "../iron-platform" }
-iron-video = { version = "0.5.0", path = "../iron-video", optional = true }
-iron-platform-detect = { version = "0.5.0", path = "../iron-platform-detect" }
-iron-gpu-wgpu = { version = "0.5.0", path = "../iron-gpu-wgpu", default-features = false, optional = true }
-iron-host-winit = { version = "0.5.0", path = "../iron-host-winit", default-features = false, optional = true }
-iron-components = { version = "0.5.0", path = "../iron-components", default-features = false }
-iron-webview = { version = "0.5.0", path = "../iron-webview", optional = true }
-iron-mcp = { version = "0.5.0", path = "../iron-mcp", default-features = false, features = ["winit"], optional = true }
+iron-thread-store = { version = "0.6.0", path = "../iron-thread-store" }
+md3-design = { version = "0.6.0", path = "../md3-design" }
+md3-charts = { version = "0.6.0", path = "../md3-charts", optional = true }
+iron-scene3d = { version = "0.6.0", path = "../iron-scene3d", optional = true }
+md3-icons = { version = "0.6.0", path = "../md3-icons", default-features = false }
+iron-engine-runtime = { version = "0.6.0", path = "../iron-engine-runtime" }
+iron-engine-core = { version = "0.6.0", path = "../iron-engine-core" }
+iron-platform = { version = "0.6.0", path = "../iron-platform" }
+iron-video = { version = "0.6.0", path = "../iron-video", optional = true }
+iron-platform-detect = { version = "0.6.0", path = "../iron-platform-detect" }
+iron-gpu-wgpu = { version = "0.6.0", path = "../iron-gpu-wgpu", default-features = false, optional = true }
+iron-host-winit = { version = "0.6.0", path = "../iron-host-winit", default-features = false, optional = true }
+iron-components = { version = "0.6.0", path = "../iron-components", default-features = false }
+iron-webview = { version = "0.6.0", path = "../iron-webview", optional = true }
+iron-mcp = { version = "0.6.0", path = "../iron-mcp", default-features = false, features = ["winit"], optional = true }
 
 # Native hosts scan the OS font directories; the browser has none.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-iron-engine-core = { version = "0.5.0", path = "../iron-engine-core", features = ["system-fonts"] }
+iron-engine-core = { version = "0.6.0", path = "../iron-engine-core", features = ["system-fonts"] }
 
 [dev-dependencies]
 insta = "1"

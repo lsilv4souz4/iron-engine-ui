@@ -35,7 +35,7 @@ impl<T: Clone> Clone for Memo<T> {
 /// `Draw` entry and again after every raster.
 #[derive(Debug)]
 pub(crate) struct SizeMemo<T> {
-    slot: Memo<Option<([u32; 2], Arc<T>)>>,
+    slot: Memo<Option<([u32; 4], Arc<T>)>>,
     builds: AtomicU64,
 }
 
@@ -61,7 +61,24 @@ impl<T> SizeMemo<T> {
     /// The layout for a `width × height` plot, built by `build` when the
     /// size changed (`build` receives no origin: it lays out at 0, 0).
     pub(crate) fn get(&self, width: f32, height: f32, build: impl FnOnce() -> T) -> Arc<T> {
-        let key = [width.to_bits(), height.to_bits()];
+        self.get_with(width, height, [0.0, 0.0], build)
+    }
+
+    /// Like [`Self::get`], also keyed by two sizes the layout depends on
+    /// besides the plot's (the theme's), so another theme builds again.
+    pub(crate) fn get_with(
+        &self,
+        width: f32,
+        height: f32,
+        extra: [f32; 2],
+        build: impl FnOnce() -> T,
+    ) -> Arc<T> {
+        let key = [
+            width.to_bits(),
+            height.to_bits(),
+            extra[0].to_bits(),
+            extra[1].to_bits(),
+        ];
         if let Some((k, v)) = self.slot.lock().as_ref() {
             if *k == key {
                 return Arc::clone(v);

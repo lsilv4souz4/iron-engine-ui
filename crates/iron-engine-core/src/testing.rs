@@ -12,11 +12,10 @@
 // Test support: an empty paint fails the test instead of returning a default.
 #![allow(clippy::indexing_slicing)]
 
-use std::collections::HashMap;
+use crate::layout::engine::LayoutBoxes;
 
 use crate::core::interaction::WidgetHitBox;
 use crate::core::theme::ThemeManager;
-use crate::core::widget::WidgetId;
 use crate::core::widget::{render_widget_tree, RenderOutput, Widget};
 use crate::css::values::CssContext;
 use crate::layout::engine::{LayoutEngine, LayoutRect};
@@ -64,7 +63,7 @@ pub struct Rendered {
     /// The hit boxes of the frame.
     pub hits: Vec<WidgetHitBox>,
     /// The layout box of every widget.
-    pub boxes: HashMap<WidgetId, LayoutRect>,
+    pub boxes: LayoutBoxes,
 }
 
 /// Lays out and paints `root` in an 800 x 600 window after it settles
@@ -74,7 +73,7 @@ pub fn render(root: &mut Box<dyn Widget>, theme: &ThemeManager) -> Rendered {
     let mut engine = LayoutEngine::new();
     let (mut main, mut text, mut overlay, mut overlay_text) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let (mut hits, mut boxes) = (Vec::new(), HashMap::new());
+    let (mut hits, mut boxes) = (Vec::new(), LayoutBoxes::default());
     for _ in 0..120 {
         root.tick(0.016);
     }

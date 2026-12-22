@@ -12,9 +12,14 @@ description = "Semantic and scene types of Iron Engine UI shared by the core and
 [lints]
 workspace = true
 
+[features]
+# Where each widget was created (`WidgetId::origin`), for the inspector and
+# the MCP server. Off by default: ids then carry no bookkeeping.
+inspector = []
+
 [dependencies]
-iron-thread-store = { version = "0.5.0", path = "../iron-thread-store" }
-md3-design = { version = "0.5.0", path = "../md3-design" }
+iron-thread-store = { version = "0.6.0", path = "../iron-thread-store" }
+md3-design = { version = "0.6.0", path = "../md3-design" }
 unicode-segmentation = "1.13.3"
 
 # Wasm tests (tools/test-wasm.sh): the unit tests run on Node through

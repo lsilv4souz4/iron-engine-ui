@@ -103,6 +103,55 @@ pub(crate) fn sample() -> ProcessSample {
     s
 }
 
+/// The kind of core this thread runs on now.
+pub(crate) fn core_kind() -> Option<iron_platform::CoreKind> {
+    use windows_sys::Win32::System::{
+        Kernel::PROCESSOR_NUMBER, Threading::GetCurrentProcessorNumberEx,
+    };
+    static CORES: std::sync::OnceLock<iron_platform::CoreMap> = std::sync::OnceLock::new();
+    let cores = CORES.get_or_init(core_map);
+    let mut now = PROCESSOR_NUMBER::default();
+    // SAFETY: a valid, writable local.
+    unsafe { GetCurrentProcessorNumberEx(&mut now) };
+    cores.kind(core_number(now.Group, now.Number))
+}
+
+fn core_number(group: u16, number: u8) -> u32 {
+    (u32::from(group) << 8) | u32::from(number)
+}
+
+/// Every core with its efficiency class: the higher, the faster.
+fn core_map() -> iron_platform::CoreMap {
+    use windows_sys::Win32::System::SystemInformation::{
+        GetSystemCpuSetInformation, SYSTEM_CPU_SET_INFORMATION,
+    };
+    const ONE: usize = std::mem::size_of::<SYSTEM_CPU_SET_INFORMATION>();
+    let mut bytes = 0u32;
+    // SAFETY: no buffer is given, only the place for the size it needs; a null
+    // process means the cores of the system.
+    unsafe {
+        GetSystemCpuSetInformation(std::ptr::null_mut(), 0, &mut bytes, std::ptr::null_mut(), 0)
+    };
+    let mut list = vec![SYSTEM_CPU_SET_INFORMATION::default(); bytes as usize / ONE];
+    let room = u32::try_from(list.len() * ONE).unwrap_or(0);
+    // SAFETY: `list` has `room` writable bytes and the alignment of its items.
+    let ok = unsafe {
+        GetSystemCpuSetInformation(list.as_mut_ptr(), room, &mut bytes, std::ptr::null_mut(), 0)
+    };
+    // Items of another size (a later Windows) could not be read as a list.
+    if ok == 0 || list.iter().any(|item| item.Size as usize != ONE) {
+        return iron_platform::CoreMap::default();
+    }
+    iron_platform::CoreMap::new(list.iter().map(|item| {
+        // SAFETY: `CpuSet` is the only member of this union.
+        let core = unsafe { item.Anonymous.CpuSet };
+        (
+            core_number(core.Group, core.LogicalProcessorIndex),
+            u32::from(core.EfficiencyClass),
+        )
+    }))
+}
+
 /// Threads of this process, from the system's list of processes.
 fn thread_count() -> Option<u32> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
@@ -183,6 +232,20 @@ mod tests {
         assert!(grown(|s| s.cpu_cycles) > 0);
         assert!(after.uptime > before.uptime);
         drop(taken);
+    }
+
+    /// On a machine with two kinds of core the thread is on one of them; on
+    /// any other there is no kind to tell.
+    #[test]
+    fn the_kind_of_core_is_told_only_where_there_are_two() {
+        let map = core_map();
+        let kinds: Vec<_> = (0..256).filter_map(|n| map.kind(n)).collect();
+        println!("{kinds:?}");
+        assert_eq!(core_kind().is_some(), !kinds.is_empty());
+        if !kinds.is_empty() {
+            assert!(kinds.contains(&iron_platform::CoreKind::Fast));
+            assert!(kinds.contains(&iron_platform::CoreKind::Slow));
+        }
     }
 
     /// A thread spawned with a known stack reserve reports about that much

@@ -100,19 +100,13 @@ macro_rules! popover_field_widget {
         }
         fn prepare_layout(
             &mut self,
-            boxes: &std::collections::HashMap<
-                ::iron_engine_core::core::widget::WidgetId,
-                ::iron_engine_core::layout::engine::LayoutRect,
-            >,
+            boxes: &::iron_engine_core::layout::engine::LayoutBoxes,
         ) -> bool {
             self.popover.prepare_layout(boxes)
         }
         fn update_layout_boxes(
             &mut self,
-            boxes: &std::collections::HashMap<
-                ::iron_engine_core::core::widget::WidgetId,
-                ::iron_engine_core::layout::engine::LayoutRect,
-            >,
+            boxes: &::iron_engine_core::layout::engine::LayoutBoxes,
         ) {
             self.popover.update_layout_boxes(boxes);
         }
@@ -205,10 +199,7 @@ macro_rules! popover_field_widget {
             rect: ::iron_engine_core::layout::engine::LayoutRect,
             clip: ::iron_engine_core::layout::engine::LayoutRect,
             hits: &mut Vec<::iron_engine_core::core::interaction::WidgetHitBox>,
-            boxes: &mut std::collections::HashMap<
-                ::iron_engine_core::core::widget::WidgetId,
-                ::iron_engine_core::layout::engine::LayoutRect,
-            >,
+            boxes: &mut ::iron_engine_core::layout::engine::LayoutBoxes,
         ) {
             self.popover
                 .collect_overlay_hit_boxes(rect, clip, hits, boxes);

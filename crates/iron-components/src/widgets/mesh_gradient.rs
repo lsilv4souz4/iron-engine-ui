@@ -55,6 +55,7 @@ pub struct Md3MeshGradient {
 
 impl Md3MeshGradient {
     /// `mesh` behind `content`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(mesh: impl Into<Prop<MeshGradient>>, content: impl Widget + 'static) -> Self {
         let mesh = mesh.into();
         let start = mesh
@@ -230,7 +231,7 @@ impl Widget for Md3MeshGradient {
         }
         fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
             self.way.set_motion(&ctx.motion);
-            self.inner.layout(engine, ctx)
+            self.inner.laid_out(engine, ctx)
         }
         fn tick_idle(&self) -> bool {
             !self.watch.is_pending()

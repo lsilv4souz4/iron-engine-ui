@@ -154,8 +154,9 @@ mod tests {
     use crate::core::interaction::{InteractionManager, WidgetHitBox};
     use crate::core::widget::{EventResponse, Widget};
     use crate::js::events::{DomEvent, DomEventKind};
+    use crate::layout::engine::LayoutBoxes;
     use std::cell::RefCell;
-    use std::collections::HashMap;
+
     use std::rc::Rc;
 
     type Log = Rc<RefCell<Vec<(WidgetId, &'static str)>>>;
@@ -209,7 +210,7 @@ mod tests {
     fn press(
         root: &mut Box<dyn Widget>,
         hits: &[WidgetHitBox],
-        boxes: &HashMap<WidgetId, LayoutRect>,
+        boxes: &LayoutBoxes,
         at: LogicalPoint,
     ) {
         let mut mgr = InteractionManager::new();
@@ -243,7 +244,7 @@ mod tests {
             z_layer: 0,
             is_focusable: false,
         }];
-        let boxes = HashMap::from([(target, button)]);
+        let boxes = LayoutBoxes::from_iter([(target, button)]);
         let at = LogicalPoint::new(250.0, 50.0);
 
         // Frame 1: `far` watches a corner away from the press; `near`

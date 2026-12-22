@@ -426,7 +426,7 @@ fn mdi_window_ordered_paint_neither_duplicates_nor_drops_content() {
         widget::{render_widget_tree, RenderOutput},
     };
     use iron_engine_ui::layout::LayoutEngine;
-    use std::collections::HashMap;
+
     let content = FlexContainer::col()
         .with_child(Md3Card::new(CardVariant::Filled).with_child(Md3Text::new("inside")))
         .with_child(Md3Text::new("second"));
@@ -439,7 +439,7 @@ fn mdi_window_ordered_paint_neither_duplicates_nor_drops_content() {
     let mut frame = |root: &mut Box<dyn Widget>, ordered: bool| {
         let (mut p, mut t, mut op, mut ot) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let mut hits: Vec<WidgetHitBox> = Vec::new();
-        let mut boxes = HashMap::new();
+        let mut boxes = LayoutBoxes::default();
         let (mut scene, mut overlays) = (Vec::new(), Vec::new());
         let mut out = RenderOutput::new(&mut p, &mut t, &mut op, &mut ot, &mut hits, &mut boxes);
         if ordered {

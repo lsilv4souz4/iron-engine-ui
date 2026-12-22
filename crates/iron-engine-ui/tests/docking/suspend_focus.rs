@@ -1,5 +1,6 @@
 //! Tests for focus while suspended.
 use iron_engine_ui::core::accessibility::AccessibilityTreeBuild;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::window::HostInstant as Instant;
 use iron_engine_ui::{
@@ -14,7 +15,6 @@ use iron_engine_ui::{
 };
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
     rc::Rc,
     time::Duration,
 };
@@ -26,7 +26,7 @@ struct Frame {
     overlay: Vec<GpuPrimitiveInstance>,
     ot: Vec<TextDrawCommand>,
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 impl Frame {
     fn draw(&mut self, root: &mut Box<dyn Widget>) {

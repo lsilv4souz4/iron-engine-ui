@@ -317,7 +317,7 @@ impl<W: Widget + 'static> Widget for Md3NumberMotion<W> {
                     reel.at.set_motion(&ctx.motion);
                 }
             }
-            self.inner.layout(engine, ctx)
+            self.inner.laid_out(engine, ctx)
         }
         fn set_wakeup_notifier(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
             self.watch.set_wake(wake.clone());

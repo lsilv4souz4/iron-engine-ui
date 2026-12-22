@@ -38,6 +38,7 @@ pub(crate) fn gpu_memory_sample(
             .get(iron_gpu_wgpu::GpuMemoryKind::ImageTexture as usize)
             .copied()
             .unwrap_or_default(),
+        by_kind: snapshot.live_bytes_by_kind,
         os_status: match os.status {
             Status::Disabled => "disabled",
             Status::Pending => "pending",
@@ -103,12 +104,30 @@ impl WinitApp {
         // And the posted job or host redraw request that woke them.
         iron_engine_runtime::conductor::set_job_origin_tracking(true);
         self.telemetry = Some(telemetry);
+        // A run that is measured also says when the UI thread hung.
+        iron_engine_runtime::observe::watch_hangs(true);
         self
     }
 
     /// Widget types whose tick kept animating in this host step, for the
     /// owner of the next frame (telemetry only).
-    pub(super) fn telemetry_tick_owners(&mut self) {
+    pub(super) fn telemetry_tick_owners(&mut self, host: &[&'static str], visited: bool) {
+        if self.animation_holders.is_some() {
+            let owners = iron_engine_core::core::dirty::take_tick_owners();
+            #[cfg(feature = "inspector")]
+            self.inspector_note_tick_owners(&owners);
+            if let Some(t) = &self.telemetry {
+                t.note_tick_owners(&owners);
+            }
+            let mut holders = owners;
+            holders.extend_from_slice(host);
+            // A step that only waits for its turn on the display visits
+            // nobody: who asked in the last visit is still the answer.
+            if visited {
+                self.animation_holders = Some(holders);
+            }
+            return;
+        }
         #[cfg(feature = "inspector")]
         if self.inspector_enabled() {
             let owners = iron_engine_core::core::dirty::take_tick_owners();

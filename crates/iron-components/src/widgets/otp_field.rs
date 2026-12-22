@@ -25,14 +25,6 @@ use super::expressive_support::{
     key_code, shape, KEY_BACKSPACE, KEY_DELETE, KEY_END, KEY_HOME, KEY_LEFT, KEY_RIGHT,
 };
 
-/// Width of a box in dp.
-const CELL_WIDTH: f32 = 48.0;
-/// Height of a box in dp (scaled by the theme text).
-const CELL_HEIGHT: f32 = 56.0;
-/// Gap between boxes in dp.
-const CELL_GAP: f32 = 8.0;
-/// Outline of the active box, in dp.
-const ACTIVE_OUTLINE: f32 = 2.0;
 /// V key (Ctrl+V) in the core key code.
 const KEY_V: u32 = vk::V;
 /// Character shown in place of the digit with `with_mask`.
@@ -123,6 +115,7 @@ impl std::fmt::Debug for Md3OtpField {
 
 impl Md3OtpField {
     /// Field with `length` boxes (minimum 1), digits only, no mask.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(length: usize) -> Self {
         let length = length.max(1);
         Self {
@@ -275,10 +268,17 @@ impl Md3OtpField {
             [theme.tokens().shape.large; 4],
             s.on_surface,
         );
-        look.border = active.then_some((s.primary, ACTIVE_OUTLINE));
+        look.border = active.then_some((s.primary, self.metrics.components().otp.active_outline));
         if self.status.is_invalid() && !self.disabled {
             // An invalid code outlines every box in the error color.
-            look.border = Some((s.error, if active { ACTIVE_OUTLINE } else { 1.0 }));
+            look.border = Some((
+                s.error,
+                if active {
+                    self.metrics.components().otp.active_outline
+                } else {
+                    1.0
+                },
+            ));
         }
         let mix = self.fade.mix(
             theme,
@@ -300,6 +300,7 @@ impl Md3OtpField {
 
     /// Initial code, or a code source (a reactive signal replaces the
     /// boxes). Invalid characters are dropped; no callbacks.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_value(mut self, value: impl Into<Prop<String>>) -> Self {
         let (value, bind) = value.into().into_parts();
         self.value_bind = bind.map(|b| b.marking(self.marks.handle(), Dirty::PAINT | Dirty::TICK));
@@ -309,6 +310,7 @@ impl Md3OtpField {
 
     /// Disabled field: receives no pointer, keyboard or text. Accepts a fixed
     /// value or a reactive signal.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_disabled(mut self, disabled: impl Into<Prop<bool>>) -> Self {
         let (disabled, bind) = disabled.into().into_parts();
         self.disabled = disabled;
@@ -343,6 +345,7 @@ impl Md3OtpField {
 
     /// Group name for assistive technology: a fixed text or a signal the
     /// field follows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(mut self, label: impl Into<Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         self.label = Some(label);
@@ -420,15 +423,19 @@ impl Md3OtpField {
         let height = self.cell_height();
         let y = rect.y + (rect.height - height).max(0.0) * 0.5;
         LayoutRect::new(
-            rect.x + index as f32 * (CELL_WIDTH + CELL_GAP),
+            rect.x
+                + index as f32
+                    * (self.metrics.components().otp.cell_width
+                        + self.metrics.components().otp.cell_gap),
             y,
-            CELL_WIDTH,
+            self.metrics.components().otp.cell_width,
             height,
         )
     }
 
     fn cell_height(&self) -> f32 {
-        self.metrics.text_height(CELL_HEIGHT)
+        self.metrics
+            .text_height(self.metrics.components().otp.cell_height)
     }
 
     fn accepts(&self, c: char) -> bool {
@@ -643,7 +650,8 @@ impl Widget for Md3OtpField {
         self.validation.set_context(self.strings, &ctx.motion);
         self.status.sync();
         let count = self.cells.len() as f32;
-        let width = count * CELL_WIDTH + (count - 1.0) * CELL_GAP;
+        let width = count * self.metrics.components().otp.cell_width
+            + (count - 1.0) * self.metrics.components().otp.cell_gap;
         let height = self.cell_height() + self.row_height(width);
         let mut style = FlexDivStyle::row()
             .with_width(CssValue::Dp(width))

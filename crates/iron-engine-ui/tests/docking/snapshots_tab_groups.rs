@@ -3,6 +3,7 @@ use iron_engine_core::docking::{DockNode, TabGroupModel, WorkspaceSnapshot};
 use iron_engine_ui::core::accessibility::AccessibilityTreeBuild;
 #[cfg(feature = "native-accessibility")]
 use iron_engine_ui::core::native_accessibility::AccessKitExt;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::{
     core::{
@@ -14,7 +15,7 @@ use iron_engine_ui::{
     layout::{engine::LayoutFailure, LayoutEngine},
     prelude::*,
 };
-use std::{cell::Cell, collections::HashMap, rc::Rc};
+use std::{cell::Cell, rc::Rc};
 fn model(ids: &[&str]) -> WorkspaceModel {
     let mut model = WorkspaceModel::new();
     if let Some(first) = ids.first() {
@@ -33,7 +34,7 @@ struct Frame {
     op: Vec<GpuPrimitiveInstance>,
     ot: Vec<TextDrawCommand>,
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 impl Frame {
     fn draw(&mut self, root: &mut Box<dyn Widget>, width: f32, height: f32) {
@@ -186,7 +187,7 @@ impl Widget for Oscillating {
         e.create_flex_node(&FlexDivStyle::col(), c)
             .unwrap_or_else(|_| e.fallback_leaf_node())
     }
-    fn prepare_layout(&mut self, _: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, _: &LayoutBoxes) -> bool {
         true
     }
     fn render(

@@ -205,6 +205,7 @@ pub struct Md3ProgressIndicator {
 }
 impl Md3ProgressIndicator {
     /// Linear indicator bound to `controller`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn linear(controller: ProgressController) -> Self {
         let observed = controller.snapshot();
         Self {
@@ -221,6 +222,7 @@ impl Md3ProgressIndicator {
         }
     }
     /// Circular indicator bound to `controller`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn circular(controller: ProgressController) -> Self {
         let observed = controller.snapshot();
         Self {
@@ -238,16 +240,19 @@ impl Md3ProgressIndicator {
     }
     /// Linear indicator following a progress source: `Some(0..=1)` is
     /// determinate, `None` indeterminate. Use `Prop::some()` for an `f32` source.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn linear_from(progress: impl Into<Prop<Option<f32>>>) -> Self {
         Self::from_source(Self::linear(ProgressController::default()), progress.into())
     }
     /// Circular counterpart of [`linear_from`](Self::linear_from).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn circular_from(progress: impl Into<Prop<Option<f32>>>) -> Self {
         Self::from_source(
             Self::circular(ProgressController::default()),
             progress.into(),
         )
     }
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn from_source(mut indicator: Self, progress: Prop<Option<f32>>) -> Self {
         let (initial, bind) = progress.into_parts();
         indicator.apply_source(initial);
@@ -294,6 +299,9 @@ impl Md3ProgressIndicator {
     }
 }
 impl Widget for Md3ProgressIndicator {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     // Its `render` records whether it is on screen.
     fn renders_out_of_sight(&self) -> bool {
         true
@@ -444,6 +452,7 @@ pub struct Md3ProgressView {
 }
 impl Md3ProgressView {
     /// Creates the view with linear and circular indicators and a status label for `controller`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(controller: ProgressController) -> Self {
         let mut root = FlexContainer::col();
         root.style.width = CssValue::Percent(100.0);
@@ -543,7 +552,7 @@ impl Widget for Md3ProgressView {
             self.observed = None;
         }
         self.sync();
-        let node = self.root.layout(e, c);
+        let node = self.root.laid_out(e, c);
         self.retained.flags().clear(Dirty::LAYOUT);
         node
     }

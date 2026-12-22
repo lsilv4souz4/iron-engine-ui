@@ -38,6 +38,13 @@ impl Md3Chart {
         }
         geo.view.hash_into(&mut h);
         crate::surface::theme_key(theme).hash(&mut h);
+        // Bubble radii are drawn into the raster.
+        self.metrics
+            .components()
+            .chart
+            .bubble_max
+            .to_bits()
+            .hash(&mut h);
         self.series.len().hash(&mut h);
         self.canvas_backend().hash(&mut h);
         h.finish()
@@ -106,6 +113,7 @@ impl Md3Chart {
             height: geo.plot.height,
             scale,
         };
+        let bubble_max = self.metrics.components().chart.bubble_max;
         // The shared flow (`SurfaceSlot::produce`).
         slot.produce(
             slot_key,
@@ -120,10 +128,16 @@ impl Md3Chart {
                 let job_theme = self.job_theme.get(theme);
                 let job_geo = local.clone();
                 Arc::new(move |canvas: &mut Canvas2D| {
-                    data.draw_plot(canvas, &job_geo, &job_theme, scale, progress, with_grid)
+                    data.draw_plot(
+                        canvas, &job_geo, &job_theme, scale, progress, with_grid, bubble_max,
+                    )
                 })
             },
-            |canvas| self.draw_plot(canvas, &local, theme, scale, progress, with_grid),
+            |canvas| {
+                self.draw_plot(
+                    canvas, &local, theme, scale, progress, with_grid, bubble_max,
+                )
+            },
         )
     }
 
@@ -404,7 +418,8 @@ impl Md3Chart {
             for (si, series) in self.series.iter().enumerate() {
                 let color = self.series_color(theme, si).to_linear_f32_rgba();
                 for (i, (x, y)) in series.points.iter().enumerate() {
-                    let r = self.point_radius(si, i) * k;
+                    let r =
+                        self.point_radius(si, i, self.metrics.components().chart.bubble_max) * k;
                     if *x < geo.view.x0 || *x > geo.view.x1 || *y < geo.view.y0 || *y > geo.view.y1
                     {
                         continue;
@@ -479,6 +494,8 @@ impl ChartData {
     /// Draws grid and series on the canvas (geometry local to the plot). Returns
     /// how many points were considered. Runs on the UI thread or on a worker
     /// of the compute executor: it reads only the data.
+    // The theme's bubble size travels with the call: this runs on a worker too.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_plot(
         &self,
         canvas: &mut Canvas2D,
@@ -487,6 +504,7 @@ impl ChartData {
         scale: f32,
         progress: f32,
         with_grid: bool,
+        bubble_max: f32,
     ) -> usize {
         let s = theme.scheme();
         let p = geo.plot;
@@ -653,7 +671,7 @@ impl ChartData {
                             continue;
                         }
                         total += 1;
-                        let r = self.point_radius(si, i) * k;
+                        let r = self.point_radius(si, i, bubble_max) * k;
                         canvas.fill_circle(xs.map(*x), ys.map(*y), r, color.with_alpha(alpha));
                     }
                 }

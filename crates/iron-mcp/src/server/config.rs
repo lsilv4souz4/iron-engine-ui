@@ -171,6 +171,9 @@ impl McpConfig {
 /// Where development sessions keep `capture_screenshot` baselines as PNG
 /// files (relative to the working directory); see [`McpServer::set_baseline_dir`].
 pub const DEFAULT_BASELINE_DIR: &str = "target/mcp-baselines";
+/// Environment variable with the baseline folder, in place of
+/// [`DEFAULT_BASELINE_DIR`]: one kept from run to run (outside `target/`).
+pub const BASELINE_DIR_VAR: &str = "IRON_MCP_BASELINES";
 
 /// Default call rate of [`McpConfig::from_profile`] (calls per second).
 pub const DEFAULT_RATE_LIMIT: u32 = 200;
@@ -353,6 +356,29 @@ impl PageState {
     }
 }
 
+/// The app's navigation as text and its way back: with it, `lifecycle`
+/// `save_state` keeps where the user was (the screens open and their
+/// history) under [`NAVIGATION_STATE`], `restore_state` goes back there and
+/// `diff_state` shows a navigation as a change. A router gives both
+/// halves; an app without one leaves the hook empty.
+#[derive(Clone)]
+pub struct NavigationState {
+    /// The navigation now; `None` while it cannot be read.
+    pub capture: Rc<dyn Fn() -> Option<String>>,
+    /// Goes back to a captured navigation; `false` when the text is not
+    /// one (another version of the app's routes).
+    pub restore: Rc<dyn Fn(&str) -> bool>,
+}
+
+impl std::fmt::Debug for NavigationState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NavigationState").finish_non_exhaustive()
+    }
+}
+
+/// The name of the navigation in a captured state.
+pub const NAVIGATION_STATE: &str = "@navigation";
+
 /// Rebuilds the page shown as [`PageState`] says; `false` when there
 /// is no page to rebuild.
 pub type RecreateHook = Rc<dyn Fn(PageState) -> bool>;
@@ -368,6 +394,8 @@ pub struct AppHooks {
     pub navigate: Option<NavigateHook>,
     /// Rebuilds the page shown (`navigate` with `state`).
     pub recreate: Option<RecreateHook>,
+    /// The navigation, kept and restored with the app's state.
+    pub navigation_state: Option<NavigationState>,
     /// Command registry exposed to clients.
     pub commands: Option<CommandRegistry>,
     /// Called when a mutating call waits for the user (id, description).

@@ -3,7 +3,7 @@
 //! constants (the pixels of the widget matrix and the gallery dump stay identical);
 //! the CSS registry is generated from the `DesignTokens`.
 
-use std::collections::HashMap;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 
 use iron_engine_core::docking::{NodeIndex, PanelId};
 use iron_engine_ui::core::widget::RenderOutput;
@@ -21,7 +21,7 @@ const W: f32 = 800.0;
 const H: f32 = 600.0;
 
 struct Drawn {
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
     instances: Vec<GpuPrimitiveInstance>,
 }
 
@@ -29,7 +29,7 @@ struct Drawn {
 fn draw(root: &mut Box<dyn Widget>, theme: &ThemeManager) -> Drawn {
     let (mut instances, mut text, mut overlay, mut overlay_text) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let (mut hits, mut boxes) = (Vec::new(), HashMap::new());
+    let (mut hits, mut boxes) = (Vec::new(), LayoutBoxes::default());
     let mut engine = LayoutEngine::new();
     render_widget_tree(
         root,
@@ -202,11 +202,16 @@ fn shape_family_in_design_config_reaches_every_surface() -> Result<(), String> {
                 .with_child(Md3Chip::new("Filter")),
         )
     }
-    let flags = |theme: &ThemeManager| -> Vec<f32> {
+    // Whether each instance is a pill (both ends fully round), and its flag.
+    let flags = |theme: &ThemeManager| -> Vec<(bool, f32)> {
         draw(&mut tree(), theme)
             .instances
             .iter()
-            .map(|i| i.notch_data[3])
+            .map(|i| {
+                let full = i.bounds[2].min(i.bounds[3]) * 0.49;
+                let pill = i.corner_radii.iter().all(|r| *r >= full);
+                (pill, i.notch_data[3])
+            })
             .collect()
     };
     let circular = flags(&ThemeManager::default());
@@ -214,11 +219,15 @@ fn shape_family_in_design_config_reaches_every_surface() -> Result<(), String> {
         DesignConfig::default().with_shape_family(CornerGeometry::Continuous),
     )?);
     assert_eq!(circular.len(), continuous.len());
-    let count = |v: &[f32], flag: f32| v.iter().filter(|f| **f == flag).count();
-    let surfaces = count(&circular, -1.0);
-    assert!(surfaces >= 5, "{surfaces} theme-shaped instances");
-    assert_eq!(count(&continuous, 1.0), surfaces);
-    assert_eq!(count(&continuous, -1.0), 0);
+    let shaped = circular.iter().filter(|(_, flag)| *flag == -1.0).count();
+    assert!(shaped >= 5, "{shaped} theme-shaped instances");
+    for ((pill, before), (_, after)) in circular.iter().zip(&continuous) {
+        if *before == -1.0 {
+            // A pill keeps its round ends in every family.
+            assert_eq!(*after, if *pill { -1.0 } else { 1.0 });
+        }
+    }
+    assert!(continuous.iter().any(|(_, flag)| *flag == 1.0));
     Ok(())
 }
 

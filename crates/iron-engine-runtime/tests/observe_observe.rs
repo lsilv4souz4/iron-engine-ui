@@ -193,6 +193,7 @@ fn input_latency_and_timer() {
         handled_ms: 5.0,
         frame_submitted_ms: Some(20.0),
         presented_ms: Some(150.0),
+        ..ActionRecord::default()
     });
     o.action(ActionRecord {
         kind: "key",
@@ -208,6 +209,96 @@ fn input_latency_and_timer() {
     o.timer("raf", 20.0);
     assert_eq!(count(&o, "timer_late"), 1);
     assert_eq!(o.snapshot().timers_late_ms.count, 1);
+}
+
+/// One action followed by stage: each stretch of the way is told apart, the
+/// slowest is named in the issue, and the stages a host does not know stay
+/// unknown instead of zero.
+#[test]
+fn an_action_is_followed_to_the_screen_by_stage() {
+    let o = on();
+    // A frame was being built from 80 to 96 when the system generated the
+    // event at 90; the app received it at 100.
+    o.frame(frame(80.0, 96.0));
+    o.action(ActionRecord {
+        kind: "click",
+        system_ms: Some(90.0),
+        received_ms: 100.0,
+        handled_ms: 103.0,
+        frame_start_ms: Some(110.0),
+        cpu_layout_ms: 120.0,
+        cpu_paint_ms: 5.0,
+        frame_submitted_ms: Some(240.0),
+        presented_ms: Some(250.0),
+        present_source: PresentSource::RefreshEstimate,
+        actions_in_frame: 3,
+    });
+    let all = o.input_latencies();
+    let [click] = all.as_slice() else {
+        panic!("{all:?}");
+    };
+    assert_eq!(
+        click.stages_ms,
+        [
+            Some(10.0),
+            Some(3.0),
+            Some(7.0),
+            Some(120.0),
+            Some(5.0),
+            Some(5.0),
+            Some(10.0)
+        ]
+    );
+    assert_eq!(click.latency_ms, 150.0);
+    assert_eq!(click.slowest(), Some((InputStage::Layout, 120.0)));
+    assert!(click.mid_frame);
+    assert_eq!(click.present_source, PresentSource::RefreshEstimate);
+    let issue = o.snapshot().issues;
+    let said = issue.iter().find(|i| i.code == "input_latency");
+    assert!(
+        said.is_some_and(|i| i.message.contains("120.0 ms of it in layout")),
+        "{said:?}"
+    );
+
+    // A host that knows only when it received the action and when the frame
+    // went to the GPU: one stage, and the latency ends at the submit.
+    o.action(ActionRecord {
+        kind: "key",
+        received_ms: 300.0,
+        handled_ms: 301.0,
+        frame_submitted_ms: Some(310.0),
+        ..ActionRecord::default()
+    });
+    let all = o.input_latencies();
+    let key = all.last().unwrap();
+    assert_eq!(
+        key.stages_ms,
+        [None, Some(1.0), None, None, None, None, None]
+    );
+    assert_eq!(key.present_source, PresentSource::Submit);
+    assert!(!key.mid_frame);
+    assert_eq!(key.actions_in_frame, 1);
+
+    let set = MetricSet {
+        metrics: o.metrics(),
+        ..MetricSet::default()
+    };
+    let scalars = set.scalars();
+    let value = |name: &str| scalars.iter().find(|s| s.name == name).map(|s| s.value);
+    assert_eq!(
+        value("iron.input.stage.duration{iron.input.stage=layout}:max"),
+        Some(0.12)
+    );
+    assert_eq!(
+        value("iron.input.stage.duration{iron.input.stage=handle}:max"),
+        Some(0.003)
+    );
+    assert_eq!(
+        value("iron.input.kind.latency{iron.input.kind=click}:max"),
+        Some(0.15)
+    );
+    assert_eq!(value("iron.input.shared_frame.count"), Some(2.0));
+    assert_eq!(value("iron.input.mid_frame.count"), Some(1.0));
 }
 
 #[test]

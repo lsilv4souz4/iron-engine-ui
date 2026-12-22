@@ -29,7 +29,7 @@ pub use iron_engine_core::core::widget::{
     render_widget_tree, DrawText, EventResponse, FlexContainer, IntoText, TextDrawCommand, Widget,
     WidgetId,
 };
-pub use iron_engine_core::layout::engine::LayoutRect;
+pub use iron_engine_core::layout::engine::{LayoutBoxes, LayoutRect};
 
 // Material Design 3 components
 pub use crate::widgets::{
@@ -105,10 +105,10 @@ pub use crate::widgets::{Md3Timeline, TimelineAlign, TimelineEvent, TimelineOrie
 pub use crate::widgets::Md3InlineAlert;
 pub use crate::widgets::Severity;
 // In-place editing, back to top and deferred mounting.
-pub use crate::widgets::Md3Deferred;
 pub use crate::widgets::Md3FailureBoundary;
 pub use crate::widgets::Md3Inplace;
 pub use crate::widgets::Md3ScrollToTop;
+pub use crate::widgets::{DeferRetry, DeferState, DeferTrigger, Md3Deferred};
 
 // M3 Expressive components, batch 3
 pub use crate::widgets::{

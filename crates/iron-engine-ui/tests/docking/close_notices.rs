@@ -129,7 +129,7 @@ impl Widget for Bomb {
         if self.armed.get() {
             panic!("panel exploded");
         }
-        self.inner.layout(engine, ctx)
+        self.inner.laid_out(engine, ctx)
     }
     fn render(
         &self,

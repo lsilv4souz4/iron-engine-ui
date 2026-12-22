@@ -5,7 +5,7 @@
 //! is the old "one pending notification" contract: a queued poll covers every
 //! submission made before it runs.
 use iron_engine_runtime::conductor::{
-    CancellationToken, Conductor, ConductorGuard, ConductorHandle, Overflow,
+    CancellationToken, Conductor, ConductorGuard, ConductorHandle, EndReason, Overflow,
 };
 use iron_gpu_wgpu::{GpuFrameGovernor, GpuMemoryProbe, OsMemoryBudgetPolicy};
 use std::sync::{
@@ -162,11 +162,14 @@ impl GpuCompletionService {
         let announce = Arc::new(AtomicBool::new(false));
         let failed = Arc::new(AtomicBool::new(false));
         let error = budget_error.clone();
+        // Shared with the end of the conductor, which outlives its state.
+        let wake = Arc::new(Mutex::new(wake));
+        let wake_at_end = wake.clone();
         let poller = Poller {
             device,
             budget: budget.map(|(adapter, governor, policy)| (adapter, governor, policy, error)),
             sampler: None,
-            wake: Box::new(wake),
+            wake: Box::new(move || call(&wake)),
             announce: announce.clone(),
             refresh: refresh_budget.clone(),
             requested: requested.clone(),
@@ -175,6 +178,13 @@ impl GpuCompletionService {
         };
         let (handle, guard) =
             Conductor::spawn("iron-gpu-completion", poller, 1, Overflow::DropNewest)?;
+        // A poller that panicked answers no frame: without this wake, the
+        // host would only learn it at the next event of its own.
+        handle.on_end(move |end| {
+            if end.reason == EndReason::Panicked {
+                call(&wake_at_end);
+            }
+        });
         // First message, FIFO: build the sampler on the worker and adopt the
         // conductor's token so a device failure closes the mailbox.
         let token = handle.token().clone();
@@ -260,6 +270,10 @@ impl GpuCompletionService {
             Err(crate::GpuCompletionError::WorkerUnavailable)
         }
     }
+}
+
+fn call(wake: &Mutex<impl Fn()>) {
+    wake.lock().unwrap_or_else(|p| p.into_inner())();
 }
 
 /// Failed when the device reported a fatal poll error, or when the poller is

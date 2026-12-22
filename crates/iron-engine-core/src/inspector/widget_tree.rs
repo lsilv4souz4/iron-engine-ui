@@ -1,9 +1,9 @@
 //! Real widget tree (includes containers without a semantic role).
 
-use std::collections::HashMap;
+use crate::layout::engine::LayoutBoxes;
 
 use crate::core::dirty::Dirty;
-use crate::core::{Widget, WidgetId};
+use crate::core::Widget;
 use crate::layout::LayoutRect;
 
 use super::snapshot::Rect;
@@ -58,7 +58,7 @@ pub fn short_type_name(full: &'static str) -> &'static str {
 
 impl WidgetTree {
     /// Walks `root` through its structural children; `boxes` provides the rectangles.
-    pub fn capture(root: &dyn Widget, boxes: &HashMap<WidgetId, LayoutRect>) -> Self {
+    pub fn capture(root: &dyn Widget, boxes: &LayoutBoxes) -> Self {
         let mut rows = Vec::new();
         let mut stack: Vec<(&dyn Widget, Option<u64>, usize)> = vec![(root, None, 0)];
         while let Some((widget, parent, depth)) = stack.pop() {

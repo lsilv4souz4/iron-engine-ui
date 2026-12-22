@@ -6,14 +6,11 @@ use iron_engine_core::{
     core::{
         accessibility::{AccessibilityRole, AccessibleNode},
         dirty::{Dirty, DirtyFlags, LayoutMemo},
+        graph::Signal,
         metrics::{TypeRole, TypeStyle, UiMetrics},
         prop::{Bind, Prop},
         theme::ThemeManager,
         widget::{TextDrawCommand, Widget, WidgetId},
-        {
-            graph::{Owner, Signal},
-            reactive::DisposableSubscription,
-        },
     },
     css::{
         flexbox::FlexDivStyle,
@@ -23,11 +20,11 @@ use iron_engine_core::{
     scene::instance::GpuPrimitiveInstance,
     text::layout::{wrap_line_ranges_weighted, TextLayout},
 };
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::{cell::Cell, rc::Rc};
 
+mod content;
 mod styled;
+use content::Content;
 use iron_engine_core::scene::box_style::Gradient;
 pub use iron_engine_core::text::effects::{
     DecorationLines, DecorationStyle, TextDecoration, TextShadow, TextStroke,
@@ -68,14 +65,11 @@ pub enum TextAlign {
 /// Text widget with MD3 style and configurable overflow and alignment.
 pub struct Md3Text {
     metrics: iron_engine_core::core::metrics::UiMetrics,
-    wake_binding: iron_engine_core::core::reactive::WidgetWakeBinding,
     color: Option<md3_design::color::Argb>,
     /// Color role resolved at paint time (alert on-container).
     color_role: Option<md3_design::ColorRole>,
     id: WidgetId,
-    content: Signal<String>,
-    dirty: Rc<Cell<bool>>,
-    _subscription: DisposableSubscription,
+    content: Content,
     /// Text layout style.
     pub style: FlexDivStyle,
     font_size: u32,
@@ -105,8 +99,6 @@ pub struct Md3Text {
     /// computed or closure. Changes land in `content` on `tick`/`layout`.
     text_bind: Option<Bind<String>>,
     axes_bind: Option<Bind<FontVariations>>,
-    /// True while `sync_props` writes the private store (mutes its legacy wake).
-    applying: Arc<AtomicBool>,
     /// This text is a retained-layout node; its store and binds mark it.
     flags: DirtyFlags,
     memo: Option<LayoutMemo>,
@@ -116,9 +108,6 @@ pub struct Md3Text {
     options: TextOptions,
     /// Drawn lines of the CSS Text path for the last text and width.
     lines_memo: std::cell::RefCell<LinesMemo>,
-    /// Owns the private store created by `from_prop`, freed with the widget.
-    /// Declared last so it drops after the subscription.
-    _owner: Owner,
 }
 
 /// State of the selection of a selectable `Md3Text` (byte offsets).
@@ -139,36 +128,33 @@ impl Md3Text {
 
     /// Text from a fixed string, a graph `Signal`/`Computed` or
     /// `Prop::derived(|| ...)`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(text: impl Into<Prop<String>>) -> Self {
         Self::from_prop(text.into())
     }
 
     with_id_builder!();
-    /// Same as [`new`](Self::new) for an already built [`Prop`]. A fixed text
-    /// or a dynamic source feeds a private store, owned by the widget, through
-    /// a [`Bind`].
+    /// Same as [`new`](Self::new) for an already built [`Prop`]. A dynamic
+    /// source feeds the text through a [`Bind`].
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_prop(text: Prop<String>) -> Self {
-        let owner = Owner::new();
-        let mut widget = match text {
-            Prop::Fixed(text) => Self::from_signal(Signal::new_in(&owner, text)),
+        let flags = DirtyFlags::new();
+        match text {
+            Prop::Fixed(text) => Self::holding(Content::own(text), flags),
             dynamic => {
                 let (initial, bind) = dynamic.into_parts();
-                let mut text = Self::from_signal(Signal::new_in(&owner, initial));
-                text.text_bind = bind.map(|bind| {
-                    bind.marking(
-                        text.flags.clone(),
-                        Dirty::LAYOUT | Dirty::TEXT | Dirty::PAINT,
-                    )
+                let bind = bind.map(|bind| {
+                    bind.marking(flags.clone(), Dirty::LAYOUT | Dirty::TEXT | Dirty::PAINT)
                 });
+                let mut text = Self::holding(Content::own(initial), flags);
+                text.text_bind = bind;
                 text
             }
-        };
-        widget._owner = owner;
-        widget
+        }
     }
     /// Applies a pending change of a reactive source to the private store.
-    /// The legacy wake of the private store is muted meanwhile: the host is
-    /// already ticking this widget, a second wake would only cost a frame.
+    /// Without a wake: the host is already ticking this widget, a second one
+    /// would only cost a frame.
     fn sync_props(&mut self) -> bool {
         if let Some(axes) = self.axes_bind.as_ref().and_then(Bind::take) {
             self.options.variations = axes;
@@ -176,32 +162,24 @@ impl Md3Text {
         let Some(text) = self.text_bind.as_ref().and_then(Bind::take) else {
             return false;
         };
-        self.applying.store(true, Ordering::Relaxed);
-        let changed = self.content.set_if_changed(text);
-        self.applying.store(false, Ordering::Relaxed);
-        changed
+        self.content.set_quiet(text, &self.flags)
     }
     /// Bind UI-thread state. Send worker updates through the host task queue to wake it.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn from_signal(content: Signal<String>) -> Self {
-        let dirty = Rc::new(Cell::new(false));
-        let changed = dirty.clone();
         let flags = DirtyFlags::new();
-        let marked = flags.clone();
-        let subscription = content.subscribe_disposable(move || {
-            changed.set(true);
-            marked.mark(Dirty::LAYOUT | Dirty::TEXT | Dirty::PAINT);
-        });
+        Self::holding(Content::shared(content, &flags), flags)
+    }
+    #[cfg_attr(feature = "inspector", track_caller)]
+    fn holding(content: Content, flags: DirtyFlags) -> Self {
         let mut style = FlexDivStyle::col();
         style.flex_shrink = 0.0;
         Self {
             metrics: Default::default(),
-            wake_binding: Default::default(),
             color: None,
             color_role: None,
             id: WidgetId::next(),
             content,
-            dirty,
-            _subscription: subscription,
             style,
             font_size: 16,
             role: Some(TypeRole::BodyLarge),
@@ -216,13 +194,11 @@ impl Md3Text {
             highlight: SearchHighlight::default(),
             text_bind: None,
             axes_bind: None,
-            applying: Arc::new(AtomicBool::new(false)),
             flags,
             memo: None,
             select: TextSelection::default(),
             options: TextOptions::default(),
             lines_memo: std::cell::RefCell::new(LinesMemo::default()),
-            _owner: Owner::new(),
         }
     }
     /// Text selectable by dragging, Shift+arrows and Ctrl+A, with
@@ -489,6 +465,7 @@ impl Md3Text {
         true
     }
     /// MD3 headline-small size/line-height; face/weight customization is separate.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn heading(text: impl Into<Prop<String>>) -> Self {
         let mut s = Self::new(text);
         s.font_size = 24;
@@ -520,9 +497,11 @@ impl Md3Text {
         self.highlight = SearchHighlight::new(query, &self.flags);
         self
     }
-    /// Reactive signal that holds the text.
+    /// Reactive signal that holds the text. A text built from a fixed string
+    /// has none until this is called.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn signal(&self) -> Signal<String> {
-        self.content
+        self.content.signal(&self.flags)
     }
     /// Current text.
     pub fn text(&self) -> String {
@@ -530,7 +509,7 @@ impl Md3Text {
     }
     /// Replaces the displayed text.
     pub fn set_text(&self, text: impl Into<String>) {
-        self.content.set_if_changed(text.into());
+        self.content.set(text.into(), &self.flags);
     }
     /// Sets the overflow behavior (builder).
     pub fn with_overflow(mut self, overflow: TextOverflow) -> Self {
@@ -609,6 +588,7 @@ impl Md3Text {
     /// theme sets. Replaces earlier variations. Give it a signal and animate
     /// the signal (`Tween`, `MotionValue`) to change the weight or the width
     /// over time.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_font_variations(mut self, variations: impl Into<Prop<FontVariations>>) -> Self {
         let (variations, bind) = variations.into().into_parts();
         self.options.variations = variations;
@@ -718,6 +698,9 @@ impl Md3Text {
     }
 }
 impl Widget for Md3Text {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     fn paint_effects(&self) -> Option<&std::sync::Arc<iron_engine_core::scene::GroupEffects>> {
         iron_engine_core::scene::GroupEffects::for_role(self.color_role)
     }
@@ -742,16 +725,7 @@ impl Widget for Md3Text {
         if let Some(bind) = &self.axes_bind {
             bind.set_wake(wake.clone());
         }
-        let applying = self.applying.clone();
-        let inner = wake;
-        self.wake_binding.bind(
-            &self.content,
-            Arc::new(move || {
-                if !applying.load(Ordering::Relaxed) {
-                    inner();
-                }
-            }),
-        );
+        self.content.set_wake(wake);
     }
 
     fn id(&self) -> WidgetId {
@@ -958,7 +932,7 @@ impl Widget for Md3Text {
     }
     fn tick(&mut self, _: f32) -> bool {
         let applied = self.sync_props();
-        self.dirty.replace(false) || applied
+        self.content.take_changed() || applied
     }
     fn accessibility_node(&self, r: LayoutRect) -> Option<AccessibleNode> {
         if self.a11y_hidden && !self.select.enabled {
@@ -1269,6 +1243,7 @@ mod direction_tests {
     use iron_engine_core::core::theme::TextDirection;
     use iron_engine_core::layout::LayoutEngine;
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn laid_out(mut text: Md3Text, direction: TextDirection) -> Md3Text {
         let roboto: &[u8] = include_bytes!("../../md3-fonts/assets/roboto/Roboto-Variable.ttf");
         let _ = TextLayout::set_primary_font(std::sync::Arc::from(roboto), 0);

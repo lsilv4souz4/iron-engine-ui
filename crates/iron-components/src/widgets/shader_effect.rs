@@ -54,6 +54,7 @@ pub struct Md3ShaderEffect {
 
 impl Md3ShaderEffect {
     /// `content` through `shader`, with every number 0.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(shader: &EffectShader, content: impl Widget + 'static) -> Self {
         Self {
             inner: FlexContainer::col().with_child(content),
@@ -73,6 +74,7 @@ impl Md3ShaderEffect {
     /// The numbers of the effect, read by `value(0)` on; a signal keeps them
     /// current (builder).
     #[must_use]
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_values(mut self, values: impl Into<Prop<Vec<f32>>>) -> Self {
         let values = values.into();
         *self.wanted.borrow_mut() = values.get_untracked().unwrap_or_default();
@@ -102,6 +104,7 @@ impl Md3ShaderEffect {
     /// `on` (builder). It draws a frame per refresh, so a signal that turns it
     /// off saves energy; reduced motion stops it.
     #[must_use]
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_clock(mut self, on: impl Into<Prop<bool>>) -> Self {
         let on = on.into();
         self.clock.set(on.get_untracked().unwrap_or(false));

@@ -72,6 +72,27 @@ impl WinitApp {
         self.was_animating || self.settle_requested || self.animation_deferred
     }
 
+    /// What keeps [`is_animating`](Self::is_animating) true: the widgets whose
+    /// tick asked for more, by type, or the part of the host. The first call
+    /// starts the notes, so the answer is there from the next step on.
+    pub fn animating_by(&mut self) -> Vec<&'static str> {
+        let mut by = match &self.animation_holders {
+            Some(holders) => holders.clone(),
+            None => {
+                iron_engine_core::core::dirty::set_tick_owner_tracking(true);
+                self.animation_holders = Some(Vec::new());
+                Vec::new()
+            }
+        };
+        if self.settle_requested {
+            by.push("the settle frame of an ended animation");
+        }
+        if self.animation_deferred {
+            by.push("a frame that waits for the GPU or the display");
+        }
+        by
+    }
+
     /// Sets (or clears, with `None`) the recorder of the user's own input on
     /// the main window: pointer, buttons, wheel, keys and text. Costs nothing
     /// without a recorder.
@@ -201,6 +222,25 @@ impl WinitApp {
 }
 
 impl WinitApp {
+    /// Where what the screen reader receives differs from what the widgets
+    /// declared ([`platform_mismatches`](crate::native_accessibility::platform_mismatches)),
+    /// and how many declared nodes were compared. `None` before the first
+    /// tree.
+    pub fn platform_accessibility_mismatches(&self) -> Option<(usize, Vec<String>)> {
+        #[cfg(native_adapter)]
+        {
+            use crate::native_accessibility::AccessKitExt;
+            let tree = self.accessibility_tree.as_ref()?;
+            let update = tree.to_accesskit(f64::from(self.scale_factor))?;
+            let found = crate::native_accessibility::platform_mismatches(tree, &update);
+            Some((tree.nodes.len(), found))
+        }
+        #[cfg(not(native_adapter))]
+        {
+            None
+        }
+    }
+
     /// What the system's screen reader receives for the main window,
     /// one line per node of the platform tree (AccessKit): role, name, value,
     /// state and actions. `None` without the `native-accessibility` feature

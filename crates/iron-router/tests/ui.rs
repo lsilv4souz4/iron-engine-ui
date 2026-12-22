@@ -18,6 +18,7 @@ extern crate iron_wasm_test;
 
 mod common;
 
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -293,7 +294,7 @@ fn alt_arrows_walk_the_timeline() {
     layout(&mut view);
     router.push(Route::Camera { id: 1 });
     view.sync();
-    let boxes = std::collections::HashMap::new();
+    let boxes = LayoutBoxes::default();
     assert_ne!(
         view.handle_global_shortcut(&alt_key(37), &boxes),
         EventResponse::Ignored
@@ -395,6 +396,77 @@ fn mcp_hooks_read_the_url_and_open_links() {
     assert_eq!(current(), "/plates?search=a+b");
     assert!(!navigate("/nowhere/at/all"));
     assert_eq!(hooks.pages.len(), 1);
+}
+
+/// A screen that takes its scroll state from the entry finds its place
+/// again when the entry's screen is built a second time (Forward after
+/// Back; a hidden screen dropped for the budget). Another entry of the same
+/// route starts at the top, and what the navigation forgot is not kept.
+#[test]
+fn an_entry_keeps_its_scroll_while_the_navigation_remembers_it() {
+    use iron_engine_ui::prelude::ScrollState;
+
+    let router = Router::new(Navigator::builder(Route::Cameras, ()).build());
+    let built: Rc<RefCell<Vec<ScrollState>>> = Rc::default();
+    let log = Rc::clone(&built);
+    let mut view = RouterView::new(router.clone(), move |_route: &Route| {
+        log.borrow_mut().push(iron_router::ui::entry_scroll("list"));
+        Box::new(FlexContainer::col()) as Box<dyn Widget>
+    });
+    let last = |built: &Rc<RefCell<Vec<ScrollState>>>| built.borrow().last().cloned().unwrap();
+    view.sync();
+    router.push(Route::Camera { id: 1 });
+    view.sync();
+    last(&built).store(0.0, 240.0);
+    assert_eq!(view.kept_scrolls(), 2);
+
+    // Back drops the detail's screen; Forward builds it again.
+    router.history_back();
+    view.sync();
+    assert_eq!(view.kept_scrolls(), 2, "Forward can still show it");
+    router.history_forward();
+    view.sync();
+    assert_eq!(built.borrow().len(), 3, "the screen was built again");
+    assert_eq!(last(&built).offset(), 240.0, "where the user left it");
+
+    // The same route opened again is another entry: it starts at the top,
+    // and the entry no Back or Forward reaches is forgotten.
+    router.history_back();
+    router.push(Route::Camera { id: 1 });
+    view.sync();
+    assert_eq!(last(&built).offset(), 0.0);
+    assert_eq!(view.kept_scrolls(), 2);
+
+    // Outside a screen of the view there is nothing to keep.
+    assert_eq!(iron_router::ui::entry_scroll("list").offset(), 0.0);
+    assert_eq!(view.kept_scrolls(), 2);
+}
+
+/// The hooks give the whole navigation, not only the page on top: a state
+/// captured through the MCP goes back to the same screens and history.
+#[cfg(feature = "mcp")]
+#[test]
+fn mcp_hooks_capture_and_restore_the_whole_navigation() {
+    let router = Router::new(Navigator::builder(Route::Cameras, ()).build());
+    let hooks = router.mcp_hooks(Vec::new());
+    let state = hooks.navigation_state.clone().unwrap();
+    router.push(Route::Camera { id: 12 });
+    let kept = (state.capture)().unwrap();
+
+    router.pop();
+    router.push(Route::Camera { id: 3 });
+    assert_eq!(router.current_url().as_deref(), Some("/cameras/3"));
+    assert_ne!((state.capture)().unwrap(), kept);
+
+    assert!((state.restore)(&kept));
+    assert_eq!(router.current_url().as_deref(), Some("/cameras/12"));
+    assert_eq!((state.capture)().unwrap(), kept, "entries and history");
+    router.pop();
+    assert_eq!(router.current_url().as_deref(), Some("/cameras"));
+
+    // A text that is not a navigation of these routes changes nothing.
+    assert!(!(state.restore)("not a navigation"));
+    assert_eq!(router.current_url().as_deref(), Some("/cameras"));
 }
 
 /// Each entry has its own owner. The screen finds its route, its

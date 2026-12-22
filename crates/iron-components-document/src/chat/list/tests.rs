@@ -5,6 +5,7 @@ use iron_controls::text::Md3Text;
 use iron_engine_core::core::accessibility::{take_announcements, AccessibilityRole};
 use iron_engine_core::core::graph::Signal;
 use iron_engine_core::js::events::DomEventKind;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 const TODAY: CalendarDate = CalendarDate::new(2026, 11, 4);
 const WIDTH: f32 = 400.0;
@@ -39,7 +40,7 @@ fn collect(
     engine: &LayoutEngine,
     x: f32,
     y: f32,
-    boxes: &mut HashMap<WidgetId, LayoutRect>,
+    boxes: &mut LayoutBoxes,
 ) {
     let rect = engine
         .get_layout_rect(node, iron_engine_core::layout::Point { x, y })
@@ -56,7 +57,7 @@ fn collect(
 fn lay_out(list: &mut Md3MessageList, locale: Locale) {
     let ctx = CssContext::new(WIDTH, HEIGHT).with_locale(locale);
     let mut engine = LayoutEngine::default();
-    let mut boxes = HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     for _ in 0..12 {
         engine.begin_pass(Some(ctx.ui_metrics));
         let node = list.layout(&mut engine, &ctx);

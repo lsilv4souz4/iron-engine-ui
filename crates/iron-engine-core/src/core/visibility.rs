@@ -172,6 +172,8 @@ impl PaintVisibility {
         });
         let became = visible && !was;
         if became {
+            // Whoever rests while out of sight answers otherwise now.
+            crate::core::dirty::note_change();
             let wakeup = self.wakeup.borrow().clone();
             if let Some(wakeup) = wakeup {
                 wakeup();

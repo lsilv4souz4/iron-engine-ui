@@ -29,6 +29,7 @@ pub(crate) struct ExpansionHeader {
 }
 
 impl ExpansionHeader {
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub(super) fn new(look: ExpansionLook, title: String, controls: WidgetId) -> Self {
         Self {
             id: WidgetId::next(),

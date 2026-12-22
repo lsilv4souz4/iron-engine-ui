@@ -4,6 +4,7 @@
 //! platform backend reads the tree without depending on the core. This module
 //! re-exports them and adds what needs the core's text shaping.
 
+use crate::layout::engine::LayoutBoxes;
 pub use iron_semantics::accessibility::*;
 
 use crate::core::widget::WidgetId;
@@ -167,15 +168,12 @@ pub trait AccessibilityTreeBuild: Sized {
     /// and its ancestor chain to the native root.
     fn restrict_to_scope(&mut self, scope: &crate::core::interaction::KeyboardFocusScope);
     /// Builds a full snapshot of the accessibility tree from the widget root and the layout box_map.
-    fn build_from_tree(
-        root: &dyn crate::core::widget::Widget,
-        box_map: &std::collections::HashMap<WidgetId, LayoutRect>,
-    ) -> Self;
+    fn build_from_tree(root: &dyn crate::core::widget::Widget, box_map: &LayoutBoxes) -> Self;
     /// Native hosts pass hit geometry so virtual semantic children are computed
     /// locally and then transformed, rather than laid out inside a rotated AABB.
     fn build_from_tree_with_hits(
         root: &dyn crate::core::widget::Widget,
-        box_map: &std::collections::HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
         hits: &[crate::core::interaction::WidgetHitBox],
     ) -> Self;
 }
@@ -219,17 +217,14 @@ impl AccessibilityTreeBuild for AccessibilityTree {
     }
 
     /// Builds a full snapshot of the accessibility tree from the widget root and the layout box_map.
-    fn build_from_tree(
-        root: &dyn crate::core::widget::Widget,
-        box_map: &std::collections::HashMap<WidgetId, LayoutRect>,
-    ) -> Self {
+    fn build_from_tree(root: &dyn crate::core::widget::Widget, box_map: &LayoutBoxes) -> Self {
         <Self as AccessibilityTreeBuild>::build_from_tree_with_hits(root, box_map, &[])
     }
     /// Native hosts pass hit geometry so virtual semantic children are computed
     /// locally and then transformed, rather than laid out inside a rotated AABB.
     fn build_from_tree_with_hits(
         root: &dyn crate::core::widget::Widget,
-        box_map: &std::collections::HashMap<WidgetId, LayoutRect>,
+        box_map: &LayoutBoxes,
         hits: &[crate::core::interaction::WidgetHitBox],
     ) -> Self {
         let geometry: std::collections::HashMap<_, _> = hits
@@ -293,7 +288,7 @@ fn virtual_parent(
 fn collect_recursive(
     widget: &dyn crate::core::widget::Widget,
     parent_id: WidgetId,
-    box_map: &std::collections::HashMap<WidgetId, LayoutRect>,
+    box_map: &LayoutBoxes,
     geometry: &std::collections::HashMap<WidgetId, (LayoutRect, iron_semantics::geometry::Affine2)>,
     tree: &mut AccessibilityTree,
 ) {
@@ -388,7 +383,7 @@ mod tests {
     }
 
     fn tree_of(widget: &Composite) -> AccessibilityTree {
-        AccessibilityTree::build_from_tree(widget, &std::collections::HashMap::new())
+        AccessibilityTree::build_from_tree(widget, &LayoutBoxes::default())
     }
 
     fn kids(tree: &AccessibilityTree, id: WidgetId) -> Vec<WidgetId> {

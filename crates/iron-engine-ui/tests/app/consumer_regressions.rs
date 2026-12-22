@@ -1,4 +1,5 @@
 //! Consumer-side regressions: no gallery modules or compensating widget geometry.
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::{
     core::{
         coords::LogicalPoint,
@@ -9,9 +10,9 @@ use iron_engine_ui::{
     layout::LayoutEngine,
     prelude::*,
 };
-use std::{cell::Cell, collections::HashMap, rc::Rc};
+use std::{cell::Cell, rc::Rc};
 
-fn target(id: WidgetId) -> (Vec<WidgetHitBox>, HashMap<WidgetId, LayoutRect>) {
+fn target(id: WidgetId) -> (Vec<WidgetHitBox>, LayoutBoxes) {
     let r = LayoutRect::new(0.0, 0.0, 320.0, 56.0);
     (
         vec![WidgetHitBox {
@@ -22,7 +23,7 @@ fn target(id: WidgetId) -> (Vec<WidgetHitBox>, HashMap<WidgetId, LayoutRect>) {
             z_layer: 0,
             is_focusable: true,
         }],
-        HashMap::from([(id, r)]),
+        LayoutBoxes::from_iter([(id, r)]),
     )
 }
 
@@ -164,7 +165,7 @@ fn fields_and_editors_keep_useful_height_in_scroll_content() {
             Vec::new(),
             Vec::new(),
             Vec::new(),
-            HashMap::new(),
+            LayoutBoxes::default(),
         );
         render_widget_tree(
             &mut root,
@@ -269,7 +270,7 @@ fn narrow_field_reserves_multiline_error_and_uses_shaped_cursor() -> Result<(), 
         Vec::new(),
         Vec::new(),
         Vec::new(),
-        HashMap::new(),
+        LayoutBoxes::default(),
     );
     render_widget_tree(
         &mut root,

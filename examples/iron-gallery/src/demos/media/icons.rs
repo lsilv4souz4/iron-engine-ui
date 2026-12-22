@@ -256,7 +256,7 @@ mod tests {
             js::events::{DomEvent, DomEventKind},
             layout::LayoutEngine,
         };
-        use std::collections::HashMap;
+
         let mut root = build_icons_demo();
         let mut engine = LayoutEngine::new();
         let (mut p, mut text, mut overlay, mut overlay_text, mut hits, mut boxes) = (
@@ -265,7 +265,7 @@ mod tests {
             Vec::new(),
             Vec::new(),
             Vec::new(),
-            HashMap::new(),
+            LayoutBoxes::default(),
         );
         let mut draw = |root: &mut Box<dyn Widget>| {
             render_widget_tree(

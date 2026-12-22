@@ -52,7 +52,7 @@ pub fn webview_demo() -> Box<dyn Widget> {
         Md3WebView::new(view.clone()).with_height(CssValue::Dp(360.0)),
     ));
 
-    let mut row = FlexContainer::row();
+    let mut row = crate::demos::common::wrap_row(0.0);
     let back = view.clone();
     row.add_child(
         Md3Button::new(tr("Back"), ButtonVariant::Outlined).with_on_click(move || back.go_back()),

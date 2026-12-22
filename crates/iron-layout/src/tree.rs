@@ -162,7 +162,7 @@ struct Node {
     marks: Marks,
     baseline: Option<BaselineFn>,
     /// In-flow children on the first flex line (for the baseline).
-    first_line: usize,
+    first_line: u32,
     /// Track definitions when the node is a grid container.
     grid: Option<Box<crate::GridTemplate>>,
     /// The parent grid's spanned track sizes and gap, handed down
@@ -173,6 +173,9 @@ struct Node {
     subtree_changed: bool,
     /// The parent's absolute position at the last rounding of this node.
     rounded_at: Option<(f32, f32)>,
+    /// The last layout ([`LayoutTree::layout_run`]) that gave the node
+    /// another size, or anything below it another box.
+    changed_in: u32,
 }
 
 /// What a parent grid hands a subgrid: the spanned track sizes
@@ -332,6 +335,8 @@ pub struct LayoutTree {
     /// `None` while nobody asked for it (see
     /// [`Self::track_layout_changes`]).
     changed: Option<Vec<NodeId>>,
+    /// See [`Self::layout_run`].
+    run: u32,
 }
 
 impl Default for LayoutTree {
@@ -349,6 +354,7 @@ impl Default for LayoutTree {
             cache_off: false,
             styles: StylePools::default(),
             changed: None,
+            run: 0,
         }
     }
 }
@@ -578,7 +584,7 @@ impl LayoutTree {
     }
 
     pub(crate) fn set_first_line(&mut self, id: NodeId, count: usize) -> Result<(), LayoutError> {
-        self.node_mut(id)?.first_line = count;
+        self.node_mut(id)?.first_line = u32::try_from(count).unwrap_or(u32::MAX);
         Ok(())
     }
 
@@ -622,7 +628,10 @@ impl LayoutTree {
     }
 
     pub(crate) fn first_line(&self, id: NodeId) -> Result<usize, LayoutError> {
-        Ok(self.node(id)?.first_line)
+        Ok(match self.node(id)?.first_line {
+            u32::MAX => usize::MAX,
+            count => count as usize,
+        })
     }
 
     /// Work counters since the last [`Self::reset_stats`].
@@ -729,15 +738,39 @@ impl LayoutTree {
             && node.rounded_at == Some(parent_at))
     }
 
+    /// `changed`: the node has another size, or something below it another
+    /// box.
     pub(crate) fn rounding_done(
         &mut self,
         id: NodeId,
         parent_at: (f32, f32),
+        changed: bool,
     ) -> Result<(), LayoutError> {
+        let run = self.run;
         let node = self.node_mut(id)?;
         node.subtree_changed = false;
         node.rounded_at = Some(parent_at);
+        if changed {
+            node.changed_in = run;
+        }
         Ok(())
+    }
+
+    pub(crate) fn begin_run(&mut self) {
+        self.run += 1;
+    }
+
+    /// How many layouts this tree has done. Read after one, to ask
+    /// [`Self::changed_inside_since`] about those that come later.
+    pub fn layout_run(&self) -> u32 {
+        self.run
+    }
+
+    /// Whether a layout after `run` ([`Self::layout_run`]) gave the node
+    /// another size, or any node below it another box. False for a node that
+    /// only changed place with all it holds. Costs one look, not a walk.
+    pub fn changed_inside_since(&self, id: NodeId, run: u32) -> Result<bool, LayoutError> {
+        Ok(self.node(id)?.changed_in > run)
     }
 
     pub(crate) fn set_rounded_scale(&mut self, scale: f32) {
@@ -775,11 +808,12 @@ impl LayoutTree {
             measure: None,
             marks,
             baseline: None,
-            first_line: usize::MAX,
+            first_line: u32::MAX,
             grid: None,
             subgrid: None,
             subtree_changed: true,
             rounded_at: None,
+            changed_in: 0,
         };
         self.live += 1;
         if let Some(index) = self.free.pop() {

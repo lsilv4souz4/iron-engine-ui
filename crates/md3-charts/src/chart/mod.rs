@@ -73,11 +73,6 @@ pub const RASTER_SCALE: f32 = 2.0;
 /// Pixel limit of the canvas; above it the scale drops.
 /// Default height (dp).
 pub const DEFAULT_HEIGHT: f32 = 280.0;
-const PAD: f32 = 8.0;
-const TITLE_DP: f32 = 28.0;
-const LEGEND_DP: f32 = 24.0;
-const X_LABELS_DP: f32 = 20.0;
-const SWATCH_DP: f32 = 10.0;
 /// Above this, the `Grow` scatter falls back to `Fade` (cost of the circles).
 const SCATTER_GROW_MAX_POINTS: usize = 2000;
 /// Rows of the hidden table exposed around the active point.
@@ -172,8 +167,6 @@ impl std::ops::Deref for Md3Chart {
     }
 }
 
-/// Maximum radius (dp) of a bubble.
-const BUBBLE_MAX_DP: f32 = 22.0;
 /// Subdivisions per segment of the smooth curve.
 const SMOOTH_STEPS: usize = 8;
 
@@ -247,6 +240,7 @@ pub struct Md3Chart {
 
 impl Md3Chart {
     /// Creates a chart of kind `kind` with the given series.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(kind: ChartKind, series: Vec<Series>) -> Self {
         let mut entry = SpringSolver::new(0.0, SpringPreset::SlowSpatial);
         entry.set_target(1.0);
@@ -318,26 +312,31 @@ impl Md3Chart {
     }
 
     /// Line chart with the given series.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn line(series: Vec<Series>) -> Self {
         Self::new(ChartKind::Line, series)
     }
 
     /// Area chart with the given series.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn area(series: Vec<Series>) -> Self {
         Self::new(ChartKind::Area, series)
     }
 
     /// Grouped bars: one bar per series in each category.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn bar(categories: Vec<String>, series: Vec<Series>) -> Self {
         Self::new(ChartKind::Bar, series).with_x_axis(XAxis::Category(categories))
     }
 
     /// Scatter with the given series.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn scatter(series: Vec<Series>) -> Self {
         Self::new(ChartKind::Scatter, series)
     }
 
     /// Pie: one slice per label.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn pie(labels: Vec<String>, values: &[f64]) -> Self {
         let mut c = Self::new(
             ChartKind::Pie,
@@ -352,6 +351,7 @@ impl Md3Chart {
     }
 
     /// Donut: a pie with a hole of 60 % of the radius.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn donut(labels: Vec<String>, values: &[f64]) -> Self {
         let mut c = Self::new(
             ChartKind::Donut,
@@ -366,27 +366,32 @@ impl Md3Chart {
     }
 
     /// Barras empilhadas.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn stacked_bar(categories: Vec<String>, series: Vec<Series>) -> Self {
         Self::bar(categories, series).with_stacking(Stacking::Stacked)
     }
 
     /// Bars stacked to 100 %.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn percent_bar(categories: Vec<String>, series: Vec<Series>) -> Self {
         Self::bar(categories, series).with_stacking(Stacking::Percent)
     }
 
     /// Horizontal bars (combines with [`Md3Chart::with_stacking`]).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn horizontal_bar(categories: Vec<String>, series: Vec<Series>) -> Self {
         Self::bar(categories, series).with_orientation(Orientation::Horizontal)
     }
 
     /// Stacked area (the series are summed by point index).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn stacked_area(series: Vec<Series>) -> Self {
         Self::area(series).with_stacking(Stacking::Stacked)
     }
 
     /// Bubbles: scatter with one size per point (`sizes[series][i]`,
     /// bubble area proportional to the value).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn bubble(series: Vec<Series>, sizes: Vec<Vec<f64>>) -> Self {
         Self::scatter(series).with_bubble_sizes(sizes)
     }
@@ -394,6 +399,7 @@ impl Md3Chart {
     /// Combined: grouped bars (`bars`) and lines (`lines`) on the
     /// same categories. With [`Md3Chart::with_secondary_axis`] the lines
     /// use a y axis on the right.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn combo(categories: Vec<String>, bars: Vec<Series>, lines: Vec<Series>) -> Self {
         let split = bars.len();
         let mut series = bars;
@@ -653,6 +659,7 @@ impl Md3Chart {
     /// It is followed both ways: when the app writes another point
     /// to the signal, the chart moves its active point there (on the next
     /// tick; nothing runs while the signal is unchanged).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_active_signal(
         mut self,
         signal: iron_engine_core::core::graph::Signal<Option<(usize, usize)>>,

@@ -75,9 +75,20 @@ pub struct NodeView {
     /// Hierarchical level.
     pub level: Option<usize>,
     /// The states the node declares: `selected` or `unselected`, `checked`,
-    /// `unchecked` or `mixed`, `expanded` or `collapsed`, and `invalid`. Empty
+    /// `unchecked` or `mixed`, `expanded` or `collapsed`, `invalid`, and `busy`
+    /// (content on its way: a deferred block that is loading). Empty
     /// for a node that has none of them.
     pub states: Vec<&'static str>,
+    /// Where the widget was created (`file:line`, see
+    /// [`WidgetId::origin`]): with the `inspector` feature and a widget built
+    /// by a constructor; `None` otherwise.
+    pub origin: Option<String>,
+    /// For a part built inside a component (a list row, a tab, a cell): the
+    /// line of the app that created the nearest widget above it, when its own
+    /// [`origin`](Self::origin) is a line of the engine or of Rust itself.
+    pub built_in: Option<String>,
+    /// Whether [`origin`](Self::origin) is a line of the app.
+    pub origin_in_app: bool,
 }
 
 /// The states of a node, by the names the checks of the automation use.
@@ -92,6 +103,7 @@ fn states(node: &AccessibleNode) -> Vec<&'static str> {
         }),
         either(node.expanded, "expanded", "collapsed"),
         node.is_invalid.then_some("invalid"),
+        node.busy.then_some("busy"),
     ]
     .into_iter()
     .flatten()
@@ -132,6 +144,12 @@ impl NodeView {
             set_position: (node.pos_in_set, node.set_size),
             level: node.level,
             states: states(node),
+            origin: node.id.origin().map(super::place),
+            built_in: None,
+            origin_in_app: node
+                .id
+                .origin()
+                .is_some_and(|at| super::is_app_file(at.file())),
         }
     }
 }
@@ -174,7 +192,53 @@ impl Snapshot {
         for node in orphans {
             nodes.push(NodeView::from_node(node, None, 0, true));
         }
+        // A part takes the app line of the nearest widget above it; parents
+        // come before their children, so one pass in order is enough.
+        let mut app_line: std::collections::HashMap<u64, String> =
+            std::collections::HashMap::with_capacity(nodes.len());
+        for node in &mut nodes {
+            let above = node.parent.and_then(|p| app_line.get(&p).cloned());
+            let own = node.origin.clone().filter(|_| node.origin_in_app);
+            if own.is_none() {
+                node.built_in = above.clone();
+            }
+            if let Some(line) = own.or(above) {
+                app_line.insert(node.id, line);
+            }
+        }
         Self { nodes }
+    }
+
+    /// Only the nodes created in a file whose path contains `file` (as
+    /// [`NodeView::origin`] gives it), with their ancestors so each keeps its
+    /// place in the tree. The order and depths stay those of the whole tree.
+    pub fn created_in(&self, file: &str) -> Self {
+        let mut keep: HashSet<u64> = HashSet::new();
+        for node in &self.nodes {
+            let here = node
+                .origin
+                .iter()
+                .chain(node.built_in.iter())
+                .filter_map(|o| o.rsplit_once(':'))
+                .any(|(path, _)| path.contains(file));
+            if here {
+                let mut at = Some(node);
+                while let Some(n) = at {
+                    if !keep.insert(n.id) {
+                        break;
+                    }
+                    at = n.parent.and_then(|p| self.find(p));
+                }
+            }
+        }
+        Self {
+            nodes: self
+                .nodes
+                .iter()
+                .filter(|n| keep.contains(&n.id))
+                .cloned()
+                .collect(),
+        }
     }
 
     /// Node by id.
@@ -225,6 +289,12 @@ impl Snapshot {
             }
             let b = n.bounds;
             out.push_str(&format!(" ({}, {}, {}×{})", b.x, b.y, b.width, b.height));
+            match (&n.origin, &n.built_in) {
+                (Some(origin), _) if n.origin_in_app => out.push_str(&format!(" at {origin}")),
+                (_, Some(built_in)) => out.push_str(&format!(" in {built_in}")),
+                (Some(origin), None) => out.push_str(&format!(" at {origin}")),
+                (None, None) => {}
+            }
             for (flag, name) in [
                 (n.focused, "focused"),
                 (n.disabled, "disabled"),
@@ -279,6 +349,14 @@ impl Snapshot {
             ));
             if !n.states.is_empty() {
                 out.push_str(&format!(",\"states\":[\"{}\"]", n.states.join("\",\"")));
+            }
+            if let Some(origin) = &n.origin {
+                out.push_str(",\"at\":");
+                json::string(&mut out, origin);
+            }
+            if let Some(built_in) = &n.built_in {
+                out.push_str(",\"in\":");
+                json::string(&mut out, built_in);
             }
             out.push('}');
         }

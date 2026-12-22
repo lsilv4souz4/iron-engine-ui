@@ -232,7 +232,7 @@ fn local_tuning_paints_with_its_values_and_keeps_the_rest() -> Result<(), String
     let wild = Md3Material::glass(GlassVariant::Regular, Md3Text::new("x"))
         .with_glass_tuning(GlassTuning::NONE.with_lens(99.0).with_tint_opacity(0.4));
     let style = style_of(&paint(&wild, &theme)).ok_or("no material")?;
-    assert_eq!(style.glass.lens, 24.0);
+    assert_eq!(style.glass.lens, 48.0);
     assert_eq!(style.tint[3], 0.4);
     assert!(style.valid());
     Ok(())
@@ -284,7 +284,7 @@ fn the_theme_tuning_covers_its_variant_and_the_piece_wins() -> Result<(), String
     // The other variant is untouched.
     let clear = Md3Material::glass(GlassVariant::Clear, Md3Text::new("x"));
     let style = style_of(&paint(&clear, &theme)).ok_or("no material")?;
-    assert_eq!(style.glass.lens, 10.0);
+    assert_eq!(style.glass.lens, 24.0);
     // The piece over the theme.
     let own = Md3Material::glass(GlassVariant::Regular, Md3Text::new("x"))
         .with_glass_tuning(GlassTuning::NONE.with_blur(8.0));

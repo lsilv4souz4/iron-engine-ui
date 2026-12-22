@@ -1,0 +1,16 @@
+{
+  "name": "A load that fails twice and answers on the third try, and one past its time limit",
+  "page": "background_work",
+  "platforms": ["desktop", "android"],
+  "steps": [
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "click", "arguments": { "role": "button", "label": "Load with retries" } },
+    { "tool": "wait_for", "arguments": { "label": "Loading… (try 2)", "timeout_ms": 8000 } },
+    { "tool": "wait_for", "arguments": { "label": "Data loaded.", "timeout_ms": 10000 } },
+    { "tool": "wait_for", "arguments": { "label": "Status: loaded · try: 3", "timeout_ms": 2000 } },
+    { "tool": "click", "arguments": { "role": "button", "label": "Load with a 0.5 s limit" } },
+    { "tool": "wait_for", "arguments": { "label": "Status: timed out · try: 1", "timeout_ms": 5000 } },
+    { "tool": "inspect_conductors", "arguments": { "view": "cancellation" }, "report": true },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

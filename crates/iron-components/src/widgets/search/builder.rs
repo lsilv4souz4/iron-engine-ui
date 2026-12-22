@@ -4,6 +4,7 @@ use super::*;
 
 impl Md3SearchBar {
     /// Creates a search bar with the given placeholder text.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(placeholder: impl Into<String>) -> Self {
         let owner = Owner::new();
         let picked = Rc::new(Cell::new(None));
@@ -91,6 +92,7 @@ impl Md3SearchBar {
 
     /// Initial text, or a text source (a reactive signal replaces the
     /// query). Without `on_query_change`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_value_prop(mut self, query: impl Into<Prop<String>>) -> Self {
         let (query, bind) = query.into().into_parts();
         self.set_query(query);

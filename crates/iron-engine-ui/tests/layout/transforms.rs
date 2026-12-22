@@ -1,5 +1,6 @@
 //! Transform tests.
 use iron_engine_ui::core::accessibility::AccessibilityTreeBuild;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::prelude::motion::MotionController;
 use iron_engine_ui::{
@@ -9,7 +10,7 @@ use iron_engine_ui::{
     prelude::*,
     render::PaintCommand,
 };
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
 
 #[derive(Debug)]
 struct Probe {
@@ -87,7 +88,7 @@ fn nested_affine_hit_testing_dispatch_and_singular_scopes() -> Result<(), &'stat
         vec![],
         vec![],
         vec![],
-        HashMap::new(),
+        LayoutBoxes::default(),
         vec![],
         vec![],
     );
@@ -166,7 +167,7 @@ struct Frame {
     op: Vec<GpuPrimitiveInstance>,
     ot: Vec<TextDrawCommand>,
     hits: Vec<iron_engine_ui::core::interaction::WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
     scene: Vec<PaintCommand>,
     overlays: Vec<PaintCommand>,
 }

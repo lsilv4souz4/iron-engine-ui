@@ -327,6 +327,11 @@ impl Inner {
     }
 
     fn poke(&self) {
+        // The pinned widget may be in the content that scrolled, which is
+        // not asked again just because its view moved.
+        if let Some(pin) = self.pin.borrow().as_ref() {
+            pin.flags.mark(Dirty::TICK);
+        }
         let notify = self.notify.borrow().clone();
         for notify in notify {
             notify();
@@ -1309,6 +1314,7 @@ pub struct Md3ScrollPin {
 }
 
 impl Md3ScrollPin {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn new(timeline: ScrollTimeline, content: impl Widget + 'static) -> Self {
         let props = MotionProps::new();
         let retained = Retained::new();
@@ -1391,7 +1397,7 @@ impl Widget for Md3ScrollPin {
                 self.container.style.padding_right = right;
                 self.container.mark_dirty(Dirty::LAYOUT);
             }
-            let node = self.container.layout(engine, ctx);
+            let node = self.container.laid_out(engine, ctx);
             self.retained.flags().clear(Dirty::LAYOUT);
             node
         }
@@ -1422,6 +1428,7 @@ pub struct Md3ScrollMarkers {
 
 impl Md3ScrollMarkers {
     /// Marks the range of `timeline`.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(timeline: &ScrollTimeline) -> Self {
         Self {
             id: WidgetId::next(),

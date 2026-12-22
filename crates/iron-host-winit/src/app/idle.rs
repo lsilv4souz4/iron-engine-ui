@@ -7,6 +7,10 @@
 use super::*;
 use std::time::Duration;
 
+/// How long without input or animation makes an idle moment for the widgets
+/// that wait for one.
+pub(crate) const IDLE_QUIET: Duration = Duration::from_millis(50);
+
 /// What [`WinitApp::with_on_idle`] and [`WinitApp::with_on_wake`] keep.
 #[derive(Default)]
 pub(crate) struct IdleHook {
@@ -106,6 +110,39 @@ impl WinitApp {
         if let Some(on_idle) = &mut self.idle_hook.on_idle {
             on_idle(now.saturating_duration_since(since));
         }
+        None
+    }
+
+    /// Tells the widgets that wait for it
+    /// ([`iron_engine_core::core::idle`]) that the app is idle: no animation,
+    /// no frame scheduled and no input for `IDLE_QUIET`. The host loop
+    /// calls this after each iteration; returns when to look again (`None`:
+    /// nobody waits, told now, or an animation will come back here).
+    pub fn poll_idle_signal(
+        &mut self,
+        now: crate::HostInstant,
+        animating: bool,
+        frame_scheduled: bool,
+    ) -> Option<crate::HostInstant> {
+        use iron_engine_core::core::idle;
+        idle::host_reports_idle();
+        if animating {
+            self.idle_hook.last_activity = Some(now);
+            return None;
+        }
+        if frame_scheduled {
+            return None;
+        }
+        if !idle::has_waiters() {
+            return None;
+        }
+        if let Some(last) = self.idle_hook.last_activity {
+            let due = last + IDLE_QUIET;
+            if now < due {
+                return Some(due);
+            }
+        }
+        idle::note_idle();
         None
     }
 

@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use iron_engine_core::core::accessibility::AccessibilityTreeBuild;
-use std::collections::HashMap;
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use iron_engine_core::core::accessibility::AccessibilityTree;
@@ -21,7 +21,7 @@ const HEIGHT: f32 = 400.0;
 struct Harness {
     root: Box<dyn Widget>,
     engine: LayoutEngine,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
     texts: Vec<TextDrawCommand>,
     overlay: Vec<TextDrawCommand>,
     hits: Vec<iron_engine_core::core::interaction::WidgetHitBox>,
@@ -33,7 +33,7 @@ impl Harness {
         Self {
             root: Box::new(view),
             engine: LayoutEngine::new(),
-            boxes: HashMap::new(),
+            boxes: LayoutBoxes::default(),
             texts: Vec::new(),
             overlay: Vec::new(),
             hits: Vec::new(),
@@ -743,7 +743,9 @@ fn diff_view_measures_the_widest_line_exactly() {
     h.wheel(0.0, -100_000.0, true);
     h.frame(Locale::EnUs);
     let w = h.drawn_at(&wide)[0].clone();
-    let end = w.x + TextLayout::shape(&wide, 13).width + PAD_DP;
+    let end = w.x
+        + TextLayout::shape(&wide, 13).width
+        + md3_design::ComponentMetrics::MATERIAL3.diff.padding;
     assert!(
         close(end, WIDTH),
         "{end} max {} cw {} hs {:?}",

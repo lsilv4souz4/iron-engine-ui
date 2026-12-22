@@ -9,6 +9,7 @@ use iron_engine_ui::core::{
     widget::{render_widget_tree, RenderOutput, TextDrawCommand},
 };
 use iron_engine_ui::js::events::DomEventKind;
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use std::collections::HashMap;
 
 const W: f32 = 1280.0;
@@ -25,7 +26,7 @@ fn contains_id(widget: &dyn Widget, id: WidgetId) -> bool {
 struct Frame {
     text: Vec<TextDrawCommand>,
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 fn frame(root: &mut Box<dyn Widget>, width: f32, height: f32) -> Frame {
     frame_with_theme(root, width, height, &ThemeManager::default())
@@ -53,7 +54,7 @@ fn frame_with_engine(
     let mut overlays = Vec::new();
     let mut overlay_text = Vec::new();
     let mut hits = Vec::new();
-    let mut boxes = HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     render_widget_tree(
         root,
         engine,
@@ -481,9 +482,16 @@ fn code_and_a11y_tabs_keep_the_demo_and_restore_replaces_it() -> Result<(), Stri
     assert_eq!(slot.demo, before);
     assert!(slot.parked.is_none());
     assert!(before.is_some_and(|(_, id)| f.boxes.contains_key(&id)));
+    let scroll = root
+        .as_any_mut()
+        .downcast_mut::<GalleryApp>()
+        .map(|app| app.page_scroll_state("buttons"))
+        .ok_or("app")?;
+    scroll.store(0.0, 120.0);
     click(&mut root, &f, "Restore demo")?;
     frame(&mut root, W, H);
     assert_ne!(shown_demo(root.as_ref()), before);
+    assert_eq!(scroll.offset(), 0.0, "from zero, from the top");
     Ok(())
 }
 
@@ -906,7 +914,7 @@ const PT_BR_ONLY_TOKENS: &[&str] = &[
 ];
 
 /// Collects the accessible names and values of the whole tree.
-fn collect_a11y(widget: &dyn Widget, boxes: &HashMap<WidgetId, LayoutRect>, out: &mut Vec<String>) {
+fn collect_a11y(widget: &dyn Widget, boxes: &LayoutBoxes, out: &mut Vec<String>) {
     if let Some(rect) = boxes.get(&widget.id()) {
         if let Some(node) = widget.accessibility_node(*rect) {
             out.extend(node.label);
@@ -1308,6 +1316,47 @@ fn every_page_fits_phone_and_tablet_widths() -> Result<(), String> {
             assert!(over.is_empty(), "{page} at {w}: past the edge {over:?}");
         }
     }
+    Ok(())
+}
+
+/// No text is taller than the box around it, at any width: a box measured in
+/// another width than the one it gets has the height of fewer lines, and
+/// what is below cuts or covers the rest.
+#[test]
+fn no_page_cuts_its_text() -> Result<(), String> {
+    fn walk(widget: &dyn Widget, boxes: &LayoutBoxes, out: &mut Vec<String>) {
+        let own = boxes.get(&widget.id());
+        for child in widget.children() {
+            let child = child.as_ref();
+            if let (Some(own), Some(r)) = (own, boxes.get(&child.id())) {
+                let past = (r.y + r.height) - (own.y + own.height);
+                if past > 1.0
+                    && own.height > 0.0
+                    && widget.scroll_marks().is_none()
+                    && child.widget_type_name().ends_with("Md3Text")
+                {
+                    out.push(format!(
+                        "{} in {} ({:?}): {past:.0} dp",
+                        child.widget_type_name(),
+                        widget.widget_type_name(),
+                        widget.id().origin()
+                    ));
+                }
+            }
+            walk(child, boxes, out);
+        }
+    }
+    let mut cut = Vec::new();
+    for page in std::iter::once(HOME_PAGE).chain(get_catalog().iter().map(|i| i.id)) {
+        for width in [360.0, 411.0, 480.0, 605.0, 800.0, 1280.0] {
+            let (_, _, mut root) = app_at(page)?;
+            let f = frame(&mut root, width, 800.0);
+            let mut found = Vec::new();
+            walk(root.as_ref(), &f.boxes, &mut found);
+            cut.extend(found.into_iter().map(|t| format!("{page} at {width}: {t}")));
+        }
+    }
+    assert!(cut.is_empty(), "{}\n{}", cut.len(), cut.join("\n"));
     Ok(())
 }
 
@@ -1774,7 +1823,7 @@ fn the_browser_address_is_the_router_s_and_breadcrumb_links_open_new_tabs() -> R
 struct Drawn {
     primitives: Vec<(String, bool)>,
     text: Vec<(String, bool)>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 /// Renders `root` once. Each command is paired with whether it is inside the
@@ -1789,7 +1838,7 @@ fn drawn(
     iron_engine_ui::core::widget::set_paint_culling(culling);
     let (mut primitives, mut text, mut overlays, mut overlay_text) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let (mut hits, mut boxes) = (Vec::new(), HashMap::new());
+    let (mut hits, mut boxes) = (Vec::new(), LayoutBoxes::default());
     let mut output = RenderOutput::new(
         &mut primitives,
         &mut text,
@@ -1915,8 +1964,8 @@ fn culling_keeps_what_shows(
 fn first_size_difference(
     a: &dyn Widget,
     b: &dyn Widget,
-    boxes_a: &HashMap<WidgetId, LayoutRect>,
-    boxes_b: &HashMap<WidgetId, LayoutRect>,
+    boxes_a: &LayoutBoxes,
+    boxes_b: &LayoutBoxes,
     path: &mut Vec<&'static str>,
 ) -> Option<String> {
     path.push(a.widget_type_name());
@@ -3010,5 +3059,41 @@ fn buttons_stay_clear_of_the_system_bars() {
         let first = first.filter(|r| r.width < 100.0 && r.height < 100.0);
         let first = first.map(|r| r.y).fold(f32::MAX, f32::min);
         assert!((top..top + 30.0).contains(&first), "{under}: {first}");
+    }
+}
+
+/// Opening a page and leaving it, many times, leaves nothing in the graph:
+/// each visit is built in its own owner (as `fill_page` does) and laid out,
+/// so what is made during layout (the pieces of an animated text) counts.
+/// These are the pages that kept signals before Revisão 94.
+#[test]
+fn visiting_a_page_again_and_again_leaves_nothing_behind() {
+    use iron_engine_ui::core::graph::{live_node_count, Owner};
+    let visit = |id: &'static str| {
+        let owner = Owner::new();
+        let mut page = owner.run(|| build_demo(id));
+        let _ = frame(&mut page, W, H);
+        drop(page);
+        drop(owner);
+    };
+    for (id, visits) in [
+        ("anim_text", 1000),
+        ("anim_layout", 50),
+        ("badges_tooltips", 50),
+        ("charts_r9", 50),
+        ("interop", 50),
+    ] {
+        // The first visit may fill caches that stay (fonts, the catalog).
+        visit(id);
+        let before = live_node_count();
+        for _ in 0..visits {
+            visit(id);
+        }
+        assert_eq!(
+            live_node_count(),
+            before,
+            "{id}: {visits} visits left {} node(s)",
+            live_node_count().saturating_sub(before)
+        );
     }
 }

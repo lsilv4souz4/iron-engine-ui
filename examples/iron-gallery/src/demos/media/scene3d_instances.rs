@@ -67,7 +67,7 @@ pub fn section() -> FlexContainer {
     let picked = Signal::new(String::from(tr("Click a column.")));
     col.add_child(Md3Text::new(picked));
     let (scene, camera) = field();
-    col.add_child(
+    col.add_child(crate::demos::common::wide(
         Md3Scene3D::new(SceneHandle::new(scene), camera, host_gpu())
             .with_on_pick(move |ev| {
                 if ev.kind == PickKind::Click {
@@ -90,7 +90,7 @@ pub fn section() -> FlexContainer {
             .with_hint(tr(
                 "Arrows rotate, + and - zoom, Home frames the scene, Enter picks the middle column",
             )),
-    );
+    ).with_label(tr("Field of 400 teal columns with wave-shaped heights")));
     col
 }
 

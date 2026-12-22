@@ -52,16 +52,16 @@
 //! [`window_chrome`]: iron_engine_core::core::window_control::window_chrome
 //! [`WindowChrome::leading_inset`]: iron_engine_core::core::window_control::WindowChrome::leading_inset
 
-use std::collections::HashMap;
+use iron_engine_core::layout::engine::LayoutBoxes;
 
 use iron_engine_core::layout::NodeId;
 use md3_design::color::{Argb, DynamicScheme};
-use md3_design::ColorRole;
+use md3_design::{ColorRole, TitleBarMetrics};
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained, RetainedContainer};
 use iron_engine_core::core::graph::{DisposableSubscription, Signal};
-use iron_engine_core::core::metrics::TypeRole;
+use iron_engine_core::core::metrics::{TypeRole, UiMetrics};
 use iron_engine_core::core::prop::Prop;
 use iron_engine_core::core::reactive::WidgetWakeBinding;
 use iron_engine_core::core::theme::ThemeManager;
@@ -86,22 +86,16 @@ use iron_controls::widget_kit::state_fade::{StateFade, StateMix};
 use iron_controls::widget_kit::style::{OwnLook, StyleOverride, VariantMode};
 use md3_design::app_style::{InteractionState, StyleSlot};
 
-/// Default bar height, in dp.
+/// Built-in bar height, in dp. The bar itself reads the theme's `title_bar`
+/// group, so another visual profile changes it.
 pub const TITLE_BAR_HEIGHT: f32 = 40.0;
-/// Taller bar, for a bar that holds a search field or a tab row.
+/// Built-in taller bar, for a bar that holds a search field or a tab row. The
+/// bar itself reads the theme's `title_bar` group.
 pub const TITLE_BAR_TALL_HEIGHT: f32 = 48.0;
 /// Space kept for the macOS traffic lights when the host reports none, in dp.
 pub const MACOS_TRAFFIC_LIGHTS_INSET: f32 = 72.0;
-/// Width of one window button, in dp (the Windows caption button width).
-const CAPTION_WIDTH: f32 = 46.0;
-/// Side of the window button glyphs, in dp (the Windows caption glyph box).
-const CAPTION_GLYPH: f32 = 10.0;
-/// Stroke of the window button glyphs, in dp (rounded to whole pixels).
-const CAPTION_STROKE: f32 = 1.0;
 /// How far the back square of the restore glyph sits up and right, in dp.
 const CAPTION_RESTORE_OFFSET: f32 = 2.0;
-const TITLE_MARGIN: f32 = 12.0;
-const EDGE_PADDING: f32 = 4.0;
 /// Two presses closer than this, in time and in dp, are a double click.
 const DOUBLE_PRESS: Duration = Duration::from_millis(500);
 const DOUBLE_PRESS_SLOP: f32 = 4.0;
@@ -183,7 +177,9 @@ impl ChromeWatch {
 struct CaptionButton {
     id: WidgetId,
     kind: CaptionKind,
-    height: f32,
+    /// Height asked by the bar; `None` follows the theme's bar height.
+    height: Option<f32>,
+    metrics: UiMetrics,
     visible: bool,
     flags: InteractionFlags,
     strings: &'static UiStrings,
@@ -205,7 +201,8 @@ impl std::fmt::Debug for CaptionButton {
 }
 
 impl CaptionButton {
-    fn new(kind: CaptionKind, height: f32) -> Self {
+    #[cfg_attr(feature = "inspector", track_caller)]
+    fn new(kind: CaptionKind, height: Option<f32>) -> Self {
         let retained = Retained::new();
         let chrome = window_chrome();
         let mut watch = ChromeWatch::default();
@@ -227,6 +224,7 @@ impl CaptionButton {
             id: WidgetId::next(),
             kind,
             height,
+            metrics: UiMetrics::default(),
             visible: chrome.custom_title_bar.get_untracked(),
             flags: InteractionFlags::default(),
             strings: UiStrings::of(Locale::default()),
@@ -235,6 +233,11 @@ impl CaptionButton {
             retained,
             watch,
         }
+    }
+
+    /// The theme's group for the bar and its window buttons.
+    fn bar(&self) -> TitleBarMetrics {
+        self.metrics.components().title_bar
     }
 
     /// The interaction state the style follows.
@@ -345,14 +348,14 @@ enum CaptionGlyph {
 
 /// Glyph box side and stroke width, in physical pixels at `scale`, and the
 /// box's top-left corner centered in `rect` (logical dp) on the pixel grid.
-fn glyph_grid(rect: LayoutRect, scale: f32) -> (f32, f32, f32, f32) {
+fn glyph_grid(rect: LayoutRect, scale: f32, bar: TitleBarMetrics) -> (f32, f32, f32, f32) {
     let scale = if scale.is_finite() && scale > 0.0 {
         scale
     } else {
         1.0
     };
-    let side = (CAPTION_GLYPH * scale).round().max(4.0);
-    let stroke = (CAPTION_STROKE * scale).round().max(1.0);
+    let side = (bar.caption_glyph * scale).round().max(4.0);
+    let stroke = (bar.caption_stroke * scale).round().max(1.0);
     let x = ((rect.x + rect.width * 0.5) * scale - side * 0.5).round();
     let y = ((rect.y + rect.height * 0.5) * scale - side * 0.5).round();
     (x, y, side, stroke)
@@ -362,8 +365,13 @@ fn glyph_grid(rect: LayoutRect, scale: f32) -> (f32, f32, f32, f32) {
 /// falls on a physical pixel boundary of `scale` and the stroke is a whole
 /// number of pixels, so they stay crisp at 100, 150 and 200 %. The close
 /// glyph is diagonal and comes from [`close_glyph_path`] instead.
-fn caption_glyph_rects(glyph: CaptionGlyph, rect: LayoutRect, scale: f32) -> Vec<LayoutRect> {
-    let (x, y, side, stroke) = glyph_grid(rect, scale);
+fn caption_glyph_rects(
+    glyph: CaptionGlyph,
+    rect: LayoutRect,
+    scale: f32,
+    bar: TitleBarMetrics,
+) -> Vec<LayoutRect> {
+    let (x, y, side, stroke) = glyph_grid(rect, scale, bar);
     let scale = if scale.is_finite() && scale > 0.0 {
         scale
     } else {
@@ -408,9 +416,9 @@ const CLOSE_PATH_BOX: u32 = 24;
 /// The close glyph: an X as one outline (two bars of the caption stroke
 /// width across the glyph box), in a [`CLOSE_PATH_BOX`] dp box whose top-left
 /// corner is returned with it. Same box and stroke as the other glyphs.
-fn close_glyph_path(rect: LayoutRect, scale: f32) -> (String, f32, f32) {
+fn close_glyph_path(rect: LayoutRect, scale: f32, bar: TitleBarMetrics) -> (String, f32, f32) {
     use std::fmt::Write as _;
-    let (x, y, side, stroke) = glyph_grid(rect, scale);
+    let (x, y, side, stroke) = glyph_grid(rect, scale, bar);
     let scale = if scale.is_finite() && scale > 0.0 {
         scale
     } else {
@@ -469,6 +477,7 @@ impl Widget for CaptionButton {
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         self.strings = ctx.strings();
+        self.metrics = ctx.ui_metrics;
         self.visible = window_chrome().custom_title_bar.get_untracked();
         if !self.visible {
             self.flags = InteractionFlags::default();
@@ -483,10 +492,11 @@ impl Widget for CaptionButton {
         if let Some(reduced) = engine.reduced_motion {
             self.fade.set_reduced_motion(reduced);
         }
-        let width = if self.visible { CAPTION_WIDTH } else { 0.0 };
+        let bar = self.bar();
+        let width = if self.visible { bar.caption_width } else { 0.0 };
         let mut style = FlexDivStyle::center()
             .with_width(CssValue::Dp(width))
-            .with_height(CssValue::Dp(self.height));
+            .with_height(CssValue::Dp(self.height.unwrap_or(bar.height)));
         style.min_width = CssValue::Dp(width);
         style.flex_shrink = 0.0;
         if let Some(node) = self.retained.recall(engine, ctx, &style, 0) {
@@ -499,7 +509,7 @@ impl Widget for CaptionButton {
         self.retained.record(engine, start, node, ctx, &style, 0)
     }
 
-    fn update_layout_boxes(&mut self, box_map: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, box_map: &LayoutBoxes) {
         if self.kind == CaptionKind::Maximize {
             let rect = box_map.get(&self.id).copied().filter(|_| self.visible);
             set_maximize_button_rect(self.id, rect);
@@ -537,7 +547,7 @@ impl Widget for CaptionButton {
         );
         instances.push(primitive);
         let glyph_clip = clip.intersect(rect);
-        for bar in caption_glyph_rects(self.glyph(), rect, frame_scale_factor()) {
+        for bar in caption_glyph_rects(self.glyph(), rect, frame_scale_factor(), self.bar()) {
             instances.push(shape(
                 bar,
                 glyph_clip,
@@ -560,7 +570,7 @@ impl Widget for CaptionButton {
             return;
         }
         let content = self.look(theme, rect.height).0.content;
-        let (path, x, y) = close_glyph_path(rect, frame_scale_factor());
+        let (path, x, y) = close_glyph_path(rect, frame_scale_factor(), self.bar());
         out.push(TextDrawCommand::vector_path(
             path,
             x,
@@ -641,7 +651,9 @@ pub struct Md3TitleBar {
     leading: Option<Box<dyn Widget>>,
     center: Option<Box<dyn Widget>>,
     trailing: Vec<Box<dyn Widget>>,
-    height: f32,
+    /// Height set with `with_height`; `None` follows the theme.
+    height: Option<f32>,
+    metrics: UiMetrics,
     family: OsFamily,
     rtl: bool,
     strings: &'static UiStrings,
@@ -662,7 +674,7 @@ impl std::fmt::Debug for Md3TitleBar {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Md3TitleBar")
             .field("title", &self.title)
-            .field("height", &self.height)
+            .field("height", &self.height())
             .field("family", &self.family)
             .finish_non_exhaustive()
     }
@@ -671,6 +683,7 @@ impl std::fmt::Debug for Md3TitleBar {
 impl Md3TitleBar {
     /// Creates a title bar with a title (fixed text or a signal), for the
     /// platform the app was built for.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(title: impl Into<Prop<String>>) -> Self {
         let retained = RetainedContainer::new();
         let chrome = window_chrome();
@@ -684,7 +697,8 @@ impl Md3TitleBar {
             leading: None,
             center: None,
             trailing: Vec::new(),
-            height: TITLE_BAR_HEIGHT,
+            height: None,
+            metrics: UiMetrics::default(),
             family: iron_platform_detect::detect_family(),
             rtl: false,
             strings: UiStrings::of(Locale::default()),
@@ -750,14 +764,12 @@ impl Md3TitleBar {
         self
     }
 
-    /// Bar height in dp: 40 by default, 48 ([`TITLE_BAR_TALL_HEIGHT`]) for a
-    /// bar with a search field. Clamped to 32..=64.
+    /// Bar height in dp, for a bar that needs a fixed one: the built-in
+    /// taller height ([`TITLE_BAR_TALL_HEIGHT`]) suits a bar with a search
+    /// field. Clamped to 32..=64. Without it the bar follows the theme's
+    /// `title_bar` group.
     pub fn with_height(mut self, height: f32) -> Self {
-        self.height = if height.is_finite() {
-            height.clamp(32.0, 64.0)
-        } else {
-            TITLE_BAR_HEIGHT
-        };
+        self.height = height.is_finite().then(|| height.clamp(32.0, 64.0));
         self
     }
 
@@ -768,9 +780,14 @@ impl Md3TitleBar {
         self
     }
 
-    /// Bar height in dp.
+    /// Bar height in dp: the one set with `with_height`, else the theme's
+    /// (as of the last layout).
     pub fn height(&self) -> f32 {
-        self.height
+        self.height.unwrap_or(self.bar().height)
+    }
+
+    fn bar(&self) -> TitleBarMetrics {
+        self.metrics.components().title_bar
     }
 
     /// Platform family the bar is laid out for.
@@ -793,6 +810,9 @@ impl Md3TitleBar {
             if title.color_role() != Some(role) {
                 title.set_color_role(Some(role));
             }
+            let margin = CssValue::Dp(self.metrics.components().title_bar.title_margin);
+            title.style.margin_left = margin.clone();
+            title.style.margin_right = margin;
         }
     }
 
@@ -813,8 +833,6 @@ impl Md3TitleBar {
             .with_color_role(title_role());
         title.style.flex_shrink = 1.0;
         title.style.min_width = CssValue::Dp(0.0);
-        title.style.margin_left = CssValue::Dp(TITLE_MARGIN);
-        title.style.margin_right = CssValue::Dp(TITLE_MARGIN);
         if let Some(flags) = title.dirty_flags().cloned() {
             self.watch
                 .bool(window_chrome().active, flags, Dirty::PAINT | Dirty::TEXT);
@@ -852,7 +870,7 @@ impl Md3TitleBar {
     fn leading_inset(&self) -> f32 {
         let chrome = window_chrome();
         if self.chrome() != Chrome::TrafficLights || !chrome.custom_title_bar.get_untracked() {
-            return EDGE_PADDING;
+            return self.bar().edge_padding;
         }
         let inset = chrome.leading_inset.get_untracked();
         if inset.is_finite() && inset > 0.0 {
@@ -867,7 +885,7 @@ impl Md3TitleBar {
         let (left, right) = if self.rtl { (0.0, inset) } else { (inset, 0.0) };
         let mut style = FlexDivStyle::row()
             .with_width(CssValue::Percent(100.0))
-            .with_height(CssValue::Dp(self.height))
+            .with_height(CssValue::Dp(self.height()))
             .with_align_items(iron_engine_core::layout::AlignItems::Center)
             .with_padding(0.0, right, 0.0, left);
         style.flex_shrink = 0.0;
@@ -908,6 +926,7 @@ impl Widget for Md3TitleBar {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
+        self.metrics = ctx.ui_metrics;
         self.assemble();
         self.sync_title_color();
         self.strings = ctx.strings();
@@ -922,7 +941,7 @@ impl Widget for Md3TitleBar {
         let start = engine.slot_cursor();
         self.child_node_ids.clear();
         for child in &mut self.children {
-            let child_node = child.layout(engine, ctx);
+            let child_node = child.laid_out(engine, ctx);
             self.child_node_ids.push(child_node);
         }
         let parent_node = engine
@@ -995,6 +1014,7 @@ mod tests {
     use iron_engine_core::core::WidgetHitBox;
 
     const WIDTH: f32 = 900.0;
+    const BAR: TitleBarMetrics = md3_design::ComponentMetrics::MATERIAL3.title_bar;
 
     /// A window without a host: lays the bar out and routes pointer events
     /// through the same interaction manager the host uses.
@@ -1003,7 +1023,7 @@ mod tests {
         engine: LayoutEngine,
         theme: ThemeManager,
         hits: Vec<WidgetHitBox>,
-        boxes: HashMap<WidgetId, LayoutRect>,
+        boxes: LayoutBoxes,
         input: InteractionManager,
     }
 
@@ -1025,7 +1045,7 @@ mod tests {
                 engine: LayoutEngine::new(),
                 theme,
                 hits: Vec::new(),
-                boxes: HashMap::new(),
+                boxes: LayoutBoxes::default(),
                 input: InteractionManager::new(),
             };
             window.frame();
@@ -1168,16 +1188,16 @@ mod tests {
 
     #[test]
     fn caption_glyphs_are_plain_squares_and_lines_on_the_pixel_grid() {
-        let rect = LayoutRect::new(500.3, 0.0, CAPTION_WIDTH, TITLE_BAR_HEIGHT);
+        let rect = LayoutRect::new(500.3, 0.0, BAR.caption_width, TITLE_BAR_HEIGHT);
         for scale in [1.0_f32, 1.25, 1.5, 2.0] {
             let on_grid = |v: f32| ((v * scale) - (v * scale).round()).abs() < 1e-3;
-            let stroke = (CAPTION_STROKE * scale).round().max(1.0) / scale;
+            let stroke = (BAR.caption_stroke * scale).round().max(1.0) / scale;
             for glyph in [
                 CaptionGlyph::Minimize,
                 CaptionGlyph::Maximize,
                 CaptionGlyph::Restore,
             ] {
-                let bars = caption_glyph_rects(glyph, rect, scale);
+                let bars = caption_glyph_rects(glyph, rect, scale, BAR);
                 assert!(!bars.is_empty(), "{glyph:?}");
                 for bar in &bars {
                     assert!(
@@ -1195,7 +1215,7 @@ mod tests {
             }
             // Maximize: one square, the same stroke on all four sides (the
             // Material crop_square has a thicker left edge).
-            let square = caption_glyph_rects(CaptionGlyph::Maximize, rect, scale);
+            let square = caption_glyph_rects(CaptionGlyph::Maximize, rect, scale, BAR);
             assert_eq!(square.len(), 4);
             let left = square.iter().map(|r| r.x).fold(f32::MAX, f32::min);
             let right = square
@@ -1207,13 +1227,13 @@ mod tests {
                 .iter()
                 .map(|r| r.y + r.height)
                 .fold(f32::MIN, f32::max);
-            let side = (CAPTION_GLYPH * scale).round() / scale;
+            let side = (BAR.caption_glyph * scale).round() / scale;
             assert!((right - left - side).abs() < 1e-3 && (bottom - top - side).abs() < 1e-3);
             let center = rect.x + rect.width * 0.5;
             assert!(((left + right) * 0.5 - center).abs() <= 0.5 / scale + 1e-3);
             // Restore: a front square (4 edges) and the back one's top and
             // right edges, up and to the right.
-            let restore = caption_glyph_rects(CaptionGlyph::Restore, rect, scale);
+            let restore = caption_glyph_rects(CaptionGlyph::Restore, rect, scale, BAR);
             assert_eq!(restore.len(), 6);
             let front_top = restore[0].y;
             let back_top = restore[4];
@@ -1221,12 +1241,12 @@ mod tests {
             let back_right = restore[5];
             assert!(back_right.x + back_right.width > restore[3].x + restore[3].width);
             // Minimize: one line in the middle.
-            let line = caption_glyph_rects(CaptionGlyph::Minimize, rect, scale);
+            let line = caption_glyph_rects(CaptionGlyph::Minimize, rect, scale, BAR);
             assert_eq!(line.len(), 1);
             assert!((line[0].width - side).abs() < 1e-3);
         }
-        assert!(caption_glyph_rects(CaptionGlyph::Close, rect, 1.0).is_empty());
-        let (path, x, y) = close_glyph_path(rect, 2.0);
+        assert!(caption_glyph_rects(CaptionGlyph::Close, rect, 1.0, BAR).is_empty());
+        let (path, x, y) = close_glyph_path(rect, 2.0, BAR);
         assert!(path.starts_with('M') && path.ends_with('Z'), "{path}");
         assert_eq!(path.matches('L').count(), 11, "one 12-point X outline");
         assert!((x + CLOSE_PATH_BOX as f32 * 0.5 - (rect.x + rect.width * 0.5)).abs() < 0.5);
@@ -1250,7 +1270,7 @@ mod tests {
                     .find(|c| c.kind == CaptionKind::Maximize)
             })
             .ok_or("maximize button missing")?;
-        let rect = LayoutRect::new(0.0, 0.0, CAPTION_WIDTH, TITLE_BAR_HEIGHT);
+        let rect = LayoutRect::new(0.0, 0.0, BAR.caption_width, TITLE_BAR_HEIGHT);
         let theme = ThemeManager::default();
         let mut instances = Vec::new();
         button.render(rect, rect, &theme, &mut instances);
@@ -1270,9 +1290,9 @@ mod tests {
     fn a_window_button_fades_to_the_state_style_of_the_toolbar_item_slot() {
         use md3_design::app_style::{FillRole, StateKind, StatePatch};
         custom_chrome();
-        let rect = LayoutRect::new(0.0, 0.0, CAPTION_WIDTH, 40.0);
+        let rect = LayoutRect::new(0.0, 0.0, BAR.caption_width, 40.0);
         let button = |theme: &ThemeManager| {
-            let mut button = CaptionButton::new(CaptionKind::Minimize, 40.0);
+            let mut button = CaptionButton::new(CaptionKind::Minimize, None);
             let ctx = CssContext::new(WIDTH, 600.0).with_styled_states(theme.styled_state_slots());
             button.layout(&mut LayoutEngine::new(), &ctx);
             button
@@ -1382,7 +1402,7 @@ mod tests {
     #[test]
     fn window_buttons_activate_from_the_keyboard() {
         custom_chrome();
-        let mut button = CaptionButton::new(CaptionKind::Close, TITLE_BAR_HEIGHT);
+        let mut button = CaptionButton::new(CaptionKind::Close, None);
         take_window_requests();
         let enter = DomEvent::new(DomEventKind::KeyDown {
             key_code: iron_engine_core::core::keyboard::KeyCode::Enter.vk(),
@@ -1390,7 +1410,7 @@ mod tests {
             ctrl: false,
             alt: false,
         });
-        let rect = LayoutRect::new(0.0, 0.0, CAPTION_WIDTH, TITLE_BAR_HEIGHT);
+        let rect = LayoutRect::new(0.0, 0.0, BAR.caption_width, TITLE_BAR_HEIGHT);
         assert_eq!(button.handle_event(&enter, rect), EventResponse::Consumed);
         assert_eq!(take_window_requests(), vec![WindowRequest::Close]);
         assert!(button.is_focusable());
@@ -1507,7 +1527,7 @@ mod tests {
         assert!(window.captions().is_empty());
         let title = window.title_rect();
         assert!(
-            title.x >= MACOS_TRAFFIC_LIGHTS_INSET + TITLE_MARGIN - 0.5,
+            title.x >= MACOS_TRAFFIC_LIGHTS_INSET + BAR.title_margin - 0.5,
             "title clear of the traffic lights: {title:?}"
         );
     }
@@ -1517,7 +1537,7 @@ mod tests {
         let chrome = custom_chrome();
         chrome.leading_inset.set(90.0);
         let window = Window::new(Md3TitleBar::new("Document").with_platform(OsFamily::MacOs));
-        assert!(window.title_rect().x >= 90.0 + TITLE_MARGIN - 0.5);
+        assert!(window.title_rect().x >= 90.0 + BAR.title_margin - 0.5);
     }
 
     #[test]

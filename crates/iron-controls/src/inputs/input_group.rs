@@ -1,3 +1,4 @@
+use iron_engine_core::layout::engine::LayoutBoxes;
 use iron_engine_core::layout::NodeId;
 
 use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
@@ -24,6 +25,7 @@ struct InputAddonText {
 }
 
 impl InputAddonText {
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn new(text: impl Into<String>) -> Self {
         Self {
             id: WidgetId::next(),
@@ -38,6 +40,9 @@ impl InputAddonText {
 }
 
 impl Widget for InputAddonText {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     iron_engine_core::retained_leaf!(retained);
 
     fn id(&self) -> WidgetId {
@@ -257,7 +262,7 @@ impl Widget for GroupField {
             return node;
         }
         let start = engine.slot_cursor();
-        let node = self.field.layout(engine, ctx);
+        let node = self.field.laid_out(engine, ctx);
         self.retained.record(engine, start, node, ctx, &style, 0)
     }
 
@@ -394,6 +399,7 @@ impl Widget for GroupSupportRow {
 
 impl Md3InputGroup {
     /// Wraps a text field in an input group.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(mut field: Md3TextField) -> Self {
         field.set_grouped(true);
         let support = GroupSupportRow {
@@ -528,7 +534,7 @@ impl Widget for Md3InputGroup {
         let start = engine.slot_cursor();
         let mut nodes = Vec::with_capacity(self.children.len());
         for child in &mut self.children {
-            nodes.push(child.layout(engine, ctx));
+            nodes.push(child.laid_out(engine, ctx));
         }
         let node = engine
             .create_flex_node(&style, ctx)
@@ -537,7 +543,7 @@ impl Widget for Md3InputGroup {
         self.retained.record(engine, start, node, ctx, &style, key)
     }
 
-    fn update_layout_boxes(&mut self, box_map: &std::collections::HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, box_map: &LayoutBoxes) {
         self.child_rects.clear();
         let parts = self.children.len().saturating_sub(1);
         for child in self.children.get(..parts).unwrap_or_default() {

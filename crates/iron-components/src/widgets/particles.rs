@@ -165,6 +165,7 @@ pub struct Md3Particles {
 
 impl Md3Particles {
     /// `content` with particles of `style` over it, none until asked for.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(style: ParticleStyle, content: impl Widget + 'static) -> Self {
         let full = || CssValue::Percent(100.0);
         let mut over = FlexDivStyle::col().with_width(full()).with_height(full());
@@ -195,6 +196,7 @@ impl Md3Particles {
 
     /// Throws a burst each time `count` changes (builder).
     #[must_use]
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_burst(mut self, count: impl Into<Prop<u32>>) -> Self {
         let (count, last) = (count.into(), Cell::new(None));
         if let Some(layer) = self.layer() {
@@ -215,6 +217,7 @@ impl Md3Particles {
 
     /// Turns the source of [`ParticleStyle::rate`] on and off (builder).
     #[must_use]
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_running(mut self, on: impl Into<Prop<bool>>) -> Self {
         let on = on.into();
         if let Some(layer) = self.layer() {

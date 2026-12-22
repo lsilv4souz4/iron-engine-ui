@@ -38,9 +38,9 @@ impl Md3TreeGrid {
                     let local = x - cell_x - s.content_x(&flat);
                     let tree = col == self.tree_col();
                     let glyphs = tree
-                        && ((flat.branch && (0.0..GLYPH + 4.0).contains(&local))
+                        && ((flat.branch && (0.0..s.glyph() + 4.0).contains(&local))
                             || (s.checkboxes
-                                && (GLYPH + 4.0..2.0 * GLYPH + 12.0).contains(&local)));
+                                && (s.glyph() + 4.0..2.0 * s.glyph() + 12.0).contains(&local)));
                     if glyphs {
                         return None;
                     }

@@ -10,6 +10,7 @@
 #[macro_use]
 extern crate iron_wasm_test;
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -112,7 +113,7 @@ impl Harness {
                 &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
-                &mut std::collections::HashMap::new(),
+                &mut LayoutBoxes::default(),
             ),
         );
         (prims, text)

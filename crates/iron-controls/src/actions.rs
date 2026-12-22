@@ -247,6 +247,7 @@ impl Md3Button {
     /// assert_eq!(save.label(), "Save");
     /// assert_eq!(save.variant(), ButtonVariant::Filled);
     /// ```
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(label: impl Into<Prop<String>>, variant: ButtonVariant) -> Self {
         let retained = Retained::new();
         let (label, label_bind) = label.into().into_parts();
@@ -323,9 +324,24 @@ impl Md3Button {
         self.size
     }
 
+    /// The token row of the size. The common size takes its padding, icons
+    /// and outline from the theme; the other sizes keep their own scale.
+    fn size_metrics(&self) -> ButtonMetrics {
+        let mut m = self.size.metrics();
+        if self.size == ButtonSize::Small {
+            let base = self.metrics.components().button;
+            m.icon_size = base.icon_size.round().max(1.0) as u32;
+            m.icon_label_space = base.icon_gap;
+            m.padding = base.padding;
+            m.padding_with_icon = base.padding_with_icon;
+            m.outline_width = base.outline_width;
+        }
+        m
+    }
+
     /// The icons' side and gap for the size.
     fn icon_geometry(&self) -> crate::widget_kit::label_icons::IconGeometry {
-        let m = self.size.metrics();
+        let m = self.size_metrics();
         crate::widget_kit::label_icons::IconGeometry {
             side: m.icon_size,
             gap: m.icon_label_space,
@@ -334,7 +350,7 @@ impl Md3Button {
 
     /// Side padding of the content for the size and the icons.
     fn padding(&self) -> f32 {
-        let m = self.size.metrics();
+        let m = self.size_metrics();
         if self.icons().any() {
             m.padding_with_icon
         } else {
@@ -345,11 +361,12 @@ impl Md3Button {
     /// Height of the container: the theme's button height for `Small`,
     /// the scale's for the other sizes, grown for large text.
     fn container_height(&self) -> f32 {
-        let m = self.size.metrics();
+        let m = self.size_metrics();
         // The common button keeps its 10 dp text padding; the other sizes
         // centre their label line in the scale's height.
         let (standard, padding) = if self.size == ButtonSize::Small {
-            (self.metrics.components().control.button_height, 10.0)
+            let c = self.metrics.components();
+            (c.control.button_height, c.button.text_padding)
         } else {
             (
                 m.container_height,
@@ -380,7 +397,7 @@ impl Md3Button {
                 theme
                     .tokens()
                     .shape
-                    .radius(self.size.metrics().pressed_corner, height),
+                    .radius(self.size_metrics().pressed_corner, height),
             )
         });
         slot.radii.interpolate(pressed, progress.min(1.0))
@@ -428,6 +445,7 @@ impl Md3Button {
     /// Paints the container in this color instead of the variant's,
     /// fixed or reactive (a `Signal`, or a `MotionValue` to animate it). A
     /// change only repaints this button. The disabled look still wins.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_container_color(mut self, color: impl Into<Prop<Argb>>) -> Self {
         let (color, bind) = color.into().into_parts();
         self.container_color = Some(color);
@@ -441,6 +459,7 @@ impl Md3Button {
     /// whose text repeats or is a symbol ("+1 s" for the start and for the
     /// end: "Start one second later"). Screen readers and tests read it; the
     /// button still shows its text.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_accessible_label(mut self, label: impl Into<Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         self.accessible_label = Some(label);
@@ -602,6 +621,7 @@ impl Md3Button {
     style_override_builders!();
 
     /// Marks the button as the selected/current item of a set.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_selected(mut self, selected: impl Into<Prop<bool>>) -> Self {
         let (selected, bind) = selected.into().into_parts();
         self.selected = Some(selected);
@@ -741,14 +761,14 @@ impl Md3Button {
         let pad_h = self.padding();
         let text_w = iron_engine_core::text::layout::TextLayout::shape_styled(
             &self.label,
-            &self.metrics.type_style(self.size.metrics().label_role),
+            &self.metrics.type_style(self.size_metrics().label_role),
         )
         .width
         .ceil();
         let min_w = if self.size == ButtonSize::Small {
-            88.0
+            self.metrics.components().button.min_width
         } else {
-            self.size.metrics().container_height
+            self.size_metrics().container_height
         };
         let total_w =
             (text_w + (pad_h * 2.0) + self.icons().space_in(self.icon_geometry())).max(min_w);
@@ -904,7 +924,7 @@ impl Md3Button {
         // The outline follows the size (1 dp for the common button).
         if let Some((color, width)) = out.border {
             if self.size != ButtonSize::Small && !m.border {
-                out.border = Some((color, width.max(self.size.metrics().outline_width)));
+                out.border = Some((color, width.max(self.size_metrics().outline_width)));
             }
         }
         let fg = if m.fill { slot.on_fill } else { fg };
@@ -1104,7 +1124,7 @@ impl Md3Button {
     /// The label's lines with their widths, the widest of them and where
     /// the content (the leading icon, or the label without one) starts.
     fn content_lines(&self, rect: LayoutRect) -> (Vec<String>, Vec<f32>, f32, f32) {
-        let label = self.metrics.type_style(self.size.metrics().label_role);
+        let label = self.metrics.type_style(self.size_metrics().label_role);
         let icons = self.icons();
         let icon_space = icons.space_in(self.icon_geometry());
         let pad = self.padding();
@@ -1142,6 +1162,9 @@ impl Md3Button {
 }
 
 impl Widget for Md3Button {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     fn cursor_at(
         &self,
         point: iron_engine_core::core::coords::LogicalPoint,
@@ -1274,20 +1297,20 @@ impl Widget for Md3Button {
                 iron_engine_core::layout::engine::TextMeasure {
                     wrap: iron_engine_core::layout::engine::TextMeasureWrap::PLAIN,
                     text: self.label.clone(),
-                    size_dp: self.metrics.type_style(self.size.metrics().label_role).size,
+                    size_dp: self.metrics.type_style(self.size_metrics().label_role).size,
                     weight: self
                         .metrics
-                        .type_style(self.size.metrics().label_role)
+                        .type_style(self.size_metrics().label_role)
                         .weight,
                     line_height: self
                         .metrics
-                        .type_style(self.size.metrics().label_role)
+                        .type_style(self.size_metrics().label_role)
                         .line_height,
                     horizontal_padding: self.icons().space_in(self.icon_geometry()),
                     fixed_height: self.container_height()
                         - self
                             .metrics
-                            .text_height(self.size.metrics().label_line_height),
+                            .text_height(self.size_metrics().label_line_height),
                 },
             )
             .unwrap_or_else(|_| engine.fallback_leaf_node());
@@ -1342,7 +1365,7 @@ impl Widget for Md3Button {
             return;
         }
         let (_, fg, _) = self.painted(theme, rect.height);
-        let label = self.metrics.type_style(self.size.metrics().label_role);
+        let label = self.metrics.type_style(self.size_metrics().label_role);
         let font_size = label.size as f32;
         let icons = self.icons();
         let geometry = self.icon_geometry();
@@ -1524,6 +1547,7 @@ impl Md3Fab {
 
     /// Accessible name of the FAB (e.g. "New document"): a fixed text or a
     /// signal the FAB follows.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn with_label(mut self, label: impl Into<Prop<String>>) -> Self {
         let (label, bind) = label.into().into_parts();
         self.label = label;
@@ -1555,6 +1579,7 @@ impl Md3Fab {
         self
     }
 
+    #[cfg_attr(feature = "inspector", track_caller)]
     fn build(icon_path: &'static str, is_large: bool) -> Self {
         Self {
             id: WidgetId::next(),
@@ -1584,11 +1609,13 @@ impl Md3Fab {
     /// FAB in the default size. `label` is the name the screen reader
     /// announces: the FAB shows only an icon, so it has no other (as
     /// [`Md3IconButton::new`](crate::icon_button::Md3IconButton::new) asks).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn regular(icon_path: &'static str, label: impl Into<Prop<String>>) -> Self {
         Self::build(icon_path, false).with_label(label)
     }
 
     /// FAB in the large size; `label` as in [`regular`](Self::regular).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn large(icon_path: &'static str, label: impl Into<Prop<String>>) -> Self {
         Self::build(icon_path, true).with_label(label)
     }
@@ -1720,6 +1747,9 @@ impl Md3Fab {
 }
 
 impl Widget for Md3Fab {
+    fn ignores_position(&self) -> bool {
+        true
+    }
     fn cursor_at(
         &self,
         point: iron_engine_core::core::coords::LogicalPoint,

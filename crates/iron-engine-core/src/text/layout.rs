@@ -40,14 +40,24 @@ pub struct TextLayout {
     pub glyphs: Vec<ShapedGlyph>,
     /// Total width, in logical pixels.
     pub width: f32,
-    carets: Vec<f32>,
-    positions: Vec<TextCaret>,
+    /// Where a caret can stand: found the first time one is asked for, which
+    /// for most texts is never.
+    carets: std::sync::OnceLock<Box<Carets>>,
     metrics: Vec<GraphemeMetrics>,
     /// Byte offsets of every grapheme boundary of the shaped text, plus its end.
     boundaries: Vec<usize>,
     /// The min-content width of the shaped paragraph under the plain rules
     /// of the line breaker, found on first use (see `TextLayout::min_content`).
     min_content: LazyWidth,
+}
+
+/// Caret stops of a shaped text.
+#[derive(Debug, Clone)]
+struct Carets {
+    /// By grapheme boundary.
+    stops: Vec<f32>,
+    /// In visual order; two may belong to one logical boundary.
+    positions: Vec<TextCaret>,
 }
 
 /// A width found on first use and kept: the bits of an `f32`, or
@@ -179,6 +189,13 @@ struct LayoutService {
     clock: u64,
     /// Painted-frame counter, advanced only by `TextLayout::end_frame`.
     frame: u64,
+    /// Painted frame in which a scan left no entry old enough to give way to
+    /// a new one. What comes in or is used after it in the same frame is
+    /// newer, so the texts that follow need no scan: a screen that brings
+    /// thousands of them paid one each.
+    shapes_settled: Option<u64>,
+    /// The same for the wraps.
+    wraps_settled: Option<u64>,
     revision: u64,
     embedded_generation: u64,
     shaper: GlyphAtlas,
@@ -261,6 +278,8 @@ iron_thread_store::thread_store! {
         },
         clock: 0,
         frame: 0,
+        shapes_settled: None,
+        wraps_settled: None,
         revision: 0,
         embedded_generation: super::font_system::embedded_generation(),
         shaper: {
@@ -403,12 +422,18 @@ impl LayoutService {
     /// candidates (0: every entry).
     fn evict_oldest_shapes(&mut self, count: usize, min_age: u64) {
         let frame = self.frame;
+        if min_age > 0 && self.shapes_settled == Some(frame) {
+            return;
+        }
         let stale = |entry_frame: u64| frame.saturating_sub(entry_frame) >= min_age;
         let mut stamps: Vec<u64> = self
             .cache
             .values()
             .flat_map(|runs| runs.values().filter(|e| stale(e.frame)).map(|e| e.used))
             .collect();
+        if min_age > 0 && count >= stamps.len() {
+            self.shapes_settled = Some(frame);
+        }
         if count == 0 || stamps.is_empty() {
             return;
         }
@@ -498,12 +523,18 @@ impl LayoutService {
     /// candidates (0: every entry).
     fn evict_oldest_wraps(&mut self, count: usize, min_age: u64) {
         let frame = self.frame;
+        if min_age > 0 && self.wraps_settled == Some(frame) {
+            return;
+        }
         let stale = |entry_frame: u64| frame.saturating_sub(entry_frame) >= min_age;
         let mut stamps: Vec<u64> = self
             .wraps
             .values()
             .flat_map(|runs| runs.values().filter(|e| stale(e.frame)).map(|e| e.used))
             .collect();
+        if min_age > 0 && count >= stamps.len() {
+            self.wraps_settled = Some(frame);
+        }
         if count == 0 || stamps.is_empty() {
             return;
         }
@@ -601,7 +632,7 @@ fn piece_widths(text: &str, size_dp: u32, weight: u16) -> std::rc::Rc<PieceWidth
             .shaper
             .shape_text_with(text, size_dp, weight, &FontOptions::italic(false));
         let boundaries = grapheme_boundaries(text);
-        let (_, metrics) = caret_geometry(&boundaries, &glyphs);
+        let metrics = grapheme_metrics(&boundaries, &glyphs, |_, _, _| {});
         let widths = std::rc::Rc::new(PieceWidths {
             widths: metrics.iter().map(|m| m.width).collect(),
             boundaries,
@@ -709,8 +740,10 @@ impl TextLayout {
     pub fn estimated_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
             + self.glyphs.capacity() * std::mem::size_of::<ShapedGlyph>()
-            + self.carets.capacity() * std::mem::size_of::<f32>()
-            + self.positions.capacity() * std::mem::size_of::<TextCaret>()
+            // What the carets take once asked for, counted from the start: the
+            // budget holds whatever is asked later.
+            + self.boundaries.len()
+                * (std::mem::size_of::<f32>() + 2 * std::mem::size_of::<TextCaret>())
             + self.metrics.capacity() * std::mem::size_of::<GraphemeMetrics>()
             + self.boundaries.capacity() * std::mem::size_of::<usize>()
     }
@@ -866,11 +899,10 @@ impl TextLayout {
                 s.stats.shaped_without_font = s.stats.shaped_without_font.saturating_add(1);
             }
             let boundaries = grapheme_boundaries(text);
-            let (positions, metrics) = caret_geometry(&boundaries, &glyphs);
+            let metrics = grapheme_metrics(&boundaries, &glyphs, |_, _, _| {});
             let layout = Arc::new(Self {
                 width: glyphs.iter().map(|g| g.advance).sum(),
-                carets: caret_stops(&boundaries, &glyphs),
-                positions,
+                carets: std::sync::OnceLock::new(),
                 metrics,
                 glyphs,
                 boundaries,
@@ -935,29 +967,46 @@ impl TextLayout {
             self.metrics.get(index).map_or(0.0, |m| m.width)
         }
     }
+    fn carets(&self) -> &Carets {
+        self.carets.get_or_init(|| {
+            Box::new(Carets {
+                stops: caret_stops(&self.boundaries, &self.glyphs),
+                positions: caret_positions(&self.boundaries, &self.glyphs),
+            })
+        })
+    }
     /// Grapheme stop in visual coordinates; RTL ligatures reverse their fractions.
     pub fn caret_x(&self, _text: &str, grapheme: usize) -> f32 {
-        self.carets
-            .get(grapheme.min(self.carets.len().saturating_sub(1)))
+        self.carets()
+            .stops
+            .get(grapheme.min(self.carets().stops.len().saturating_sub(1)))
             .copied()
             .unwrap_or(0.0)
     }
     /// Two visual positions may belong to one logical boundary in bidi text.
     pub fn caret(&self, index: usize, affinity: CaretAffinity) -> TextCaret {
-        self.positions
+        self.carets()
+            .positions
             .iter()
             .find(|p| p.index == index && p.affinity == affinity)
             .copied()
-            .or_else(|| self.positions.iter().find(|p| p.index == index).copied())
+            .or_else(|| {
+                self.carets()
+                    .positions
+                    .iter()
+                    .find(|p| p.index == index)
+                    .copied()
+            })
             .unwrap_or(TextCaret {
-                index: index.min(self.carets.len().saturating_sub(1)),
+                index: index.min(self.carets().stops.len().saturating_sub(1)),
                 affinity,
                 x: self.caret_x("", index),
             })
     }
     /// Returns the caret closest to the horizontal position `x`.
     pub fn hit_test_caret(&self, x: f32) -> TextCaret {
-        self.positions
+        self.carets()
+            .positions
             .iter()
             .min_by(|a, b| {
                 (a.x - x).abs().total_cmp(&(b.x - x).abs()).then_with(|| {
@@ -975,7 +1024,8 @@ impl TextLayout {
     /// Returns the caret that follows or precedes `caret` in visual order.
     pub fn visual_caret_neighbor(&self, caret: TextCaret, right: bool) -> TextCaret {
         let current = self.caret(caret.index, caret.affinity);
-        self.positions
+        self.carets()
+            .positions
             .iter()
             .filter(|p| {
                 if right {
@@ -994,7 +1044,8 @@ impl TextLayout {
     }
     /// Returns the grapheme index closest to the horizontal position `x`.
     pub fn hit_test_x(&self, x: f32) -> usize {
-        self.carets
+        self.carets()
+            .stops
             .iter()
             .enumerate()
             .min_by(|(_, a), (_, b)| (**a - x).abs().total_cmp(&(**b - x).abs()))
@@ -1003,7 +1054,8 @@ impl TextLayout {
     /// Visual arrow navigation. Logical selection remains in grapheme indices.
     pub fn visual_neighbor(&self, index: usize, right: bool) -> usize {
         let current = self.caret_x("", index);
-        self.carets
+        self.carets()
+            .stops
             .iter()
             .enumerate()
             .filter(|(_, x)| {
@@ -1071,12 +1123,39 @@ fn grapheme_boundaries(text: &str) -> Vec<usize> {
         .collect()
 }
 
-fn caret_geometry(
+/// Caret positions in visual order, one before and one after each grapheme.
+fn caret_positions(boundaries: &[usize], glyphs: &[ShapedGlyph]) -> Vec<TextCaret> {
+    let mut positions = Vec::with_capacity(boundaries.len() * 2);
+    grapheme_metrics(boundaries, glyphs, |index, start, finish| {
+        positions.push(TextCaret {
+            index,
+            affinity: CaretAffinity::Leading,
+            x: start,
+        });
+        positions.push(TextCaret {
+            index: index + 1,
+            affinity: CaretAffinity::Trailing,
+            x: finish,
+        });
+    });
+    if positions.is_empty() {
+        positions.push(TextCaret {
+            index: 0,
+            affinity: CaretAffinity::Leading,
+            x: 0.0,
+        });
+    }
+    positions
+}
+
+/// The place of each grapheme. `each` gets them in visual order: its index
+/// and where it starts and ends in reading direction.
+fn grapheme_metrics(
     boundaries: &[usize],
     glyphs: &[ShapedGlyph],
-) -> (Vec<TextCaret>, Vec<GraphemeMetrics>) {
+    mut each: impl FnMut(usize, f32, f32),
+) -> Vec<GraphemeMetrics> {
     let mut metrics = vec![GraphemeMetrics::default(); boundaries.len().saturating_sub(1)];
-    let mut positions = Vec::with_capacity(boundaries.len() * 2);
     let (mut x, mut i) = (0.0, 0);
     while i < glyphs.len() {
         let glyph = &glyphs[i];
@@ -1100,16 +1179,7 @@ fn caret_geometry(
             let after = (j + 1 - first) as f32 / count as f32;
             let start = x + width * if glyph.rtl { 1.0 - before } else { before };
             let finish = x + width * if glyph.rtl { 1.0 - after } else { after };
-            positions.push(TextCaret {
-                index: j,
-                affinity: CaretAffinity::Leading,
-                x: start,
-            });
-            positions.push(TextCaret {
-                index: j + 1,
-                affinity: CaretAffinity::Trailing,
-                x: finish,
-            });
+            each(j, start, finish);
             // The width comes from the cluster's own advance, not from
             // the difference of two absolute positions: far along a long
             // paragraph those lose precision (the sum of a line's widths
@@ -1124,14 +1194,7 @@ fn caret_geometry(
         x += width;
         i = end;
     }
-    if positions.is_empty() {
-        positions.push(TextCaret {
-            index: 0,
-            affinity: CaretAffinity::Leading,
-            x: 0.0,
-        });
-    }
-    (positions, metrics)
+    metrics
 }
 
 fn caret_stops(boundaries: &[usize], glyphs: &[ShapedGlyph]) -> Vec<f32> {
@@ -1173,6 +1236,20 @@ pub fn wrap_lines(text: &str, size_dp: u32, width: f32) -> Vec<String> {
 /// Number of wrapped lines without materializing them (cache hit: no allocation).
 pub fn wrap_line_count(text: &str, size_dp: u32, width: f32) -> usize {
     wrap_line_ranges(text, size_dp, width).len()
+}
+
+/// The number of lines of [`wrap_line_ranges_weighted`]. A text that fits in
+/// one, most of an interface, is answered from its shaping, with no entry in
+/// the wrap cache: a layout measures many texts that are never painted.
+pub(crate) fn measured_line_count(text: &str, size_dp: u32, weight: u16, width: f32) -> usize {
+    let mut paragraphs = super::linebreak::paragraphs(text);
+    if let (Some(only), None) = (paragraphs.next(), paragraphs.next()) {
+        let only = text.get(only).unwrap_or_default();
+        if TextLayout::shape_weighted(only, size_dp, weight).width <= width.max(1.0) {
+            return 1;
+        }
+    }
+    wrap_line_ranges_weighted(text, size_dp, weight, width).len()
 }
 
 /// Wrapped lines as byte ranges of `text`, shared from the cache.
@@ -1881,7 +1958,9 @@ mod sweep_tests {
             TextLayout::shape(&format!("row {i}"), 14);
         }
         TextLayout::end_frame();
-        for _ in 0..3 {
+        // Enough frames for a sweep to find them old enough wherever the
+        // frame count stood: on wasm every test shares the thread's count.
+        for _ in 0..SWEEP_FRAMES + SWEEP_EVERY {
             for i in 0..10 {
                 TextLayout::shape(&format!("row {i}"), 14);
             }
@@ -2587,6 +2666,52 @@ mod long_text_tests {
         assert!(Arc::ptr_eq(&first, &second), "the second call re-shaped");
         let stats = TextLayout::cache_stats();
         assert_eq!((stats.misses, stats.hits), (1, 1));
+    }
+
+    #[test]
+    fn texts_past_the_limit_settle_the_frame_and_the_next_ones_still_evict() {
+        roboto();
+        TextLayout::set_cache_entry_limits(16, 16);
+        let settled = || SERVICE.with(|s| s.borrow().shapes_settled);
+        let bring = |from: usize, count: usize| {
+            for i in from..from + count {
+                TextLayout::shape(&i.to_string(), 16);
+            }
+        };
+        let age = || (0..PROTECTED_FRAMES).for_each(|_| TextLayout::end_frame());
+        bring(0, 16);
+        age();
+        // More new texts than fit: the old ones go, what the frame uses stays.
+        bring(1000, 40);
+        assert!(settled().is_some(), "one scan was enough for the frame");
+        assert_eq!(TextLayout::cache_stats().entries, 40);
+        // Later those are the old ones, and the new texts push them out.
+        age();
+        bring(2000, 40);
+        assert_eq!(TextLayout::cache_stats().entries, 40);
+        TextLayout::set_cache_entry_limits(512, 256);
+    }
+
+    #[test]
+    fn the_measured_line_count_is_the_one_of_the_wrap() {
+        roboto();
+        for text in [
+            "",
+            "a",
+            "one two three",
+            "one\ntwo",
+            "one\n",
+            "ab  ",
+            "a-b c",
+        ] {
+            for width in [0.0, 1.0, 8.0, 20.0, 40.0, 90.0, 400.0, f32::INFINITY] {
+                assert_eq!(
+                    measured_line_count(text, 16, 0, width),
+                    wrap_line_ranges_weighted(text, 16, 0, width).len(),
+                    "{text:?} in {width}"
+                );
+            }
+        }
     }
 
     #[test]

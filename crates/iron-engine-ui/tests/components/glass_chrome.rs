@@ -13,7 +13,6 @@ use iron_engine_ui::widgets::{
     NavDestination, SheetController, ToolbarAction,
 };
 use md3_design::{GlassKind, MaterialKind, SlotPatch, StyleSlot, SurfaceGroup, SurfacePatch};
-use std::collections::HashMap;
 
 /// Main and overlay ordered scenes of one frame.
 fn scenes(
@@ -23,7 +22,7 @@ fn scenes(
     let mut engine = LayoutEngine::new();
     let (mut p, mut t, mut op, mut ot) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut hits: Vec<WidgetHitBox> = Vec::new();
-    let mut boxes = HashMap::new();
+    let mut boxes = LayoutBoxes::default();
     let (mut main, mut overlay) = (Vec::new(), Vec::new());
     {
         let mut output = RenderOutput::new(&mut p, &mut t, &mut op, &mut ot, &mut hits, &mut boxes);

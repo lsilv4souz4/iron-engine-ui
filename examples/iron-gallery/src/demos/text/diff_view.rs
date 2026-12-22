@@ -127,8 +127,9 @@ mod tests {
         use crate::demos::common::test_frame::find_id;
         use iron_engine_ui::text::layout::TextLayout;
         // Unit tests have no system font: measure with Roboto.
-        let roboto: &[u8] =
-            include_bytes!("../../../../../crates/md3-fonts/assets/roboto/Roboto-Variable.ttf");
+        let roboto = iron_engine_ui::text::font_system::EmbeddedFamily::Roboto
+            .bytes()
+            .unwrap_or_default();
         assert!(TextLayout::set_primary_font(std::sync::Arc::from(roboto), 0).is_ok());
         let mut root = build_diff_view_demo();
         let mut f = Frame::default();

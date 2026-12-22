@@ -2,6 +2,7 @@
 //! painted again after each key, with the hit boxes the interaction manager
 //! needs and the central ring it paints.
 
+use iron_engine_ui::layout::engine::LayoutBoxes;
 use iron_engine_ui::prelude::gpu::GpuPrimitiveInstance;
 use iron_engine_ui::{
     core::{
@@ -12,7 +13,6 @@ use iron_engine_ui::{
     layout::LayoutEngine,
     prelude::*,
 };
-use std::collections::HashMap;
 
 #[derive(Default)]
 pub struct Frame {
@@ -22,7 +22,7 @@ pub struct Frame {
     pub op: Vec<GpuPrimitiveInstance>,
     pub ot: Vec<TextDrawCommand>,
     pub hits: Vec<WidgetHitBox>,
-    pub boxes: HashMap<WidgetId, LayoutRect>,
+    pub boxes: LayoutBoxes,
 }
 
 impl Frame {

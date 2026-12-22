@@ -1,0 +1,22 @@
+{
+  "name": "Input stages: each action is followed to the screen and split by stage",
+  "page": "inputs",
+  "platforms": ["desktop", "android"],
+  "steps": [
+    { "tool": "observe_control", "arguments": { "enabled": true } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "focus", "arguments": { "tag": "fields.outlined.name" } },
+    { "tool": "type", "arguments": { "text": "Bia" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "press_keys", "arguments": { "keys": "Ctrl+A" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "navigate", "arguments": { "page": "typography" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "click", "arguments": { "label": "Toggle optical sizing" } },
+    { "tool": "wait_for_idle", "arguments": {} },
+    { "tool": "observe_causality", "arguments": { "action": "read", "view": "input", "limit": 5 }, "report": true },
+    { "tool": "read_metrics", "arguments": { "filter": "iron.input" }, "report": true },
+    { "tool": "assert_perf", "arguments": { "max_action_ms_p95": 100 } },
+    { "tool": "read_faults", "arguments": { "expect_none": true } }
+  ]
+}

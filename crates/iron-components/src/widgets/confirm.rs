@@ -27,6 +27,7 @@
 //! # }
 //! ```
 
+use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::rc::{Rc, Weak};
@@ -292,7 +293,7 @@ impl Widget for ConfirmBody {
         let kids: Vec<iron_engine_core::layout::NodeId> = self
             .children
             .iter_mut()
-            .map(|child| child.layout(engine, ctx))
+            .map(|child| child.laid_out(engine, ctx))
             .collect();
         let node = engine
             .create_flex_node(&style, ctx)
@@ -379,6 +380,7 @@ impl<A: std::fmt::Debug> std::fmt::Debug for Md3ConfirmPopup<A> {
 
 impl<A: Widget> Md3ConfirmPopup<A> {
     /// Clicking the trigger opens it; focus enters the first button (reject).
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(anchor: A, request: ConfirmRequest) -> Self {
         let state = Rc::new(PopupState::default());
         let chooser = state.clone();
@@ -548,10 +550,10 @@ impl<A: Widget + 'static> Widget for Md3ConfirmPopup<A> {
     fn text_input_traits(&self) -> Option<iron_engine_core::core::text_input::TextInputTraits> {
         self.popover.text_input_traits()
     }
-    fn prepare_layout(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) -> bool {
+    fn prepare_layout(&mut self, boxes: &LayoutBoxes) -> bool {
         self.popover.prepare_layout(boxes)
     }
-    fn update_layout_boxes(&mut self, boxes: &HashMap<WidgetId, LayoutRect>) {
+    fn update_layout_boxes(&mut self, boxes: &LayoutBoxes) {
         self.popover.update_layout_boxes(boxes);
     }
     fn set_wakeup_notifier(&mut self, wakeup: Arc<dyn Fn() + Send + Sync>) {
@@ -562,7 +564,7 @@ impl<A: Widget + 'static> Widget for Md3ConfirmPopup<A> {
         engine: &mut LayoutEngine,
         ctx: &CssContext,
     ) -> iron_engine_core::layout::NodeId {
-        self.popover.layout(engine, ctx)
+        self.popover.laid_out(engine, ctx)
     }
     fn requires_ordered_paint(&self) -> bool {
         self.popover.requires_ordered_paint()
@@ -615,7 +617,7 @@ impl<A: Widget + 'static> Widget for Md3ConfirmPopup<A> {
         rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<WidgetHitBox>,
-        boxes: &mut HashMap<WidgetId, LayoutRect>,
+        boxes: &mut LayoutBoxes,
     ) {
         self.popover
             .collect_overlay_hit_boxes(rect, clip, hits, boxes);
@@ -766,6 +768,7 @@ impl std::fmt::Debug for Md3DialogHost {
 
 impl Md3DialogHost {
     /// `base` is the page; the requests from `service` open on top of it.
+    #[cfg_attr(feature = "inspector", track_caller)]
     pub fn new(base: impl Widget + 'static, service: &DialogService) -> Self {
         let queue = Rc::new(RefCell::new(VecDeque::new()));
         let owner = Owner::new();
@@ -1010,7 +1013,7 @@ impl Widget for Md3DialogHost {
             }
         }
         let start = engine.slot_cursor();
-        let child = self.root.layout(engine, ctx);
+        let child = self.root.laid_out(engine, ctx);
         let node = engine
             .create_flex_node(&style, ctx)
             .unwrap_or_else(|_| engine.fallback_leaf_node());

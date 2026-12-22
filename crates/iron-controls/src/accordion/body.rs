@@ -36,7 +36,7 @@ impl Widget for ExpansionBody {
         let start = engine.slot_cursor();
         self.child_nodes.clear();
         for child in &mut self.children {
-            let node = child.layout(engine, ctx);
+            let node = child.laid_out(engine, ctx);
             self.child_nodes.push(node);
         }
         let node = engine

@@ -18,11 +18,14 @@ workspace = true
 [features]
 # PNG export of the plot through the in-house encoder of iron-engine-core.
 image-png = ["iron-engine-core/image-png"]
+# Where each chart was created, for the inspector and the MCP server
+# (`WidgetId::origin`). Off by default.
+inspector = ["iron-engine-core/inspector"]
 
 [dependencies]
-iron-thread-store = { version = "0.5.0", path = "../iron-thread-store" }
-iron-engine-core = { version = "0.5.0", path = "../iron-engine-core" }
-md3-design = { version = "0.5.0", path = "../md3-design" }
+iron-thread-store = { version = "0.6.0", path = "../iron-thread-store" }
+iron-engine-core = { version = "0.6.0", path = "../iron-engine-core" }
+md3-design = { version = "0.6.0", path = "../md3-design" }
 # Already in the workspace (layout engine of iron-engine-core); only `NodeId` is used.
 
 [dev-dependencies]

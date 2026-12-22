@@ -112,12 +112,13 @@ pub(crate) enum Rare {
     VectorSegments,
     VectorMesh,
     Material,
+    MaterialBlur,
     Present,
     Group,
 }
 
 impl Rare {
-    const COUNT: usize = 10;
+    const COUNT: usize = 11;
 }
 
 /// The device, its pipelines and what every window shares.
@@ -1122,6 +1123,7 @@ impl Pipelines {
             Rare::VectorSegments => pipeline!(device, "vector-segments", instance, &segments),
             Rare::VectorMesh => pipeline!(device, "vector-mesh", vertex, &mesh),
             Rare::Material => pipeline!(device, "material", instance, &[]),
+            Rare::MaterialBlur => pipeline!(device, "material-blur", instance, &[]),
             Rare::Present => pipeline!(device, "present", instance, &[]),
             Rare::Group => pipeline!(device, "group", instance, &[]),
         }

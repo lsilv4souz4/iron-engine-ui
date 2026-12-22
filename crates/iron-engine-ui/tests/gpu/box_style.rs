@@ -777,7 +777,6 @@ mod widgets {
     use iron_engine_ui::prelude::gpu::*;
     use iron_engine_ui::prelude::*;
     use iron_engine_ui::render::{OrderedRenderer, PaintCommand};
-    use std::collections::HashMap;
 
     struct Painted {
         flat: Vec<GpuPrimitiveInstance>,
@@ -790,7 +789,7 @@ mod widgets {
         let mut engine = LayoutEngine::new();
         let (mut p, mut t, mut op, mut ot) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let mut hits: Vec<WidgetHitBox> = Vec::new();
-        let mut boxes = HashMap::new();
+        let mut boxes = LayoutBoxes::default();
         let (mut scene, mut overlays) = (Vec::new(), Vec::new());
         let mut out = RenderOutput::new(&mut p, &mut t, &mut op, &mut ot, &mut hits, &mut boxes);
         if ordered {
@@ -954,5 +953,79 @@ fn a_focus_ring_outside_a_filled_shape_shows_on_the_background() -> Result<()> {
     // Outside the ring: background. The shape keeps its fill.
     expect(25, 40, [255, 255, 255, 255], "outside the ring");
     expect(30, 40, [0, 0, 255, 255], "shape fill");
+    Ok(())
+}
+
+/// Dashed and dotted borders go around four corners of different radii,
+/// and soft shadows (elevation, colored with spread, inset) reach past and
+/// into their box: the parts of the primitive shader that pick a corner or
+/// a shadow layer.
+#[test]
+#[cfg_attr(
+    target_arch = "wasm32",
+    ignore = "needs a GPU device; these tests cannot open one on wasm32"
+)]
+fn patterned_borders_turn_every_corner_and_soft_shadows_spread() -> Result<()> {
+    let _lock = gpu_lock();
+    let gpu = gpu()?;
+    let radii = [4.0, 12.0, 20.0, 28.0];
+    let rounded = |x: f32, y: f32| GpuPrimitiveInstance {
+        corner_radii: radii,
+        ..bare(x, y, 100.0, 70.0)
+    };
+    let bordered = |style: BorderStyle, width: f32| {
+        BoxStyle::new()
+            .background(Argb::WHITE)
+            .border(Border::new(width, Argb::BLACK).with_style(style))
+    };
+    let mut instances = styled(&bordered(BorderStyle::Dashed, 3.0), rounded(10.0, 10.0));
+    instances.extend(styled(
+        &bordered(BorderStyle::Dotted, 4.0),
+        rounded(130.0, 10.0),
+    ));
+    instances.push(
+        GpuPrimitiveInstance {
+            bg_color: [1.0, 1.0, 1.0, 1.0],
+            ..rounded(10.0, 110.0)
+        }
+        .with_elevation(iron_engine_ui::design::tokens::Elevation::Level4),
+    );
+    let glow = BoxStyle::new()
+        .background(Argb::WHITE)
+        .shadow(BoxShadow::new(4.0, 6.0, 8.0, BLUE).with_spread(3.0))
+        .shadow(BoxShadow::new(0.0, 0.0, 6.0, RED).with_spread(2.0).inset());
+    instances.extend(styled(&glow, rounded(130.0, 110.0)));
+    let px = flat(&gpu, [240, 200], WHITE_CLEAR, &instances)?;
+    let dark = |x0: u32, y0: u32| {
+        (0..24u32)
+            .flat_map(|y| (0..24u32).map(move |x| (x, y)))
+            .filter(|(x, y)| pixel(&px, 240, x0 + x, y0 + y)[0] < 128)
+            .count()
+    };
+    for (name, left) in [("dashed", 10u32), ("dotted", 130)] {
+        for (corner, x0, y0) in [
+            ("top left", left, 10u32),
+            ("top right", left + 76, 10),
+            ("bottom right", left + 76, 56),
+            ("bottom left", left, 56),
+        ] {
+            let painted = dark(x0, y0);
+            assert!(
+                (4..300).contains(&painted),
+                "{name} border, {corner} corner: {painted} dark pixels of 576"
+            );
+        }
+        assert_eq!(pixel(&px, 240, left + 50, 45), [255, 255, 255, 255]);
+    }
+    // Elevation: the shadow shows below the box, not above it.
+    let below = pixel(&px, 240, 60, 184);
+    let above = pixel(&px, 240, 60, 106);
+    assert!(below[0] < 250 && below[0] < above[0], "{below:?} {above:?}");
+    // Colored shadow, moved right and down: blue past the bottom right, and
+    // the red inset just inside the edge.
+    let past = pixel(&px, 240, 236, 150);
+    assert!(past[2] > past[0], "outer shadow: {past:?}");
+    let inside = pixel(&px, 240, 133, 145);
+    assert!(inside[0] > inside[2], "inset shadow: {inside:?}");
     Ok(())
 }

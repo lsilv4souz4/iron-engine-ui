@@ -24,14 +24,14 @@ use iron_engine_core::core::widget::{
 };
 use iron_engine_core::css::values::CssContext;
 use iron_engine_core::js::events::{DomEvent, DomEventKind};
-use iron_engine_core::layout::engine::{LayoutEngine, LayoutRect};
+use iron_engine_core::layout::engine::LayoutBoxes;
+use iron_engine_core::layout::engine::LayoutEngine;
 use md3_design::motion::CubicBezier;
-use std::collections::HashMap;
 
 /// The hit boxes and layout boxes of one frame.
 struct Drawn {
     hits: Vec<WidgetHitBox>,
-    boxes: HashMap<WidgetId, LayoutRect>,
+    boxes: LayoutBoxes,
 }
 
 /// One frame in a window tall enough for the whole dialog (the dialog does
@@ -43,7 +43,7 @@ fn frame(root: &mut Box<dyn Widget>, manager: &mut InteractionManager) -> Drawn 
     }
     let mut drawn = Drawn {
         hits: Vec::new(),
-        boxes: HashMap::new(),
+        boxes: LayoutBoxes::default(),
     };
     let (mut main, mut text, mut overlay, mut overlay_text) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());

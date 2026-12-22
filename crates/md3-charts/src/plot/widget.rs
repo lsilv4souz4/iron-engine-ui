@@ -41,7 +41,9 @@ impl<S: PlotSpec + 'static> Widget for Md3Plot<S> {
             .unwrap_or(CssValue::Percent(100.0));
         let mut style = FlexDivStyle::col()
             .with_width(width)
-            .with_height(CssValue::Dp(self.height));
+            .with_height(CssValue::Dp(self.height.unwrap_or_else(|| {
+                self.spec.default_height(&self.metrics.components().chart)
+            })));
         style.flex_shrink = 0.0;
         if let Some(node) = self.retained.recall(engine, ctx, &style, 0) {
             return node;
@@ -109,17 +111,18 @@ impl<S: PlotSpec + 'static> Widget for Md3Plot<S> {
         if let Some(p) = self.background(theme, rect, clip) {
             out.push(p);
         }
+        let m = self.metrics.components().chart;
         let s = theme.scheme();
         let geo = self.geo(rect);
         let clip_plot = geo.plot.intersect(clip);
         for (r, i) in &geo.legend {
             // The swatch leads the item, on its right right to left.
             let x = if self.rtl {
-                r.x + r.width - SWATCH_DP
+                r.x + r.width - m.swatch
             } else {
                 r.x
             };
-            let sw = LayoutRect::new(x, r.y + (r.height - SWATCH_DP) * 0.5, SWATCH_DP, SWATCH_DP);
+            let sw = LayoutRect::new(x, r.y + (r.height - m.swatch) * 0.5, m.swatch, m.swatch);
             Self::push_rect(
                 out,
                 sw,
@@ -172,6 +175,7 @@ impl<S: PlotSpec + 'static> Widget for Md3Plot<S> {
         theme: &ThemeManager,
         out: &mut Vec<TextDrawCommand>,
     ) {
+        let m = self.metrics.components().chart;
         let s = theme.scheme();
         let geo = self.geo(rect);
         let clip_arr = clip.to_array();
@@ -224,7 +228,7 @@ impl<S: PlotSpec + 'static> Widget for Md3Plot<S> {
         }
         let names = self.spec.legend_in(&self.number_format, self.strings);
         for (r, i) in &geo.legend {
-            let x = if self.rtl { r.x } else { r.x + SWATCH_DP + 6.0 };
+            let x = if self.rtl { r.x } else { r.x + m.swatch + 6.0 };
             out.push(TextDrawCommand::styled(
                 names.get(*i).cloned().unwrap_or_default(),
                 x,
