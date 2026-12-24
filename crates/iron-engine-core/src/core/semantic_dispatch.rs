@@ -140,8 +140,17 @@ fn dispatch(
     // A virtual item with a hit box of its own (the preset tiles and handles
     // of the Bézier editor) is reachable even when its owner has none.
     let own_target = owner != id && InteractionManager::visible_targets(hits).contains(&id);
+    // A container that scrolls what overflows it takes no focus; its pages
+    // only need the node, which a modal over it already took from the tree.
+    let pages = owner == id
+        && node.scroll.is_some()
+        && matches!(
+            action,
+            Some(SemanticAction::ScrollUp(_) | SemanticAction::ScrollDown(_))
+        );
     if !owner_focusable
         && !own_target
+        && !pages
         && (owner == id
             || !activates
             || !InteractionManager::visible_targets(hits).contains(&owner))

@@ -30,7 +30,8 @@ fn icon_path_accepts_compact_arc_flags_and_numbers() {
 fn test_glyph_atlas_rasterization() {
     let mut atlas = GlyphAtlas::new(512);
     if !atlas.has_primary_font() {
-        return; // Host without fonts: covered by the embedded-font tests.
+        eprintln!("SKIPPED (no font): the embedded-font tests cover the rasterization");
+        return;
     }
     let glyph = atlas.get_or_rasterize('A', 14);
     assert!(glyph.is_some(), "Glyph 'A' must be rasterized");
@@ -50,6 +51,7 @@ fn test_glyph_atlas_rasterization() {
 fn test_measure_text_and_ellipsis() {
     let mut atlas = GlyphAtlas::new(512);
     if !atlas.has_primary_font() {
+        eprintln!("SKIPPED (no font): measuring text needs one");
         return;
     }
     let text = "Explorer & File Tree";
@@ -66,6 +68,7 @@ fn test_measure_text_and_ellipsis() {
 fn font_ref_is_stable_per_face() {
     let atlas = GlyphAtlas::new(1);
     let Some(face) = atlas.primary_font.clone() else {
+        eprintln!("SKIPPED (no font): the primary face is what the test compares");
         return;
     };
     assert_eq!(face.font_ref().key, face.font_ref().key);
@@ -94,10 +97,12 @@ fn color_emoji_comes_from_the_fallback_face_in_color() {
     // database is empty and no color face can exist. Only a build that reads
     // the system fonts may demand Segoe UI Emoji.
     if !cfg!(feature = "system-fonts") {
+        eprintln!("SKIPPED (no system fonts in the build): the color emoji face is a system font");
         return;
     }
     let mut atlas = GlyphAtlas::new(512);
     if !atlas.has_primary_font() {
+        eprintln!("SKIPPED (no font): shaping the emoji needs one");
         return;
     }
     let shaped = atlas.shape_text("🎉", 32);
@@ -123,6 +128,7 @@ fn color_emoji_comes_from_the_fallback_face_in_color() {
              memo entry: {memo:?}",
             face_family_name(&glyph.font)
         );
+        eprintln!("SKIPPED (no color emoji font): the emoji came from a face without colors");
         return;
     }
     let cached = atlas.get_or_rasterize_shaped(glyph, 32);
@@ -130,6 +136,9 @@ fn color_emoji_comes_from_the_fallback_face_in_color() {
     let Some(cached) = cached else { return };
     assert!(cached.color, "goes to the RGBA color page");
     assert!(cached.width > 8.0 && cached.height > 8.0);
+    // Only the glyph's rows wait to be sent, not the whole page.
+    let rows = atlas.pending_color_rows().map(|(start, end)| end - start);
+    assert_eq!(rows, Some(cached.height as u32));
     let pixels = atlas.color_pixels();
     assert!(pixels.is_some(), "color page allocated");
     let Some(pixels) = pixels else { return };
@@ -563,6 +572,89 @@ fn atlas_with(bytes: &'static [u8]) -> Result<GlyphAtlas, String> {
     Ok(atlas)
 }
 
+/// `GEIST` with `change` made to the entry of `tag` in its table directory;
+/// `change` gets the file and where that entry starts.
+fn geist_changed(tag: &[u8; 4], change: impl Fn(&mut Vec<u8>, usize)) -> Arc<[u8]> {
+    let mut bytes = GEIST.to_vec();
+    let entry = bytes.windows(4).position(|w| w == tag);
+    assert!(entry.is_some(), "the font has {tag:?}");
+    change(&mut bytes, entry.unwrap_or_default());
+    bytes.into()
+}
+
+/// Where the data of the table of a directory entry starts.
+fn table_start(bytes: &[u8], entry: usize) -> usize {
+    bytes[entry + 8..entry + 12]
+        .iter()
+        .fold(0, |at, b| at << 8 | usize::from(*b))
+}
+
+/// The shaping library does arithmetic on these without looking: the file is
+/// refused where it comes in.
+#[test]
+fn a_font_without_metrics_is_refused() {
+    use crate::text::font_system::{register_embedded_font, FontLoadError};
+    let no_count = geist_changed(b"hhea", |bytes, entry| {
+        let at = table_start(bytes, entry);
+        assert_ne!(bytes[at + 34..at + 36], [0, 0]);
+        bytes[at + 34..at + 36].fill(0);
+    });
+    let short_header = geist_changed(b"hhea", |bytes, entry| {
+        bytes[entry + 12..entry + 16].copy_from_slice(&[0, 0, 0, 10]);
+    });
+    // The last letter changes: the directory stays in order.
+    let no_head = geist_changed(b"head", |bytes, entry| bytes[entry + 3] = b'b');
+    let no_maxp = geist_changed(b"maxp", |bytes, entry| bytes[entry + 3] = b'q');
+    let descender = geist_changed(b"hhea", |bytes, entry| {
+        let at = table_start(bytes, entry);
+        bytes[at + 6..at + 8].copy_from_slice(&[0x80, 0]);
+    });
+    let glyph_number = geist_changed(b"cmap", |bytes, entry| {
+        // A table with one subtable, of format 12, with one group.
+        let mut cmap = vec![0, 0, 0, 1, 0, 3, 0, 10, 0, 0, 0, 12];
+        cmap.extend([0, 12, 0, 0, 0, 0, 0, 28, 0, 0, 0, 0, 0, 0, 0, 1]);
+        cmap.extend([0, 0, 0, 32, 0, 0, 0, 126, 255, 255, 255, 255]);
+        let at = table_start(bytes, entry);
+        bytes[at..at + cmap.len()].copy_from_slice(&cmap);
+    });
+    // The same group, under a format whose low byte is 12.
+    let mut low_byte = glyph_number.to_vec();
+    let entry = low_byte.windows(4).position(|w| w == b"cmap");
+    let at = table_start(&low_byte, entry.unwrap_or_default());
+    low_byte[at + 12] = 0x61;
+    // A subtable of format 12 whose header is cut by the end of the file.
+    let mut cut_header = glyph_number.to_vec();
+    let entry = cut_header.windows(4).position(|w| w == b"cmap");
+    let at = table_start(&cut_header, entry.unwrap_or_default());
+    let end = cut_header.len() as u32;
+    cut_header.extend([0, 12, 0, 0]);
+    cut_header[at + 8..at + 12].copy_from_slice(&(end - at as u32).to_be_bytes());
+    // The same group, in a table that says it goes past the end of the file.
+    let mut long_table = glyph_number.to_vec();
+    let entry = long_table.windows(4).position(|w| w == b"cmap");
+    let length = entry.unwrap_or_default() + 12;
+    long_table[length..length + 4].copy_from_slice(&[0, 255, 255, 255]);
+    for broken in [
+        low_byte.into(),
+        cut_header.into(),
+        long_table.into(),
+        no_count,
+        short_header,
+        no_head,
+        no_maxp,
+        descender,
+        glyph_number,
+    ] {
+        let mut atlas = bare_atlas(512);
+        let invalid = Err(FontLoadError::InvalidFont { index: 0 });
+        assert_eq!(atlas.set_primary_font(broken.clone(), 0), invalid);
+        let invalid = Err(FontLoadError::InvalidFallbackFont { index: 0 });
+        assert_eq!(atlas.add_fallback_font(broken.clone(), 0), invalid);
+        let invalid = Err(FontLoadError::InvalidEmbeddedFont { index: 0 });
+        assert_eq!(register_embedded_font(broken, 0), invalid);
+    }
+}
+
 #[test]
 fn font_load_errors_name_the_failure() {
     use crate::text::font_system::{register_embedded_font, FontLoadError};
@@ -753,7 +845,8 @@ fn system_color_emoji_file() -> Option<std::path::PathBuf> {
 #[test]
 fn a_cluster_scan_does_not_decide_for_its_base_codepoint() -> Result<(), String> {
     let Some(path) = system_color_emoji_file() else {
-        return Ok(()); // host without a color emoji face
+        eprintln!("SKIPPED (no color emoji font): the fallback memo test needs one");
+        return Ok(());
     };
     let mut db = Database::new();
     db.load_font_file(&path).map_err(|e| e.to_string())?;
@@ -767,7 +860,8 @@ fn a_cluster_scan_does_not_decide_for_its_base_codepoint() -> Result<(), String>
         })
         .any(|covered| covered);
     if mark_drawn {
-        return Ok(()); // this emoji face also draws the mark: nothing to prove
+        eprintln!("SKIPPED (emoji font draws the mark): the test needs a cluster that no color face draws");
+        return Ok(());
     }
     let mut atlas = GlyphAtlas::with_database(Arc::new(db));
     assert!(
@@ -791,7 +885,8 @@ fn a_cluster_scan_does_not_decide_for_its_base_codepoint() -> Result<(), String>
 #[test]
 fn a_face_that_failed_to_load_is_not_remembered_as_missing() -> Result<(), String> {
     let Some(path) = system_color_emoji_file() else {
-        return Ok(()); // host without a color emoji face
+        eprintln!("SKIPPED (no color emoji font): the failed-load test needs one");
+        return Ok(());
     };
     let dir = std::env::temp_dir().join(format!("iron-r69-03-{}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -820,6 +915,7 @@ fn a_face_that_failed_to_load_is_not_remembered_as_missing() -> Result<(), Strin
 fn ascii_text_is_shaped_as_the_general_path_shapes_it() {
     let mut atlas = GlyphAtlas::new(256);
     if !atlas.has_primary_font() {
+        eprintln!("SKIPPED (no font): shaping needs one");
         return;
     }
     for text in [

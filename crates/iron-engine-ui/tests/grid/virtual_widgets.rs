@@ -452,3 +452,50 @@ fn virtual_grid_releases_items_of_lines_that_leave() -> Result<(), String> {
     assert_eq!(released, expected, "liberados = criados - montados");
     Ok(())
 }
+
+/// A list with estimated heights wraps its provider: the item's answer about
+/// its activation still reaches the semantic tree.
+#[test]
+fn an_estimated_list_keeps_which_items_activate() -> Result<(), String> {
+    struct Half;
+    impl iron_engine_ui::widgets::VirtualItemProvider for Half {
+        fn len(&self) -> usize {
+            4
+        }
+        fn key(&self, index: usize) -> u64 {
+            index as u64
+        }
+        fn build(&mut self, index: usize) -> Box<dyn Widget> {
+            Box::new(Md3Text::new(format!("Item {index}")))
+        }
+        fn accessibility_summary(&self, index: usize) -> String {
+            format!("Item {index}")
+        }
+        fn is_activatable(&self, index: usize) -> bool {
+            index.is_multiple_of(2)
+        }
+    }
+    let mut root: Box<dyn Widget> = Box::new(
+        iron_engine_ui::widgets::Md3VirtualList::new(
+            Half,
+            iron_engine_ui::widgets::ItemHeight::Estimated(40.0),
+        )
+        .with_height(H),
+    );
+    Frame::draw(&mut root, W, H);
+    let frame = Frame::draw(&mut root, W, H);
+    use iron_engine_ui::core::accessibility::AccessibilityTreeBuild as _;
+    let tree = iron_engine_ui::core::accessibility::AccessibilityTree::build_from_tree(
+        root.as_ref(),
+        &frame.boxes,
+    );
+    let activates = |label: &str| {
+        tree.nodes
+            .values()
+            .find(|n| n.label.as_deref() == Some(label))
+            .map(|n| n.activatable)
+    };
+    assert_eq!(activates("Item 0"), Some(true));
+    assert_eq!(activates("Item 1"), Some(false));
+    Ok(())
+}

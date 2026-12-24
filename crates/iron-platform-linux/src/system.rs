@@ -235,7 +235,8 @@ mod tests {
             ("cat", &[])
         };
         let text = "x
-".repeat(128 * 1024);
+"
+        .repeat(128 * 1024);
         assert!(run_with_input_within(program, args, &text, Duration::from_secs(10)).unwrap());
     }
 

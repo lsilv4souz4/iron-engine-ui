@@ -257,7 +257,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(target_arch = "wasm32", ignore = "reads or writes files; wasm32 has no file system")]
+    #[cfg_attr(
+        target_arch = "wasm32",
+        ignore = "reads or writes files; wasm32 has no file system"
+    )]
     fn path_resolver_reports_missing_instead_of_failing() -> PlatformResult<()> {
         let dir = temp_dir("resolve");
         std::fs::create_dir_all(&dir).map_err(|e| PlatformError::Failed(e.to_string()))?;
@@ -282,7 +285,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(target_arch = "wasm32", ignore = "reads or writes files; wasm32 has no file system")]
+    #[cfg_attr(
+        target_arch = "wasm32",
+        ignore = "reads or writes files; wasm32 has no file system"
+    )]
     fn relocate_by_name_and_rebase_siblings() -> PlatformResult<()> {
         let dir = temp_dir("relocate");
         let io = |e: std::io::Error| PlatformError::Failed(e.to_string());

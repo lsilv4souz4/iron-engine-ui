@@ -130,6 +130,7 @@ fn has_arabic_font() -> bool {
 #[test]
 fn letters_stay_exactly_where_the_whole_text_has_them() {
     if !TextLayout::has_font() {
+        eprintln!("SKIPPED (no font): the letter positions need one");
         return;
     }
     let text = "Type AVAST office waffle fi kerning and wrapping across several lines";
@@ -166,6 +167,7 @@ fn arabic_keeps_its_joined_forms_and_positions() {
         "Windows ships Arabic fonts"
     );
     if !has_arabic_font() {
+        eprintln!("SKIPPED (no Arabic font): the joined forms need one");
         return;
     }
     let text = "مرحبا بالعالم الجميل";
@@ -193,6 +195,7 @@ fn arabic_keeps_its_joined_forms_and_positions() {
 #[test]
 fn words_and_lines_of_right_to_left_text_do_not_move() {
     if !has_arabic_font() {
+        eprintln!("SKIPPED (no Arabic font): the right-to-left positions need one");
         return;
     }
     let text = "مرحبا بالعالم configuração الجميل";
@@ -207,6 +210,7 @@ fn words_and_lines_of_right_to_left_text_do_not_move() {
 #[test]
 fn cjk_splits_by_character_and_emoji_stay_whole() {
     if !TextLayout::has_font() {
+        eprintln!("SKIPPED (no font): splitting the text needs one");
         return;
     }
     assert_eq!(splitter("日本語テキスト", SplitBy::Words).pieces().len(), 7);
@@ -219,6 +223,7 @@ fn cjk_splits_by_character_and_emoji_stay_whole() {
 #[test]
 fn words_keep_their_punctuation_and_drop_the_spaces() {
     if !TextLayout::has_font() {
+        eprintln!("SKIPPED (no font): splitting the text needs one");
         return;
     }
     let texts: Vec<String> = splitter("Hello, world!  All good?", SplitBy::Words)
@@ -366,6 +371,7 @@ fn drawn(widget: &dyn Widget, out: &mut Vec<String>) {
 #[test]
 fn only_the_pieces_are_drawn_and_only_those_revealed() {
     if !TextLayout::has_font() {
+        eprintln!("SKIPPED (no font): drawing the pieces needs one");
         return;
     }
     let split = splitter("abc", SplitBy::Letters);

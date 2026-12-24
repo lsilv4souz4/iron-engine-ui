@@ -99,7 +99,7 @@ fn test_docking_workspace_app_using_prelude_only() {
             is_dirty: true,
             min_width: 250.0,
             min_height: 200.0,
-            can_close: Some(std::rc::Rc::new(|_id| false)), // Veto ao fechamento
+            can_close: Some(std::rc::Rc::new(|_id| false)), // Vetoes the close
         },
         Box::new(Md3CodeEditor::new()),
     );

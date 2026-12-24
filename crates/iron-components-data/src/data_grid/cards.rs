@@ -276,7 +276,7 @@ impl Md3DataGrid {
         self
     }
 
-    // ------------------------------------------------------------- leitura
+    // ------------------------------------------------------------- reading
 
     /// View shown now (the requested one, or cards through the responsive mode).
     pub fn view(&self) -> DataGridView {
@@ -388,7 +388,7 @@ impl Md3DataGrid {
         self.toggle_ids
     }
 
-    // ---------------------------------------------------------- estrutura
+    // ---------------------------------------------------------- structure
 
     /// The view the content should have now.
     pub(super) fn wants_cards(&self) -> bool {
@@ -582,7 +582,7 @@ impl Md3DataGrid {
         self.retained.mark(Dirty::LAYOUT | Dirty::PAINT);
     }
 
-    // -------------------------------------------------------- acessibilidade
+    // --------------------------------------------------------- accessibility
 
     /// Ids of the visible cards and the focused one (the others are discarded).
     pub(super) fn ensure_card_ids(&mut self) {
@@ -671,7 +671,7 @@ impl Md3DataGrid {
         node
     }
 
-    // --------------------------------------------------------------- eventos
+    // ---------------------------------------------------------------- events
 
     /// Card under the pointer.
     pub(super) fn card_at(&self, x: f32, y: f32) -> Option<usize> {
@@ -818,7 +818,7 @@ impl Md3DataGrid {
         })
     }
 
-    // ---------------------------------------------------------------- pintura
+    // --------------------------------------------------------------- painting
 
     pub(super) fn render_cards(
         &self,

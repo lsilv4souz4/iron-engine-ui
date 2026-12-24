@@ -37,13 +37,13 @@ use iron_controls::widget_kit::style::{OwnLook, StyleOverride, VariantMode};
 /// Visual variant of the toggle button.
 pub enum ToggleButtonVariant {
     #[default]
-    /// Preenchido.
+    /// Filled.
     Filled,
     /// Tonal.
     Tonal,
-    /// Contornado.
+    /// Outlined.
     Outlined,
-    /// Elevado.
+    /// Elevated.
     Elevated,
 }
 

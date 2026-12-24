@@ -897,7 +897,7 @@ pub fn canvas_backend() -> CanvasBackend {
     }
 }
 
-// ------------------------------------------------------------- geometria
+// -------------------------------------------------------------- geometry
 
 /// Stroke vertex: local position and accumulated length (local).
 pub type StrokeVertex = [f32; 3];

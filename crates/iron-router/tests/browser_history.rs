@@ -151,6 +151,7 @@ fn document() -> String {
 #[wasm_bindgen_test]
 async fn the_app_s_back_moves_the_browser_back_instead_of_adding_an_entry() {
     let Some(mut page) = Page::open(Navigator::builder(Route::Cameras, ()).build()) else {
+        wasm_bindgen_test::console_log!("SKIPPED (no browser): the test needs a page");
         return;
     };
     page.act(|n| n.push(Route::Camera { id: 7 }));
@@ -196,6 +197,7 @@ async fn the_app_s_back_moves_the_browser_back_instead_of_adding_an_entry() {
 #[wasm_bindgen_test]
 async fn the_app_s_back_on_a_deep_link_rewrites_the_entry() {
     if web_sys::window().is_none() {
+        wasm_bindgen_test::console_log!("SKIPPED (no browser): the test needs a page");
         return;
     }
     let mut nav = Navigator::builder(Route::Cameras, ()).build();
@@ -219,6 +221,7 @@ async fn the_app_s_back_on_a_deep_link_rewrites_the_entry() {
 #[wasm_bindgen_test]
 async fn a_go_out_of_the_browser_s_reach_does_not_swallow_the_next_back() {
     if web_sys::window().is_none() {
+        wasm_bindgen_test::console_log!("SKIPPED (no browser): the test needs a page");
         return;
     }
     // An entry of the page before the app's, which the user's Back reaches.
@@ -269,6 +272,7 @@ async fn a_go_out_of_the_browser_s_reach_does_not_swallow_the_next_back() {
 #[wasm_bindgen_test]
 async fn two_quick_app_backs_land_where_the_app_is() {
     let Some(mut page) = Page::open(Navigator::builder(Route::Cameras, ()).build()) else {
+        wasm_bindgen_test::console_log!("SKIPPED (no browser): the test needs a page");
         return;
     };
     page.act(|n| n.push(Route::Camera { id: 7 }));

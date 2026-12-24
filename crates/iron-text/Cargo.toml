@@ -16,12 +16,16 @@ categories = ["text-processing", "parsing"]
 workspace = true
 
 [dependencies]
-iron-thread-store = { version = "0.6.0", path = "../iron-thread-store" }
-iron-engine-core = { version = "0.6.0", path = "../iron-engine-core" }
-md3-design = { version = "0.6.0", path = "../md3-design" }
+iron-thread-store = { version = "0.6.1", path = "../iron-thread-store" }
+iron-engine-core = { version = "0.6.1", path = "../iron-engine-core" }
+md3-design = { version = "0.6.1", path = "../md3-design" }
 
 # Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
 # wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.79"
 iron-wasm-test = { path = "../iron-wasm-test" }
+
+# Read as text by the highlighting tests.
+[package.metadata.cargo-shear]
+ignored-paths = ["tests/highlight/samples/*.rs"]

@@ -75,7 +75,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("List, virtual grid and data grid", "Lista, grade virtual e grade de dados"),
     ("Advanced grid: pinned columns, resize, reorder and filters", "Grade avançada: colunas fixas, redimensionar, reordenar e filtros"),
     ("Wide grid: 50 columns and 100,000 rows; only the visible columns are mounted", "Grade larga: 50 colunas e 100 000 linhas; só as colunas visíveis são montadas"),
-    ("Variable height: rows of 36 and 72 dp, measured when they enter the screen", "Altura variável: linhas de 36 e 72 dp, medidas ao entrar na tela"),
+    ("Variable height: rows of 48 and 72 dp, measured when they enter the screen", "Altura variável: linhas de 48 e 72 dp, medidas ao entrar na tela"),
     // tree
     ("File system", "Sistema de arquivos"),
     ("Delivery", "Entrega"),

@@ -27,6 +27,18 @@
 //!   "steps": [ { "tool": "inspect_audit", "arguments": { "fail_on": "error" } } ] }
 //! ```
 //!
+//! A fault the app raises while a script runs (a panic, a page error, a
+//! rebuilt focus...) fails the script, even when every step passed.
+//! `"allow_faults"` lists the kinds a script expects:
+//!
+//! ```json
+//! { "page": "inputs", "allow_faults": ["focused_subtree_rebuilt"], "steps": [] }
+//! ```
+//!
+//! A visual reference that does not exist yet fails its step: `record_missing`
+//! counts only with `--record-baselines`, given once by who looked at the
+//! new pictures.
+//!
 //! A step may carry, next to `tool` and `arguments`:
 //!
 //! - `"save": { "rev": "/revision" }`: keeps values of the step's answer (read
@@ -65,7 +77,19 @@ pub const USAGE: &str = "usage: iron test <scripts (.json files or folders)> [op
              its windows, every frame drawn off the screen: no monitor or session needed)
   android:  --android [--package com.x.y] [--port 7777] [--token-file files/Logs/mcp.txt] [--adb <adb>]
   web:      --web http://localhost:8080/?mcp=1 [--module /pkg/iron_gallery.js] [--browser <chrome>] [--headed]
-  always:   [--platform desktop|android|web] [--report target/iron-test]";
+  always:   [--platform desktop|android|web] [--report target/iron-test]
+            [--record-baselines]   (a missing visual reference is recorded; without it, it fails)
+            [--no-time-limits]     (the milliseconds of assert_perf are not judged, and the report
+             says so: for a machine that does other work meanwhile)";
+
+/// What a run may change about its scripts.
+#[derive(Clone, Copy, Default)]
+struct Rules {
+    /// Record the visual references that are missing.
+    record: bool,
+    /// Leave out what `assert_perf` asks of the clock.
+    no_time_limits: bool,
+}
 
 /// One test script.
 #[derive(Clone)]
@@ -81,6 +105,8 @@ struct Script {
     platforms: Vec<String>,
     /// Pages a `"page": "*"` script leaves out.
     skip_pages: Vec<String>,
+    /// Kinds of fault the script expects; any other one fails it.
+    allow_faults: Vec<String>,
     steps: Vec<Value>,
 }
 
@@ -453,7 +479,7 @@ fn open_web(
     module: &str,
     headed: bool,
     profile: &Path,
-) -> Result<(Link, Child), String> {
+) -> Result<(Link, Running), String> {
     let port = 9333;
     let mut args = vec![
         format!("--remote-debugging-port={port}"),
@@ -471,21 +497,16 @@ fn open_web(
     if !headed {
         args.insert(0, "--headless=new".to_owned());
     }
-    let mut child = Command::new(browser)
-        .args(&args)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("{browser}: {e}"))?;
-    match connect_page(port, page, module) {
-        Ok(link) => Ok((link, child)),
-        Err(why) => {
-            // The browser this run opened does not outlive it.
-            let _ = child.kill();
-            let _ = child.wait();
-            Err(why)
-        }
-    }
+    let child = Running(
+        Command::new(browser)
+            .args(&args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("{browser}: {e}"))?,
+    );
+    let link = connect_page(port, page, module)?;
+    Ok((link, child))
 }
 
 /// The token a page keeps in `localStorage` (`iron:<app>:mcp-token`, as
@@ -592,21 +613,27 @@ fn desktop_command(exe: &str, extra: &[String], data: Option<&Path>, headless: b
     command
 }
 
+/// How long a launched app has to say where its MCP server is.
+const LAUNCH_PATIENCE: Duration = Duration::from_secs(60);
+
 fn launch_desktop(
     exe: &str,
     extra: &[String],
     data: Option<&Path>,
     headless: bool,
-) -> Result<(Link, Child), String> {
+    patience: Duration,
+) -> Result<(Link, Running), String> {
     if let Some(data) = data {
         std::fs::create_dir_all(data).map_err(|e| format!("{}: {e}", data.display()))?;
     }
-    let mut child = desktop_command(exe, extra, data, headless)
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("{exe}: {e}"))?;
-    let stderr = child.stderr.take().ok_or("no stderr")?;
+    let mut child = Running(
+        desktop_command(exe, extra, data, headless)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("{exe}: {e}"))?,
+    );
+    let stderr = child.0.stderr.take().ok_or("no stderr")?;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
@@ -616,7 +643,7 @@ fn launch_desktop(
         }
     });
     let line = rx
-        .recv_timeout(Duration::from_secs(60))
+        .recv_timeout(patience)
         .map_err(|_| "the app printed no MCP address (does it take --mcp-http?)".to_owned())?;
     let (url, token) = address_and_token(&line)?;
     Ok((Link::Http { url, token }, child))
@@ -669,6 +696,41 @@ fn open_android(adb: &str, package: &str, port: u16, token_file: &str) -> Result
     })
 }
 
+/// The texts of the list `key` of a script.
+fn texts(script: &Value, key: &str) -> Vec<String> {
+    script
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A step's arguments without `record_missing`, unless this run was asked to
+/// record: a reference that records itself approves whatever is on the screen.
+fn without_recording(mut arguments: Value, record: bool) -> Value {
+    if let (false, Some(map)) = (record, arguments.as_object_mut()) {
+        map.remove("record_missing");
+    }
+    arguments
+}
+
+/// Takes out of `assert_perf` the limits that depend on how busy the machine
+/// is, and gives their names.
+fn without_time_limits(arguments: &mut Value) -> Vec<String> {
+    let Some(map) = arguments.as_object_mut() else {
+        return Vec::new();
+    };
+    let of_time = |key: &String| key.contains("_ms_") || key == "max_jank";
+    let out: Vec<String> = map.keys().filter(|key| of_time(key)).cloned().collect();
+    map.retain(|key, _| !of_time(key));
+    out
+}
+
 fn load_scripts(paths: &[String]) -> Result<Vec<Script>, String> {
     let mut files = Vec::new();
     for path in paths {
@@ -715,26 +777,9 @@ fn load_scripts(paths: &[String]) -> Result<Vec<Script>, String> {
                     .and_then(Value::as_str)
                     .map(str::to_owned),
                 state: value.get("state").filter(|s| s.is_object()).cloned(),
-                platforms: value
-                    .get("platforms")
-                    .and_then(Value::as_array)
-                    .map(|p| {
-                        p.iter()
-                            .filter_map(Value::as_str)
-                            .map(str::to_owned)
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-                skip_pages: value
-                    .get("skip_pages")
-                    .and_then(Value::as_array)
-                    .map(|p| {
-                        p.iter()
-                            .filter_map(Value::as_str)
-                            .map(str::to_owned)
-                            .collect()
-                    })
-                    .unwrap_or_default(),
+                platforms: texts(&value, "platforms"),
+                skip_pages: texts(&value, "skip_pages"),
+                allow_faults: texts(&value, "allow_faults"),
                 file,
                 steps,
             })
@@ -765,7 +810,7 @@ fn base64_decode(text: &str) -> Vec<u8> {
     out
 }
 
-fn run_script(link: &mut Link, script: &Script, report: &Path) -> Outcome {
+fn run_script(link: &mut Link, script: &Script, report: &Path, rules: Rules) -> Outcome {
     let started = Instant::now();
     let mut steps_run = 0;
     let mut failure = None;
@@ -773,6 +818,8 @@ fn run_script(link: &mut Link, script: &Script, report: &Path) -> Outcome {
     let mut run = || -> Result<(), String> {
         // Each script answers only for the faults it raised.
         let _ = link.tool("read_faults", &json!({ "clear": true }));
+        let mut seen = faults(link);
+        let mut raised = None;
         if let Some(page) = &script.page {
             // `page_state` ("fresh" or "session") recreates the page.
             let mut open = json!({ "page": page });
@@ -794,14 +841,31 @@ fn run_script(link: &mut Link, script: &Script, report: &Path) -> Outcome {
         // scratch by the host; a frame that was not the settled picture
         // fails the script. An app without the check just goes on.
         let _ = link.tool("set_system", &json!({ "settle_check": true }));
-        let mut seen = fault_count(link);
-        let mut unsettled = None;
+        for fault in new_faults(link, &mut seen) {
+            let line = format!("opening the page: {}", fault.text());
+            if raised.is_none() && !script.allow_faults.contains(&fault.kind) {
+                raised = Some(line.clone());
+            }
+            notices.push(line);
+        }
         let mut saved: Vec<(String, Value)> = Vec::new();
         for (i, step) in script.steps.iter().enumerate() {
             let tool = step.get("tool").and_then(Value::as_str).unwrap_or_default();
-            let arguments =
-                with_saved(&step.get("arguments").cloned().unwrap_or(json!({})), &saved);
+            let mut arguments = without_recording(
+                with_saved(&step.get("arguments").cloned().unwrap_or(json!({})), &saved),
+                rules.record,
+            );
             steps_run = i + 1;
+            if tool == "assert_perf" && rules.no_time_limits {
+                let out = without_time_limits(&mut arguments);
+                if !out.is_empty() {
+                    let names = out.join(", ");
+                    notices.push(format!("step {} ({tool}): not judged: {names}", i + 1));
+                    if arguments.as_object().is_none_or(|left| left.is_empty()) {
+                        continue;
+                    }
+                }
+            }
             // A step marked expect_effect must change the screen.
             let expect_effect = step.get("expect_effect").and_then(Value::as_bool) == Some(true);
             let before = if expect_effect {
@@ -816,10 +880,11 @@ fn run_script(link: &mut Link, script: &Script, report: &Path) -> Outcome {
             };
             // The faults this step raised go to the report.
             for fault in new_faults(link, &mut seen) {
-                if unsettled.is_none() && fault.contains("frame_not_settled") {
-                    unsettled = Some(format!("step {} ({tool}): {fault}", i + 1));
+                let line = format!("step {} ({tool}): {}", i + 1, fault.text());
+                if raised.is_none() && !script.allow_faults.contains(&fault.kind) {
+                    raised = Some(line.clone());
                 }
-                notices.push(format!("step {} ({tool}): {fault}", i + 1));
+                notices.push(line);
             }
             if let Some(line) = step_report(step, i, tool, &result) {
                 notices.push(line);
@@ -846,13 +911,14 @@ fn run_script(link: &mut Link, script: &Script, report: &Path) -> Outcome {
         // The check answers one frame after the last step.
         let _ = link.tool("wait_for_idle", &json!({}));
         for fault in new_faults(link, &mut seen) {
-            if unsettled.is_none() && fault.contains("frame_not_settled") {
-                unsettled = Some(format!("after the last step: {fault}"));
+            let line = format!("after the last step: {}", fault.text());
+            if raised.is_none() && !script.allow_faults.contains(&fault.kind) {
+                raised = Some(line.clone());
             }
-            notices.push(format!("after the last step: {fault}"));
+            notices.push(line);
         }
         let _ = link.tool("set_system", &json!({ "settle_check": false }));
-        match unsettled {
+        match raised {
             Some(why) => Err(why),
             None => Ok(()),
         }
@@ -934,6 +1000,7 @@ fn write_reports(
     platform: &str,
     scripts: &[Script],
     outcomes: &[Outcome],
+    left_out: &[String],
 ) -> Result<(), String> {
     let failures = outcomes.iter().filter(|o| o.failure.is_some()).count();
     let total: f64 = outcomes.iter().map(|o| o.seconds).sum();
@@ -988,6 +1055,12 @@ fn write_reports(
         ));
     }
     junit.push_str("  </testsuite>\n</testsuites>\n");
+    if !left_out.is_empty() {
+        summary.push_str(&format!("\n## Not run on {platform}\n\n"));
+        for name in left_out {
+            summary.push_str(&format!("- {name}\n"));
+        }
+    }
     // The faults of each step, under the table.
     let noticed: Vec<&Outcome> = outcomes.iter().filter(|o| !o.notices.is_empty()).collect();
     if !noticed.is_empty() {
@@ -1002,6 +1075,24 @@ fn write_reports(
     }
     std::fs::write(report.join("junit.xml"), junit).map_err(|e| e.to_string())?;
     std::fs::write(report.join("summary.md"), summary).map_err(|e| e.to_string())
+}
+
+/// The scripts that run on `platform`, and the names of the others. A run
+/// with nothing to run is an error: it would pass without testing.
+fn for_platform(
+    scripts: Vec<Script>,
+    platform: &str,
+) -> Result<(Vec<Script>, Vec<String>), String> {
+    let (kept, others): (Vec<_>, Vec<_>) = scripts
+        .into_iter()
+        .partition(|s| s.platforms.is_empty() || s.platforms.iter().any(|p| p == platform));
+    if kept.is_empty() {
+        return Err(format!(
+            "no script to run on {platform} ({} left out by their platforms)",
+            others.len()
+        ));
+    }
+    Ok((kept, others.into_iter().map(|s| s.name).collect()))
 }
 
 /// `iron test`: returns the number of failed scripts.
@@ -1020,6 +1111,7 @@ pub fn run(args: &[String]) -> Result<usize, String> {
     let (mut web, mut module, mut headed) = (None, "/pkg/iron_gallery.js".to_owned(), false);
     let mut user_data = false;
     let mut headless = false;
+    let mut rules = Rules::default();
     let mut browser = [
         "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
         "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
@@ -1054,6 +1146,8 @@ pub fn run(args: &[String]) -> Result<usize, String> {
             "--headed" => headed = true,
             "--user-data" => user_data = true,
             "--headless" => headless = true,
+            "--record-baselines" => rules.record = true,
+            "--no-time-limits" => rules.no_time_limits = true,
             "--platform" => platform = Some(value()?),
             "--report" => report = PathBuf::from(value()?),
             "-h" | "--help" => return Err(USAGE.to_owned()),
@@ -1076,10 +1170,7 @@ pub fn run(args: &[String]) -> Result<usize, String> {
         }
         .to_owned()
     });
-    let scripts: Vec<Script> = load_scripts(&paths)?
-        .into_iter()
-        .filter(|s| s.platforms.is_empty() || s.platforms.contains(&platform))
-        .collect();
+    let (scripts, left_out) = for_platform(load_scripts(&paths)?, &platform)?;
     let report = report.join(&platform);
     std::fs::create_dir_all(&report).map_err(|e| e.to_string())?;
     // Captures of an earlier run would pass for failures of this one.
@@ -1102,7 +1193,7 @@ pub fn run(args: &[String]) -> Result<usize, String> {
         (open_android(&adb, &package, port, &token_file)?, None)
     } else if let Some(exe) = &launch {
         let data = (!user_data).then_some(&*data_folder);
-        let (link, child) = launch_desktop(exe, &extra, data, headless)?;
+        let (link, child) = launch_desktop(exe, &extra, data, headless, LAUNCH_PATIENCE)?;
         (link, Some(child))
     } else {
         let url = url.ok_or("give --launch, --url, --android or --web")?;
@@ -1111,6 +1202,9 @@ pub fn run(args: &[String]) -> Result<usize, String> {
     };
     greet(&mut link)?;
     let scripts = every_page(&mut link, scripts)?;
+    if scripts.is_empty() {
+        return Err("no script to run: every page of the app is in skip_pages".to_owned());
+    }
     let mut outcomes: Vec<Outcome> = Vec::new();
     for script in &scripts {
         // A script that stopped halfway leaves its menus and dialogs open, and
@@ -1119,20 +1213,18 @@ pub fn run(args: &[String]) -> Result<usize, String> {
             &launch,
             outcomes.last().is_some_and(|o| o.failure.is_some()),
         ) {
-            if let Some(old) = &mut child {
-                let _ = old.kill();
-                let _ = old.wait();
-            }
+            drop(child.take());
             if !user_data {
                 let _ = std::fs::remove_dir_all(&*data_folder);
             }
+            let data = (!user_data).then_some(&*data_folder);
             let (new_link, new_child) =
-                launch_desktop(exe, &extra, (!user_data).then_some(&*data_folder), headless)?;
+                launch_desktop(exe, &extra, data, headless, LAUNCH_PATIENCE)?;
             link = new_link;
             child = Some(new_child);
             greet(&mut link)?;
         }
-        let outcome = run_script(&mut link, script, &report);
+        let outcome = run_script(&mut link, script, &report, rules);
         println!(
             "{} {} ({:.1} s){}",
             if outcome.failure.is_none() {
@@ -1150,10 +1242,7 @@ pub fn run(args: &[String]) -> Result<usize, String> {
         );
         outcomes.push(outcome);
     }
-    if let Some(child) = &mut child {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
+    drop(child);
     if android {
         let _ = Command::new(&adb)
             .args(["forward", "--remove", &format!("tcp:{port}")])
@@ -1161,7 +1250,7 @@ pub fn run(args: &[String]) -> Result<usize, String> {
     }
     drop(profile);
     drop(data_folder);
-    write_reports(&report, &platform, &scripts, &outcomes)?;
+    write_reports(&report, &platform, &scripts, &outcomes, &left_out)?;
     let failed = outcomes.iter().filter(|o| o.failure.is_some()).count();
     println!(
         "{} script(s), {failed} failure(s); report in {}",
@@ -1228,41 +1317,144 @@ fn tree_digest(link: &mut Link) -> Result<String, String> {
     Ok(tree.to_string())
 }
 
+/// One fault the app kept.
+#[derive(Clone, Debug, PartialEq)]
+struct RaisedFault {
+    at_ms: Option<f64>,
+    kind: String,
+    message: String,
+}
+
+impl RaisedFault {
+    fn text(&self) -> String {
+        format!("{}: {}", self.kind, self.message)
+    }
+}
+
 /// Faults of the run so far (`read_faults`).
-fn faults(link: &mut Link) -> Vec<String> {
+fn faults(link: &mut Link) -> Vec<RaisedFault> {
     let Ok((Ok(text), _)) = link.tool("read_faults", &json!({})) else {
         return Vec::new();
+    };
+    let text_of = |f: &Value, key: &str| {
+        f.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
     };
     serde_json::from_str::<Value>(&text)
         .ok()
         .and_then(|v| v.get("faults").and_then(Value::as_array).cloned())
         .unwrap_or_default()
         .iter()
-        .map(|f| {
-            format!(
-                "{}: {}",
-                f.get("kind").and_then(Value::as_str).unwrap_or_default(),
-                f.get("message").and_then(Value::as_str).unwrap_or_default()
-            )
+        .map(|f| RaisedFault {
+            at_ms: f.get("at_ms").and_then(Value::as_f64),
+            kind: text_of(f, "kind"),
+            message: text_of(f, "message"),
         })
         .collect()
 }
 
-fn fault_count(link: &mut Link) -> usize {
-    faults(link).len()
+/// Faults raised since `seen`, which moves on.
+fn new_faults(link: &mut Link, seen: &mut Vec<RaisedFault>) -> Vec<RaisedFault> {
+    let all = faults(link);
+    let fresh = after_seen(seen, &all);
+    *seen = all;
+    fresh
 }
 
-/// Faults raised since `seen`, which moves on.
-fn new_faults(link: &mut Link, seen: &mut usize) -> Vec<String> {
-    let all = faults(link);
-    let fresh = all.get(*seen..).map(<[String]>::to_vec).unwrap_or_default();
-    *seen = all.len();
-    fresh
+/// What `all` has after `seen`. The app keeps a limited number of faults and
+/// drops the oldest, so the end of `seen` is looked for at the start of `all`
+/// instead of counting.
+fn after_seen(seen: &[RaisedFault], all: &[RaisedFault]) -> Vec<RaisedFault> {
+    let known = (0..seen.len())
+        .filter_map(|from| seen.get(from..))
+        .find(|tail| all.starts_with(tail))
+        .map_or(0, <[RaisedFault]>::len);
+    all.get(known..).map(<[_]>::to_vec).unwrap_or_default()
+}
+
+/// A program this run started (the app, the browser). It ends with the run on
+/// every way out, an early error included.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fault(at_ms: f64, kind: &str) -> RaisedFault {
+        RaisedFault {
+            at_ms: Some(at_ms),
+            kind: kind.to_owned(),
+            message: "m".to_owned(),
+        }
+    }
+
+    /// The app keeps the last faults only: with the list full, one more moves
+    /// every other one, and it is still the only new one.
+    #[test]
+    fn a_new_fault_is_seen_when_the_apps_list_is_full() {
+        let full: Vec<_> = (0..64).map(|i| fault(f64::from(i), "x")).collect();
+        let mut moved = full.get(1..).unwrap_or_default().to_vec();
+        moved.push(fault(64.0, "panic"));
+        assert_eq!(after_seen(&full, &moved), [fault(64.0, "panic")]);
+        assert_eq!(after_seen(&full, &full), []);
+        assert_eq!(after_seen(&[], &full), full);
+        // Cleared by a step, then one more.
+        assert_eq!(after_seen(&full, &[fault(70.0, "x")]), [fault(70.0, "x")]);
+        assert_eq!(after_seen(&full, &[]), []);
+    }
+
+    /// A platform no script is for is an error, not a pass; the ones left
+    /// out are named.
+    #[test]
+    fn a_run_without_scripts_is_an_error() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("iron-test-none-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        std::fs::write(
+            dir.join("a.json"),
+            r#"{"name":"phone","platforms":["android"],"allow_faults":["x"],"steps":[]}"#,
+        )
+        .map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("b.json"), r#"{"name":"any","steps":[]}"#)
+            .map_err(|e| e.to_string())?;
+        let all = load_scripts(&[dir.display().to_string()])?;
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(all[0].allow_faults, ["x"]);
+        let (kept, others) = for_platform(all.clone(), "web")?;
+        assert_eq!((kept.len(), others), (1, vec!["phone".to_owned()]));
+        let phone = all.into_iter().take(1).collect();
+        assert!(for_platform(phone, "web").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_missing_reference_is_recorded_only_when_asked() {
+        let arguments = json!({ "baseline": "home", "record_missing": true });
+        assert_eq!(
+            without_recording(arguments.clone(), false),
+            json!({ "baseline": "home" })
+        );
+        assert_eq!(without_recording(arguments.clone(), true), arguments);
+    }
+
+    /// An app that never says where its server is does not outlive the run.
+    #[test]
+    #[cfg(windows)]
+    fn an_app_that_never_answers_is_closed() {
+        let started = Instant::now();
+        let extra = ["/c", "ping -n 30 127.0.0.1"].map(str::to_owned);
+        let result = launch_desktop("cmd", &extra, None, false, Duration::from_millis(300));
+        assert!(result.is_err_and(|why| why.contains("no MCP address")));
+        assert!(started.elapsed() < Duration::from_secs(20));
+    }
 
     /// A value one step saves reaches a later step with its type: the
     /// revision `inspect_tree` gave goes to `if_revision` as a number.
@@ -1323,6 +1515,15 @@ mod tests {
         assert_eq!(step_report(&plain, 3, "inspect_idle", &answer), None);
         let failed: Result<String, String> = Err("no".to_owned());
         assert_eq!(step_report(&marked, 3, "inspect_idle", &failed), None);
+    }
+
+    #[test]
+    fn a_busy_machine_is_not_judged_by_the_clock() {
+        let mut asked = json!({ "max_action_ms_p95": 100, "max_jank": 1, "max_rss_mib": 9 });
+        let out = without_time_limits(&mut asked);
+        assert_eq!(out, ["max_action_ms_p95", "max_jank"]);
+        assert_eq!(asked, json!({ "max_rss_mib": 9 }));
+        assert!(without_time_limits(&mut asked).is_empty());
     }
 
     /// A launched app keeps its data (saved state, security profile) in
@@ -1423,6 +1624,7 @@ mod tests {
             } else {
                 Vec::new()
             },
+            allow_faults: Vec::new(),
             steps: vec![
                 json!({ "tool": "inspect_audit" }),
                 json!({ "tool": "navigate", "arguments": { "page": "{page}" } }),
@@ -1487,7 +1689,13 @@ mod tests {
                 notices: Vec::new(),
             },
         ];
-        write_reports(&dir, "web", &scripts, &outcomes)?;
+        write_reports(
+            &dir,
+            "web",
+            &scripts,
+            &outcomes,
+            &["only on Android".to_owned()],
+        )?;
         let junit = std::fs::read_to_string(dir.join("junit.xml")).map_err(|e| e.to_string())?;
         assert!(junit.contains("tests=\"2\" failures=\"1\""));
         assert!(junit.contains("no node &lt;x&gt;"));
@@ -1495,6 +1703,7 @@ mod tests {
         let summary = std::fs::read_to_string(dir.join("summary.md")).map_err(|e| e.to_string())?;
         assert!(summary.contains("| one |"));
         assert!(summary.contains("## Notices per step"));
+        assert!(summary.contains("## Not run on web\n\n- only on Android"));
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
     }

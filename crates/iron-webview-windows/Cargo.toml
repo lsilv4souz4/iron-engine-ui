@@ -15,11 +15,11 @@ readme = "README.md"
 workspace = true
 
 [dependencies]
-iron-thread-store = { version = "0.6.0", path = "../iron-thread-store" }
-iron-engine-runtime = { version = "0.6.0", path = "../iron-engine-runtime" }
-iron-webview-core = { version = "0.6.0", path = "../iron-webview-core" }
+iron-thread-store = { version = "0.6.1", path = "../iron-thread-store" }
+iron-webview-core = { version = "0.6.1", path = "../iron-webview-core" }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+iron-engine-runtime = { version = "0.6.1", path = "../iron-engine-runtime" }
 webview2-com = "0.39.1"
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",

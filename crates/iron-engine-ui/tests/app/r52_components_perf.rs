@@ -23,7 +23,7 @@ fn the_date_picker_passes_share_the_public_geometry() {
         let mut picker = Md3DatePicker::new(2026, 11);
         let nodes = picker.virtual_accessibility_nodes(rect);
         let cells = picker.get_month_grid().cells.len();
-        for (index, node) in nodes.iter().take(cells).enumerate() {
+        for (index, node) in nodes.iter().skip(nodes.len() - cells).enumerate() {
             let expected = picker.day_bounds(rect, index).unwrap().intersect(rect);
             assert_eq!(node.bounds, expected, "day {index} at {width}");
         }

@@ -28,11 +28,11 @@ use iron_engine_core::scene::{
 use md3_design::color::Argb;
 use md3_design::tokens::CornerRadius4;
 
-use iron_gpu_d3d11::{Content, Frame, Gpu, Layer};
+use iron_gpu_d3d11::{Content, Frame, Layer};
 
 mod support;
 use support::scenes::*;
-use support::{difference, Direct, Reference};
+use support::{difference, gpu, layer, Direct, Reference};
 
 #[test]
 fn transforms_and_clips() {
@@ -1047,7 +1047,7 @@ fn plain_layers_draw_as_the_same_commands_do() {
     let PaintCommand::Paint { primitives, text } = backdrop() else {
         panic!("the backdrop is plain paint");
     };
-    let mut gpu = Gpu::new().unwrap();
+    let mut gpu = gpu();
     let mut target = gpu.offscreen(SIZE).unwrap();
     let half = primitives.len() / 2;
     let layers = [
@@ -1074,6 +1074,7 @@ fn plain_layers_draw_as_the_same_commands_do() {
     assert!(stats.primitives > 0);
     assert!(layered == draw(Content::Commands(&[backdrop()])).0);
     assert_eq!(target.surface_bytes(), 0);
+    layer::none(&layer::complaints(&gpu));
 }
 
 /// A window does not draw a frame whose hash is the one it shows. So whatever
@@ -1082,7 +1083,7 @@ fn plain_layers_draw_as_the_same_commands_do() {
 #[test]
 fn scenes_with_the_same_hash_have_the_same_pixels() {
     use iron_engine_core::scene::digest::FlatScene;
-    let mut gpu = Gpu::new().unwrap();
+    let mut gpu = gpu();
     let mut target = gpu.offscreen(SIZE).unwrap();
     let mut draw = |shapes: &[GpuPrimitiveInstance], text: &[TextDrawCommand], scale| {
         let digest = FlatScene {
@@ -1155,6 +1156,7 @@ fn scenes_with_the_same_hash_have_the_same_pixels() {
     }
     println!("{alike} alike, {different} different");
     assert!(alike > 60 && different > 60);
+    layer::none(&layer::complaints(&gpu));
 }
 
 /// A see-through window: the background keeps its alpha, premultiplied in

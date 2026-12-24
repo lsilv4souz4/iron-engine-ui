@@ -2,8 +2,8 @@
 //! ordered paint commands and renderer counters. Plain data, no GPU types, so
 //! any backend (wgpu, a test recorder, a future web host) can consume it.
 
-pub mod bitmap;
 pub mod backend_contract;
+pub mod bitmap;
 pub mod blend;
 pub mod box_style;
 pub mod canvas;
@@ -36,7 +36,8 @@ pub use canvas::{
 pub use filter::{CanvasFilter, ColorMatrix};
 pub use instance::GpuPrimitiveInstance;
 pub use material::{
-    GlassOptics, GlassShadow, GlassTuning, GlassVariant, MaterialStyle, GLASS_CLEAR_DIM, GLASS_TEXT_CONTRAST,
+    GlassOptics, GlassShadow, GlassTuning, GlassVariant, MaterialStyle, GLASS_CLEAR_DIM,
+    GLASS_TEXT_CONTRAST,
 };
 pub use mesh_gradient::{MeshGradient, MeshPoint, MAX_MESH_SIDE};
 pub use paint::{PaintCommand, TextureFilter};

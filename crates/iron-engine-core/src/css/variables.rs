@@ -94,7 +94,7 @@ impl CssVarRegistry {
         self.set("--md-sys-elevation-level4", "8dp");
         self.set("--md-sys-elevation-level5", "12dp");
 
-        // Tokens de Formas (Shapes)
+        // Shape tokens
         self.set("--md-sys-shape-corner-none", "0dp");
         self.set("--md-sys-shape-corner-extra-small", "4dp");
         self.set("--md-sys-shape-corner-small", "8dp");

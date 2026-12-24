@@ -95,7 +95,7 @@ impl Md3SelectableTile {
     pub fn with_enabled(self, enabled: impl Into<Prop<bool>>) -> Self {
         self.with_disabled(enabled.into().negate())
     }
-    /// Desabilitado.
+    /// Disabled.
     pub fn is_disabled(&self) -> bool {
         self.disabled
     }

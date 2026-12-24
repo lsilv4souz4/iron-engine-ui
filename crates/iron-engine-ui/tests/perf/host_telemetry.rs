@@ -8,7 +8,7 @@ use iron_engine_ui::{
         accessibility::AccessibilityRole,
         telemetry::{FrameCause, InputKind, TelemetryRecorder},
     },
-    prelude::*,
+    prelude::{motion::MotionController, *},
 };
 use std::{cell::Cell, rc::Rc, time::Duration};
 
@@ -147,6 +147,47 @@ fn an_idle_host_records_nothing() {
     assert_eq!(host.telemetry.record_count(), records);
     assert_eq!(host.telemetry.frame_count(), frames);
     assert!(frames >= 1, "the settle frames were recorded");
+}
+
+/// A transform fades what is on the screen without touching its content: each
+/// of its frames is a new picture.
+#[test]
+fn a_fading_transform_is_a_visible_rest_frame() {
+    let motion = MotionController::default();
+    let (content, ..) = buttons();
+    let moving = Md3Transform::new(Default::default(), content).with_motion(
+        motion.clone(),
+        TransformPose {
+            opacity: 0.2,
+            ..Default::default()
+        },
+        // Short of 1, where the spring would go past what can be shown.
+        TransformPose {
+            opacity: 0.6,
+            ..Default::default()
+        },
+    );
+    let mut host = Host::new(moving);
+    host.telemetry.reset_measurements();
+    motion.set_target(1.0);
+    for _ in 0..200 {
+        if !host.step() {
+            break;
+        }
+        host.frame();
+    }
+    host.frame();
+    let count = |name: &str| {
+        let json = host.telemetry.to_json();
+        json.split(&format!("\"{name}\": "))
+            .nth(1)
+            .and_then(|rest| rest.split(|c: char| !c.is_ascii_digit()).next())
+            .and_then(|n| n.parse::<u64>().ok())
+    };
+    let (visible, idle) = (count("rest_frames_visible"), count("rest_frames_idle"));
+    assert!(visible.is_some_and(|n| n > 3), "{visible:?}");
+    // The frame that follows the last tick may repeat the final pose.
+    assert!(idle.is_some_and(|n| n <= 1), "{idle:?}");
 }
 
 #[test]

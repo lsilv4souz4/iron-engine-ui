@@ -251,7 +251,8 @@ const LTR_GOLDEN: &[(&str, u64)] = &[
     // The weekday headers announce the whole name;
     // with the initials as label the print is the 0x6059_2da5_07ef_00e8 of
     // before the mirroring.
-    ("date_picker", 0xf54a_75ab_7282_0b2d),
+    // At 320 dp the seven columns take the side margins (45.7 dp a day).
+    ("date_picker", 0x6715_0701_20eb_3f53),
     // Neighbouring months' days are shown, as in Md3DatePicker.
     ("range_picker", 0xaf8c_fda7_2057_2f94),
     ("split_button", 0x7b6d_a279_86e6_1e82),
@@ -476,7 +477,8 @@ fn r53_rtl_date_picker_grid_runs_right_to_left() {
     let selected = p.day_bounds(r, 19).unwrap();
     assert!(
         prims.iter().any(|q| q.shadow_data == [1.0, 2.0, 0.0, 0.12]
-            && (q.bounds[0] - (selected.x + 2.0)).abs() < 0.01),
+            && (q.bounds[0] + q.bounds[2] * 0.5 - (selected.x + selected.width * 0.5)).abs()
+                < 0.01),
         "RTL: the selected pill is painted on the selected cell {selected:?}"
     );
     // Keyboard: ArrowLeft moves to the next day, the one on the left.

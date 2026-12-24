@@ -4,6 +4,7 @@
 //! `iron_components::widgets::diff_view` path.
 
 use super::*;
+use iron_engine_core::core::interaction::TOUCH_TARGET_DP;
 
 impl Md3DiffView {
     /// The horizontal offset or the selection changed: the mounted rows and
@@ -70,6 +71,41 @@ impl Md3DiffView {
         }
         let past = content_y >= list.total_height_precise();
         Some((list.index_at_precise(content_y).min(last), past))
+    }
+
+    /// The folded run a finger at (`x`, `y`) means when it lands on the row
+    /// next to it: the rows are lower than a touch target, so a fold takes
+    /// the presses up to half a target from its center. `None` on the fold
+    /// itself, whose click the list handles, on the horizontal scrollbar, and
+    /// for a fold that does not show.
+    fn fold_near(&self, x: f32, y: f32) -> Option<usize> {
+        let list = self.list()?;
+        let view = list.viewport();
+        if !view.contains_point(x, y) {
+            return None;
+        }
+        let (row, past) = self.row_at(y)?;
+        let model = self.model.try_borrow().ok()?;
+        let on_bar =
+            model.hscroll.max_offset().0 > 0.0 && y >= view.y + view.height - model.diff().hscroll;
+        if on_bar {
+            return None;
+        }
+        let is_fold = |i: usize| matches!(model.rows.get(i), Some(Row::Fold { .. }));
+        if past || is_fold(row) {
+            return None;
+        }
+        [row.checked_sub(1), row.checked_add(1)]
+            .into_iter()
+            .flatten()
+            .filter(|i| is_fold(*i) && !list.item_rect(*i).intersect(view).is_empty())
+            .map(|i| {
+                let r = list.item_rect(i);
+                (i, (y - (r.y + r.height * 0.5)).abs())
+            })
+            .filter(|(_, distance)| *distance <= TOUCH_TARGET_DP * 0.5)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
     }
 
     /// Byte of the line in `pane` of row `index` under `x`.
@@ -612,6 +648,14 @@ impl Md3DiffView {
                     Drag::Select(_) => EventResponse::Handled,
                     _ => EventResponse::Consumed,
                 })
+            }
+            DomEventKind::Click if iron_engine_core::js::events::pointer_is_touch() => {
+                let index = self.fold_near(event.client_x, event.client_y)?;
+                self.commands
+                    .try_borrow_mut()
+                    .ok()?
+                    .push(Command::Activate(index));
+                Some(EventResponse::Consumed)
             }
             _ => None,
         }

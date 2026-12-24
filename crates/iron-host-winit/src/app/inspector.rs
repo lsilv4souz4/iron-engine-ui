@@ -14,8 +14,8 @@
 
 use super::*;
 use crate::inspector::{
-    audit, check_contrast, AuditReport, ContrastIssue, FrameSummary, IdleReport, Rect, Severity,
-    Snapshot, WidgetTree,
+    audit_tree, check_contrast, AuditReport, ContrastIssue, FrameSummary, IdleReport, Rect,
+    Severity, Snapshot, WidgetTree,
 };
 use iron_engine_core::core::accessibility::AccessibilityTree;
 use iron_engine_core::core::diagnostics::FrameCounters;
@@ -167,7 +167,7 @@ impl InspectorState {
     ) {
         self.snapshot = Snapshot::capture(tree);
         self.widgets = WidgetTree::capture(root, boxes);
-        self.report = audit(&self.snapshot, crate::inspector::project_audit_config());
+        self.report = audit_tree(tree, None, crate::inspector::project_audit_config());
         self.hover = self.pick(cursor);
         if self
             .pinned

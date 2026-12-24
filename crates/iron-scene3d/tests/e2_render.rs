@@ -53,14 +53,16 @@ async fn draw(scene: &Scene, camera: &Camera, samples: u32) -> Image {
     let (device, queue) = device().await;
     let target = RenderTarget::new(&device, SIZE, SIZE, samples);
     let mut renderer = SceneRenderer::new(&device, samples);
-    let stats = renderer.render(
-        &device,
-        &queue,
-        scene,
-        camera,
-        &target,
-        &RenderSettings::default(),
-    ).unwrap();
+    let stats = renderer
+        .render(
+            &device,
+            &queue,
+            scene,
+            camera,
+            &target,
+            &RenderSettings::default(),
+        )
+        .unwrap();
     assert!(stats.draws > 0, "nothing drawn: {stats:?}");
     let img = read_texture_rgba_async(
         &device,
@@ -198,12 +200,14 @@ async fn second_render_of_an_unchanged_scene_does_nothing() {
     let mut renderer = SceneRenderer::new(&device, 1);
     let settings = RenderSettings::default();
     let first = renderer
-        .render_if_changed(&device, &queue, &scene, &camera, &target, &settings).unwrap()
+        .render_if_changed(&device, &queue, &scene, &camera, &target, &settings)
+        .unwrap()
         .unwrap();
     assert_eq!(first.uploads, 1);
     // Same inputs: no work at all.
     assert!(renderer
-        .render_if_changed(&device, &queue, &scene, &camera, &target, &settings).unwrap()
+        .render_if_changed(&device, &queue, &scene, &camera, &target, &settings)
+        .unwrap()
         .is_none());
     // Moving the camera draws again, without re-uploading the mesh.
     let moved = Camera {
@@ -211,14 +215,16 @@ async fn second_render_of_an_unchanged_scene_does_nothing() {
         ..camera
     };
     let again = renderer
-        .render_if_changed(&device, &queue, &scene, &moved, &target, &settings).unwrap()
+        .render_if_changed(&device, &queue, &scene, &moved, &target, &settings)
+        .unwrap()
         .unwrap();
     assert_eq!(again.uploads, 0);
     // A scene change draws again too.
     let ball = scene.find_by_name("ball").unwrap();
     scene.set_transform(ball, Transform::from_translation(Vec3::X * 0.1));
     assert!(renderer
-        .render_if_changed(&device, &queue, &scene, &moved, &target, &settings).unwrap()
+        .render_if_changed(&device, &queue, &scene, &moved, &target, &settings)
+        .unwrap()
         .is_some());
     assert_eq!(renderer.gpu_mesh_count(), 1);
 }

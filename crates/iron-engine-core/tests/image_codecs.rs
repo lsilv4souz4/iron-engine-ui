@@ -268,7 +268,7 @@ fn gallery_assets_are_reproducible_and_decode() {
 /// Release-mode timing of a 2048x2048 RGBA PNG (compressed by `png`):
 /// `cargo test -p iron-engine-core --features image-png --release --test image_codecs -- --ignored --nocapture`.
 #[test]
-#[ignore]
+#[ignore = "measurement: run with --release -- --ignored --nocapture"]
 fn decode_time_2048_png() {
     let (w, h) = (2048u32, 2048u32);
     let rgba: Vec<u8> = (0..w * h)

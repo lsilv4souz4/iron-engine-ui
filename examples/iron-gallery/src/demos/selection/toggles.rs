@@ -101,6 +101,8 @@ pub fn build_selection_demo() -> Box<dyn Widget> {
     row_checks.add_child(disabled_check);
 
     let mut row_chips = crate::demos::common::wrap_row(12.0);
+    // A chip is 32 dp tall: 16 dp between lines leave each its 48 dp target.
+    row_chips.style.gap_row = CssValue::Dp(16.0);
     row_chips.add_child(Observed::for_text(
         Md3Chip::new(tr("Active filter")).selected(),
         &status,

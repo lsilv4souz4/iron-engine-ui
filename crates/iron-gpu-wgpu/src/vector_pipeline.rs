@@ -451,7 +451,7 @@ fn fs_stroke(in: StrokeOut) -> @location(0) vec4<f32> {
     return shade(paint_color(local_of_device(p)), cov);
 }
 
-// ------------------------------------------------------- preenchimento
+// ---------------------------------------------------------------- fill
 
 struct FillOut {
     @builtin(position) pos: vec4<f32>,
@@ -506,7 +506,7 @@ fn fs_fill(in: FillOut) -> @location(0) vec4<f32> {
     return shade(paint_color(local), cov);
 }
 
-// ------------------------------------------------------------- pontos
+// ------------------------------------------------------------- points
 
 struct PointOut {
     @builtin(position) pos: vec4<f32>,
@@ -614,7 +614,7 @@ fn fs_mesh(in: MeshOut) -> @location(0) vec4<f32> {
     return shade(in.color, 1.0);
 }
 
-// ----------------------------------------------------------- segmentos
+// ------------------------------------------------------------ segments
 
 struct SegOut {
     @builtin(position) pos: vec4<f32>,

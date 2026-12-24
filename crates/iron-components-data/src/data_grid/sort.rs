@@ -20,7 +20,7 @@ pub struct SortKey {
     pub direction: SortDirection,
 }
 
-// ------------------------------------------------------------ estado comum
+// ------------------------------------------------------------ shared state
 
 /// Above this number of rows, the grid's sorting and grouping use
 /// [`iron_engine_runtime::conductor::compute::par_sort_by`] when

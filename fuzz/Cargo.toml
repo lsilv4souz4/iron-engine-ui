@@ -108,3 +108,12 @@ path = "fuzz_targets/toml_parse.rs"
 test = false
 doc = false
 bench = false
+
+# The shaping library counts on arithmetic that wraps, as it does in every
+# release build: numbers of a broken variable font overflow inside it and are
+# checked afterwards. With the checks on, the fuzzer stops there and never
+# reaches what matters, reads outside the file. Its assertions stay on, as
+# cargo-fuzz asks; without that line Cargo would not pass the other one.
+[profile.release.package.swash]
+debug-assertions = true
+overflow-checks = false

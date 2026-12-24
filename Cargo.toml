@@ -57,7 +57,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.6.0"
+version = "0.6.1"
 edition = "2021"
 rust-version = "1.90"
 license = "MIT OR Apache-2.0"
@@ -99,3 +99,8 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# What `cargo shear` cannot see: the `test` attribute of iron-wasm-test expands
+# to a path of wasm-bindgen-test.
+[workspace.metadata.cargo-shear]
+ignored = ["wasm-bindgen-test"]

@@ -3,7 +3,7 @@
 use super::*;
 
 impl TextEditState {
-    // -- comandos ----------------------------------------------------------------
+    // -- commands ----------------------------------------------------------------
 
     /// Applies a command with the conductor's clock (virtual under `TestRuntime`).
     pub fn apply(&mut self, command: EditCommand, layout: &dyn LineLayout) -> EditOutcome {

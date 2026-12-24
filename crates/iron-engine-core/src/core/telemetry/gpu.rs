@@ -240,7 +240,8 @@ fn work_of(stats: &CompositionStats, atlas_resets: u64, atlas_dropped: u64) -> W
         + stats.uniform_upload_bytes
         + stats.material_uniform_upload_bytes
         + stats.atlas_upload_bytes
-        + stats.texture_upload_bytes;
+        + stats.texture_upload_bytes
+        + stats.vector_upload_bytes;
     [
         n(stats.draw_passes),
         n(stats.primitive_batches),

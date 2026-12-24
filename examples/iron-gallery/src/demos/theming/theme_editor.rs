@@ -605,7 +605,8 @@ fn profile_controls(e: Editor) -> Box<dyn Widget> {
         let _ = select.set_selected_index(facets.get(slot).copied());
         // A field of the usual width, or of the screen where it is narrower.
         let mut field = FlexContainer::col();
-        field.style.width = CssValue::min_of(vec![CssValue::Dp(320.0), CssValue::Percent(100.0)]);
+        field.style.width = CssValue::Dp(320.0);
+        field.style.max_width = CssValue::Percent(100.0);
         field.add_child(select.with_on_change(move |selected| {
             if let Some(&index) = selected.first() {
                 e.facets.update(|facets| {
@@ -694,14 +695,16 @@ fn preview(spec: &ThemeSpec) -> FlexContainer {
             .with_gap(8.0)
             .with_align_items(iron_engine_ui::layout::AlignItems::Center);
         cell.style.width = CssValue::Dp(300.0);
-        cell.add_child(
-            Label::new("■■■■")
-                .with_color(color)
-                .with_role(TypeRole::BodyLarge),
-        );
-        cell.add_child(
+        cell.style.max_width = CssValue::Percent(100.0);
+        cell.add_child(crate::template::swatch(color, name, 40.0, 20.0));
+        let mut caption = FlexContainer::col().with_child(
             Label::new(format!("{name} {}", color.to_hex())).with_role(TypeRole::BodyMedium),
         );
+        caption.style = caption
+            .style
+            .with_flex_grow(1.0)
+            .with_flex_basis(CssValue::Dp(0.0));
+        cell.add_child(caption);
         grid.add_child(cell);
     }
     grid

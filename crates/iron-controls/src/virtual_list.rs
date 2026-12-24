@@ -95,6 +95,22 @@ pub trait VirtualItemProvider {
     fn is_disabled(&self, _index: usize) -> bool {
         false
     }
+    /// Whether activating the item does something, in a list with
+    /// `with_on_activate`; by default every item does. An item that answers
+    /// `false` keeps the focus and the selection and declares no action to
+    /// assistive technology (a role that is an action by itself, such as
+    /// `ListBoxOption`, still offers its own).
+    fn is_activatable(&self, _index: usize) -> bool {
+        true
+    }
+    /// How far above and below the item, in dp, a finger's press still means
+    /// it, when the widget around the list sends such presses to the item. The
+    /// list only declares it
+    /// ([`with_finger_area`](AccessibleNode::with_finger_area)); by default an
+    /// item takes the presses on itself.
+    fn finger_reach(&self, _index: usize) -> (f32, f32) {
+        (0.0, 0.0)
+    }
     /// A signal whose value changes whenever the items change, for a
     /// provider over a reactive collection (see [`ListItemProvider`]). The
     /// list then wakes by itself and asks [`take_changes`](Self::take_changes).
@@ -1175,9 +1191,16 @@ impl VirtualList {
         let key = self.provider.key(index);
         let id = self.virtual_ids.get(&key)?;
         let disabled = self.provider.is_disabled(index);
+        let row = self.row_rect(index);
+        let mut node = AccessibleNode::new(*id, self.item_role, row);
+        let (above, below) = self.provider.finger_reach(index);
+        if above > 0.0 || below > 0.0 {
+            let height = row.height + above + below;
+            let finger = LayoutRect::new(row.x, row.y - above, row.width, height);
+            node = node.with_finger_area(row, finger);
+        }
         Some(
-            AccessibleNode::new(*id, self.item_role, self.row_rect(index))
-                .within(self.bounds)
+            node.within(self.bounds)
                 .with_label(self.provider.accessibility_summary(index))
                 .with_position(index + 1, self.len())
                 .with_selected(self.is_selected(index))
@@ -1186,7 +1209,9 @@ impl VirtualList {
                 // A row of a list with `with_on_activate` takes the
                 // activate action (assistive technology, the MCP); the list
                 // receives it as `AccessibilityItem`.
-                .with_activatable(self.on_activate.is_some()),
+                .with_activatable(
+                    self.on_activate.is_some() && self.provider.is_activatable(index),
+                ),
         )
     }
 

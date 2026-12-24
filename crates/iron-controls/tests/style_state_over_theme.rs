@@ -21,7 +21,7 @@ use iron_engine_core::testing::{paint, paint_all};
 use md3_design::app_style::{
     FillRole, MaterialKind, SlotPatch, StyleOverride, StyleSlot, SurfaceGroup, SurfacePatch,
 };
-use md3_design::color::{Argb, ContrastLevel, contrast_ratio};
+use md3_design::color::{contrast_ratio, Argb, ContrastLevel};
 use md3_design::tokens::CornerRole;
 
 fn rect() -> LayoutRect {

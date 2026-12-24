@@ -2,7 +2,7 @@
 //! days, time limits with a minute step, and the calendar systems.
 
 use crate::catalog::GallerySection;
-use crate::demos::common::{page, wrap_row};
+use crate::demos::common::{page_to_the_sides, wrap_row};
 use crate::i18n::{is_pt, tr};
 use crate::page::Page;
 use crate::presentation::Label;
@@ -64,7 +64,7 @@ fn show(date: CalendarDate) -> String {
 }
 
 pub fn build_date_limits_demo() -> Box<dyn Widget> {
-    let mut col = page();
+    let mut col = page_to_the_sides();
     let status = Label::new(tr(
         "Weekends and days outside October 5 to November 20 cannot be chosen.",
     ));

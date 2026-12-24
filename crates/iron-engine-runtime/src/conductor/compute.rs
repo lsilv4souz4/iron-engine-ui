@@ -942,7 +942,8 @@ mod tests {
         while BUSY.swap(true, Atomic::SeqCst) {
             std::thread::yield_now();
         }
-        let items: Vec<usize> = (0..20_000).collect();
+        // Interpreted, the whole list takes hours.
+        let items: Vec<usize> = (0..if cfg!(miri) { 300 } else { 20_000 }).collect();
         for skewed in [true, false] {
             let len = items.len();
             let expected: Vec<u64> = items

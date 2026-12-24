@@ -25,7 +25,7 @@ pub struct Funnel {
 /// Stages listed in the summary.
 const SUMMARY_STAGES: usize = 3;
 
-/// Funil (ver [`Funnel`]).
+/// Funnel (see [`Funnel`]).
 pub type Md3Funnel = Md3Plot<Funnel>;
 
 impl Funnel {

@@ -22,13 +22,15 @@ use crate::i18n::{is_pt, tr};
 use crate::page::{Page, PagePlatform};
 use crate::presentation::Label;
 use iron_engine_ui::catalog::{self as lib_catalog, ComponentInfo};
+use iron_engine_ui::core::accessibility::AccessibilityRole;
 use iron_engine_ui::core::widget::{FlexContainer, Widget};
 use iron_engine_ui::css::flexbox::FlexDivStyle;
 use iron_engine_ui::css::values::CssValue;
+use iron_engine_ui::design::color::Argb;
 use iron_engine_ui::prelude::{Language, Signal, TypeRole};
 use iron_engine_ui::widgets::{
     ButtonVariant, CardVariant, DynamicView, Md3Button, Md3Card, Md3Chip, Md3CodeEditor, Md3Select,
-    Md3Slider, Md3Switch, SnackbarController, SnackbarMessage,
+    Md3Slider, Md3Surface, Md3Switch, SnackbarController, SnackbarMessage,
 };
 use md3_icons::Md3IconPaths;
 
@@ -103,6 +105,40 @@ pub fn wrap(gap: f32) -> FlexContainer {
         .with_align_items(iron_engine_ui::layout::AlignItems::Center);
     row.style.wrap = iron_engine_ui::layout::FlexWrap::Wrap;
     row
+}
+
+/// A painted sample of `color`, `width` x `height` dp, outlined so that a
+/// color close to the panel's still shows. Assistive technology reads `name`.
+pub fn swatch(color: Argb, name: impl Into<String>, width: f32, height: f32) -> FlexContainer {
+    let mut size = FlexDivStyle::row()
+        .with_width(CssValue::Dp(width))
+        .with_height(CssValue::Dp(height));
+    size.flex_shrink = 0.0;
+    let mut sample = FlexContainer::new(size.clone())
+        .with_accessible_role(AccessibilityRole::Image)
+        .with_group_label(name.into());
+    sample.add_child(Md3Surface {
+        bg_color: Some(color),
+        style: iron_engine_ui::design::app_style::StyleOverride::NONE
+            .radii(iron_engine_ui::design::tokens::CornerRadius4::all(4.0))
+            .border(iron_engine_ui::design::app_style::BorderRole::Outline, 1.0),
+        flex_style: size,
+        ..Md3Surface::default()
+    });
+    sample
+}
+
+/// A cell of a row that wraps, for a `child` that fills it: the cells whose
+/// `min` dp fit in a line share it, one alone takes it whole, and a line
+/// narrower than `min` narrows the cell.
+pub fn line_cell(min: f32, child: impl Widget + 'static) -> FlexContainer {
+    let mut cell = FlexContainer::col();
+    cell.style.flex_basis = CssValue::Dp(min);
+    cell.style.flex_grow = 1.0;
+    cell.style.min_width = CssValue::Dp(0.0);
+    cell.style.max_width = CssValue::Percent(100.0);
+    cell.add_child(child);
+    cell
 }
 
 /// Column with `gap` that never shrinks below its content.
@@ -491,5 +527,29 @@ mod tests {
         let names: Vec<&str> = components_used(&page).iter().map(|c| c.name).collect();
         assert!(names.contains(&"Md3Button"), "{names:?}");
         Ok(())
+    }
+}
+#[cfg(test)]
+mod swatch_tests {
+    use super::*;
+    use iron_engine_ui::core::accessibility::AccessibleNode;
+    use iron_engine_ui::layout::LayoutRect;
+
+    /// A color sample is a painted box with a name, not a row of characters.
+    #[test]
+    fn a_swatch_is_a_named_image_painted_with_its_color() {
+        let color = Argb::from_rgb(0x67, 0x50, 0xA4);
+        let sample = swatch(color, "primary", 40.0, 20.0);
+        let node: Option<AccessibleNode> = sample.accessible_node(LayoutRect::default());
+        assert_eq!(
+            node.map(|n| (n.role, n.label)),
+            Some((AccessibilityRole::Image, Some("primary".to_owned())))
+        );
+        let painted = sample.children().iter().find_map(|c| {
+            c.as_any()
+                .downcast_ref::<Md3Surface>()
+                .and_then(|s| s.bg_color)
+        });
+        assert_eq!(painted, Some(color));
     }
 }

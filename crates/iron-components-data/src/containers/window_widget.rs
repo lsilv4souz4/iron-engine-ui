@@ -118,6 +118,10 @@ impl Widget for Md3InternalWindow {
                     self.control_target(control, tb),
                 )
                 .with_label(self.control_label_in(control, self.strings))
+                .with_finger_area(
+                    self.control_target(control, tb),
+                    self.finger_target(control, tb),
+                )
             })
             .collect()
     }
@@ -710,7 +714,7 @@ impl Widget for Md3InternalWindow {
             DomEventKind::PointerUp { x, y, .. } => {
                 if let Some(control) = self.pressed_control.take() {
                     self.retained.mark(Dirty::PAINT | Dirty::TEXT);
-                    if self.control_target(control, tb).contains_point(x, y) {
+                    if self.press_target(control, tb).contains_point(x, y) {
                         self.activate_control(control);
                     }
                     return EventResponse::Consumed;

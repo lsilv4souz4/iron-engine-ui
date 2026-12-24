@@ -43,6 +43,8 @@ mod mesh_gradient;
 mod meter_timeline;
 #[path = "components/modal_layer.rs"]
 mod modal_layer;
+#[path = "components/narrow_width.rs"]
+mod narrow_width;
 #[path = "components/number_motion.rs"]
 mod number_motion;
 #[path = "components/observe_hud.rs"]
@@ -100,3 +102,5 @@ mod tilt;
 mod timeline_tick;
 #[path = "components/vector_animation.rs"]
 mod vector_animation;
+#[path = "components/wheel_direction.rs"]
+mod wheel_direction;

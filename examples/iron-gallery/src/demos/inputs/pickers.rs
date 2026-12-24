@@ -1,7 +1,7 @@
 //! "Color, date and time" page: color, date and time pickers with results.
 
 use crate::catalog::GallerySection;
-use crate::demos::common::page;
+use crate::demos::common::page_to_the_sides;
 use crate::i18n::{is_pt, tr};
 use crate::page::Page;
 use crate::template::{section, Playground};
@@ -90,7 +90,7 @@ pub fn build_pickers_playground() -> Box<dyn Widget> {
 }
 
 pub fn build_pickers_demo() -> Box<dyn Widget> {
-    let mut col = page();
+    let mut col = page_to_the_sides();
 
     let status = crate::presentation::Label::new(tr("Pick a color, date or time."));
     let color_result = status.signal();

@@ -7,14 +7,16 @@
 //!
 //! Approach: **rebuild and restart with state** (hot reload, phase 1). The
 //! runner scans the watched folders (default: `crates` and `examples`) by
-//! `mtime` every 400 ms (no file-watching crates), runs `cargo build` and, if
+//! `mtime` every 400 ms (no file-watching crates; sources and the files a build
+//! embeds, such as shaders, images and fonts), runs `cargo build` and, if
 //! the build passes, asks the running app to save its state and exit (stdin
 //! protocol, `quit`; see `iron_host_winit::dev`), then opens the new process
 //! with `IRON_DEV_SNAPSHOT=<file>`: named signals, scroll positions, focus,
 //! window and theme come back on their own. `IRON_DEV_STATE` still works
 //! (gallery page and preset). The save-to-ready time is measured from the
 //! `iron-dev:ready` line the app prints on its first frame. A build with an
-//! error keeps the previous version open. `iron-dev serve ...` is a synonym
+//! error keeps the previous version open. An edit saved while a build runs,
+//! the first one included, starts another build. `iron-dev serve ...` is a synonym
 //! (seed of the future `iron serve`).
 // Demo/tool binary, not library code; indices come from its own fixed data.
 #![allow(clippy::indexing_slicing)]
@@ -71,8 +73,20 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
     Ok(options)
 }
 
-/// Newest `mtime` of `.rs`, `.toml`, `.md` and `.json` files under `dir`
-/// (skips `target` and hidden folders).
+/// Extensions that trigger a rebuild: sources and files embedded in a build.
+const WATCHED: [&str; 16] = [
+    "rs", "toml", "md", "json", "wgsl", "svg", "png", "jpg", "webp", "ico", "ttf", "otf", "woff2",
+    "css", "js", "html",
+];
+
+fn is_watched(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| WATCHED.iter().any(|w| w.eq_ignore_ascii_case(e)))
+}
+
+/// Newest `mtime` of the [`WATCHED`] files under `dir` (skips `target` and
+/// hidden folders).
 fn newest_mtime(dir: &Path) -> Option<SystemTime> {
     let mut newest: Option<SystemTime> = None;
     let entries = fs::read_dir(dir).ok()?;
@@ -85,10 +99,7 @@ fn newest_mtime(dir: &Path) -> Option<SystemTime> {
         }
         let candidate = if path.is_dir() {
             newest_mtime(&path)
-        } else if matches!(
-            path.extension().and_then(|e| e.to_str()),
-            Some("rs" | "toml" | "md" | "json")
-        ) {
+        } else if is_watched(&path) {
             entry.metadata().and_then(|m| m.modified()).ok()
         } else {
             None
@@ -100,6 +111,33 @@ fn newest_mtime(dir: &Path) -> Option<SystemTime> {
 
 fn snapshot_mtime(dirs: &[PathBuf]) -> Option<SystemTime> {
     dirs.iter().filter_map(|d| newest_mtime(d)).max()
+}
+
+/// Knows whether the sources changed since the last build started.
+struct SourceWatch<'a> {
+    dirs: &'a [PathBuf],
+    /// Newest `mtime` when the last build started.
+    at_build_start: Option<SystemTime>,
+}
+
+impl<'a> SourceWatch<'a> {
+    /// Takes the reference time. Call it before the first build, so that an
+    /// edit saved during that build counts as a change.
+    fn before_first_build(dirs: &'a [PathBuf]) -> Self {
+        Self {
+            dirs,
+            at_build_start: snapshot_mtime(dirs),
+        }
+    }
+
+    /// True when something changed since the last build started. The caller
+    /// then builds, and what was just seen becomes the new reference.
+    fn needs_build(&mut self) -> bool {
+        let now = snapshot_mtime(self.dirs);
+        let changed = now != self.at_build_start;
+        self.at_build_start = now;
+        changed
+    }
 }
 
 fn target_dir() -> PathBuf {
@@ -204,21 +242,21 @@ fn run(options: &Options) -> io::Result<()> {
         state.display(),
         snapshot.display()
     );
+    let mut watch = SourceWatch::before_first_build(&options.watch);
     let mut running = None;
     if build(options)? {
         running = Some(launch(options, &state, &snapshot)?);
     }
-    let mut seen = snapshot_mtime(&options.watch);
     loop {
         std::thread::sleep(Duration::from_millis(400));
-        let now = snapshot_mtime(&options.watch);
-        if now == seen {
+        if !watch.needs_build() {
             continue;
         }
-        seen = now;
         let detected = Instant::now();
-        // Age of the newest edit when it was seen: the scan latency.
-        let edit_age = now
+        // Age of the newest edit when it was seen: the scan latency, plus the
+        // rest of the previous build when the edit was saved during it.
+        let edit_age = watch
+            .at_build_start
             .and_then(|t| SystemTime::now().duration_since(t).ok())
             .unwrap_or_default();
         println!("iron-dev: change detected, rebuilding…");
@@ -312,5 +350,47 @@ mod tests {
         let _ = fs::write(dir.join("a.rs"), "fn main() {}");
         assert!(newest_mtime(&dir).is_some());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Writes a file with a chosen modification time, `secs` after the epoch.
+    fn write_at(path: &Path, secs: u64) -> io::Result<()> {
+        let file = fs::File::create(path)?;
+        file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(secs))
+    }
+
+    #[test]
+    fn embedded_files_are_watched_outside_target_and_hidden_folders() -> io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("iron-dev-embed-{}", std::process::id()));
+        for folder in ["assets", "target", ".cache"] {
+            fs::create_dir_all(dir.join(folder))?;
+        }
+        write_at(&dir.join("target/a.png"), 9_000)?;
+        write_at(&dir.join(".cache/a.png"), 9_000)?;
+        write_at(&dir.join("assets/a.log"), 9_000)?;
+        assert_eq!(newest_mtime(&dir), None);
+        let names = WATCHED.iter().map(|e| format!("a.{e}"));
+        for (name, secs) in names.chain(["b.PNG".to_string()]).zip(1_000..) {
+            write_at(&dir.join("assets").join(&name), secs)?;
+            let expected = SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+            assert_eq!(newest_mtime(&dir), Some(expected), "{name}");
+        }
+        fs::remove_dir_all(&dir)
+    }
+
+    #[test]
+    fn an_edit_during_a_build_asks_for_another_build() -> io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("iron-dev-watch-{}", std::process::id()));
+        fs::create_dir_all(&dir)?;
+        write_at(&dir.join("a.rs"), 1_000)?;
+        let dirs = [dir.clone()];
+        let mut watch = SourceWatch::before_first_build(&dirs);
+        // Saved while the first build runs.
+        write_at(&dir.join("a.rs"), 2_000)?;
+        assert!(watch.needs_build());
+        // Saved while the second build runs.
+        write_at(&dir.join("a.rs"), 3_000)?;
+        assert!(watch.needs_build());
+        assert!(!watch.needs_build());
+        fs::remove_dir_all(&dir)
     }
 }

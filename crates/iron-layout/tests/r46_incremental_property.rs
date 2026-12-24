@@ -315,7 +315,7 @@ fn mutate(
 ) -> Result<&'static str, LayoutError> {
     let live = reachable(nodes);
     let target = live[rng.below(live.len())];
-    match rng.below(7) {
+    match rng.below(8) {
         0 | 1 => {
             // A new style of the same kind of node.
             let desc = &nodes[target];
@@ -362,7 +362,7 @@ fn mutate(
             Ok("text")
         }
         4 => {
-            // A new leaf at the end of a container.
+            // Something new at the end of a container.
             let containers: Vec<usize> = live
                 .iter()
                 .copied()
@@ -371,27 +371,40 @@ fn mutate(
             let Some(&parent) = containers.get(rng.below(containers.len().max(1))) else {
                 return Ok("no container");
             };
-            let text = rng.chance(50).then(|| 1 + rng.below(40));
-            let mut style = leaf_style(rng);
-            if text.is_some() {
-                style.size = Size::new(Length::Auto, Length::Auto);
-                style.aspect_ratio = None;
+            // Half the time a container with its own, one in three of them
+            // without a box.
+            let first = nodes.len();
+            let depth = rng.below(3);
+            let index = generate(rng, nodes, depth);
+            if !nodes[index].children.is_empty() && nodes[index].grid.is_none() && rng.chance(33) {
+                nodes[index].style.display = Display::Contents;
             }
-            let desc = Desc {
-                style,
-                text,
-                grid: None,
-                children: Vec::new(),
-            };
-            ids.push(make(tree, &desc)?);
-            nodes.push(desc);
-            let index = nodes.len() - 1;
+            for desc in &nodes[first..] {
+                ids.push(make(tree, desc)?);
+            }
+            for node in first..nodes.len() {
+                let children: Vec<NodeId> = nodes[node].children.iter().map(|c| ids[*c]).collect();
+                tree.set_children(ids[node], &children)?;
+            }
             nodes[parent].children.push(index);
             let children: Vec<NodeId> = nodes[parent].children.iter().map(|c| ids[*c]).collect();
             tree.set_children(ids[parent], &children)?;
             Ok("add")
         }
         5 => {
+            // Any node is hidden, or shown again.
+            let mut style = nodes[target].style;
+            style.display = match (style.display, nodes[target].grid) {
+                (Display::None, Some(_)) => Display::Grid,
+                (Display::None, None) if nodes[target].children.is_empty() => Display::Flex,
+                (Display::None, None) => rng.pick(&[Display::Flex, Display::Contents]),
+                _ => Display::None,
+            };
+            nodes[target].style = style;
+            tree.set_style(ids[target], filtered(style))?;
+            Ok("hide or show")
+        }
+        6 => {
             // A child leaves its container (never the last one).
             let containers: Vec<usize> = live
                 .iter()

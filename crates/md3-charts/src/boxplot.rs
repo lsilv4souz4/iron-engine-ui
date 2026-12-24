@@ -15,11 +15,11 @@ use crate::plot::{
 pub struct BoxStats {
     /// End of the lower whisker (smallest non-outlier value).
     pub low: f64,
-    /// Primeiro quartil (25 %).
+    /// First quartile (25 %).
     pub q1: f64,
-    /// Mediana.
+    /// Median.
     pub median: f64,
-    /// Terceiro quartil (75 %).
+    /// Third quartile (75 %).
     pub q3: f64,
     /// End of the upper whisker (largest non-outlier value).
     pub high: f64,

@@ -277,6 +277,7 @@ mod tests {
     fn windows_copies_and_pastes_files_and_html() -> Result<(), String> {
         if iron_engine_ui::platform::detect_family() != iron_engine_ui::platform::OsFamily::Windows
         {
+            eprintln!("SKIPPED (not Windows): the test uses the Windows clipboard");
             return Ok(());
         }
         let mut root = build_clipboard_demo_with(Rc::new(ClipboardService::new));

@@ -12,7 +12,7 @@
 //!   executor and the result shows when ready; smaller inputs, and every
 //!   input without a host waker (tests, headless use), are compared inline.
 //!   Nothing runs at rest: the job wakes the host once when it ends.
-//! - **Rows:** virtualized by [`VirtualList`] with a fixed row height, so a
+//! - **Rows:** virtualized by [`VirtualList`] with a known height per row, so a
 //!   10,000-line text mounts only the visible rows. Runs of equal lines longer
 //!   than `2 × context` (default [`DEFAULT_CONTEXT`]) fold into one row
 //!   "{n} unchanged lines" that Enter or a click expands.
@@ -122,6 +122,9 @@ pub const DEFAULT_DIFF_HEIGHT: f32 = 400.0;
 /// height, the sign column and the padding come from the theme
 /// (`DiffMetrics`).
 const CODE_PT: u32 = 13;
+/// Lowest row of a folded run, in dp: the smallest target a mouse or a pen
+/// needs (WCAG 2.5.8).
+const FOLD_MIN_HEIGHT_DP: f32 = 24.0;
 /// Fixed green hue of added lines (HCT).
 const ADDED_HUE: f64 = 145.0;
 const ADDED_MIN_CHROMA: f64 = 36.0;

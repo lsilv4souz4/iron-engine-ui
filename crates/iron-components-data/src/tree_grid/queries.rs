@@ -3,7 +3,7 @@
 use super::*;
 
 impl Md3TreeGrid {
-    // ------------------------------------------------------------- leitura
+    // ------------------------------------------------------------- reading
 
     /// Visible rows (flattened list).
     pub fn visible_len(&self) -> usize {

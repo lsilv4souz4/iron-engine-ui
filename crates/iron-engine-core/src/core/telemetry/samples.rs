@@ -52,7 +52,8 @@ pub(crate) struct PageStats {
     pub(crate) frames: u64,
     pub(crate) slow_frames: u64,
     pub(crate) rest_frames: u64,
-    /// Rest frames that changed the picture (an animation in progress).
+    /// Rest frames that changed the picture (an animation in progress). A
+    /// vector drawing recorded again counts as a change, whatever it draws.
     pub(crate) rest_frames_visible: u64,
     /// Rest frames that reproduced the previous frame exactly: waste.
     pub(crate) rest_frames_idle: u64,

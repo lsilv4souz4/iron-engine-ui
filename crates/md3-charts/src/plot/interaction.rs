@@ -1,9 +1,9 @@
-//! Teclado.
+//! Keyboard.
 
 use super::*;
 
 impl<S: PlotSpec> Md3Plot<S> {
-    // ------------------------------------------------------------ teclado
+    // ----------------------------------------------------------- keyboard
 
     pub(super) fn move_active(&mut self, step: isize) -> bool {
         let (rows, _) = self.spec.dims();

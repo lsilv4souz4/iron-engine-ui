@@ -12,7 +12,7 @@ use iron_engine_ui::core::keyboard::KeyCode;
 use iron_engine_ui::js::events::{DomEvent, DomEventKind};
 use iron_engine_ui::prelude::*;
 use iron_engine_ui::widgets::{
-    Md3MenuButton, Md3TooltipBox, POPUP_DISMISS_Z, POPUP_Z, PopupHost, TooltipContent,
+    Md3MenuButton, Md3TooltipBox, PopupHost, TooltipContent, POPUP_DISMISS_Z, POPUP_Z,
 };
 
 fn items() -> Vec<Md3MenuItem> {

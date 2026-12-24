@@ -64,9 +64,7 @@ pub fn popover_confirm_demo() -> Box<dyn Widget> {
     col.add_child(Label::new(
         tr("Anchored confirmation: Enter confirms, Escape closes; the destructive action uses the error colors"),
     ));
-    let mut row = FlexContainer::row();
-    row.style.gap_col = CssValue::Dp(12.0);
-    row.style.justify_content = Some(iron_engine_ui::layout::JustifyContent::FlexStart);
+    let mut row = crate::demos::common::wrap_row(12.0);
     row.add_child(
         Md3ConfirmPopup::new(
             Md3Button::new(tr("Delete draft"), ButtonVariant::Outlined).with_destructive(true),

@@ -676,7 +676,7 @@ impl TextRenderer {
         let Some(pixels) = self.atlas.color_pixels() else {
             return (0, 0);
         };
-        let mut rows = self.atlas.pending_color_rows();
+        let rows = self.atlas.pending_color_rows();
         if self.color_texture.width() != size {
             self.color_texture = Self::color_texture(device, size);
             self.color_allocation = self.memory.allocate(
@@ -685,7 +685,6 @@ impl TextRenderer {
             );
             self.bind_group = None;
             self.page_generation += 1;
-            rows = Some((0, size));
         }
         let Some((start, end)) = rows else {
             return (0, 0);

@@ -5,17 +5,17 @@ use super::*;
 /// Chart kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ChartKind {
-    /// Linhas.
+    /// Lines.
     Line,
     /// Area.
     Area,
-    /// Barras.
+    /// Bars.
     Bar,
     /// Scatter.
     Scatter,
-    /// Pizza.
+    /// Pie.
     Pie,
-    /// Rosca.
+    /// Donut.
     Donut,
 }
 
@@ -58,7 +58,7 @@ pub enum XAxis {
 pub struct Series {
     /// Series name (legend and table).
     pub name: String,
-    /// Pontos `(x, y)`.
+    /// Points `(x, y)`.
     pub points: Vec<(f64, f64)>,
 }
 

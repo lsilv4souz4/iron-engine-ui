@@ -644,7 +644,7 @@ fn five_thousand_commands_filter_fast() {
 }
 
 #[test]
-#[ignore = "release only: cargo test --release -p iron-engine-ui --test revision_9_palette -- --ignored"]
+#[ignore = "release only: cargo test --release -p iron-engine-ui --test menus -- --ignored"]
 fn palette_bench_5000_commands_under_2_ms() {
     let registry = big_registry(5000);
     let worst = worst_query_ms(&registry);

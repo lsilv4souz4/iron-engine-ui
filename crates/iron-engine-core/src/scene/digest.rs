@@ -5,6 +5,7 @@
 //! that is the accepted trade-off.
 #![allow(clippy::indexing_slicing)] // Fixed-size chunks.
 use super::instance::GpuPrimitiveInstance;
+use super::{material::MaterialStyle, paint::PaintCommand, transform::TransformClip};
 use crate::core::widget::TextDrawCommand;
 use crate::layout::LayoutRect;
 use std::hash::{Hash, Hasher};
@@ -153,6 +154,208 @@ pub fn hash_text(t: &TextDrawCommand) -> u64 {
     h.finish()
 }
 
+/// Every value of a stack of clips.
+pub fn hash_clips(clips: &[TransformClip], h: &mut SceneHasher) {
+    h.write_usize(clips.len());
+    for c in clips {
+        h.floats(&c.rect.to_array());
+        h.floats(&c.transform.0);
+    }
+}
+fn hash_style(style: &MaterialStyle, h: &mut SceneHasher) {
+    h.floats(&[
+        style.radius,
+        style.corner_radius,
+        style.saturation,
+        style.refraction,
+        style.border_width,
+    ]);
+    h.floats(&style.border_color);
+    h.write_u8(style.geometry as u8);
+    h.floats(&style.tint);
+    h.write_u8(u8::from(style.reduced_transparency));
+    h.floats(&style.fallback);
+    let g = style.glass;
+    h.floats(&[
+        g.lens,
+        g.specular,
+        g.light_angle,
+        g.adaptive,
+        g.luminance_range[0],
+        g.luminance_range[1],
+        g.dim,
+        g.glow,
+        g.glow_center[0],
+        g.glow_center[1],
+    ]);
+}
+/// Every value of a group's effects (filters, blend, mask, opacity).
+pub fn hash_group_effects(e: &crate::scene::GroupEffects, h: &mut SceneHasher) {
+    use crate::scene::{BoxFilter, BoxMask};
+    h.write_usize(e.filters.len());
+    for f in &e.filters {
+        match f {
+            BoxFilter::Blur(v) => {
+                h.write_u8(0);
+                h.floats(&[*v]);
+            }
+            other => {
+                h.write_u8(1);
+                h.floats(
+                    &other
+                        .color_matrix()
+                        .unwrap_or(crate::scene::ColorMatrix::IDENTITY)
+                        .0,
+                );
+            }
+        }
+    }
+    h.write_u64(e.shader.as_ref().map_or(0, |s| s.shader.id()));
+    if let Some(effect) = &e.shader {
+        h.floats(&effect.values);
+        h.floats(&[effect.safe_reach()]);
+    }
+    h.write_u32(e.blend.code());
+    h.floats(&[e.opacity]);
+    h.write_u8(u8::from(e.projection.is_some()));
+    for row in e.projection.iter().flat_map(|p| p.0) {
+        h.floats(&row);
+    }
+    match &e.mask {
+        None => h.write_u8(0),
+        Some(BoxMask::RoundedRect(r)) => {
+            h.write_u8(1);
+            h.floats(&r.to_array());
+        }
+        Some(BoxMask::Ellipse) => h.write_u8(2),
+        Some(BoxMask::Path(poly)) => {
+            h.write_u8(3);
+            h.write_usize(poly.len());
+            for p in poly.iter() {
+                h.floats(p);
+            }
+        }
+    }
+}
+/// Hash of one command, recursing into transform scopes.
+pub fn hash_command(command: &PaintCommand, h: &mut SceneHasher) {
+    match command {
+        PaintCommand::ScopedPaint {
+            matrix,
+            clips,
+            primitives,
+            text,
+        } => {
+            h.write_u8(1);
+            h.floats(&matrix.0);
+            hash_clips(clips, h);
+            h.write_usize(primitives.len());
+            h.write(bytemuck::cast_slice(primitives));
+            h.write_usize(text.len());
+            for t in text {
+                hash_text_into(t, h);
+            }
+        }
+        PaintCommand::Transform {
+            matrix,
+            clip,
+            opacity,
+            commands,
+        } => {
+            h.write_u8(2);
+            h.floats(&matrix.0);
+            h.floats(&clip.to_array());
+            h.floats(&[*opacity]);
+            h.write_usize(commands.len());
+            for c in commands {
+                hash_command(c, h);
+            }
+        }
+        PaintCommand::Effects {
+            rect,
+            effects,
+            commands,
+        } => {
+            h.write_u8(7);
+            h.floats(&rect.to_array());
+            hash_group_effects(effects, h);
+            h.write_usize(commands.len());
+            for c in commands {
+                hash_command(c, h);
+            }
+        }
+        PaintCommand::Paint { primitives, text } => {
+            h.write_u8(3);
+            h.write_usize(primitives.len());
+            h.write(bytemuck::cast_slice(primitives));
+            h.write_usize(text.len());
+            for t in text {
+                hash_text_into(t, h);
+            }
+        }
+        PaintCommand::Material {
+            rect,
+            clip,
+            style,
+            union,
+        } => {
+            h.write_u8(4);
+            h.floats(&rect.to_array());
+            h.floats(&clip.to_array());
+            hash_style(style, h);
+            // The same values the shader reads, so nothing drawn is missed.
+            let detail = style.detail_uniforms(*rect, 1.0, union.as_deref());
+            h.floats(detail.as_flattened());
+        }
+        PaintCommand::ExternalTexture {
+            texture,
+            generation,
+            rect,
+            uv,
+            shape,
+            radii,
+            clip,
+            opacity,
+            filter,
+        } => {
+            h.write_u8(5);
+            h.write_u64(texture.id());
+            h.write_u64(*generation);
+            h.floats(&rect.to_array());
+            h.floats(uv);
+            h.floats(&shape.to_array());
+            h.floats(radii);
+            h.floats(&clip.to_array());
+            h.floats(&[*opacity]);
+            h.write_u8(*filter as u8);
+        }
+        PaintCommand::Vector {
+            scene,
+            transform,
+            clip,
+            opacity,
+        } => {
+            // Scene identity, not the data: O(1) with 1 million points.
+            h.write_u8(6);
+            h.write_u64(scene.id());
+            h.write_u64(scene.generation());
+            h.floats(&transform.0);
+            h.floats(&clip.to_array());
+            h.floats(&[*opacity]);
+        }
+    }
+}
+/// Hash of an ordered scene, scopes included, without flattening or
+/// allocating: two scenes with the same one draw the same picture.
+pub fn scene_hash(commands: &[PaintCommand]) -> u64 {
+    let mut h = SceneHasher::default();
+    h.write_usize(commands.len());
+    for c in commands {
+        hash_command(c, &mut h);
+    }
+    h.finish()
+}
+
 /// A scene without effects, as the window shows it.
 #[derive(Debug, Clone, Copy)]
 pub struct FlatScene<'a> {
@@ -252,6 +455,59 @@ mod tests {
             scale: 2.0,
         }
         .digest()
+    }
+
+    #[test]
+    fn what_only_an_ordered_scene_holds_changes_its_hash(
+    ) -> Result<(), crate::scene::texture::TextureError> {
+        use crate::scene::paint::TextureFilter;
+        use crate::scene::texture::TextureHandle;
+        use crate::scene::transform::Affine2;
+        let area = LayoutRect::new(0.0, 0.0, 100.0, 40.0);
+        let moved = |dx: f32, opacity: f32| {
+            vec![PaintCommand::Transform {
+                matrix: Affine2([1.0, 0.0, 0.0, 1.0, dx, 0.0]),
+                clip: area,
+                opacity,
+                commands: vec![PaintCommand::Paint {
+                    primitives: vec![shape(10.0)],
+                    text: Vec::new(),
+                }],
+            }]
+        };
+        let still = scene_hash(&moved(0.0, 1.0));
+        assert_eq!(still, scene_hash(&moved(0.0, 1.0)));
+        assert_ne!(still, scene_hash(&moved(4.0, 1.0)), "the matrix");
+        assert_ne!(still, scene_hash(&moved(0.0, 0.5)), "the opacity");
+
+        let material = |width: f32| {
+            vec![PaintCommand::Material {
+                rect: LayoutRect::new(0.0, 0.0, width, 40.0),
+                clip: area,
+                style: MaterialStyle::default(),
+                union: None,
+            }]
+        };
+        assert_eq!(scene_hash(&material(50.0)), scene_hash(&material(50.0)));
+        assert_ne!(scene_hash(&material(50.0)), scene_hash(&material(60.0)));
+
+        let texture = TextureHandle::create_gpu_backed(4, 4)?;
+        let video = |generation| {
+            vec![PaintCommand::ExternalTexture {
+                texture,
+                generation,
+                rect: area,
+                uv: [0.0, 0.0, 1.0, 1.0],
+                shape: area,
+                radii: [0.0; 4],
+                clip: area,
+                opacity: 1.0,
+                filter: TextureFilter::Linear,
+            }]
+        };
+        assert_eq!(scene_hash(&video(1)), scene_hash(&video(1)));
+        assert_ne!(scene_hash(&video(1)), scene_hash(&video(2)), "a new image");
+        Ok(())
     }
 
     #[test]

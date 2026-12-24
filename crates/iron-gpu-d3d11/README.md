@@ -21,3 +21,17 @@ cargo run -p iron-gpu-d3d11 --example build_shaders
 
 `tests/shaders.rs` fails while the bytecode is out of date. `tests/parity.rs`
 and `tests/gallery.rs` compare the two renderers pixel by pixel.
+
+## The debug layer
+
+`Gpu::with_debug_layer` opens the device with the debug layer of Direct3D 11,
+which checks every call, and `Gpu::take_debug_messages` gives what it found. It
+is for tests and for looking into a defect; `Gpu::new` never asks for it.
+Windows brings the layer with its optional feature "Graphics Tools".
+
+`tests/debug_layer.rs` draws with this renderer and with the wgpu one on
+Direct3D 12, and fails on any warning or error. The other tests do the same with
+
+```sh
+IRON_GRAPHICS_DEBUG=1 cargo test -p iron-gpu-d3d11 -- --test-threads=1
+```

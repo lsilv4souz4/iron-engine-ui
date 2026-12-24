@@ -377,6 +377,7 @@ mod tests {
     #[wasm_bindgen_test]
     fn the_iframe_is_sandboxed_from_the_apps_own_origin() {
         let Some((frame, host)) = frame() else {
+            wasm_bindgen_test::console_log!("SKIPPED (no browser): the test needs a page");
             return;
         };
         let policy = WebViewPolicy::default();
@@ -447,6 +448,7 @@ mod tests {
     #[wasm_bindgen_test]
     fn inline_html_gets_the_hosts_allow_list_not_the_last_pages() {
         let Some((_, host)) = frame() else {
+            wasm_bindgen_test::console_log!("SKIPPED (no browser): the test needs a page");
             return;
         };
         let foreign = "http://127.0.0.1:9";

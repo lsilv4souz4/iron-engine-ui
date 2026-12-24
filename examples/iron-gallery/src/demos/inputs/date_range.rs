@@ -1,7 +1,7 @@
 //! "Date range picker" page: a period picker with a start and an end.
 
 use crate::catalog::GallerySection;
-use crate::demos::common::page;
+use crate::demos::common::page_to_the_sides;
 use crate::i18n::{is_pt, tr};
 use crate::page::Page;
 use crate::presentation::Label;
@@ -66,7 +66,7 @@ pub fn build_date_range_playground() -> Box<dyn Widget> {
 }
 
 pub fn build_date_range_demo() -> Box<dyn Widget> {
-    let mut col = page();
+    let mut col = page_to_the_sides();
     let status = Label::new(tr("Pick the start and the end; arrows and Enter work too."));
     let field_text = status.signal();
     col.add_child(section(

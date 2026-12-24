@@ -618,7 +618,7 @@ fn overflowing_tabs_scroll_and_keep_the_selected_tab_visible() -> Result<(), Str
     t.handle_event(
         &DomEvent::new(DomEventKind::Wheel {
             delta_x: 0.0,
-            delta_y: -50.0,
+            delta_y: 50.0,
         }),
         rect,
     );

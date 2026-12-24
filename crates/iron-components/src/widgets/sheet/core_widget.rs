@@ -24,7 +24,8 @@ impl Widget for SheetCore {
             && self.laid_out_open.get() == Some(self.controller.is_open())
             && self.base.retained_layout()
             && self.base.layout_clean()
-            && (!self.visible() || (self.content.retained_layout() && self.content.layout_clean()))
+            && (!self.visible()
+                || (self.panel.content.retained_layout() && self.panel.content.layout_clean()))
     }
     /// Idle with nothing moving (a drag, a wheel drag, the slide: each keeps
     /// the tick asking for frames, so the marks stay), no state change
@@ -37,7 +38,7 @@ impl Widget for SheetCore {
             && self.base.dirty_flags().is_some()
             && self.base.tick_idle()
             && (!self.controller.is_open()
-                || (self.content.dirty_flags().is_some() && self.content.tick_idle()))
+                || (self.panel.content.dirty_flags().is_some() && self.panel.content.tick_idle()))
             && self.surface_fade.is_idle(|| self.surface_state())
     }
     fn requires_ordered_paint(&self) -> bool {
@@ -45,8 +46,9 @@ impl Widget for SheetCore {
     }
 
     fn request_keyboard_reveal(&mut self, target: WidgetId) -> bool {
-        if self.controller.is_open() && Self::owns(self.content.as_ref(), target) {
-            self.content.request_keyboard_reveal(target)
+        if self.controller.is_open() && Self::owns(self.panel.content.as_ref(), target) {
+            let found = self.panel.content.request_keyboard_reveal(target);
+            self.raise_for(target) || found
         } else {
             self.base.request_keyboard_reveal(target)
         }
@@ -61,7 +63,7 @@ impl Widget for SheetCore {
             return Some(self.id);
         }
         if self.controller.is_open() {
-            self.content.active_capture_widget().or_else(|| {
+            self.panel.content.active_capture_widget().or_else(|| {
                 // The page keeps its captures under a standard sheet, and a
                 // modal opened later in it (on top) keeps its own.
                 (!self.modal || self.base_on_top())
@@ -77,7 +79,7 @@ impl Widget for SheetCore {
         if !(self.modal && self.controller.is_open()) || self.base_on_top() {
             return self.base.predictive_back(progress);
         }
-        if self.content.predictive_back(progress) {
+        if self.panel.content.predictive_back(progress) {
             self.retained.mark(Dirty::PAINT);
             return true;
         }
@@ -96,7 +98,7 @@ impl Widget for SheetCore {
         // A committed (or refused) predictive Back ends its preview.
         self.back = 0.0;
         self.retained.mark(Dirty::PAINT);
-        if !self.content.dismiss_active_modal() {
+        if !self.panel.content.dismiss_active_modal() {
             self.set_by_user(SheetState::Hidden);
         }
         true
@@ -198,8 +200,11 @@ impl Widget for SheetCore {
             Kind::Bottom => self.max_width_limit().limit(v.width),
             Kind::Side => self.side_panel_width(v),
         };
-        self.layout
-            .layout(&mut self.content, content_w, g.content.height.max(1.0));
+        self.layout.layout(
+            &mut self.panel.content,
+            content_w,
+            g.content.height.max(1.0),
+        );
         let child = self.base.laid_out(engine, ctx);
         let parent = engine
             .create_flex_node(&style, ctx)
@@ -219,7 +224,7 @@ impl Widget for SheetCore {
 
     fn visit_children_mut<'a>(&'a mut self, visit: &mut dyn FnMut(&'a mut (dyn Widget + 'static))) {
         visit(self.base.as_mut());
-        visit(self.content.as_mut());
+        visit(self.panel.content.as_mut());
     }
 
     fn semantic_children(&self) -> Vec<&dyn Widget> {
@@ -230,8 +235,15 @@ impl Widget for SheetCore {
         if !covered || self.base_on_top() {
             out.push(self.base.as_ref());
         }
-        if self.controller.is_open() && !(covered && self.base_on_top()) {
-            out.push(self.content.as_ref());
+        if self.panel_follows_page() {
+            self.panel
+                .node
+                .replace(Some(self.panel_node(self.panel.id)));
+            self.panel.controls.id.set(self.id);
+            self.panel.controls.nodes.replace(self.control_nodes());
+            out.push(&self.panel);
+        } else if self.controller.is_open() && !(covered && self.base_on_top()) {
+            out.push(self.panel.content.as_ref());
         }
         out
     }
@@ -242,7 +254,7 @@ impl Widget for SheetCore {
         }
         Some(crate::widgets::overlay_core::trap_scope(
             self.id,
-            self.content.as_ref(),
+            self.panel.content.as_ref(),
             true,
         ))
     }
@@ -272,62 +284,15 @@ impl Widget for SheetCore {
     }
 
     fn accessibility_node(&self, r: LayoutRect) -> Option<AccessibleNode> {
-        if !self.controller.is_open() {
-            return None;
-        }
-        let g = self.geo(self.viewport.get());
         let _ = r;
-        let role = if self.modal {
-            AccessibilityRole::Dialog
-        } else {
-            AccessibilityRole::Group
-        };
-        let side = self.kind == Kind::Side;
-        let mut node = AccessibleNode::new(self.id, role, g.panel)
-            .with_modal(self.modal)
-            .with_label(sheet_title(side, &self.title, self.strings).to_owned());
-        if self.kind == Kind::Bottom {
-            node = node.with_expanded(self.controller.state() == SheetState::Expanded);
-        }
-        Some(node)
+        (self.controller.is_open() && self.modal).then(|| self.panel_node(self.id))
     }
 
     fn virtual_accessibility_nodes(&self, _r: LayoutRect) -> Vec<AccessibleNode> {
-        if !self.controller.is_open() {
+        if self.panel_follows_page() {
             return Vec::new();
         }
-        let g = self.geo(self.viewport.get());
-        match self.kind {
-            Kind::Bottom => {
-                let mut nodes = vec![AccessibleNode::new(
-                    self.handle_id,
-                    AccessibilityRole::Button,
-                    self.handle_target(g.header).intersect(g.panel),
-                )
-                .with_label(self.strings.sheet_handle)
-                .with_expanded(self.controller.state() == SheetState::Expanded)
-                .with_focusable(true)];
-                if self.shows_close() {
-                    nodes.push(
-                        AccessibleNode::new(
-                            self.close_id,
-                            AccessibilityRole::Button,
-                            g.close.intersect(g.panel),
-                        )
-                        .with_label(self.strings.close),
-                    );
-                }
-                nodes
-            }
-            Kind::Side if self.shows_close() => vec![AccessibleNode::new(
-                self.close_id,
-                AccessibilityRole::Button,
-                g.close.intersect(g.panel),
-            )
-            .with_label(self.strings.close)
-            .with_focusable(true)],
-            Kind::Side => Vec::new(),
-        }
+        self.control_nodes()
     }
 
     fn render(
@@ -352,7 +317,7 @@ impl Widget for SheetCore {
         if overlay && self.visible() {
             let g = self.geo(clip);
             if let Some(scene) = self.layout.paint(
-                self.content.as_ref(),
+                self.panel.content.as_ref(),
                 g.content,
                 g.panel.intersect(clip),
                 theme,
@@ -551,7 +516,7 @@ impl Widget for SheetCore {
             }
         }
         if let Some(scene) = self.layout.paint(
-            self.content.as_ref(),
+            self.panel.content.as_ref(),
             g.content,
             g.panel.intersect(clip),
             theme,
@@ -635,7 +600,7 @@ impl Widget for SheetCore {
         }
         if let Some(scene) =
             self.layout
-                .paint(self.content.as_ref(), g.content, inner, theme, false)
+                .paint(self.panel.content.as_ref(), g.content, inner, theme, false)
         {
             out.extend(scene.text.iter().cloned());
         }
@@ -672,9 +637,13 @@ impl Widget for SheetCore {
             z_layer: base_z,
             is_focusable: true,
         });
+        if self.panel_follows_page() {
+            // Its scroll action is sent to where the panel is.
+            boxes.insert(self.panel.id, g.panel.intersect(clip));
+        }
         let start = hits.len();
         self.layout.collect(
-            self.content.as_ref(),
+            self.panel.content.as_ref(),
             g.content,
             g.panel.intersect(clip),
             hits,
@@ -714,13 +683,13 @@ impl Widget for SheetCore {
             let g = self.geo(v);
             let mut embedded = LayoutBoxes::default();
             self.layout.collect(
-                self.content.as_ref(),
+                self.panel.content.as_ref(),
                 g.content,
                 g.panel.intersect(v),
                 &mut Vec::new(),
                 &mut embedded,
             );
-            self.content.update_layout_boxes(&embedded);
+            self.panel.content.update_layout_boxes(&embedded);
             self.measure_content(&embedded, v);
         }
     }
@@ -736,7 +705,7 @@ impl Widget for SheetCore {
         // (laid out and painted by the sheet) marks its layout, as in
         // `Md3Modal`, or only the paint for focus moving into it.
         let before = self.paint_key();
-        let content = self.controller.is_open() && Self::owns(self.content.as_ref(), target);
+        let content = self.controller.is_open() && Self::owns(self.panel.content.as_ref(), target);
         let response = self.dispatch(target, event, r);
         if content && response != EventResponse::Ignored {
             if matches!(event.kind, DomEventKind::Focus | DomEventKind::Blur) {
@@ -778,13 +747,13 @@ impl Widget for SheetCore {
         self.progress.set_target(self.target_progress());
         self.layout.set_reduced_motion(reduced);
         self.base.set_reduced_motion(reduced);
-        self.content.set_reduced_motion(reduced);
+        self.panel.content.set_reduced_motion(reduced);
     }
 
     fn set_wakeup_notifier(&mut self, wakeup: std::sync::Arc<dyn Fn() + Send + Sync>) {
         self.wake_binding.bind(&self.controller.0, wakeup.clone());
         self.base.set_wakeup_notifier(wakeup.clone());
-        self.content.set_wakeup_notifier(wakeup);
+        self.panel.content.set_wakeup_notifier(wakeup);
     }
 
     fn tick(&mut self, dt: f32) -> bool {
@@ -805,7 +774,7 @@ impl Widget for SheetCore {
             }
         }
         let moving = self.advance_panel(dt);
-        let content = self.controller.is_open() && tick_child(self.content.as_mut(), dt);
+        let content = self.controller.is_open() && tick_child(self.panel.content.as_mut(), dt);
         // A press that has not moved yet asks for no frames (zero work at
         // rest); a moving drag and a scroll drag do.
         let dragging = self.drag.is_some_and(|d| d.moved);
@@ -840,17 +809,98 @@ impl Widget for SheetCore {
         self.base.collect_layout_diagnostics(out);
         if self.controller.is_open() {
             out.push((self.id, self.layout.status()));
-            self.content.collect_layout_diagnostics(out);
+            self.panel.content.collect_layout_diagnostics(out);
         }
     }
 }
 
 impl SheetCore {
+    /// A standard sheet shares the reading order with its page: the page
+    /// first, then the sheet over its end.
+    fn panel_follows_page(&self) -> bool {
+        self.controller.is_open() && !self.modal
+    }
+
+    /// The panel, for assistive technology. The content is laid out at the
+    /// height of the expanded sheet, so a lower one publishes what lies below
+    /// the window as the rest of a scroll: a page down raises the sheet.
+    fn panel_node(&self, id: WidgetId) -> AccessibleNode {
+        let g = self.geo(self.viewport.get());
+        let role = if self.modal {
+            AccessibilityRole::Dialog
+        } else {
+            AccessibilityRole::Group
+        };
+        let side = self.kind == Kind::Side;
+        let mut node = AccessibleNode::new(id, role, g.panel)
+            .with_modal(self.modal)
+            .with_label(sheet_title(side, &self.title, self.strings).to_owned());
+        if self.kind == Kind::Bottom {
+            node = node.with_expanded(self.controller.state() == SheetState::Expanded);
+            let below = g.content.y + g.content.height - (g.panel.y + g.panel.height);
+            if below > 0.5 {
+                node = node.with_scroll(AccessibleScroll {
+                    y_max: below,
+                    ..Default::default()
+                });
+            }
+        }
+        node
+    }
+
+    /// The handle and the close button, for assistive technology.
+    fn control_nodes(&self) -> Vec<AccessibleNode> {
+        if !self.controller.is_open() {
+            return Vec::new();
+        }
+        let g = self.geo(self.viewport.get());
+        match self.kind {
+            Kind::Bottom => {
+                let mut nodes = vec![AccessibleNode::new(
+                    self.handle_id,
+                    AccessibilityRole::Button,
+                    self.handle_target(g.header).intersect(g.panel),
+                )
+                .with_label(self.strings.sheet_handle)
+                .with_expanded(self.controller.state() == SheetState::Expanded)
+                .with_focusable(true)];
+                if self.shows_close() {
+                    nodes.push(
+                        AccessibleNode::new(
+                            self.close_id,
+                            AccessibilityRole::Button,
+                            g.close.intersect(g.panel),
+                        )
+                        .with_label(self.strings.close),
+                    );
+                }
+                nodes
+            }
+            Kind::Side if self.shows_close() => vec![AccessibleNode::new(
+                self.close_id,
+                AccessibilityRole::Button,
+                g.close.intersect(g.panel),
+            )
+            .with_label(self.strings.close)
+            .with_focusable(true)],
+            Kind::Side => Vec::new(),
+        }
+    }
+
     /// Routes an event (see `dispatch_event_to_target`, which marks what it changed).
     fn dispatch(&mut self, target: WidgetId, event: &DomEvent, r: LayoutRect) -> EventResponse {
         let open = self.controller.is_open();
         let lifecycle = crate::widgets::overlay_core::is_lifecycle(event);
         if open {
+            if target == self.panel.id {
+                return match event.kind {
+                    DomEventKind::KeyDown {
+                        key_code: vk::PageDown,
+                        ..
+                    } if self.kind == Kind::Bottom => self.step(true),
+                    _ => EventResponse::Ignored,
+                };
+            }
             if target == self.id {
                 let response = self.handle_event(event, r);
                 if response == EventResponse::Ignored && !self.modal {
@@ -880,7 +930,7 @@ impl SheetCore {
                 }
                 return response;
             }
-            if Self::owns(self.content.as_ref(), target) {
+            if Self::owns(self.panel.content.as_ref(), target) {
                 if let DomEventKind::Wheel { delta_y, .. } = event.kind {
                     if let Some(response) = self.nested_wheel(delta_y) {
                         return response;
@@ -890,7 +940,10 @@ impl SheetCore {
                 // sheet's content: an ignored hover costs no layout.
                 let panel = self.geo(self.viewport.get()).panel;
                 let local = event.placed(self.pose(panel).0);
-                let response = self.content.dispatch_event_to_target(target, &local, r);
+                let response = self
+                    .panel
+                    .content
+                    .dispatch_event_to_target(target, &local, r);
                 if response != EventResponse::Ignored {
                     self.layout.invalidate();
                     if matches!(event.kind, DomEventKind::PointerDown { .. }) {
@@ -920,9 +973,9 @@ impl SheetCore {
                 r,
             );
         }
-        if Self::owns(self.content.as_ref(), target) {
+        if Self::owns(self.panel.content.as_ref(), target) {
             return crate::widgets::overlay_core::route_closed_content(
-                self.content.as_mut(),
+                self.panel.content.as_mut(),
                 target,
                 event,
                 r,

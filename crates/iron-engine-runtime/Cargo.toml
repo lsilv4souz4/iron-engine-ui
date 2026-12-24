@@ -21,7 +21,7 @@ distributed = []
 workspace = true
 
 [dependencies]
-iron-thread-store = { version = "0.6.0", path = "../iron-thread-store" }
+iron-thread-store = { version = "0.6.1", path = "../iron-thread-store" }
 
 # Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
 # wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.

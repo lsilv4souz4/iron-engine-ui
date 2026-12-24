@@ -1429,11 +1429,13 @@ impl Md3Image {
                 }
                 EventResponse::Consumed
             }
-            DomEventKind::Wheel { delta_y, .. } => {
-                if !delta_y.is_finite() || *delta_y == 0.0 {
+            DomEventKind::Wheel { .. } => {
+                // Up goes nearer.
+                let (_, down) = event.kind.wheel_travel().unwrap_or_default();
+                if down == 0.0 {
                     return EventResponse::Consumed;
                 }
-                let factor = 1.0015f32.powf(-delta_y.clamp(-600.0, 600.0));
+                let factor = 1.0015f32.powf(-down.clamp(-600.0, 600.0));
                 self.zoom_at(factor, Some((event.client_x, event.client_y)));
                 EventResponse::Consumed
             }

@@ -20,8 +20,8 @@ pub use cluster_raster::{
     cluster_rasterizer, install_cluster_rasterizer, ClusterBitmap, ClusterRasterizer,
 };
 pub use font_system::{
-    install_font_discovery, install_font_file_reader, register_embedded_font, DefaultFontDiscovery, FontBytes,
-    FontDiscovery, FontLoadError, FontPlatform, FontSourceConfig, FontSystem,
+    install_font_discovery, install_font_file_reader, register_embedded_font, DefaultFontDiscovery,
+    FontBytes, FontDiscovery, FontLoadError, FontPlatform, FontSourceConfig, FontSystem,
 };
 pub use layout::TextCacheBudgetError;
 use unicode_segmentation::UnicodeSegmentation;

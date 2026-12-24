@@ -54,6 +54,9 @@ impl Positions {
     }
 }
 
+/// How deep a value may be, counting every way of going down a level: table
+/// headers, dotted keys, arrays (one level) of tables (another) and inline
+/// tables. The tree is walked, and freed, one call a level.
 const MAX_DEPTH: usize = 64;
 
 /// Parses a TOML document into a JSON object.
@@ -97,6 +100,8 @@ fn parse_impl(text: &str, positions: bool) -> Result<(Json, Positions), TomlErro
     };
     // Path of the current table and the same path with array indices.
     let mut current: Vec<String> = Vec::new();
+    // How many levels down that table is.
+    let mut depth = 0;
     loop {
         p.skip_ws_comments_newlines();
         let Some(c) = p.peek() else { break };
@@ -105,7 +110,7 @@ fn parse_impl(text: &str, positions: bool) -> Result<(Json, Positions), TomlErro
             let array = p.src.get(p.pos + 1) == Some(&b'[');
             p.pos += if array { 2 } else { 1 };
             p.skip_spaces();
-            let path = p.key_path()?;
+            let path = p.key_path(0)?;
             p.skip_spaces();
             let close: &[u8] = if array { b"]]" } else { b"]" };
             if !p.src.get(p.pos..).unwrap_or(&[]).starts_with(close) {
@@ -116,10 +121,14 @@ fn parse_impl(text: &str, positions: bool) -> Result<(Json, Positions), TomlErro
             let resolved = doc
                 .open_table(&path, array)
                 .map_err(|m| p.err_at(start_line, start_column, &m))?;
+            depth = doc.depth_of(&path);
+            if depth > MAX_DEPTH {
+                return Err(p.err_at(start_line, start_column, "nesting too deep"));
+            }
             p.mark(&resolved, start_line, start_column);
             current = path;
         } else {
-            let keys = p.key_path()?;
+            let keys = p.key_path(depth)?;
             p.skip_spaces();
             if p.peek() != Some(b'=') {
                 return Err(p.err("expected ="));
@@ -132,7 +141,7 @@ fn parse_impl(text: &str, positions: bool) -> Result<(Json, Positions), TomlErro
             } else {
                 String::new()
             };
-            let value = p.value(0, &value_path)?;
+            let value = p.value(depth + keys.len(), &value_path)?;
             p.end_of_line()?;
             let prefix = doc
                 .insert_key(&current, &keys, value)
@@ -179,6 +188,27 @@ impl Doc {
             };
         }
         out
+    }
+
+    /// How many levels down the table at `path` is.
+    fn depth_of(&self, path: &[String]) -> usize {
+        let mut node = &self.root;
+        let mut depth = 0;
+        for key in path {
+            let Some(child) = node.get(key) else { break };
+            depth += 1;
+            node = match child {
+                Json::Array(items) => match items.last() {
+                    Some(last) => {
+                        depth += 1;
+                        last
+                    }
+                    None => child,
+                },
+                other => other,
+            };
+        }
+        depth
     }
 
     /// Opens `[path]` or `[[path]]`; returns the path with array indices.
@@ -489,9 +519,13 @@ impl Parser<'_> {
         }
     }
 
-    fn key_path(&mut self) -> Result<Vec<String>, TomlError> {
+    /// A key with its dots, for a place already `depth` levels down.
+    fn key_path(&mut self, depth: usize) -> Result<Vec<String>, TomlError> {
         let mut keys = vec![self.key()?];
         loop {
+            if depth + keys.len() > MAX_DEPTH {
+                return Err(self.err("nesting too deep"));
+            }
             self.skip_spaces();
             if self.peek() == Some(b'.') {
                 self.pos += 1;
@@ -569,7 +603,7 @@ impl Parser<'_> {
                 loop {
                     self.skip_spaces();
                     let (line, column) = (self.line, self.column());
-                    let keys = self.key_path()?;
+                    let keys = self.key_path(depth)?;
                     self.skip_spaces();
                     if self.peek() != Some(b'=') {
                         return Err(self.err("expected = in inline table"));
@@ -586,7 +620,7 @@ impl Parser<'_> {
                     } else {
                         String::new()
                     };
-                    let value = self.value(depth + 1, &member_path)?;
+                    let value = self.value(depth + keys.len(), &member_path)?;
                     insert_dotted(&mut map, &keys, value).map_err(|m| self.err(&m))?;
                     self.skip_spaces();
                     match self.peek() {
@@ -748,6 +782,45 @@ id = "two"
         assert_eq!(kids.len(), 2);
         assert_eq!(kids[1].get("max").and_then(Json::as_f64), Some(1000.0));
         assert_eq!(kids[0].get("text").and_then(Json::as_str), Some("a\tb"));
+    }
+
+    /// A small file could nest thousands of tables with dots alone, and
+    /// freeing them overflowed the stack.
+    #[test]
+    fn every_way_of_nesting_has_the_same_limit() {
+        let dotted = |n: usize| vec!["a"; n].join(".");
+        let deep = dotted(20_000);
+        let half = dotted(MAX_DEPTH / 2);
+        for text in [
+            format!("{deep} = 1"),
+            format!("[{deep}]"),
+            format!("[[{deep}]]"),
+            format!("x = {{ {deep} = 1 }}"),
+            format!("x = {}", "[".repeat(20_000)),
+            format!("[{half}]\n{half}.b = 1"),
+            format!("[{half}]\n{half} = [1]"),
+            format!("{half} = {{ {half}.b = 1 }}"),
+        ] {
+            let error = parse(&text).map_err(|e| e.message);
+            assert_eq!(error, Err("nesting too deep".to_owned()));
+        }
+        // An array of tables is two levels: the array and its last table.
+        let headers =
+            |n: usize| -> String { (1..=n).map(|k| format!("[[{}]]\n", dotted(k))).collect() };
+        assert!(parse(&headers(MAX_DEPTH / 2)).is_ok());
+        for text in [
+            headers(MAX_DEPTH / 2 + 1),
+            format!("{}[{half}.b]\n", headers(MAX_DEPTH / 2)),
+            format!("{}b.c = 1\n", headers(MAX_DEPTH / 2)),
+        ] {
+            assert!(parse(&text).is_err());
+        }
+        for text in [
+            format!("{} = 1", dotted(MAX_DEPTH)),
+            format!("[{half}]\n{half} = 1"),
+        ] {
+            assert!(parse(&text).is_ok(), "{text}");
+        }
     }
 
     #[test]

@@ -542,7 +542,7 @@ mod tests {
         buf[c..c + 4].copy_from_slice(&[255, 255, 255, 255]);
         gaussian_blur(&mut buf, 21, 21, [0, 0, 21, 21], 1.0);
         let a = |x: usize, y: usize| buf[(y * w + x) * 4 + 3] as i32;
-        // Pesos 1D normalizados (sigma 1): w0=0.39905, w1=0.24204, w2=0.05401; 2D = produto.
+        // Normalized 1D weights (sigma 1): w0=0.39905, w1=0.24204, w2=0.05401; 2D = product.
         assert!((a(10, 10) - 41).abs() <= 2, "centro {}", a(10, 10));
         assert!((a(11, 10) - 25).abs() <= 2, "vizinho {}", a(11, 10));
         assert!((a(11, 11) - 15).abs() <= 2, "diagonal {}", a(11, 11));

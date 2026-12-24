@@ -296,3 +296,62 @@ mod origin_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counted_ids_are_new_each_time_and_leave_room_for_hand_written_ones() {
+        let (a, b) = (WidgetId::next(), WidgetId::next());
+        assert!(a.0 >= 4_294_967_296, "{a:?}");
+        assert!(b.0 > a.0, "{a:?} {b:?}");
+        assert!(!a.is_keyed() && !b.is_keyed());
+    }
+
+    #[test]
+    fn a_keyed_scope_repeats_its_ids_and_ends_with_the_call() {
+        let build = || keyed("form", || [WidgetId::next(), WidgetId::next()]);
+        let [first, second] = build();
+        assert_ne!(first, second);
+        assert!(first.is_keyed() && second.is_keyed());
+        assert_eq!(build(), [first, second]);
+        assert_ne!(keyed("other", WidgetId::next), first);
+        assert!(!WidgetId::next().is_keyed(), "the scope is closed");
+    }
+
+    #[test]
+    fn a_nested_scope_depends_on_the_scopes_around_it() {
+        let name = || keyed("name", WidgetId::next);
+        let in_form = keyed("form", name);
+        assert_eq!(keyed("form", name), in_form);
+        assert_ne!(keyed("list", name), in_form);
+        assert_ne!(name(), in_form);
+    }
+
+    #[test]
+    fn an_id_from_a_key_is_stable_and_marked_as_keyed() {
+        let id = WidgetId::from_key("save");
+        assert_eq!(WidgetId::from_key("save"), id);
+        assert_ne!(WidgetId::from_key("open"), id);
+        assert!(id.is_keyed());
+        assert!(!WidgetId(7).is_keyed());
+    }
+
+    #[test]
+    fn a_thread_counts_the_ids_it_hands_out() {
+        let before = WidgetId::allocated();
+        WidgetId::next();
+        keyed("counted", || (WidgetId::next(), WidgetId::next()));
+        // A key alone hands nothing out.
+        WidgetId::from_key("free");
+        assert_eq!(WidgetId::allocated() - before, 3);
+    }
+
+    #[cfg(not(feature = "inspector"))]
+    #[test]
+    fn without_the_inspector_no_origin_is_kept() {
+        assert_eq!(WidgetId::next().origin(), None);
+        assert_eq!(widget_origins_kept(), 0);
+    }
+}

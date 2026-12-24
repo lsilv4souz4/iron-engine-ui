@@ -835,9 +835,17 @@ impl Md3Tabs {
     }
 
     fn index_at(&self, rect: LayoutRect, x: f32, y: f32) -> Option<usize> {
-        if !rect.contains_point(x, y) {
+        // A finger reaches the row past its edges (`touch_area`): a press
+        // there belongs to the tab above or below it.
+        let reach = if iron_engine_core::js::events::pointer_is_touch() {
+            iron_engine_core::core::interaction::touch_area(rect)
+        } else {
+            rect
+        };
+        if !reach.contains_point(x, y) {
             return None;
         }
+        let y = y.clamp(rect.y, rect.y + (rect.height - 0.5).max(0.0));
         self.tab_rects(rect)
             .iter()
             .position(|r| r.contains_point(x, y))
@@ -1271,15 +1279,17 @@ impl Widget for Md3Tabs {
                 self.hovered_close = None;
                 EventResponse::Handled
             }
-            DomEventKind::Wheel { delta_x, delta_y } if self.is_scrollable(rect.width) => {
-                let delta = if delta_x.abs() > f32::EPSILON {
-                    delta_x
+            DomEventKind::Wheel { .. } if self.is_scrollable(rect.width) => {
+                let (right, down) = event.kind.wheel_travel().unwrap_or_default();
+                // Down reveals the later tabs. In RTL they are to the left:
+                // a wheel toward the right reveals the earlier ones.
+                let delta = if right.abs() <= f32::EPSILON {
+                    down
+                } else if self.rtl {
+                    -right
                 } else {
-                    delta_y
+                    right
                 };
-                // In RTL the later tabs are to the left: a wheel toward the
-                // right reveals the earlier ones.
-                let delta = if self.rtl { -delta } else { delta };
                 let next = (self.scroll + delta).clamp(0.0, self.max_scroll(rect));
                 if (next - self.scroll).abs() > f32::EPSILON {
                     self.scroll = next;
@@ -1415,16 +1425,14 @@ impl Widget for Md3Tabs {
             // keyboard reaches it through Delete or Ctrl+W on the tab).
             if let (true, Some(close_id)) = (tab.closable, self.close_ids.get(i).copied()) {
                 nodes.push(
-                    AccessibleNode::new(
-                        close_id,
-                        AccessibilityRole::Button,
-                        self.slot_rect(r).intersect(rect),
-                    )
-                    .with_label(iron_engine_core::locale::fill(
-                        self.strings.tab_close_template,
-                        &[tab.label.as_str()],
-                    ))
-                    .with_disabled(self.disabled),
+                    // The target is the whole slot, taller than a compact row.
+                    AccessibleNode::new(close_id, AccessibilityRole::Button, self.slot_rect(r))
+                        .within(rect)
+                        .with_label(iron_engine_core::locale::fill(
+                            self.strings.tab_close_template,
+                            &[tab.label.as_str()],
+                        ))
+                        .with_disabled(self.disabled),
                 );
             }
         }

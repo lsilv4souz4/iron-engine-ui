@@ -241,7 +241,11 @@ mod tests {
             )),
             "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
         );
-        // One million 'a', streamed in odd pieces.
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "a million bytes take minutes interpreted")]
+    fn a_million_bytes_in_odd_pieces_match_the_fips_vector() {
         let mut h = Sha256::new();
         let piece = [b'a'; 997];
         let mut left = 1_000_000usize;

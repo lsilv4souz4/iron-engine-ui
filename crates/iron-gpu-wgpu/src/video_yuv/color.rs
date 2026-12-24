@@ -85,10 +85,10 @@ mod tests {
 
     #[test]
     fn primaries_come_out_saturated() {
-        // Vermelho puro em BT.601 de faixa limitada: Y 81, U 90, V 240.
+        // Pure red in limited-range BT.601: Y 81, U 90, V 240.
         let [r, g, b] = yuv_to_rgb(81, 90, 240, Matrix::Bt601, false);
         assert!(r >= 253 && g <= 2 && b <= 2, "{r} {g} {b}");
-        // Azul puro em BT.709 de faixa limitada: Y 32, U 240, V 118.
+        // Pure blue in limited-range BT.709: Y 32, U 240, V 118.
         let [r, g, b] = yuv_to_rgb(32, 240, 118, Matrix::Bt709, false);
         assert!(r <= 2 && g <= 3 && b >= 253, "{r} {g} {b}");
     }

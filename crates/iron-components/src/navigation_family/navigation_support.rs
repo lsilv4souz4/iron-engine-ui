@@ -495,13 +495,12 @@ impl NavCore {
         }
     }
 
-    /// Indicator, state layer and badges.
+    /// Indicator and state layer.
     pub fn paint(
         &self,
         geos: &[ItemGeometry],
         clip: LayoutRect,
         theme: &ThemeManager,
-        metrics: UiMetrics,
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         let s = theme.scheme();
@@ -569,13 +568,64 @@ impl NavCore {
                 p.state_color = state_layer(mix.layer_color(tint), opacity);
                 out.push(p);
             }
+        }
+    }
+
+    /// Whether a destination shows a badge. Icons are painted after every
+    /// shape of their layer, so the badges go in a later step: the top layer,
+    /// as in `Md3BadgedBox`, or the end of an ordered paint.
+    pub fn has_badge(&self) -> bool {
+        self.destinations.iter().any(|d| {
+            d.badge
+                .as_ref()
+                .is_some_and(|badge| !matches!(badge, BadgeContent::Count(0)))
+        })
+    }
+
+    /// The badges, over the icons.
+    pub fn paint_badges(
+        &self,
+        geos: &[ItemGeometry],
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        metrics: UiMetrics,
+        out: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        let s = theme.scheme();
+        for (i, g) in geos.iter().enumerate() {
             if let Some((rect, _)) = self.badge_geometry(i, g.icon, metrics) {
-                let color = if disabled {
-                    disabled_content_with(s.on_surface, &theme.state_layers())
-                } else {
+                let color = if self.item_enabled(i) {
                     s.error
+                } else {
+                    disabled_content_with(s.on_surface, &theme.state_layers())
                 };
-                out.push(shape(rect, clip, [rect.height * 0.5; 4], color, none, 0.0));
+                let radii = [rect.height * 0.5; 4];
+                out.push(shape(rect, clip, radii, color, Argb::TRANSPARENT, 0.0));
+            }
+        }
+    }
+
+    /// The texts of the badges.
+    pub fn paint_badge_text(
+        &self,
+        geos: &[ItemGeometry],
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        metrics: UiMetrics,
+        out: &mut Vec<TextDrawCommand>,
+    ) {
+        let badge = metrics.type_style(TypeRole::LabelSmall);
+        for (i, g) in geos.iter().enumerate() {
+            if let Some((rect, Some(text))) = self.badge_geometry(i, g.icon, metrics) {
+                let w = styled_text_width(&text, &badge);
+                out.push(TextDrawCommand::styled(
+                    text,
+                    rect.x + (rect.width - w) * 0.5,
+                    rect.y + rect.height * 0.5 + baseline_offset(badge.size),
+                    &badge,
+                    theme.scheme().on_error.to_linear_f32_rgba(),
+                    clip.to_array(),
+                ));
             }
         }
     }
@@ -613,14 +663,13 @@ impl NavCore {
         })
     }
 
-    /// Icons, labels and badge texts.
+    /// Icons and labels.
     #[allow(clippy::too_many_arguments)]
     pub fn paint_text(
         &self,
         geos: &[ItemGeometry],
         clip: LayoutRect,
         theme: &ThemeManager,
-        metrics: UiMetrics,
         active_label: Argb,
         icon_size: f32,
         label: TypeStyle,
@@ -694,18 +743,6 @@ impl NavCore {
                         self.label_opacity,
                     ),
                     c,
-                ));
-            }
-            if let Some((rect, Some(text))) = self.badge_geometry(i, g.icon, metrics) {
-                let badge = metrics.type_style(TypeRole::LabelSmall);
-                let w = styled_text_width(&text, &badge);
-                out.push(TextDrawCommand::styled(
-                    text,
-                    rect.x + (rect.width - w) * 0.5,
-                    rect.y + rect.height * 0.5 + baseline_offset(badge.size),
-                    &badge,
-                    s.on_error.to_linear_f32_rgba(),
-                    clip.to_array(),
                 ));
             }
         }

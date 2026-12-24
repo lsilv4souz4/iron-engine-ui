@@ -660,6 +660,7 @@ fn the_catalog_matches_the_source() {
     let root = workspace();
     if !root.join("examples/iron-gallery").is_dir() {
         // A published copy of the crate has no workspace to read.
+        eprintln!("SKIPPED (no workspace): a published copy of the crate has no source to compare");
         return;
     }
     let generated = generate(&root);

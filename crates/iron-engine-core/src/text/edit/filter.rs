@@ -3,7 +3,7 @@
 use super::*;
 
 // ----------------------------------------------------------------------------
-// Filtro de entrada
+// Input filter
 // ----------------------------------------------------------------------------
 
 /// Request to the filter: the text before, the proposed text and the proposed cursor

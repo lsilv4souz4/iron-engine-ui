@@ -26,6 +26,7 @@ fn has_fonts() -> bool {
 #[test]
 fn words_are_never_split_when_they_fit_accents_emoji_and_rtl() {
     if !has_fonts() {
+        eprintln!("SKIPPED (no font): the wrapping test needs one");
         return;
     }
     let size = 16;
@@ -71,6 +72,7 @@ fn words_are_never_split_when_they_fit_accents_emoji_and_rtl() {
 #[test]
 fn wrapping_shapes_each_paragraph_once_and_shares_the_result() {
     if !has_fonts() {
+        eprintln!("SKIPPED (no font): the wrapping test needs one");
         return;
     }
     TextLayout::clear_cache();
@@ -92,6 +94,7 @@ fn wrapping_shapes_each_paragraph_once_and_shares_the_result() {
 #[test]
 fn glyphs_rasterize_at_the_exact_fractional_physical_size() -> Result<(), String> {
     if !has_fonts() {
+        eprintln!("SKIPPED (no font): the rasterization test needs one");
         return Ok(());
     }
     let layout = TextLayout::shape("Hamburgefonstiv", 14);
@@ -135,6 +138,7 @@ fn host_without_system_fonts_reports_it_and_uses_embedded_bytes() -> Result<(), 
     // Any real font file stands in for the app-bundled bytes (e.g. include_bytes!).
     let (bytes, index) = GlyphAtlas::new(1).primary_font_bytes();
     if bytes.is_empty() {
+        eprintln!("SKIPPED (no font): the bundled-font part needs the bytes of one");
         return Ok(());
     }
     let mut bundled = GlyphAtlas::with_font_config(64, no_system_fonts(vec![(bytes, index)]));
@@ -150,6 +154,7 @@ fn host_without_system_fonts_reports_it_and_uses_embedded_bytes() -> Result<(), 
 fn registered_embedded_fonts_reach_new_atlases() -> Result<(), String> {
     let (bytes, index) = GlyphAtlas::new(1).primary_font_bytes();
     if bytes.is_empty() {
+        eprintln!("SKIPPED (no font): the registration test needs the bytes of one");
         return Ok(());
     }
     assert!(iron_engine_ui::text::register_embedded_font(Arc::from([1u8, 2, 3]), 0).is_err());
@@ -175,6 +180,7 @@ fn registered_embedded_fonts_reach_new_atlases() -> Result<(), String> {
 #[test]
 fn shaping_reuses_one_font_ref_per_face() {
     if !has_fonts() {
+        eprintln!("SKIPPED (no font): the shaping test needs one");
         return;
     }
     let a = TextLayout::shape("Primeiro texto", 15);
@@ -191,6 +197,7 @@ fn shaping_reuses_one_font_ref_per_face() {
 #[cfg(target_os = "windows")]
 fn variation_selector_16_picks_a_color_face_and_15_a_text_face() {
     if !has_fonts() {
+        eprintln!("SKIPPED (no font): the variation selector test needs one");
         return;
     }
     let emoji = TextLayout::shape("\u{263a}\u{fe0f}", 20);
@@ -221,6 +228,7 @@ fn block_on<F: std::future::Future>(f: F) -> F::Output {
 )]
 fn full_atlas_is_repacked_instead_of_dropping_glyphs() -> Result<(), Box<dyn std::error::Error>> {
     if !has_fonts() {
+        eprintln!("SKIPPED (no font): the atlas pressure test needs one");
         return Ok(());
     }
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -312,6 +320,7 @@ fn instance_pixels(renderer: &TextRenderer) -> Vec<Vec<u8>> {
 )]
 fn cjk_pressure_grows_and_evicts_without_reset() -> Result<(), Box<dyn std::error::Error>> {
     if !has_fonts() {
+        eprintln!("SKIPPED (no font): the atlas pressure test needs one");
         return Ok(());
     }
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -359,7 +368,7 @@ fn cjk_pressure_grows_and_evicts_without_reset() -> Result<(), Box<dyn std::erro
                 .map(|g| g.uv_bounds.map(f32::to_bits))
                 .collect();
             if distinct.len() < 250 {
-                eprintln!("no CJK font: test skipped");
+                eprintln!("SKIPPED (no CJK font): the atlas pressure test needs one");
                 return Ok(());
             }
         }
@@ -399,6 +408,7 @@ fn cjk_pressure_grows_and_evicts_without_reset() -> Result<(), Box<dyn std::erro
 )]
 fn reused_runs_match_fresh_shaping() -> Result<(), Box<dyn std::error::Error>> {
     if !has_fonts() {
+        eprintln!("SKIPPED (no font): the shaping test needs one");
         return Ok(());
     }
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -559,11 +569,13 @@ fn chromatic_pixels(pixels: &[u8]) -> usize {
 fn color_emoji_keeps_its_colors_while_text_stays_tinted() -> Result<(), Box<dyn std::error::Error>>
 {
     if !has_fonts() {
+        eprintln!("SKIPPED (no font): the color test needs one");
         return Ok(());
     }
     let emoji = TextLayout::shape("😀", 72);
     if !emoji.glyphs.iter().any(|g| g.font.is_color()) {
-        return Ok(()); // No color emoji face installed.
+        eprintln!("SKIPPED (no color emoji font): the color test needs one");
+        return Ok(());
     }
     // Gray text has no chroma; a color emoji does (more than one hue).
     let text = render_text_pixels("Ag")?;

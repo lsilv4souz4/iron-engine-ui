@@ -556,6 +556,7 @@ fn a_surface_without_copies_reports_why_partial_repaint_is_off(
 fn flat_frame_stats_report_glyph_atlas_growth() -> Result<(), Box<dyn std::error::Error>> {
     let _gpu = gpu_lock();
     if !iron_engine_ui::text::layout::TextLayout::has_font() {
+        eprintln!("SKIPPED (no font): the atlas growth test needs glyphs");
         return Ok(());
     }
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -1021,6 +1022,7 @@ fn a_growing_atlas_is_copied_on_the_gpu_and_keeps_its_glyphs(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let _gpu = gpu_lock();
     if !iron_engine_ui::text::layout::TextLayout::has_font() {
+        eprintln!("SKIPPED (no font): the atlas growth test needs glyphs");
         return Ok(());
     }
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -1144,6 +1146,7 @@ fn e12_flat_damage_overdraw_is_measured() -> Result<(), Box<dyn std::error::Erro
 fn e12_a_full_atlas_is_measured() -> Result<(), Box<dyn std::error::Error>> {
     let _gpu = gpu_lock();
     if !iron_engine_ui::text::layout::TextLayout::has_font() {
+        eprintln!("SKIPPED (no font): filling the atlas needs glyphs");
         return Ok(());
     }
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());

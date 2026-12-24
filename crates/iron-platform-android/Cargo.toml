@@ -13,13 +13,13 @@ readme = "README.md"
 workspace = true
 
 [dependencies]
-iron-platform = { version = "0.6.0", path = "../iron-platform" }
+iron-platform = { version = "0.6.1", path = "../iron-platform" }
 
 # JNI over the activity that android-activity (winit's NativeActivity) publishes
 # in `ndk-context`. The `unsafe` stays in `src/native.rs`, `src/a11y/android.rs`, `src/overlay.rs` and `src/sensor.rs`.
 [target.'cfg(target_os = "android")'.dependencies]
 # Threads go through the conductor.
-iron-engine-runtime = { version = "0.6.0", path = "../iron-engine-runtime" }
+iron-engine-runtime = { version = "0.6.1", path = "../iron-engine-runtime" }
 jni = "0.21.1"
 ndk-context = "0.1.1"
 # Already pulled in by winit (same version): the current activity for calls that only

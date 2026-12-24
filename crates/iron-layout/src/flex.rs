@@ -616,8 +616,12 @@ pub(crate) fn shrink_available(space: AvailableSpace, by: f32) -> AvailableSpace
     }
 }
 
+/// Gives a hidden node, and all inside it, an empty box. What they cached as
+/// their last layout no longer describes them: shown again, they have to be
+/// placed again.
 pub(crate) fn zero_subtree(tree: &mut LayoutTree, id: NodeId) -> Result<(), LayoutError> {
     tree.set_layout(id, Layout::default())?;
+    tree.forget_own_layout(id)?;
     let children = tree.children(id)?.to_vec();
     for child in children {
         zero_subtree(tree, child)?;

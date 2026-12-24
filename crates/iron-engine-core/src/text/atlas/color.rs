@@ -24,7 +24,8 @@ impl ColorPage {
             cursor_x: 2,
             cursor_y: 2,
             row_height: 0,
-            dirty_rows: Some((0, COLOR_PAGE_SIZE)),
+            // Zeroed, as a new texture is: only what glyphs write is sent.
+            dirty_rows: None,
         }
     }
     pub(super) fn reset(&mut self) {

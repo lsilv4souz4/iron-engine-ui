@@ -897,7 +897,8 @@ impl WinitApp {
                     if let Some(win) = &self.window {
                         if self.painting != Some(win.id()) {
                             let (surface, modal) = (&mut self.surface, self.modal_loop);
-                            request_frame(true, win, surface, modal, &self.diagnostics);
+                            // The widget that ticks is the owner, not this line.
+                            request_frame(false, win, surface, modal, &self.diagnostics);
                         }
                     }
                 } else {
@@ -960,7 +961,7 @@ impl WinitApp {
                 if self.painting != Some(*id) {
                     let surface = &mut sec.surface;
                     request_frame(
-                        true,
+                        false,
                         &sec.window,
                         surface,
                         self.modal_loop,

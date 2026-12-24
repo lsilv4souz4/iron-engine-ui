@@ -296,7 +296,8 @@ mod style_tests {
             "../../../md3-icons-rounded/assets/Rounded.ttf"
         ));
         if MaterialSymbolStyle::Outlined.is_available() {
-            return; // a build with the Outlined feature keeps Outlined
+            eprintln!("SKIPPED (Outlined font in the build): the test needs an app with only the Rounded font");
+            return;
         }
         let icons = LabelIcons {
             leading: Some("dashboard"),

@@ -307,8 +307,10 @@ fn text() -> impl Strategy<Value = String> {
     .prop_map(|chars| chars.into_iter().collect())
 }
 
+// Interpreted by Miri a case takes thousands of times longer: a few are enough
+// to look at the memory it uses.
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(1000))]
+    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 16 } else { 1000 }))]
 
     /// `parse(format(route)) == route` for macro routes.
     #[test]

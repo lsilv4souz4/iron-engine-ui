@@ -152,7 +152,7 @@ fn synthetic() -> (MsixBuilder, Vec<(&'static str, Vec<u8>)>) {
 #[test]
 fn makeappx_unpacks_and_repacks_a_synthetic_package() {
     let Some(tool) = makeappx() else {
-        println!("makeappx.exe not found (Windows SDK): test skipped");
+        eprintln!("SKIPPED (no Windows SDK): makeappx.exe was not found");
         return;
     };
     let (builder, payload) = synthetic();
@@ -166,7 +166,7 @@ fn makeappx_unpacks_and_repacks_a_synthetic_package() {
 #[test]
 fn makeappx_refuses_a_package_with_one_changed_byte() {
     let Some(tool) = makeappx() else {
-        println!("makeappx.exe not found (Windows SDK): test skipped");
+        eprintln!("SKIPPED (no Windows SDK): makeappx.exe was not found");
         return;
     };
     let (builder, _) = synthetic();
@@ -196,14 +196,17 @@ fn makeappx_refuses_a_package_with_one_changed_byte() {
 #[test]
 fn makeappx_unpacks_the_gallery_package() {
     let Some(tool) = makeappx() else {
-        println!("makeappx.exe not found (Windows SDK): test skipped");
+        eprintln!("SKIPPED (no Windows SDK): makeappx.exe was not found");
         return;
     };
     let target = std::env::var_os("CARGO_TARGET_DIR")
         .map_or_else(|| workspace().join("target"), PathBuf::from);
     let exe_path = target.join("release").join("iron-gallery.exe");
     let Ok(exe) = std::fs::read(&exe_path) else {
-        println!("{} not built: gallery part skipped", exe_path.display());
+        eprintln!(
+            "SKIPPED (gallery not built): {} does not exist",
+            exe_path.display()
+        );
         return;
     };
     let package = MsixBuilder::new(

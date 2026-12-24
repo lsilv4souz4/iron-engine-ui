@@ -15,5 +15,5 @@ workspace = true
 # `iron-engine-runtime`: the socket's listening thread is created by the conductor
 # (`spawn_dedicated`). Same condition as the `instance` module.
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-iron-platform = { version = "0.6.0", path = "../iron-platform" }
-iron-engine-runtime = { version = "0.6.0", path = "../iron-engine-runtime" }
+iron-platform = { version = "0.6.1", path = "../iron-platform" }
+iron-engine-runtime = { version = "0.6.1", path = "../iron-engine-runtime" }

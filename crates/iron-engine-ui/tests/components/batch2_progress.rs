@@ -887,3 +887,26 @@ fn list_item_heights_selection_and_keyboard() -> Result<(), String> {
         .is_none());
     Ok(())
 }
+
+/// Connected buttons stand 2 dp apart, so each one is a touch target by
+/// itself; standard ones keep their 40 dp and grow into the gap.
+#[test]
+fn connected_icon_buttons_are_a_touch_target_wide() -> Result<(), String> {
+    let icons = || {
+        vec![
+            ButtonGroupItem::icon(Md3IconPaths::EDIT, "Edit"),
+            ButtonGroupItem::icon(Md3IconPaths::SHARE, "Share"),
+            ButtonGroupItem::icon(Md3IconPaths::HOME, "Home"),
+        ]
+    };
+    let widths = |g: &Md3ButtonGroup| g.natural_widths();
+    let mut g = Md3ButtonGroup::new("Tools", icons(), ButtonGroupVariant::Standard);
+    let rect = std_layout(&mut g, 800.0)?;
+    assert_eq!(widths(&g), [40.0; 3]);
+    assert!(g.button_rects(rect).iter().all(|r| close(r.width, 40.0)));
+    g.set_variant(ButtonGroupVariant::Connected);
+    let rect = std_layout(&mut g, 800.0)?;
+    assert_eq!(widths(&g), [48.0; 3]);
+    assert!(g.button_rects(rect).iter().all(|r| close(r.width, 48.0)));
+    Ok(())
+}

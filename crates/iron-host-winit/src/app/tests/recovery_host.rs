@@ -38,7 +38,8 @@ fn a_discarded_generation_drops_the_persistent_frame() -> Result<(), String> {
     let Ok(adapter) =
         iron_engine_runtime::conductor::block_on(instance.request_adapter(&Default::default()))
     else {
-        return Ok(()); // No adapter available.
+        eprintln!("SKIPPED (no GPU adapter): there is no device to replace");
+        return Ok(());
     };
     let (device, queue) =
         iron_engine_runtime::conductor::block_on(adapter.request_device(&Default::default()))

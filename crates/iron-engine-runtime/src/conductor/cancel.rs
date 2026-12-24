@@ -389,4 +389,65 @@ mod tests {
         parent.cancel();
         assert!(parent.child().is_cancelled());
     }
+
+    #[test]
+    fn a_task_handle_is_cancelled_with_its_token() {
+        let parent = CancellationToken::new();
+        let handle = TaskHandle::new(parent.child(), Some(Box::new(|| {})));
+        assert!(!handle.is_cancelled());
+        assert_eq!(format!("{handle:?}"), "TaskHandle { cancelled: false }");
+        parent.cancel();
+        assert!(handle.is_cancelled() && handle.token().is_cancelled());
+        assert_eq!(format!("{handle:?}"), "TaskHandle { cancelled: true }");
+    }
+
+    #[test]
+    fn dropping_a_task_handle_cancels_and_removes_the_work_once() {
+        for by_call in [false, true] {
+            let token = CancellationToken::new();
+            let removed = Arc::new(AtomicU64::new(0));
+            let count = removed.clone();
+            let handle = TaskHandle::new(
+                token.clone(),
+                Some(Box::new(move || {
+                    count.fetch_add(1, Ordering::Relaxed);
+                })),
+            );
+            assert_eq!(removed.load(Ordering::Relaxed), 0);
+            if by_call {
+                handle.cancel();
+            } else {
+                drop(handle);
+            }
+            assert!(token.is_cancelled());
+            assert_eq!(removed.load(Ordering::Relaxed), 1);
+        }
+    }
+
+    #[test]
+    fn a_detached_task_handle_leaves_the_work_alone() {
+        let token = CancellationToken::new();
+        let removed = Arc::new(AtomicBool::new(false));
+        let flag = removed.clone();
+        TaskHandle::new(
+            token.clone(),
+            Some(Box::new(move || flag.store(true, Ordering::Relaxed))),
+        )
+        .detach();
+        assert!(!token.is_cancelled());
+        assert!(!removed.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_scope_is_cancelled_on_request_and_starts_over_when_renewed() {
+        let mut scope = TaskScope::new();
+        let old = scope.token();
+        assert!(!scope.is_cancelled());
+        scope.renew();
+        assert!(old.is_cancelled(), "the old work stops");
+        let new = scope.token();
+        assert!(!scope.is_cancelled() && !new.is_cancelled());
+        scope.cancel();
+        assert!(scope.is_cancelled() && new.is_cancelled());
+    }
 }

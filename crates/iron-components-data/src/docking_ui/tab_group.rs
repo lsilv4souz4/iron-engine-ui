@@ -5,6 +5,7 @@
 
 use iron_controls::widget_kit::expressive_support::baseline_offset;
 use iron_engine_core::core::coords::LogicalPoint;
+use iron_engine_core::core::interaction::touch_area;
 use iron_engine_core::core::keyboard::vk;
 use iron_engine_core::core::metrics::TypeRole;
 use iron_engine_core::core::theme::ThemeManager;
@@ -101,6 +102,8 @@ pub struct DockTabGroup {
     hovered_tab: Option<PanelId>,
     hovered_close: Option<PanelId>,
     drag_pending: Option<(PanelId, LogicalPoint)>,
+    /// Tab whose close button a finger pressed: it closes on release.
+    pressed_close: Option<PanelId>,
     /// State style of the tabs set on this group.
     item_style: iron_controls::widget_kit::style::StyleOverride,
     /// Style change of the hovered, pressed or keyboard-current tab (an
@@ -166,6 +169,7 @@ impl DockTabGroup {
             hovered_tab: None,
             hovered_close: None,
             drag_pending: None,
+            pressed_close: None,
             item_style: iron_controls::widget_kit::style::StyleOverride::NONE,
             tabs_fade: iron_controls::widget_kit::state_fade::ItemFade::default(),
             pending_action: None,
@@ -471,6 +475,44 @@ impl DockTabGroup {
         let right = tab_rect.x + tab_rect.width;
         let x = (cx - side * 0.5).min(right - side);
         LayoutRect::new(x, tab_rect.y + (tab_rect.height - side) * 0.5, side, side)
+    }
+
+    /// What a finger's press on the close button takes: a touch target wide
+    /// from the tab's end, at most half the tab, and the touch height of the
+    /// bar.
+    fn close_touch_target(&self, tab_rect: LayoutRect) -> LayoutRect {
+        let side = self
+            .metrics
+            .components()
+            .touch_target
+            .min(tab_rect.width * 0.5);
+        let row = touch_area(tab_rect);
+        LayoutRect::new(tab_rect.x + tab_rect.width - side, row.y, side, row.height)
+    }
+
+    /// The group's rectangle for an event delivered with `rect`. The boxes of
+    /// the menu and of the tabs deliver their own rectangle; the bar needs
+    /// the group's, seen in the last render.
+    fn event_group_rect(&self, rect: LayoutRect) -> LayoutRect {
+        let group = self.group_rect.get();
+        if !group.is_empty() && (self.context_menu.is_some() || self.is_tab_box(rect)) {
+            group
+        } else {
+            rect
+        }
+    }
+
+    /// Whether `rect` is the hit box of one of the tabs.
+    fn is_tab_box(&self, rect: LayoutRect) -> bool {
+        let bar = self.tab_bar_rect(self.group_rect.get());
+        self.tab_boxes(bar).any(|tab| tab == rect)
+    }
+
+    /// The part of each tab inside the bar, without the tabs scrolled out.
+    fn tab_boxes(&self, bar: LayoutRect) -> impl Iterator<Item = LayoutRect> + '_ {
+        (0..self.tabs.len())
+            .map(move |i| self.compute_tab_rect(i, bar).intersect(bar))
+            .filter(|tab| !tab.is_empty())
     }
 
     /// Cycles to the next tab in the group (Ctrl+Tab).
@@ -801,10 +843,11 @@ impl Widget for DockTabGroup {
         }
     }
 
-    /// Pointer box of the open menu outside the group's bounds.
+    /// Pointer box of the open menu outside the group's bounds, or one box per
+    /// tab, so a finger beside the bar reaches the nearest tab.
     fn collect_overlay_hit_boxes(
         &self,
-        _rect: LayoutRect,
+        rect: LayoutRect,
         clip: LayoutRect,
         hits: &mut Vec<iron_engine_core::core::interaction::WidgetHitBox>,
         _boxes: &mut LayoutBoxes,
@@ -819,6 +862,17 @@ impl Widget for DockTabGroup {
                 rect: menu.bounds(),
                 clip,
                 z_layer: 10,
+                is_focusable: self.is_focusable(),
+            });
+            return;
+        }
+        for tab in self.tab_boxes(self.tab_bar_rect(rect)) {
+            hits.push(iron_engine_core::core::interaction::WidgetHitBox {
+                geometry: None,
+                id: self.id,
+                rect: tab,
+                clip,
+                z_layer: 0,
                 is_focusable: self.is_focusable(),
             });
         }
@@ -862,20 +916,28 @@ impl Widget for DockTabGroup {
             let tab_r = self.compute_tab_rect(i, bar_rect);
             let title = self.tab_title(panel);
             let dirty = self.metadata.get(panel).is_some_and(|m| m.is_dirty);
+            // A finger's press goes to the close button first, then the tab.
+            let closable = self.is_closable(panel);
+            let close_finger = self.close_touch_target(tab_r);
+            let mut tab_finger = touch_area(tab_r);
+            if closable {
+                tab_finger.width -= close_finger.width;
+            }
             nodes.push(
                 AccessibleNode::new(tab_id, AccessibilityRole::Tab, tab_r)
                     .with_label(title.clone())
+                    // The arrow keys of the focused bar move through the tabs.
+                    .with_focusable(true)
                     .with_selected(self.active_tab.as_ref() == Some(panel))
+                    .with_finger_area(tab_r, tab_finger)
                     .with_description(dirty.then(|| self.strings.tab_modified.to_string())),
             );
-            if self.is_closable(panel) {
+            if closable {
+                let close_r = self.compute_close_target(tab_r);
                 nodes.push(
-                    AccessibleNode::new(
-                        close_id,
-                        AccessibilityRole::Button,
-                        self.compute_close_target(tab_r),
-                    )
-                    .with_label(fill(self.strings.tab_close_template, &[&title])),
+                    AccessibleNode::new(close_id, AccessibilityRole::Button, close_r)
+                        .with_finger_area(close_r, close_finger)
+                        .with_label(fill(self.strings.tab_close_template, &[&title])),
                 );
             }
         }
@@ -1041,16 +1103,14 @@ impl Widget for DockTabGroup {
 
 impl DockTabGroup {
     fn handle_bar(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {
-        // The menu's overlay box delivers the menu bounds; the bar uses the
-        // real geometry of the group seen in the last render.
-        let rect = if self.context_menu.is_some() && !self.group_rect.get().is_empty() {
-            self.group_rect.get()
-        } else {
-            rect
-        };
+        // A finger's press takes the touch area around the tab, over the
+        // content under the bar. One on focusable content never comes here:
+        // the hit test gives it to that content.
+        let finger = iron_engine_core::js::events::pointer_is_touch();
+        let rect = self.event_group_rect(rect);
         let bar_rect = self.tab_bar_rect(rect);
 
-        // 0. Se o menu de contexto estiver aberto, entrega o evento a ele primeiro
+        // 0. An open context menu gets the event first
         if let Some((target_panel, mut menu)) = self.context_menu.take() {
             if let Some(viewport) = self.menu_viewport() {
                 menu.place_in(self.menu_anchor, viewport);
@@ -1109,10 +1169,15 @@ impl DockTabGroup {
             DomEventKind::PointerDown { x, y, button } => {
                 let pos = LogicalPoint::new(x, y);
 
+                self.pressed_close = None;
                 let n_tabs = self.tabs.len();
                 for i in 0..n_tabs {
-                    let tab_r = self.compute_tab_rect(i, bar_rect);
-                    let close_r = self.compute_close_target(tab_r);
+                    let drawn = self.compute_tab_rect(i, bar_rect);
+                    let (tab_r, close_r) = if finger {
+                        (touch_area(drawn), self.close_touch_target(drawn))
+                    } else {
+                        (drawn, self.compute_close_target(drawn))
+                    };
                     let tab_id = match self.tabs.get(i) {
                         Some(id) => id.clone(),
                         None => break,
@@ -1134,7 +1199,13 @@ impl DockTabGroup {
                             .map(|m| m.closable)
                             .unwrap_or(true);
                         if is_closable {
-                            self.pending_action = Some(TabAction::Close(tab_id));
+                            if finger {
+                                // The finger may still drag the tab from here.
+                                self.pressed_close = Some(tab_id.clone());
+                                self.drag_pending = Some((tab_id, pos));
+                            } else {
+                                self.pending_action = Some(TabAction::Close(tab_id));
+                            }
                             return EventResponse::Consumed;
                         }
                     }
@@ -1158,8 +1229,14 @@ impl DockTabGroup {
                     } else {
                         delta_y
                     };
-                    self.scroll_offset_x = (self.scroll_offset_x - delta).clamp(0.0, max_scroll);
-                    return EventResponse::Consumed;
+                    let before = self.scroll_offset_x;
+                    self.scroll_offset_x = (before - delta).clamp(0.0, max_scroll);
+                    // At an edge the wheel goes on to what is around.
+                    return if self.scroll_offset_x == before {
+                        EventResponse::Ignored
+                    } else {
+                        EventResponse::Consumed
+                    };
                 }
             }
 
@@ -1171,6 +1248,7 @@ impl DockTabGroup {
                         >= iron_engine_core::core::drag_drop::drag_threshold_dp()
                     {
                         self.drag_pending = None;
+                        self.pressed_close = None;
                         self.pending_action = Some(TabAction::StartDrag {
                             panel: tab_id,
                             origin: (origin.x as i32, origin.y as i32),
@@ -1199,8 +1277,24 @@ impl DockTabGroup {
                 }
             }
 
-            DomEventKind::PointerUp { .. } | DomEventKind::PointerCancel => {
+            DomEventKind::PointerUp { x, y, .. } => {
                 self.drag_pending = None;
+                if let Some(panel) = self.pressed_close.take() {
+                    let released_on_it = self
+                        .tabs
+                        .iter()
+                        .position(|id| *id == panel)
+                        .map(|i| self.close_touch_target(self.compute_tab_rect(i, bar_rect)))
+                        .is_some_and(|target| target.contains_point(x, y));
+                    if released_on_it && self.is_closable(&panel) {
+                        self.pending_action = Some(TabAction::Close(panel));
+                    }
+                    return EventResponse::Consumed;
+                }
+            }
+            DomEventKind::PointerCancel => {
+                self.drag_pending = None;
+                self.pressed_close = None;
             }
 
             // The bar is focusable; focus/blur aimed at it

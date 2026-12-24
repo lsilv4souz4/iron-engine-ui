@@ -61,6 +61,9 @@ case "$ABI" in
 esac
 MIN_SDK=${ANDROID_MIN_SDK:-26}
 TARGET_SDK=${ANDROID_TARGET_SDK:-35}
+# The device refuses a package older than the installed one: 1.2.3 is 10203.
+VERSION=$(sed -n 's/^version = "\([0-9.]*\).*"/\1/p' "$(dirname "$0")/../Cargo.toml" | head -n 1)
+VERSION_CODE=$(echo "$VERSION" | awk -F. '{ print $1 * 10000 + $2 * 100 + $3 }')
 LIB=libiron_gallery_lib.so
 LIB_NAME=iron_gallery_lib
 
@@ -157,7 +160,8 @@ cp "$SO" "$WORK/stage/lib/$ABI/$LIB"
 # --- manifest and resources ------------------------------------------------
 cat > "$WORK/AndroidManifest.xml" <<MANIFEST
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$PACKAGE">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$PACKAGE"
+    android:versionCode="$VERSION_CODE" android:versionName="$VERSION">
   <uses-permission android:name="android.permission.INTERNET" />
   <application
       android:label="Iron Gallery (debug)"

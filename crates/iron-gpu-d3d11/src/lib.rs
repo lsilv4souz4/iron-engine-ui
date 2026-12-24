@@ -16,6 +16,8 @@ use iron_engine_core::scene::paint::PaintCommand;
 #[cfg(target_os = "windows")]
 mod compose;
 #[cfg(target_os = "windows")]
+mod debug_layer;
+#[cfg(target_os = "windows")]
 mod device;
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
@@ -115,6 +117,43 @@ pub struct Adapter {
     pub discrete: bool,
     /// Draws on the CPU, without a card.
     pub software: bool,
+}
+
+/// How serious a [`DebugMessage`] is, the worst last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub enum DebugSeverity {
+    /// Something that happened.
+    Info,
+    /// Allowed, and probably not what was meant.
+    Warning,
+    /// A call that does nothing, or not what was asked.
+    Error,
+    /// Memory was damaged; what follows is not reliable.
+    Corruption,
+}
+
+/// What the debug layer of Direct3D 11 says about a call
+/// (see [`Gpu::with_debug_layer`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DebugMessage {
+    /// How serious it is.
+    pub severity: DebugSeverity,
+    /// The number of this kind of message (`D3D11_MESSAGE_ID`).
+    pub id: i32,
+    /// The system's text.
+    pub text: String,
+}
+
+impl std::fmt::Display for DebugMessage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Direct3D 11 {:?} #{}: {}",
+            self.severity, self.id, self.text
+        )
+    }
 }
 
 /// Shapes and, over them, text.

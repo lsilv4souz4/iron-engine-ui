@@ -29,7 +29,7 @@ pub struct Sparkline {
     extent: Option<(f64, f64)>,
 }
 
-/// Sparkline (ver [`Sparkline`]).
+/// Sparkline (see [`Sparkline`]).
 pub type Md3Sparkline = Md3Plot<Sparkline>;
 
 impl Sparkline {

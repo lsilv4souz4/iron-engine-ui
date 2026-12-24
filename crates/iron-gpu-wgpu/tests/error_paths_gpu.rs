@@ -1,20 +1,17 @@
 //! The named errors of the readback and the ordered renderer, raised on a
-//! real device. With no adapter available, the tests pass without doing
-//! anything (as in `video_yuv_gpu.rs`).
+//! real device. A machine without one fails these tests, unless
+//! `IRON_ALLOW_NO_GPU` is set (see `support`).
 #![cfg(not(target_arch = "wasm32"))]
+
+mod support;
 
 use iron_gpu_wgpu::{
     read_texture_rgba, GpuMemoryTracker, IntermediatePrecision, OrderedRenderer, RenderError,
     TextureReadbackError,
 };
+use support::gpu;
 
-fn gpu() -> Option<(wgpu::Device, wgpu::Queue)> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let adapter =
-        iron_engine_runtime::conductor::block_on(instance.request_adapter(&Default::default()))
-            .ok()?;
-    iron_engine_runtime::conductor::block_on(adapter.request_device(&Default::default())).ok()
-}
+type Res = Result<(), Box<dyn std::error::Error>>;
 
 fn texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
@@ -37,9 +34,9 @@ fn texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture {
 /// overflowing `x + w`) are refused with the rectangle and the texture size,
 /// before any GPU work; a rectangle touching the far corner still reads.
 #[test]
-fn reading_outside_the_texture_names_the_rect_and_the_size() {
-    let Some((device, queue)) = gpu() else {
-        return;
+fn reading_outside_the_texture_names_the_rect_and_the_size() -> Res {
+    let Some((device, queue)) = gpu()? else {
+        return Ok(());
     };
     let texture = texture(&device, 8, 4);
     for rect in [
@@ -73,13 +70,14 @@ fn reading_outside_the_texture_names_the_rect_and_the_size() {
         matches!(&image, Ok(image) if (image.width, image.height) == (2, 1)),
         "{image:?}"
     );
+    Ok(())
 }
 
 /// An 8-bit renderer asked to grow past its budget keeps its size and says
 /// so with `ResizeOverBudget`.
 #[test]
-fn an_eight_bit_resize_over_the_budget_is_refused() -> Result<(), RenderError> {
-    let Some((device, _queue)) = gpu() else {
+fn an_eight_bit_resize_over_the_budget_is_refused() -> Res {
+    let Some((device, _queue)) = gpu()? else {
         return Ok(());
     };
     // 64x64 RGBA8 fits twice; six half-float scenes do not, so 8-bit.
@@ -123,8 +121,8 @@ fn an_eight_bit_resize_over_the_budget_is_refused() -> Result<(), RenderError> {
 /// its budget goes through the 8-bit rebuild; the refusal is still the
 /// resize's own error, not the creation one, and the renderer is kept.
 #[test]
-fn a_half_float_resize_over_the_budget_is_refused_as_a_resize() -> Result<(), RenderError> {
-    let Some((device, _queue)) = gpu() else {
+fn a_half_float_resize_over_the_budget_is_refused_as_a_resize() -> Res {
+    let Some((device, _queue)) = gpu()? else {
         return Ok(());
     };
     let budget = 1 << 20;
@@ -153,8 +151,8 @@ fn a_half_float_resize_over_the_budget_is_refused_as_a_resize() -> Result<(), Re
 /// precision (with `High` the budget would follow the size, so only the
 /// limit stops it); a zero dimension is `InvalidViewportSize`.
 #[test]
-fn a_resize_past_the_device_limit_is_refused() -> Result<(), RenderError> {
-    let Some((device, _queue)) = gpu() else {
+fn a_resize_past_the_device_limit_is_refused() -> Res {
+    let Some((device, _queue)) = gpu()? else {
         return Ok(());
     };
     let too_wide = [device.limits().max_texture_dimension_2d + 1, 64];

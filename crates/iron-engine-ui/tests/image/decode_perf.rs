@@ -56,11 +56,19 @@ fn render_of_a_pending_image_does_no_decode() -> Result<(), String> {
     let mut img = Md3Image::new(ImageSource::rgba(32, 32, rgba(32, 32, 41))).with_size(32.0, 32.0);
     let r = std_layout(&mut img, WIDTH)?;
     let (jobs, _) = image_decode_job_stats();
-    assert_eq!(render(&img, r), 1, "placeholder");
-    assert!(img.texture().is_none(), "no texture created inside render");
-    assert!(img.is_decoding(), "render only requests the load");
+    let painted = render(&img, r);
+    // The job may end while `render` still runs, which adopts it at once.
+    if img.texture().is_none() {
+        assert_eq!(painted, 1, "placeholder");
+        assert!(img.is_decoding(), "render only requests the load");
+    }
     settle(&mut img, r);
     assert!(img.texture().is_some());
+    assert_ne!(
+        last_rgba_premultiply_thread(),
+        Some(std::thread::current().id()),
+        "not premultiplied inside render"
+    );
     assert_eq!(image_decode_job_stats().0, jobs + 1, "one background job");
     Ok(())
 }
@@ -76,9 +84,8 @@ fn large_rgba_is_premultiplied_off_the_ui_thread() -> Result<(), String> {
         Md3Image::new(ImageSource::rgba(1024, 1024, rgba(1024, 1024, 7))).with_size(64.0, 64.0);
     let r = std_layout(&mut img, WIDTH)?;
     render(&img, r);
-    assert!(img.texture().is_none(), "not premultiplied inside render");
     settle(&mut img, r);
-    assert!(img.texture().is_some(), "adopted later");
+    assert!(img.texture().is_some());
     assert_ne!(
         last_rgba_premultiply_thread(),
         Some(std::thread::current().id()),

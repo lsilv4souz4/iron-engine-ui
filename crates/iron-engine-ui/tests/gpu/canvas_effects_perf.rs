@@ -172,7 +172,7 @@ fn measure_cpu(draw: &dyn Fn(&mut Canvas2D)) -> (f64, f64) {
 /// Runs one timing case: prints the GPU and CPU lines and checks the bound.
 fn perf_case(name: &str, draw: &dyn Fn(&mut Canvas2D)) -> Res {
     if cfg!(debug_assertions) {
-        eprintln!("PERF skipped (debug)");
+        eprintln!("SKIPPED (debug build): the timing of {name} needs --release");
         return Ok(());
     }
     let (gm, gb) = measure_gpu(draw)?;

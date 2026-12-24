@@ -17,11 +17,11 @@
 //! first frame is always the same.
 
 use crate::catalog::GallerySection;
-use crate::demos::common::page;
+use crate::demos::common::{page, wrap_row};
 use crate::i18n::{is_pt, tr};
 use crate::page::{keys, Page};
 use crate::presentation::Label;
-use crate::template::{section, Playground};
+use crate::template::{line_cell, section, Playground};
 use iron_engine_ui::charts::{
     Candle, Curve, EntryStyle, GanttTask, Gauge, GaugeRange, Md3BoxPlot, Md3Candlestick, Md3Chart,
     Md3Funnel, Md3Gantt, Md3Gauge, Md3Heatmap, Md3Histogram, Md3Radar, Md3Sankey, Md3Sparkline,
@@ -290,20 +290,23 @@ fn combo_chart() -> Md3Chart {
     .with_axis_labels(tr("Month"), tr("Revenue (thousands)"))
 }
 
-/// Pair of charts side by side (each with a fixed width), like the pie and the donut.
+/// Narrowest chart of a pair: below it the second one goes to the next line.
+const PAIR_MIN_DP: f32 = 320.0;
+
+/// Pair of charts side by side, like the pie and the donut.
 fn chart_pair(style: EntryStyle, first: Md3Chart, second: Md3Chart) -> Box<dyn Widget> {
     plot_pair(
-        first.with_entry_style(style).with_width(420.0),
-        second.with_entry_style(style).with_width(420.0),
+        first.with_entry_style(style),
+        second.with_entry_style(style),
     )
 }
 
-/// Pair of chart widgets side by side (the caller sets the width).
+/// Pair of chart widgets that share the line, or one under the other where two
+/// do not fit.
 fn plot_pair(first: impl Widget + 'static, second: impl Widget + 'static) -> Box<dyn Widget> {
-    let mut row = FlexContainer::row();
-    row.style.gap_col = CssValue::Dp(16.0);
-    row.add_child(first);
-    row.add_child(second);
+    let mut row = wrap_row(16.0);
+    row.add_child(line_cell(PAIR_MIN_DP, first));
+    row.add_child(line_cell(PAIR_MIN_DP, second));
     Box::new(row)
 }
 
@@ -326,37 +329,36 @@ fn chart_rows(style: EntryStyle) -> Vec<Box<dyn Widget>> {
     rows.push(chart_pair(style, step_line_chart(), smooth_line_chart()));
     rows.push(chart_pair(style, bubble_chart(), combo_chart()));
 
-    let mut row = FlexContainer::row();
-    row.style.gap_col = CssValue::Dp(16.0);
+    let mut row = wrap_row(16.0);
     let labels = || {
         ["Documents", "Images", "Videos", "Others"]
             .iter()
             .map(|s| (*s).to_owned())
             .collect::<Vec<_>>()
     };
-    row.add_child(
+    row.add_child(line_cell(
+        PAIR_MIN_DP,
         Md3Chart::pie(labels(), &[42.0, 28.0, 15.0, 9.0])
             .with_entry_style(style)
-            .with_title(tr("Storage"))
-            .with_width(320.0),
-    );
-    row.add_child(
+            .with_title(tr("Storage")),
+    ));
+    row.add_child(line_cell(
+        PAIR_MIN_DP,
         Md3Chart::donut(labels(), &[12.0, 30.0, 45.0, 13.0])
             .with_entry_style(style)
-            .with_title(tr("Traffic"))
-            .with_width(320.0),
-    );
+            .with_title(tr("Traffic")),
+    ));
     rows.push(Box::new(row));
 
     // Histogram, box plot, gauge, heatmap and radar.
     rows.push(Box::new(histogram_chart().with_entry_style(style)));
     rows.push(plot_pair(
-        box_plot_chart().with_entry_style(style).with_width(420.0),
-        heatmap_chart().with_entry_style(style).with_width(420.0),
+        box_plot_chart().with_entry_style(style),
+        heatmap_chart().with_entry_style(style),
     ));
     rows.push(plot_pair(
-        gauge_chart().with_entry_style(style).with_width(420.0),
-        radar_chart().with_entry_style(style).with_width(420.0),
+        gauge_chart().with_entry_style(style),
+        radar_chart().with_entry_style(style),
     ));
     rows.push(sparkline_row(style));
     rows.push(Box::new(sparkline_grid()));
@@ -364,8 +366,8 @@ fn chart_rows(style: EntryStyle) -> Vec<Box<dyn Widget>> {
     // Candlestick, funnel and treemap.
     rows.push(Box::new(candlestick_chart().with_entry_style(style)));
     rows.push(plot_pair(
-        funnel_chart().with_entry_style(style).with_width(420.0),
-        treemap_chart().with_entry_style(style).with_width(420.0),
+        funnel_chart().with_entry_style(style),
+        treemap_chart().with_entry_style(style),
     ));
 
     // Sankey and Gantt.
@@ -580,8 +582,7 @@ fn radar_chart() -> Md3Radar {
 
 /// Row of sparklines with a label above each one.
 fn sparkline_row(style: EntryStyle) -> Box<dyn Widget> {
-    let mut row = FlexContainer::row();
-    row.style.gap_col = CssValue::Dp(24.0);
+    let mut row = wrap_row(24.0);
     let series: [(&str, Vec<f64>); 4] = [
         ("Sales", vec![3.0, 4.5, 4.0, 6.0, 5.5, 7.0, 6.5]),
         ("Visits", vec![30.0, 28.0, 35.0, 33.0, 40.0, 38.0, 45.0]),
@@ -784,5 +785,31 @@ mod tests {
         let mut frame = Frame::default();
         frame.draw(&mut root);
         assert!(frame.text.iter().any(|t| t.text == "Properties"));
+    }
+
+    /// Boxes of the two cells of a pair in a line of `width` dp.
+    fn pair_in(width: f32) -> [iron_engine_ui::layout::LayoutRect; 2] {
+        let pair = plot_pair(FlexContainer::col(), FlexContainer::col());
+        let cells: Vec<_> = pair.children().iter().map(|c| c.id()).collect();
+        let mut line = FlexContainer::col();
+        line.style.width = CssValue::Dp(width);
+        line.add_child_box(pair);
+        // The root takes the size of the window; the line keeps its own.
+        let mut root: Box<dyn Widget> = Box::new(FlexContainer::col().with_child(line));
+        let mut frame = Frame::default();
+        frame.draw(&mut root);
+        [frame.boxes[&cells[0]], frame.boxes[&cells[1]]]
+    }
+
+    #[test]
+    fn two_charts_share_a_wide_line_and_take_a_narrow_one_whole() {
+        // Width of the page column in a window of 1280, 800 and 360 dp.
+        let [a, b] = pair_in(756.0);
+        assert_eq!((a.width, b.width, b.x - a.x), (370.0, 370.0, 386.0));
+        for width in [576.0, 264.0] {
+            let [a, b] = pair_in(width);
+            assert_eq!((a.width, b.width), (width, width));
+            assert_eq!(a.x, b.x, "one under the other");
+        }
     }
 }

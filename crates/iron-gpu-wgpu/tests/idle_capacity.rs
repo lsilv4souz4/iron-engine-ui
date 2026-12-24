@@ -1,16 +1,11 @@
-//! Instance buffers give back the room a past peak left unused. With no
-//! adapter available, the test passes without doing anything.
+//! Instance buffers give back the room a past peak left unused. A
+//! machine without a GPU fails the test, unless `IRON_ALLOW_NO_GPU` is set
+//! (see `support`).
 #![cfg(not(target_arch = "wasm32"))]
 
-use iron_gpu_wgpu::{GpuMemoryTracker, GpuPrimitiveInstance, PrimitiveRenderer, RenderFrameParams};
+mod support;
 
-fn gpu() -> Option<(wgpu::Device, wgpu::Queue)> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let adapter =
-        iron_engine_runtime::conductor::block_on(instance.request_adapter(&Default::default()))
-            .ok()?;
-    iron_engine_runtime::conductor::block_on(adapter.request_device(&Default::default())).ok()
-}
+use iron_gpu_wgpu::{GpuMemoryTracker, GpuPrimitiveInstance, PrimitiveRenderer, RenderFrameParams};
 
 fn draw(
     renderer: &mut PrimitiveRenderer,
@@ -42,9 +37,9 @@ fn draw(
 /// reports what it gave back; it does nothing a second time, and the
 /// renderer still draws small and large frames afterwards.
 #[test]
-fn an_instance_buffer_shrinks_after_a_peak() {
-    let Some((device, queue)) = gpu() else {
-        return;
+fn an_instance_buffer_shrinks_after_a_peak() -> Result<(), Box<dyn std::error::Error>> {
+    let Some((device, queue)) = support::gpu()? else {
+        return Ok(());
     };
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -91,4 +86,5 @@ fn an_instance_buffer_shrinks_after_a_peak() {
 
     draw(&mut renderer, &device, &queue, &view, 10);
     draw(&mut renderer, &device, &queue, &view, 700);
+    Ok(())
 }

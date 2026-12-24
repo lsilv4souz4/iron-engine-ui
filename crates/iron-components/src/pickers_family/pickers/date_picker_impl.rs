@@ -650,6 +650,11 @@ impl Md3DatePicker {
             side,
         )
     }
+    /// Margin on each side of the day grid of a picker `width` dp wide.
+    pub(super) fn grid_margin(&self, width: f32) -> f32 {
+        let touch = self.metrics.components().touch_target;
+        crate::pickers_family::day_grid_margin(width, touch, 12.0)
+    }
     pub(super) fn grid_y(&self, width: f32) -> f32 {
         self.header_height(width) + self.metrics.text_height(30.0)
     }
@@ -666,9 +671,10 @@ impl Md3DatePicker {
         index: usize,
     ) -> Option<LayoutRect> {
         (index < 42).then(|| {
-            let w = ((rect.width - 24.0) / 7.0).max(0.0);
+            let margin = self.grid_margin(rect.width);
+            let w = ((rect.width - 2.0 * margin) / 7.0).max(0.0);
             LayoutRect::new(
-                rect.x + 12.0 + self.visual_column(index % 7) as f32 * w,
+                rect.x + margin + self.visual_column(index % 7) as f32 * w,
                 rect.y + grid_y + (index / 7) as f32 * self.cell_height(),
                 w,
                 self.cell_height(),

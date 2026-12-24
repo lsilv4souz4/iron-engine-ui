@@ -50,7 +50,7 @@ fn sample(name: &str) -> Md3Card {
     card.add_child(Md3TextField::new(format!("{} {name}", tr("Name"))));
     card.add_child(
         Md3Switch::new(Signal::new(true))
-            .with_label(format!("{} {name}", tr("Notifications")))
+            .with_label(format!("{} {name}", tr("Alerts")))
             .as_row(),
     );
     card.add_child(Md3Slider::new(
@@ -79,10 +79,10 @@ pub fn build_visual_profiles_page() -> Box<dyn Widget> {
     row.style.align_items = Some(AlignItems::FlexStart);
     for kind in ProfileKind::FACTORY {
         if let Some(profile) = kind.profile() {
-            row.add_child(ThemeScope::new(
+            row.add_child(crate::demos::common::within_line(ThemeScope::new(
                 ThemeOverride::new().with_profile(&profile),
                 sample(kind.name()),
-            ));
+            )));
         }
     }
     page.add_child(section(

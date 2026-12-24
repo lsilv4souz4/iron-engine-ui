@@ -77,7 +77,7 @@ fn set_markdown_with_same_text_does_not_rebuild() -> Result<(), String> {
     Ok(())
 }
 
-// ------------------------------------------------- Md3MarkdownEditor: comandos
+// ------------------------------------------------- Md3MarkdownEditor: commands
 
 fn select_in_source(ed: &mut Md3MarkdownEditor, from: usize, to: usize) -> Result<(), String> {
     let code = ed.editor_mut().ok_or("no code editor")?;
@@ -202,7 +202,7 @@ fn wheel_on_source_scrolls_preview() -> Result<(), String> {
     let wheel = DomEvent::with_coords(
         DomEventKind::Wheel {
             delta_x: 0.0,
-            delta_y: 400.0,
+            delta_y: -400.0,
         },
         cx,
         cy,
@@ -471,5 +471,37 @@ fn code_copy_header_shows_the_language_and_copies_with_confirmation() -> Result<
     );
     let r = rect(WIDTH, HEIGHT);
     assert_idle(root.as_mut(), r)?;
+    Ok(())
+}
+
+/// A rule alone has nothing to select or read: no Tab stop and no node.
+#[test]
+fn a_rule_alone_is_not_a_tab_stop() -> Result<(), String> {
+    let area = rect(400.0, 40.0);
+    let rule = Md3RichText::new(RichText {
+        blocks: vec![Block::rule()],
+    });
+    assert!(!rule.is_focusable());
+    assert!(rule.accessibility_node(area).is_none());
+    let word = Md3RichText::new(RichText::plain("word"));
+    assert!(word.is_focusable());
+    assert!(word.accessibility_node(area).is_some());
+
+    let md = "| a |\n|---|\n| 1 |\n\n---\n\n![x](y)";
+    let mut root: Box<dyn Widget> =
+        Box::new(Md3Markdown::new(md).with_image_resolver(|_| Some(tiny_image())));
+    Frame::draw(&mut root, WIDTH, HEIGHT);
+    let frame = Frame::draw(&mut root, WIDTH, HEIGHT);
+    use iron_engine_ui::core::accessibility::AccessibilityTreeBuild as _;
+    let tree = iron_engine_ui::core::accessibility::AccessibilityTree::build_from_tree(
+        root.as_ref(),
+        &frame.boxes,
+    );
+    let empty = tree
+        .nodes
+        .values()
+        .filter(|n| n.is_focusable && n.value.as_deref() == Some(""))
+        .count();
+    assert_eq!(empty, 0);
     Ok(())
 }

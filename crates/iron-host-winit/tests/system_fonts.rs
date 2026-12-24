@@ -13,6 +13,7 @@ fn only_the_chosen_fonts_are_opened_and_windows_ones_are_not_copied() {
     let (files, copied) = open_system_fonts();
     eprintln!("{before} files before, {files} after, {copied} bytes copied");
     if !cfg!(windows) {
+        eprintln!("SKIPPED (not Windows): the font files are the ones Windows ships");
         return;
     }
     assert!(emoji.iter().all(|g| g.font.is_color() && g.glyph_id != 0));

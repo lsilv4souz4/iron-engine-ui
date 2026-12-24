@@ -29,7 +29,7 @@ impl Widget for Md3DiffView {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
-        self.assemble(ctx.strings(), &ctx.ui_metrics);
+        self.assemble(ctx.strings());
         self.sync_context(ctx);
         if let Some(bind) = &self.mode_bind {
             if let Some(mode) = bind.take() {

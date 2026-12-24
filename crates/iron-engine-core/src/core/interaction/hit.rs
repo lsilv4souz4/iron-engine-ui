@@ -234,7 +234,7 @@ mod tests {
     /// hit_test_bench -- --ignored --nocapture`. Prints the samples (ns per
     /// query) before/after for `iron-bench`'s `stats::change`.
     #[test]
-    #[ignore]
+    #[ignore = "measurement: run with --release -- --ignored --nocapture"]
     fn hit_test_bench() {
         use crate::time::Instant;
         for (label, n, layers) in [

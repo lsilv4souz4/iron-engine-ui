@@ -58,7 +58,7 @@ fn curves() -> Vec<CubicBezier> {
 }
 
 #[test]
-#[ignore]
+#[ignore = "measurement: run with --release -- --ignored --nocapture"]
 fn bezier_accuracy_and_cost() {
     let cs = curves();
     let mut worst = (0.0f64, CubicBezier::standard(), 0.0f64);
@@ -89,7 +89,7 @@ fn bezier_accuracy_and_cost() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "measurement: run with --release -- --ignored --nocapture"]
 fn spring_and_calendar_cost() {
     let n = 2_000_000u32;
     let mut s = SpringSolver::new(0.0, SpringPreset::DefaultSpatial);
@@ -123,7 +123,7 @@ fn spring_and_calendar_cost() {
 /// Rows for a long staggered timeline, springs of several presets stepped
 /// in turn, a curve through `Ease`, and the per-property keyframes.
 #[test]
-#[ignore]
+#[ignore = "measurement: run with --release -- --ignored --nocapture"]
 fn r49_motion_cost() {
     use md3_design::motion::{Ease, Keyframes, PropertyKeyframes, Timeline, Tween};
     use std::hint::black_box;

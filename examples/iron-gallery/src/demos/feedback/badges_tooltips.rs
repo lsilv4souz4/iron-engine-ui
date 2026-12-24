@@ -68,6 +68,7 @@ pub fn build_badges_tooltips_demo() -> Box<dyn Widget> {
     ));
 
     let mut badges = wrap_row(16.0);
+    badges.style.align_items = Some(iron_engine_ui::layout::AlignItems::Center);
     let text = status.signal();
     badges.add_child(
         Md3BadgedBox::new(

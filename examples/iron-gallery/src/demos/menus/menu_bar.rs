@@ -4,8 +4,7 @@ use crate::demos::common::page;
 use crate::i18n::tr;
 use crate::presentation::Label;
 use iron_engine_ui::core::keyboard::{KeyChord, KeyCode};
-use iron_engine_ui::core::widget::{FlexContainer, Widget};
-use iron_engine_ui::css::values::CssValue;
+use iron_engine_ui::core::widget::Widget;
 use iron_engine_ui::widgets::{
     Md3MegaMenu, Md3MenuBar, Md3MenuItem, Md3PanelMenu, Md3TieredMenu, MegaMenuCategory,
     MegaMenuColumn, MenuModel, PanelMenuSection,
@@ -98,8 +97,8 @@ pub fn menus_r9_demo() -> Box<dyn Widget> {
             Md3MenuItem::new("del", tr("Delete")).disabled(),
         ]
     };
-    let mut row = FlexContainer::row();
-    row.style.gap_col = CssValue::Dp(24.0);
+    let mut row = crate::demos::common::wrap_row(24.0);
+    row.style.align_items = Some(iron_engine_ui::layout::AlignItems::FlexStart);
     row.add_child(Md3TieredMenu::new(tiered()));
     row.add_child(Md3TieredMenu::popup(tr("Actions"), tiered()));
     col.add_child(row);

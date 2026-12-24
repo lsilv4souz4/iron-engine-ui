@@ -35,6 +35,7 @@ fn field_column(variant: TextFieldVariant, status: &Label, key: &str) -> FlexCon
     col.style = col.style.with_flex_grow(1.0);
     // Side by side when there is room, one under the other on a phone.
     col.style.width = CssValue::Dp(280.0);
+    col.style.max_width = CssValue::Percent(100.0);
     col.add_child(Label::new(title));
     let name = Md3TextField::new(tr("Full name"))
         .with_variant(variant)

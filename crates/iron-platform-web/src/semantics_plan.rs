@@ -1184,12 +1184,12 @@ mod tests {
         // Unchanged: silent.
         assert!(announcements(&shown, &shown).is_empty());
         // Changed text: announced again.
-        let changed = Snapshot::from_tree(&live_tree("Erro de rede", AccessibilityRole::Alert));
+        let changed = Snapshot::from_tree(&live_tree("Network error", AccessibilityRole::Alert));
         assert_eq!(
             announcements(&shown, &changed),
             vec![Announcement {
                 assertive: true,
-                text: "Erro de rede".into()
+                text: "Network error".into()
             }]
         );
         // Disappearing is silent.

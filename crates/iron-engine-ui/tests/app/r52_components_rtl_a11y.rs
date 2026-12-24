@@ -375,14 +375,16 @@ fn ltr_pages() -> Vec<(&'static str, Box<dyn Widget>, f32, f32)> {
 /// Geist font, the default; other faces change the text widths).
 const LTR_GOLDEN: &[(&str, u64)] = &[
     ("segmented", 0xedd135464db3a630),
-    ("group_connected", 0x7ca42727a59f34c6),
+    // Each connected button is at least 48 dp wide.
+    ("group_connected", 0x0b6f0ec1dbf6372a),
     ("group_standard", 0x44fefe7d1e03aacb),
     ("toolbar_wide", 0xd4607c85b343b600),
     ("toolbar_narrow", 0xc6ff000c79a0b30d),
     ("floating", 0x666ea88239a71c7a),
     ("carousel", 0xba866ed6357f424e),
     ("side_modal", 0xceb75d6486bd23d7),
-    ("side_standard", 0xa992bfe26a7fdfdf),
+    // The panel has a box of its own, where its scroll action is sent.
+    ("side_standard", 0xc581b2e795026f4d),
     ("bottom_modal", 0x1630051ace19d864),
     ("split_pane", 0xc57d1ecbfa7b322a),
     ("stepper_h", 0xfe705cddf2440137),
@@ -403,6 +405,7 @@ const LTR_GOLDEN: &[(&str, u64)] = &[
 #[test]
 fn ltr_paint_is_unchanged_by_the_rtl_mirroring() {
     if !cfg!(feature = "font-geist") {
+        eprintln!("SKIPPED (no Geist font): the recorded paint was made with it");
         return;
     }
     let mut report = Vec::new();
@@ -711,11 +714,8 @@ fn side_sheet_is_anchored_left_in_rtl() {
             "RTL: title right of the close button"
         );
         // The close button node has the same bounds.
-        let node = rtl
-            .virtual_accessibility_nodes(viewport)
-            .into_iter()
-            .find(|n| n.id == rtl.close_button_id())
-            .unwrap();
+        let tree = AccessibilityTree::build_from_tree(&rtl, &Default::default());
+        let node = tree.nodes.get(&rtl.close_button_id()).unwrap();
         assert_eq!(rect_key(&node.bounds), rect_key(&close));
     }
 }

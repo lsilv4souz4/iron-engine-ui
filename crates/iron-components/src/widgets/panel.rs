@@ -26,8 +26,8 @@ use super::accordion::{delegate_section, section_methods, ExpansionLook, Expansi
 /// ```
 /// use iron_components::widgets::{ButtonVariant, Md3Button, Md3Panel, Md3Text};
 ///
-/// let panel = Md3Panel::new("Resumo", Md3Text::new("3 itens"))
-///     .with_action(Md3Button::new("Editar", ButtonVariant::Text))
+/// let panel = Md3Panel::new("Summary", Md3Text::new("3 items"))
+///     .with_action(Md3Button::new("Edit", ButtonVariant::Text))
 ///     .with_toggle(true);
 /// assert!(panel.is_expanded());
 /// ```

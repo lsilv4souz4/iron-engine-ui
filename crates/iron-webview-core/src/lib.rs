@@ -8,7 +8,7 @@
 //! ([`url`]), events ([`WebViewEvent`]), errors and the [`Backend`] trait that
 //! each platform implements.
 //!
-//! | Crate | Motor |
+//! | Crate | Engine |
 //! |---|---|
 //! | `iron-webview-windows` | WebView2 |
 //! | `iron-webview-web` | `<iframe>` |
@@ -62,7 +62,7 @@ impl std::fmt::Debug for Sink {
 }
 
 impl Sink {
-    /// Envolve o lado receptor.
+    /// Wraps the receiving side.
     pub fn new(target: Rc<dyn SinkTarget>) -> Self {
         Self(target)
     }

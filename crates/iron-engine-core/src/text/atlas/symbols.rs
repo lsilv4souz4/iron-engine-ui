@@ -26,7 +26,7 @@ impl GlyphAtlas {
         let slot = style.index();
         if self.symbol_fonts[slot].is_none() {
             // Built once per style: the CacheKey stays stable (MOT-11).
-            self.symbol_fonts[slot] = FontRef::from_index(style.font_data(), 0);
+            self.symbol_fonts[slot] = crate::text::font_system::usable_face(style.font_data(), 0);
             if self.symbol_fonts[slot].is_some() {
                 style.mark_font_in_use();
             }
@@ -46,7 +46,7 @@ impl GlyphAtlas {
         let slot = style.index();
         let cached = self.symbol_builtin_fonts.get_mut(slot)?;
         if cached.is_none() {
-            *cached = FontRef::from_index(builtin, 0);
+            *cached = crate::text::font_system::usable_face(builtin, 0);
         }
         *cached
     }

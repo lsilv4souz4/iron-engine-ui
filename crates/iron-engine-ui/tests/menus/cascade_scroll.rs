@@ -83,7 +83,7 @@ fn menubar_wheel_scrolls_a_tall_level() -> Result<(), String> {
         "the level fits in the window"
     );
     let (cx, cy) = center(level);
-    let response = bar.handle_event(&wheel(cx, cy, 120.0), LayoutRect::default());
+    let response = bar.handle_event(&wheel(cx, cy, -120.0), LayoutRect::default());
     assert_eq!(response, EventResponse::Consumed);
     let after = Frame::draw(&mut root, W, H);
     let y1 = text_y(&after, "Item 5").ok_or("Item 5")?;
@@ -91,7 +91,7 @@ fn menubar_wheel_scrolls_a_tall_level() -> Result<(), String> {
     // Never past the end.
     let bar = bar_mut(&mut root)?;
     for _ in 0..50 {
-        bar.handle_event(&wheel(cx, cy, 500.0), LayoutRect::default());
+        bar.handle_event(&wheel(cx, cy, -500.0), LayoutRect::default());
     }
     let end = Frame::draw(&mut root, W, H);
     let last = text_y(&end, "Item 39").ok_or("Item 39")?;

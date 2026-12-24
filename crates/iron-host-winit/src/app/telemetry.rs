@@ -154,7 +154,11 @@ impl WinitApp {
         print.text(&self.text_commands);
         print.instances(&self.overlay_instances);
         print.text(&self.overlay_text);
-        print.value(self.scene_commands.len() as u64);
+        // Opacity, effects, materials, textures and vectors are only in
+        // the commands of the ordered scene.
+        print.value(iron_engine_core::scene::digest::scene_hash(
+            &self.scene_commands,
+        ));
         print.value(u64::from(self.width) << 32 | u64::from(self.height));
         print.value(u64::from(self.scale_factor.to_bits()));
         print.value(self.theme_manager.revision());
@@ -453,5 +457,37 @@ impl WinitApp {
         if let Some(t) = &self.telemetry {
             t.finish(reason);
         }
+    }
+}
+
+/// Why the pipelines `names` were made while a frame was drawn. A rebuild
+/// makes the shapes' pipeline again; without it, inside an executor that was
+/// already there, a scene needed the renderer for the first time.
+pub(super) fn executor_context(
+    had_executor: bool,
+    mut names: impl Iterator<Item = &'static str>,
+) -> &'static str {
+    if !had_executor {
+        "ordered"
+    } else if names.any(|name| name == "ordered_sdf") {
+        "rebuild"
+    } else {
+        "first_use"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::executor_context;
+
+    #[test]
+    fn a_renderer_made_on_demand_is_not_a_rebuild() {
+        let context = |had, names: &[&'static str]| executor_context(had, names.iter().copied());
+        assert_eq!(context(false, &["ordered_sdf", "vector"]), "ordered");
+        assert_eq!(context(true, &["vector"]), "first_use");
+        assert_eq!(
+            context(true, &["material_blur", "ordered_sdf", "ordered_text"]),
+            "rebuild"
+        );
     }
 }

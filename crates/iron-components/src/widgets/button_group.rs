@@ -148,6 +148,9 @@ pub struct ButtonGroupItem {
     pub accessible_name: String,
 }
 
+/// Side padding left in a button squeezed below its natural width, in dp.
+const SQUEEZED_PADDING_DP: f32 = 4.0;
+
 impl ButtonGroupItem {
     /// Creates a text-only item.
     pub fn text(label: impl Into<String>) -> Self {
@@ -325,10 +328,13 @@ impl Md3ButtonGroup {
         self.variant
     }
 
-    /// A new visual variant (lays the group out again: the gap changes).
+    /// A new visual variant (lays the group out again: the gap and the
+    /// minimum width change).
     pub fn set_variant(&mut self, variant: ButtonGroupVariant) {
         if self.variant != variant {
             self.variant = variant;
+            // The widths were measured for the other variant.
+            *self.natural_memo.get_mut() = None;
             self.retained.mark(Dirty::ALL);
         }
     }
@@ -533,6 +539,13 @@ impl Md3ButtonGroup {
 
     fn measure_natural_widths(&self) -> Vec<f32> {
         let m = self.button_metrics();
+        // Connected buttons stand 2 dp apart, so the touch target is the
+        // button itself; standard ones have a gap to grow into.
+        let touch = self.metrics.components().touch_target;
+        let floor = match self.variant {
+            ButtonGroupVariant::Connected => touch,
+            ButtonGroupVariant::Standard => touch.min(m.height),
+        };
         self.items
             .iter()
             .map(|item| {
@@ -551,8 +564,7 @@ impl Md3ButtonGroup {
                 } else {
                     (m.height - icon).max(0.0)
                 };
-                (padding + icon + gap + label)
-                    .max(self.metrics.components().touch_target.min(m.height))
+                (padding + icon + gap + label).max(floor)
             })
             .collect()
     }
@@ -879,7 +891,11 @@ impl Widget for Md3ButtonGroup {
             let label = item.label.as_ref().map(|l| {
                 // The gap exists only next to an icon, as in `natural_widths`.
                 let icon_gap = if icon_w > 0.0 { m.icon_gap } else { 0.0 };
-                let room = (r.width - m.padding * 2.0 - icon_w - icon_gap).max(1.0);
+                // A button narrower than its natural width (a group wider than
+                // the screen, a neighbour of the pressed one) gives its side
+                // padding to the label before cutting it.
+                let padding = m.padding.min(SQUEEZED_PADDING_DP);
+                let room = (r.width - padding * 2.0 - icon_w - icon_gap).max(1.0);
                 iron_engine_core::text::layout::ellipsize_weighted(l, font.size, font.weight, room)
             });
             let label_w = label.as_ref().map_or(0.0, |l| styled_text_width(l, &font));

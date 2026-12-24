@@ -424,10 +424,12 @@ mod imp {
             use std::sync::Mutex;
             use std::time::Instant;
             let Ok(conn) = Connection::session() else {
+                eprintln!("SKIPPED (no session bus): the portal cannot be simulated");
                 return;
             };
             if conn.request_name(DEST).is_err() {
                 // A real portal owns the name: nothing to simulate.
+                eprintln!("SKIPPED (real portal present): the portal cannot be simulated");
                 return;
             }
             let mode = Arc::new(AtomicU8::new(0));

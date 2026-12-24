@@ -5,6 +5,7 @@
     "desktop"
   ],
   "steps": [
+    { "tool": "navigate", "arguments": { "page": "markdown", "state": "fresh" } },
     {
       "tool": "wait_for_idle",
       "arguments": {}

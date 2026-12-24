@@ -78,11 +78,11 @@ pub mod catalog;
 pub use auth::{LockRefusal, Scope, ScopeSet};
 #[cfg(not(target_arch = "wasm32"))]
 mod client_channels;
+mod functions;
 #[cfg(not(target_arch = "wasm32"))]
 mod http_session;
 #[cfg(not(target_arch = "wasm32"))]
 mod idle_lease;
-mod functions;
 pub mod json;
 mod outbox;
 mod png;

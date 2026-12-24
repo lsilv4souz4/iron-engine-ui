@@ -2129,9 +2129,9 @@ mod eviction_bench {
 
     /// Micro-benchmark (ignored): a long list scrolled past the shaping and
     /// wrap caches, so every lookup misses and evicts. Prints iron-bench
-    /// `--samples` lines (`serie\tms ms ...`) for `iron-bench compare`.
+    /// `--samples` lines (`series\tms ms ...`) for `iron-bench compare`.
     #[test]
-    #[ignore]
+    #[ignore = "measurement: run with --release -- --ignored --nocapture"]
     fn cache_thrash_samples() {
         let rows: Vec<String> = (0..6000).map(|i| format!("Line {i} of the list")).collect();
         for (name, shapes, wraps) in [("thrash_512", 512, 256), ("thrash_4096", 4096, 4096)] {

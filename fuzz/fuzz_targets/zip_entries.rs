@@ -2,10 +2,14 @@
 //! refused (E1: a header that declares gigabytes reserves nothing).
 #![no_main]
 
+#[path = "../keep.rs"]
+mod keep;
+
 use iron_engine_core::archive::{stored_entries_with, ZipLimits};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
+    keep::keep("zip_entries", data);
     let limits = ZipLimits {
         max_entries: 64,
         max_total: 1 << 20,

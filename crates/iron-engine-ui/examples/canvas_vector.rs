@@ -162,7 +162,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     c.fill(&card);
     c.set_shadow(None);
 
-    // 6) Filtros: desfoque gaussiano e matriz de cor (escala de cinza).
+    // 6) Filters: Gaussian blur and color matrix (grayscale).
     c.set_fill(CanvasColor::rgba(220, 40, 40, 255));
     c.set_filters(vec![CanvasFilter::Blur(3.0)]);
     c.fill(&circle_path(470.0, 330.0, 30.0));
@@ -170,7 +170,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     c.fill(&rect_path(515.0, 300.0, 60.0, 60.0));
     c.set_filters(Vec::new());
 
-    // 7) Os 24 modos de mistura em grade 6x4 (destino azul, fonte laranja).
+    // 7) The 24 blend modes in a 6x4 grid (blue destination, orange source).
     for (i, mode) in BlendMode::ALL.into_iter().enumerate() {
         let (col, row) = ((i % 6) as f32, (i / 6) as f32);
         let x = 20.0 + col * 104.0;

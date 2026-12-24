@@ -190,7 +190,7 @@ impl Md3DiffView {
     }
 
     /// Mounts the toolbar and the list once, at the first layout.
-    pub(super) fn assemble(&mut self, strings: &'static UiStrings, metrics: &UiMetrics) {
+    pub(super) fn assemble(&mut self, strings: &'static UiStrings) {
         if self.assembled {
             return;
         }
@@ -221,13 +221,12 @@ impl Md3DiffView {
             }
             self.children.push(Box::new(bar));
         }
-        let row_height = Model::row_height_in(metrics);
         let commands = self.commands.clone();
         let mut list = VirtualList::new(
             RowProvider {
                 model: self.model.clone(),
             },
-            ItemExtent::Fixed(row_height),
+            ItemExtent::Variable,
         )
         .with_id(self.list_id)
         .with_label(strings.diff_label)
@@ -352,23 +351,23 @@ impl Md3DiffView {
     /// Strings, metrics and direction of this layout.
     pub(super) fn sync_context(&mut self, ctx: &CssContext) {
         let strings = ctx.strings();
-        let (changed_strings, changed_metrics, row_height) = match self.model.try_borrow_mut() {
+        let (changed_strings, changed_height) = match self.model.try_borrow_mut() {
             Ok(mut model) => {
                 let changed_strings = !std::ptr::eq(model.strings, strings);
-                let changed_metrics = model.metrics != ctx.ui_metrics;
+                let row_height = model.row_height();
                 model.strings = strings;
                 model.rtl = ctx.is_rtl();
-                if changed_metrics {
+                if model.metrics != ctx.ui_metrics {
                     model.metrics = ctx.ui_metrics;
                     model.measure();
                 }
-                (changed_strings, changed_metrics, model.row_height())
+                (changed_strings, model.row_height() != row_height)
             }
             Err(_) => return,
         };
-        if changed_metrics {
+        if changed_height {
             if let Some(list) = self.list_mut() {
-                list.set_fixed_extent(row_height);
+                list.invalidate();
             }
         }
         if changed_strings {

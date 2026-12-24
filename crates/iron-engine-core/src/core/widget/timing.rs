@@ -13,7 +13,7 @@
 use crate::core::widget::WidgetId;
 use crate::layout::NodeId;
 use crate::time::Instant;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::panic::Location;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -138,6 +138,11 @@ iron_thread_store::thread_store! {
     static STATE: RefCell<State> = RefCell::new(State::default());
 }
 
+iron_thread_store::thread_store! {
+    /// What this thread does now is not work of the app (see [`paused`]).
+    static PAUSED: Cell<bool> = const { Cell::new(false) };
+}
+
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     STATE.with(|state| state.try_borrow_mut().ok().map(|mut state| f(&mut state)))
 }
@@ -221,13 +226,25 @@ pub fn recording() -> bool {
     RECORDING.load(Ordering::Relaxed)
 }
 
-/// Runs `f` with the recording held: what it does is not work of the app.
+/// What this thread does now goes into the recording.
+#[inline]
+fn timed() -> bool {
+    recording() && !PAUSED.with(Cell::get)
+}
+
+/// Runs `f` out of the recording: what it does is not work of the app. Only
+/// this thread pauses, and the switch is left alone: another thread may turn
+/// it meanwhile, and what it chose stays.
 pub(crate) fn paused(f: impl FnOnce()) {
-    let was = RECORDING.swap(false, Ordering::Relaxed);
-    f();
-    if was {
-        RECORDING.store(true, Ordering::Relaxed);
+    /// Ends the pause also when `f` panics.
+    struct Resume(bool);
+    impl Drop for Resume {
+        fn drop(&mut self) {
+            PAUSED.with(|paused| paused.set(self.0));
+        }
     }
+    let _resume = Resume(PAUSED.with(|paused| paused.replace(true)));
+    f();
 }
 
 /// Own time under which a component is left out of a frame's list.
@@ -255,7 +272,7 @@ pub(crate) fn scope<R>(
             with(|state| state.leave(self.0));
         }
     }
-    if !recording() {
+    if !timed() {
         return f();
     }
     let (id, type_name) = who();
@@ -271,7 +288,7 @@ pub(crate) fn scope<R>(
 /// `node` was created by the component being laid out: its measures are of
 /// that component.
 pub(crate) fn owns(node: NodeId) {
-    if !recording() {
+    if !timed() {
         return;
     }
     with(|state| {
@@ -287,7 +304,7 @@ pub(crate) fn owns(node: NodeId) {
 
 /// Runs the measure of `node` and adds its time to the node's component.
 pub(crate) fn measure<R>(node: NodeId, f: impl FnOnce() -> R) -> R {
-    if !recording() {
+    if !timed() {
         return f();
     }
     let start = Instant::now();
@@ -314,7 +331,7 @@ pub(crate) fn measure<R>(node: NodeId, f: impl FnOnce() -> R) -> R {
 /// The frame ended: what it recorded becomes the last frame. The host calls
 /// it once per frame.
 pub fn end_frame() {
-    if !recording() {
+    if !timed() {
         return;
     }
     with(|state| {
@@ -344,7 +361,7 @@ pub fn end_frame() {
 /// The components over the floor in the last frame, when a frame ended
 /// since `seen` (which is brought up to date): `None` otherwise.
 pub fn frame_since(seen: &mut u64) -> Option<Vec<ComponentTime>> {
-    if !recording() {
+    if !timed() {
         return None;
     }
     with(|state| {
@@ -456,7 +473,7 @@ pub(crate) mod tests_support {
 mod tests {
     use super::super::*;
     use super::tests_support::{draw, spin, turn};
-    use super::{end_frame, report, set_recording, Phase};
+    use super::{end_frame, paused, recording, report, set_recording, timed, Phase};
     use std::time::Duration;
 
     /// A component that takes a known time in each phase.
@@ -550,5 +567,23 @@ mod tests {
             );
         }
         assert_eq!(on.not_attributed, Duration::ZERO);
+    }
+
+    /// A pause is of one thread and does not touch the switch: turned off
+    /// meanwhile, the recording stays off.
+    #[test]
+    fn a_pause_does_not_undo_what_the_switch_was_turned_to() {
+        let _turn = turn();
+        set_recording(true);
+        paused(|| {
+            assert!(recording() && !timed());
+            #[cfg(not(target_arch = "wasm32"))]
+            assert!(std::thread::spawn(timed).join().is_ok_and(|on| on));
+            set_recording(false);
+        });
+        assert!(!recording() && !timed());
+        set_recording(true);
+        assert!(timed(), "the pause ended");
+        set_recording(false);
     }
 }

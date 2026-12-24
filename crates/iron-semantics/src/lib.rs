@@ -29,3 +29,24 @@ pub mod text_raster;
 pub(crate) fn grapheme_count(s: &str) -> usize {
     unicode_segmentation::UnicodeSegmentation::graphemes(s, true).count()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::grapheme_count;
+
+    #[test]
+    fn a_grapheme_is_what_a_reader_sees_as_one_character() {
+        assert_eq!(grapheme_count(""), 0);
+        assert_eq!(grapheme_count("abc"), 3);
+        // A combining accent, a flag of two letters and a family joined by
+        // zero-width joiners count once each.
+        assert_eq!(grapheme_count("e\u{301}"), 1);
+        assert_eq!(grapheme_count("\u{1F1E7}\u{1F1F7}!"), 2);
+        assert_eq!(
+            grapheme_count("\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"),
+            1
+        );
+        // A Windows line break is one too.
+        assert_eq!(grapheme_count("a\r\nb"), 3);
+    }
+}

@@ -28,6 +28,14 @@ fn gpu_frame(
     t.frame_end_at(None, start + Duration::from_millis(cpu_ms));
 }
 
+/// One flat frame that starts `after` from now.
+fn gpu_frame_after(t: &TelemetryRecorder, s: &crate::scene::CompositionStats, after: Duration) {
+    let start = Instant::now() + after;
+    t.frame_begin_at(None, start);
+    t.frame_render(RenderPath::Flat, s, None);
+    t.frame_end_at(None, start + Duration::from_millis(1));
+}
+
 fn finding(t: &TelemetryRecorder, id: &str) -> Option<Finding> {
     t.findings().into_iter().find(|f| f.id == id)
 }
@@ -181,26 +189,49 @@ fn upload_rule_looks_only_at_input_and_rest_frames() {
     let mib = 1024 * 1024;
     let t = TelemetryRecorder::new("test", "0");
     t.record_navigation("p");
+    let later = Duration::from_millis(1_100);
     // Startup and theme frames may upload a lot: not judged.
     gpu_frame(&t, RenderPath::Flat, &stats(1, 1, 8 * mib), None, 1);
     for _ in 0..5 {
         t.note_cause(FrameCause::Theme);
+        gpu_frame_after(&t, &stats(1, 1, 8 * mib), later);
+    }
+    // Nor is what a page sends while it opens, even with the pointer over it.
+    for _ in 0..6 {
+        t.pointer_moved([1.0, 1.0], true);
         gpu_frame(&t, RenderPath::Flat, &stats(1, 1, 8 * mib), None, 1);
     }
     assert!(finding(&t, "perf.upload_bytes_p95:p").is_none());
     // Five hover frames of 2 MiB: warn (above 1 MiB, below 4 MiB).
     for _ in 0..5 {
         t.pointer_moved([1.0, 1.0], true);
-        gpu_frame(&t, RenderPath::Flat, &stats(1, 1, 2 * mib), None, 1);
+        gpu_frame_after(&t, &stats(1, 1, 2 * mib), later);
     }
     let warn = finding(&t, "perf.upload_bytes_p95:p");
     assert_eq!(warn.map(|f| f.severity), Some(Severity::Warn));
     for _ in 0..20 {
         t.pointer_moved([1.0, 1.0], true);
-        gpu_frame(&t, RenderPath::Flat, &stats(1, 1, 5 * mib), None, 1);
+        gpu_frame_after(&t, &stats(1, 1, 5 * mib), later);
     }
     let critical = finding(&t, "perf.upload_bytes_p95:p");
     assert_eq!(critical.map(|f| f.severity), Some(Severity::Critical));
+}
+
+#[test]
+fn vector_geometry_sent_again_counts_as_an_upload() {
+    let t = TelemetryRecorder::new("test", "0");
+    t.record_navigation("chart");
+    gpu_frame(&t, RenderPath::Flat, &stats(1, 1, 0), None, 1);
+    let vectors = crate::scene::CompositionStats {
+        vector_upload_bytes: 2 * 1024 * 1024,
+        ..Default::default()
+    };
+    for _ in 0..5 {
+        t.pointer_moved([1.0, 1.0], true);
+        gpu_frame_after(&t, &vectors, Duration::from_millis(1_100));
+    }
+    let warn = finding(&t, "perf.upload_bytes_p95:chart");
+    assert_eq!(warn.map(|f| f.severity), Some(Severity::Warn));
 }
 
 #[test]

@@ -10,6 +10,9 @@
 //! the fuzzer chooses).
 #![no_main]
 
+#[path = "../keep.rs"]
+mod keep;
+
 use iron_layout::{
     AlignItems, AvailableSpace, Display, Edge, FlexDirection, FlexWrap, Gap, GridTemplate,
     LayoutTree, Length, MeasureFn, NodeId, PositionType, Size, Style, TrackListItem, TrackSize,
@@ -229,6 +232,7 @@ fn room(width: f32) -> Size<AvailableSpace> {
 }
 
 fuzz_target!(|data: &[u8]| {
+    keep::keep("layout_tree", data);
     let mut bytes = Bytes(data);
     let mut nodes = Vec::new();
     generate(&mut bytes, &mut nodes, 4);

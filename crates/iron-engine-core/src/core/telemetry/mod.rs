@@ -95,8 +95,8 @@ const RAGE_CLICKS: usize = 3;
 const HOVER_DWELL: Duration = Duration::from_millis(1_500);
 /// Hover spans shorter than this are aggregated, not stored as events.
 const HOVER_EVENT_MIN: Duration = Duration::from_millis(250);
-/// A frame this long after the last input, not caused by input, resize,
-/// theme or a job, is a frame "at rest".
+/// A frame this long after the last input or navigation, not caused by input,
+/// resize or theme, is a frame "at rest".
 const REST_AFTER_INPUT: Duration = Duration::from_millis(1_000);
 /// Handled input that waited longer than this for a frame never produced one.
 const AWAIT_LIMIT: Duration = Duration::from_secs(2);
@@ -248,6 +248,7 @@ impl TelemetryRecorder {
             awaiting: Vec::new(),
             move_awaiting: None,
             last_input: None,
+            navigated: None,
             pages: Vec::new(),
             current: None,
             page_entered: None,
@@ -333,6 +334,11 @@ impl TelemetryRecorder {
     pub fn set_gpu(&self, gpu: TelemetryGpu) {
         self.with(|s| s.gpu = Some(gpu));
     }
+    /// The GPU adapter and the graphics backend in use, once the host opened
+    /// one.
+    pub fn gpu(&self) -> Option<TelemetryGpu> {
+        self.with(|s| s.gpu.clone()).flatten()
+    }
     /// Current window size in physical pixels and its scale factor. A change
     /// after the first report counts as a resize.
     pub fn set_window(&self, width: u32, height: u32, scale_factor: f32) {
@@ -385,6 +391,7 @@ impl TelemetryRecorder {
             s.close_dwell(now);
             s.current = Some(index);
             s.page_entered = Some(now);
+            s.navigated = Some(now);
             if let Some(stats) = s.pages.get_mut(index) {
                 stats.visits += 1;
             }
@@ -1051,19 +1058,26 @@ impl TelemetryRecorder {
             // A frame woken by a posted job of the app (not the
             // test instrumentation's) is a rest frame too: nothing the user
             // did asked for it, and its owner names the job's post site.
+            // A page that just opened builds, uploads and animates in, whoever
+            // asked for it. The start of the frame decides: a long first frame
+            // is still the opening.
+            let opening = s
+                .navigated
+                .is_some_and(|at| open.started.saturating_duration_since(at) <= REST_AFTER_INPUT);
             let rest = matches!(
                 cause,
                 FrameCause::Animation | FrameCause::Other | FrameCause::Job
-            ) && s
-                .last_input
-                .is_none_or(|last| now.saturating_duration_since(last) > REST_AFTER_INPUT)
+            ) && !opening
+                && s.last_input
+                    .is_none_or(|last| now.saturating_duration_since(last) > REST_AFTER_INPUT)
                 // A frame only the test instrumentation asked for.
                 && !(instrumented && owners.is_empty() && matches!(cause, FrameCause::Other));
             // Renderer work and GPU memory reported for this frame.
             let frame_no = s.frames;
             let mut render_summary = None;
             if let Some(render) = open.render {
-                let light = cause == FrameCause::Input || rest;
+                // What a page shows for the first time has to be sent once.
+                let light = !opening && (cause == FrameCause::Input || rest);
                 let page_render = match page {
                     Some(p) => s.pages.get_mut(p).map(|p| &mut p.render),
                     None => None,
@@ -1331,7 +1345,8 @@ impl TelemetryRecorder {
 
     /// A render pipeline (and its shader module) was created: `shader_ms` for
     /// the module plus `pipeline_ms` for the pipeline. `context`: `startup`,
-    /// `recovery`, `ordered` (the effect executor created on demand) or
+    /// `recovery`, `ordered` (the effect executor created on demand),
+    /// `first_use` (a renderer a scene needed for the first time) or
     /// `rebuild`.
     pub fn pipeline_created(
         &self,

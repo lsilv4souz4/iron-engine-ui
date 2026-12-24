@@ -524,3 +524,28 @@ fn injected<R>(detail: &'static str, f: impl FnOnce() -> R) -> R {
     iron_host_winit::app::note_action_handled();
     result
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    /// The system Back of an app with no dialog, sheet or menu open is not
+    /// taken, so the client is told that the platform would leave the screen.
+    #[test]
+    fn a_system_back_with_nothing_open_is_not_taken() {
+        let mut app = WinitApp::new("MCP test", 400, 300)
+            .with_root(iron_engine_core::core::widget::FlexContainer::col());
+        for gesture in [
+            BackGesture::Progress(0.5),
+            BackGesture::Cancel,
+            BackGesture::Commit,
+        ] {
+            let asked = format!("{gesture:?}");
+            assert_eq!(
+                McpHost::system_back(&mut app, gesture),
+                Ok(false),
+                "{asked}"
+            );
+        }
+    }
+}

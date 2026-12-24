@@ -400,8 +400,9 @@ impl Md3StatusBar {
             .with_gap(bar.region_gap)
             .with_align_items(AlignItems::Center);
         if !self.hidden {
-            // The top padding keeps the items clear of the 1 dp border.
-            style = style.with_padding(1.0, bar.padding, 0.0, bar.padding);
+            // No top padding for the 1 dp border: a button's box is as high as
+            // the bar, and what it paints is centered clear of the border.
+            style = style.with_padding(0.0, bar.padding, 0.0, bar.padding);
         }
         style.min_height = CssValue::Dp(height);
         style.flex_shrink = 0.0;
@@ -747,8 +748,9 @@ impl Widget for Separator {
     }
 }
 
-/// Compact text button: 20 dp high, `LabelMedium` in `primary`, with a state
-/// layer for hover, press and focus.
+/// Compact text button: `LabelMedium` in `primary`, with a state layer for
+/// hover, press and focus. It paints 20 dp and takes presses over the whole
+/// height of the bar.
 struct StatusButton {
     id: WidgetId,
     label: String,
@@ -800,6 +802,18 @@ impl StatusButton {
 
     fn type_style(&self) -> iron_engine_core::core::metrics::TypeStyle {
         self.metrics.type_style(TypeRole::LabelMedium)
+    }
+
+    /// The painted part of the box: `button_height`, centered.
+    fn drawn(&self, rect: LayoutRect) -> LayoutRect {
+        let bar = self.metrics.components().status_bar;
+        let height = bar.button_height.min(rect.height);
+        LayoutRect::new(
+            rect.x,
+            rect.y + (rect.height - height) * 0.5,
+            rect.width,
+            height,
+        )
     }
 
     /// The interaction state for the style by state: hovered, pressed, and
@@ -904,7 +918,7 @@ impl Widget for StatusButton {
         let bar = self.metrics.components().status_bar;
         let mut style = FlexDivStyle::row()
             .with_width(CssValue::Dp(text_width + 2.0 * bar.button_padding))
-            .with_height(CssValue::Dp(bar.button_height));
+            .with_height(CssValue::Dp(bar.height.max(bar.button_height)));
         style.flex_shrink = 0.0;
         let key = layout_key(&self.label.as_str());
         if let Some(node) = self.retained.recall(engine, ctx, &style, key) {
@@ -924,7 +938,7 @@ impl Widget for StatusButton {
     ) -> FocusRing {
         crate::widget_kit::style::focus_ring(
             theme,
-            rect,
+            self.drawn(rect),
             md3_design::app_style::StyleSlot::StatusBar,
             &crate::widget_kit::style::StyleOverride::NONE,
         )
@@ -937,6 +951,7 @@ impl Widget for StatusButton {
         theme: &ThemeManager,
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
+        let rect = self.drawn(rect);
         let mix = self.state_mix(theme, rect.height);
         let opacity = mix.layer_opacity(self.state_opacity(&theme.state_layers()));
         if opacity <= 0.0 && mix.is_empty() {
@@ -970,6 +985,7 @@ impl Widget for StatusButton {
         if self.label.is_empty() {
             return;
         }
+        let rect = self.drawn(rect);
         let style = self.type_style();
         let width = TextLayout::shape_styled(&self.label, &style).width;
         let x = rect.x + ((rect.width - width) * 0.5).max(0.0);
@@ -1394,8 +1410,17 @@ mod tests {
         assert!(button.is_focusable());
         let id = button.id();
         let rect = window.rect(id);
-        assert_eq!(rect.height, StatusBarMetrics::MATERIAL3.button_height);
-        let (x, y) = (rect.x + 2.0, rect.y + 2.0);
+        // The press takes the whole bar, the layer keeps the drawn height.
+        assert_eq!(rect.height, StatusBarMetrics::MATERIAL3.height);
+        let (x, y) = (rect.x + 2.0, rect.y + 0.5);
+        let _ = button.handle_event(&DomEvent::pointer_move(x, y), rect);
+        let mut layer = Vec::new();
+        button.render(rect, rect, &ThemeManager::default(), &mut layer);
+        let drawn = StatusBarMetrics::MATERIAL3.button_height;
+        assert_eq!(
+            layer.first().map(|p| (p.bounds[1], p.bounds[3])),
+            Some((rect.y + (rect.height - drawn) * 0.5, drawn))
+        );
         let _ = button.handle_event(&DomEvent::click(x, y), rect);
         assert_eq!(clicks.get(), 1);
         // Enter activates it too.

@@ -50,7 +50,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut timer_probe = None;
     let mut transition = false;
     let mut transition_all = false;
-    // `--latency-probe=SECONDS` e o experimento `--frames-in-flight=N`.
+    // `--latency-probe=SECONDS` and the experiment `--frames-in-flight=N`.
     let mut latency: Option<latency_probe::LatencyProbe> = None;
     let mut frames_in_flight: Option<u32> = None;
     let mut latency_busy = false;

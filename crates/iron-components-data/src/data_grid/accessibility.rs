@@ -14,7 +14,7 @@ pub(crate) fn cell_name(text: String, strings: &UiStrings) -> String {
 }
 
 impl Md3DataGrid {
-    // ------------------------------------------------------- acessibilidade
+    // -------------------------------------------------------- accessibility
 
     pub(super) fn ensure_focus_ids(&mut self) {
         let visible = self.visible_rows();

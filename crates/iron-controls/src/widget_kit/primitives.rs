@@ -296,11 +296,15 @@ impl Md3Icon {
         }
     }
 
-    /// Layout style of the icon (centered `size` box).
+    /// Layout style of the icon (centered `size` box). The glyph is drawn at
+    /// `size` whatever the box is, so the box never shrinks: in a row with a
+    /// long text the text wraps and the gap beside the icon stays.
     pub fn flex_style(&self) -> FlexDivStyle {
-        FlexDivStyle::center()
+        let mut style = FlexDivStyle::center()
             .with_width(CssValue::Dp(self.size))
-            .with_height(CssValue::Dp(self.size))
+            .with_height(CssValue::Dp(self.size));
+        style.flex_shrink = 0.0;
+        style
     }
 }
 

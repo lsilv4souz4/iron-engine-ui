@@ -48,6 +48,7 @@ fn default_family_is_geist() {
         FontFamily::Geist
     );
     if !has(EmbeddedFamily::Geist) {
+        eprintln!("SKIPPED (no Geist font): the primary face cannot be checked");
         return;
     }
     // Even with system fonts installed, the embedded Geist is the primary face.
@@ -60,6 +61,7 @@ fn default_family_is_geist() {
 #[test]
 fn fallback_order_is_family_then_other_embedded_then_system() {
     if !has(EmbeddedFamily::Geist) || !has(EmbeddedFamily::Roboto) {
+        eprintln!("SKIPPED (no Geist or Roboto font): the fallback order needs both");
         return;
     }
     let name = |settings: &FontSettings| atlas_with(settings).primary_family_name();
@@ -110,6 +112,7 @@ fn fallback_order_is_family_then_other_embedded_then_system() {
 #[test]
 fn weight_axis_changes_advances_and_outlines_without_synthetic_bold() -> Result<(), String> {
     if !has(EmbeddedFamily::Geist) {
+        eprintln!("SKIPPED (no Geist font): the weight axis test needs it");
         return Ok(());
     }
     let text = "Hamburgefonstiv";
@@ -171,6 +174,7 @@ fn tracking_curve_is_monotonic_and_applied_per_size() {
         last = tracking;
     }
     if !has(EmbeddedFamily::Geist) {
+        eprintln!("SKIPPED (no Geist font): the measured tracking needs it");
         return;
     }
     TextLayout::set_font_settings(&flat(400));
@@ -189,6 +193,7 @@ fn tracking_curve_is_monotonic_and_applied_per_size() {
 #[test]
 fn layout_caches_follow_family_and_optical_changes() {
     if !has(EmbeddedFamily::Geist) || !has(EmbeddedFamily::Roboto) {
+        eprintln!("SKIPPED (no Geist or Roboto font): the cache test needs both");
         return;
     }
     let text = "Configuração de fontes";

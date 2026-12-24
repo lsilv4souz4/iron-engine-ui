@@ -254,6 +254,14 @@ impl PaintKey {
     }
 }
 
+/// Margin on each side of the day grid of a picker `width` dp wide: `margin`
+/// when the seven columns are a touch target wide with it. A narrower picker
+/// gives the margin to the columns first, down to none; the circle of a day
+/// is smaller than its cell, so it still stands off the edge.
+pub(crate) fn day_grid_margin(width: f32, touch: f32, margin: f32) -> f32 {
+    ((width - 7.0 * touch) * 0.5).min(margin).max(0.0)
+}
+
 pub mod color_field;
 pub mod color_picker;
 pub mod date_field;
@@ -261,3 +269,63 @@ pub mod date_range_picker;
 pub mod limits;
 pub mod pickers;
 pub mod spectrum_picker;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+mod day_grid_tests {
+    use super::date_range_picker::Md3DateRangePicker;
+    use super::pickers::Md3DatePicker;
+    use iron_engine_core::js::events::{DomEvent, DomEventKind};
+    use iron_engine_core::layout::engine::LayoutRect;
+
+    /// First and last cell of the first week in both pickers.
+    fn weeks(width: f32) -> [(LayoutRect, LayoutRect); 2] {
+        let rect = LayoutRect::new(10.0, 20.0, width, 600.0);
+        let date = Md3DatePicker::new(2026, 10);
+        let range = Md3DateRangePicker::new(2026, 10);
+        [
+            (
+                date.day_bounds(rect, 0).unwrap(),
+                date.day_bounds(rect, 6).unwrap(),
+            ),
+            (
+                range.day_bounds(rect, 0).unwrap(),
+                range.day_bounds(rect, 6).unwrap(),
+            ),
+        ]
+    }
+
+    #[test]
+    fn the_margins_give_way_to_48_dp_days() {
+        // (picker width, day width, margin)
+        for (width, day, margin) in [
+            (360.0, 48.0, 12.0),
+            (347.0, 48.0, 5.5),
+            (336.0, 48.0, 0.0),
+            (296.0, 296.0 / 7.0, 0.0),
+            (420.0, 396.0 / 7.0, 12.0),
+        ] {
+            for (first, last) in weeks(width) {
+                assert!((first.width - day).abs() < 0.01, "{width}: {first:?}");
+                assert!((first.x - 10.0 - margin).abs() < 0.01, "{width}: {first:?}");
+                let end = last.x + last.width + margin;
+                assert!((end - 10.0 - width).abs() < 0.01, "{width}: {last:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_press_on_the_first_dp_of_a_narrow_grid_takes_its_day() {
+        use iron_engine_core::core::widget::Widget;
+        let rect = LayoutRect::new(0.0, 0.0, 296.0, 600.0);
+        let mut date = Md3DatePicker::new(2026, 10);
+        let grid = date.get_month_grid();
+        for index in [7, 13] {
+            let cell = date.day_bounds(rect, index).unwrap();
+            let x = if index == 7 { 1.0 } else { 295.0 };
+            let y = cell.y + cell.height * 0.5;
+            date.handle_event(&DomEvent::with_coords(DomEventKind::Click, x, y), rect);
+            assert_eq!(date.selected_date, Some(grid.cells[index]));
+        }
+    }
+}

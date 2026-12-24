@@ -1303,7 +1303,7 @@ mod tests {
     #[test]
     fn bash_special_parameter_is_not_a_comment() {
         let bash = CLikeHighlighter::bash();
-        let line = "echo $# argumentos";
+        let line = "echo $# arguments";
         assert!(has(&bash, line, "$#", TokenKind::Property), "{line}");
         assert!(
             !kinds(&bash, line)

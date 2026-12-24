@@ -410,4 +410,188 @@ mod tests {
         let slots = super::table::TABLE.with(|table| table.borrow().len());
         assert!(slots >= 3);
     }
+
+    thread_store! {
+        static LIST: RefCell<Vec<u32>> = RefCell::new(vec![4, 9]);
+        static NUMBER: Cell<u32> = const { Cell::new(12) };
+        static PROBE: RefCell<Probe> = const { RefCell::new(Probe { armed: false, number: 3 }) };
+    }
+
+    #[test]
+    fn every_access_of_a_list_reaches_the_same_value() {
+        assert_eq!(LIST.with_borrow(Vec::clone), [4, 9]);
+        LIST.set(vec![7]);
+        assert_eq!(LIST.with_borrow(Vec::clone), [7]);
+        assert_eq!(LIST.replace(vec![1, 2, 3]), [7]);
+        let pushed = LIST.with_borrow_mut(|list| {
+            list.push(5);
+            list.len()
+        });
+        assert_eq!(pushed, 4);
+        assert_eq!(LIST.with(|list| list.borrow().clone()), [1, 2, 3, 5]);
+        assert_eq!(LIST.take(), [1, 2, 3, 5]);
+        assert_eq!(LIST.with_borrow(Vec::len), 0);
+    }
+
+    #[test]
+    fn try_with_gives_the_value_of_a_living_thread() {
+        assert_eq!(NUMBER.try_with(Cell::get), Ok(12));
+        NUMBER.set(30);
+        assert_eq!(NUMBER.try_with(Cell::get), Ok(30));
+        assert_eq!(NUMBER.with(Cell::get), 30);
+    }
+
+    /// What an armed [`Probe`] saw of its own key while its thread ended: 1
+    /// when `try_with` refused, and the number `with` gave.
+    static REFUSED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    static GIVEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+    struct Probe {
+        armed: bool,
+        number: u32,
+    }
+
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            if self.armed {
+                let refused = PROBE.try_with(|_| ()).is_err();
+                let given = PROBE.with_borrow(|probe| probe.number);
+                REFUSED.store(refused.into(), std::sync::atomic::Ordering::SeqCst);
+                GIVEN.store(given, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+    }
+
+    #[test]
+    fn a_destroyed_value_is_refused_by_try_with_and_made_anew_by_with() {
+        let joined = std::thread::spawn(|| {
+            PROBE.with_borrow_mut(|probe| {
+                probe.armed = true;
+                probe.number = 8;
+            });
+        })
+        .join();
+        assert!(joined.is_ok());
+        assert_eq!(REFUSED.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(GIVEN.load(std::sync::atomic::Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn a_key_and_its_error_describe_themselves() {
+        assert_eq!(format!("{NUMBER:?}"), "StoreKey { .. }");
+        assert_eq!(
+            super::AccessError(()).to_string(),
+            "the per-thread value was used while its thread was ending"
+        );
+    }
+
+    /// The table is compiled on Android and with the `single-key` feature
+    /// only, and so are its tests.
+    #[cfg(any(target_os = "android", feature = "single-key"))]
+    mod table {
+        use crate::table::{find, keep, TABLE};
+        use std::any::Any;
+        use std::cell::Cell;
+        use std::rc::Rc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        fn number(value: Option<Rc<dyn Any>>) -> Option<u32> {
+            value?.downcast::<u32>().ok().map(|n| *n)
+        }
+
+        #[test]
+        fn a_key_gets_one_slot_of_its_own_on_first_use() {
+            let (a, b) = (AtomicUsize::new(0), AtomicUsize::new(0));
+            let slot = |key: &AtomicUsize| find(key).map(|(slot, _)| slot);
+            let (first, second) = (slot(&a), slot(&b));
+            assert!(first.is_some() && second.is_some());
+            assert_ne!(first, second);
+            assert_eq!((slot(&a), slot(&b)), (first, second));
+            // The key keeps its slot plus one: 0 means it has none.
+            assert_eq!(first, Some(a.load(Ordering::Relaxed) - 1));
+            assert_eq!(slot(&AtomicUsize::new(8)), Some(7));
+        }
+
+        /// Threads that use a key for the first time together agree on its
+        /// slot. Many keys, so that some first uses do collide.
+        #[test]
+        fn threads_that_race_for_a_key_agree_on_its_slot() {
+            const KEYS: usize = 5000;
+            let keys: Vec<_> = (0..KEYS).map(|_| AtomicUsize::new(0)).collect();
+            let start = std::sync::Barrier::new(4);
+            let seen: Vec<Vec<_>> = std::thread::scope(|scope| {
+                let threads: Vec<_> = (0..4)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            start.wait();
+                            let slot = |key| find(key).map(|(slot, _)| slot);
+                            keys.iter().map(slot).collect::<Vec<_>>()
+                        })
+                    })
+                    .collect();
+                threads.into_iter().filter_map(|t| t.join().ok()).collect()
+            });
+            assert_eq!(seen.len(), 4);
+            for slots in &seen {
+                assert_eq!(slots, &seen[0]);
+            }
+            let mut distinct = seen[0].clone();
+            distinct.sort_unstable();
+            distinct.dedup();
+            assert_eq!(distinct.len(), KEYS);
+        }
+
+        #[test]
+        fn a_slot_keeps_the_first_value_put_in_it() {
+            // Slots far above the ones the other keys of this thread get.
+            let key = AtomicUsize::new(901);
+            assert_eq!(
+                find(&key).map(|(slot, v)| (slot, number(v))),
+                Some((900, None))
+            );
+            assert_eq!(number(keep(900, Rc::new(5_u32))), Some(5));
+            assert_eq!(TABLE.with(|table| table.borrow().len()), 901);
+            assert_eq!(number(keep(900, Rc::new(6_u32))), Some(5));
+            assert_eq!(
+                find(&key).map(|(slot, v)| (slot, number(v))),
+                Some((900, Some(5)))
+            );
+            // A lower slot is filled without losing the others.
+            assert_eq!(number(keep(850, Rc::new(7_u32))), Some(7));
+            assert_eq!(TABLE.with(|table| table.borrow().len()), 901);
+            assert_eq!(number(find(&key).and_then(|(_, v)| v)), Some(5));
+        }
+
+        #[test]
+        fn the_values_of_a_thread_are_not_seen_by_another() {
+            let key = AtomicUsize::new(951);
+            assert_eq!(number(keep(950, Rc::new(5_u32))), Some(5));
+            let other = std::thread::scope(|scope| {
+                scope
+                    .spawn(|| find(&key).map(|(slot, v)| (slot, v.is_some())))
+                    .join()
+            });
+            assert!(matches!(other, Ok(Some((950, false)))));
+        }
+
+        thread_store! {
+            static DROPPED: Cell<u32> = const { Cell::new(0) };
+        }
+
+        /// The refused value is dropped after the table is let go: its
+        /// destructor may use another per-thread value.
+        #[test]
+        fn a_refused_value_can_use_the_table_while_it_is_dropped() {
+            struct Counts;
+            impl Drop for Counts {
+                fn drop(&mut self) {
+                    DROPPED.set(DROPPED.get() + 1);
+                }
+            }
+            assert!(keep(970, Rc::new(Counts)).is_some());
+            assert_eq!(DROPPED.get(), 0);
+            assert!(keep(970, Rc::new(Counts)).is_some());
+            assert_eq!(DROPPED.get(), 1);
+        }
+    }
 }

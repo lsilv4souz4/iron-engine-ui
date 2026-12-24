@@ -32,7 +32,7 @@ pub struct Histogram {
     total: usize,
 }
 
-/// Histograma (ver [`Histogram`]).
+/// Histogram (see [`Histogram`]).
 pub type Md3Histogram = Md3Plot<Histogram>;
 
 impl Histogram {

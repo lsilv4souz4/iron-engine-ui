@@ -16,7 +16,7 @@
 #![cfg_attr(feature = "window-host", doc = include_str!("../README.md"))]
 #![cfg_attr(
     not(feature = "window-host"),
-    doc = "Built without the `native-host` feature: no native window host,            GPU renderer nor video. The guide with examples is `README.md`."
+    doc = "Built without the `native-host` feature: no native window host, GPU renderer nor video. The guide with examples is `README.md`."
 )]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -85,10 +85,10 @@ pub use iron_host_winit::log;
 /// use iron_engine_ui::design::ThemeManager;
 /// use md3_design::color::{Argb, ContrastLevel};
 ///
-/// let mut tema = ThemeManager::new(Argb(0xFF6750A4), false, ContrastLevel::Standard);
-/// let revisao = tema.revision();
-/// tema.set_text_scale(1.25)?;
-/// assert!(tema.revision() > revisao);
+/// let mut theme = ThemeManager::new(Argb(0xFF6750A4), false, ContrastLevel::Standard);
+/// let revision = theme.revision();
+/// theme.set_text_scale(1.25)?;
+/// assert!(theme.revision() > revision);
 /// # Ok::<(), iron_engine_ui::design::UiMetricsError>(())
 /// ```
 ///
@@ -97,8 +97,8 @@ pub use iron_host_winit::log;
 /// ```
 /// use iron_engine_ui::design::{DesignConfig, ThemeManager};
 ///
-/// let tema = ThemeManager::from_config(DesignConfig::default());
-/// assert!(tema.is_ok());
+/// let theme = ThemeManager::from_config(DesignConfig::default());
+/// assert!(theme.is_ok());
 /// ```
 pub use md3_design as design;
 pub mod platform;

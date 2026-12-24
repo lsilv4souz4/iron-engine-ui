@@ -242,7 +242,8 @@ pub fn build_with(dialogs: FileDialogService) -> Box<dyn Widget> {
         .with_role(TypeRole::BodyMedium),
     );
 
-    let mut pick = wrap_row(12.0);
+    let mut pick = crate::template::column(12.0);
+    let mut actions = wrap_row(12.0);
     // While a file is on show no sample is marked, so tapping any of them
     // (including the one marked before) goes back to it.
     pick.add_child(DynamicView::new(
@@ -259,7 +260,7 @@ pub fn build_with(dialogs: FileDialogService) -> Box<dyn Widget> {
                 SegmentedButtonMode::Single,
             )
             .map(|group| {
-                Box::new(crate::demos::common::wide(
+                Box::new(crate::demos::common::wide_control(
                     group
                         .with_selected_indices(selected)
                         .with_on_change(move |indices| {
@@ -276,7 +277,7 @@ pub fn build_with(dialogs: FileDialogService) -> Box<dyn Widget> {
     ));
     let dialogs = Rc::new(dialogs);
     let sender = inbox.clone();
-    pick.add_child(
+    actions.add_child(
         Md3Button::new(tr("Open image…"), ButtonVariant::Filled).with_on_click(move || {
             let remote = current_main_handle()
                 .map(|h| (state.opened_rev.remote(&h), state.showing_file.remote(&h)));
@@ -328,12 +329,13 @@ pub fn build_with(dialogs: FileDialogService) -> Box<dyn Widget> {
             }
         }),
     );
-    pick.add_child(
+    actions.add_child(
         Md3Button::new(tr("Default theme"), ButtonVariant::Outlined).with_on_click(move || {
             state.applied.set(DEFAULT_SEED.0);
             apply(DEFAULT_SEED);
         }),
     );
+    pick.add_child(actions);
     let mut drop = FlexContainer::col();
     drop.style.gap_row = CssValue::Dp(8.0);
     drop.add_child(pick);
@@ -501,11 +503,7 @@ fn preview(
 /// Color swatch, hex and "Apply" button (filled for the color already applied).
 fn candidate_row(state: State, rank: usize, color: Argb) -> FlexContainer {
     let mut row = crate::template::wrap(12.0);
-    row.add_child(
-        Label::new("■■■■")
-            .with_color(color)
-            .with_role(TypeRole::HeadlineSmall),
-    );
+    row.add_child(crate::template::swatch(color, color.to_hex(), 56.0, 24.0));
     let name = if rank == 0 {
         if is_pt() {
             format!("{} (principal)", color.to_hex())

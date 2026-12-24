@@ -136,7 +136,7 @@ impl Md3DataGrid {
             .is_some_and(|k| self.selected.contains(&k))
     }
 
-    // ---------------------------------------------------------------- foco
+    // --------------------------------------------------------------- focus
 
     /// Rows per page. In fixed mode keeps `floor(height / row_height)`;
     /// in variable height counts the rows that start within the view, by the list

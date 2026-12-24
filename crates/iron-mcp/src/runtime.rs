@@ -51,25 +51,31 @@ iron_thread_store::thread_store! {
     static STASHED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The folder of this process's dropped files on the desktop.
+/// How many threads of this process had a folder for dropped files.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn process_drops_dir() -> std::path::PathBuf {
-    std::env::temp_dir()
-        .join("iron-mcp-drops")
-        .join(std::process::id().to_string())
+static DROP_FOLDERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The folder of one server's dropped files on the desktop. Straight in the
+/// temporary folder: a parent shared with others would outlive them all.
+#[cfg(not(target_arch = "wasm32"))]
+fn drops_dir_of(server: u64) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("iron-mcp-drops-{}-{server}", std::process::id()))
 }
 
-/// The files of the server on this thread (a server lives on its UI
-/// thread). The folder was the process's: the end of one server (a test's,
-/// next to others in the same process) deleted the files of all of them.
+/// The files of the server on this thread (a server lives on its UI thread):
+/// the end of one server leaves the files of the others alone.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn drops_dir() -> std::path::PathBuf {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
     iron_thread_store::thread_store! {
-        static THREAD: u64 = NEXT.fetch_add(1, Ordering::Relaxed);
+        static THREAD: u64 = DROP_FOLDERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
-    process_drops_dir().join(THREAD.with(|t| t.to_string()))
+    drops_dir_of(THREAD.with(|t| *t))
+}
+
+/// The folders of every server this process had.
+#[cfg(not(target_arch = "wasm32"))]
+fn process_drops_dirs() -> impl Iterator<Item = std::path::PathBuf> {
+    (0..DROP_FOLDERS.load(std::sync::atomic::Ordering::Relaxed)).map(drops_dir_of)
 }
 
 /// A dropped file's contents on the desktop: written to a temporary folder,
@@ -93,7 +99,7 @@ pub(crate) fn release_stash(path: &str) {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let file = std::path::Path::new(path);
-        if file.starts_with(process_drops_dir()) {
+        if process_drops_dirs().any(|dir| file.starts_with(dir)) {
             let _ = std::fs::remove_file(file);
         }
     }
@@ -120,7 +126,9 @@ pub fn cleanup_temp_files() {
     // Every server's files, from any thread.
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let _ = std::fs::remove_dir_all(process_drops_dir());
+        for dir in process_drops_dirs() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
     #[cfg(target_arch = "wasm32")]
     release_stashed_files();

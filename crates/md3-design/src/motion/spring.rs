@@ -199,13 +199,13 @@ pub struct SpringSolver {
     pub position: f32,
     /// Target position.
     pub target: f32,
-    /// Velocidade atual.
+    /// The current velocity.
     pub velocity: f32,
-    /// Rigidez (k).
+    /// Stiffness (k).
     pub stiffness: f32,
     /// Damping ratio (zeta).
     pub damping_ratio: f32,
-    /// Massa (m).
+    /// Mass (m).
     pub mass: f32,
     /// Distance below which the spring settles; see
     /// [`DEFAULT_REST_THRESHOLD`]. It is compared to the swing left in the

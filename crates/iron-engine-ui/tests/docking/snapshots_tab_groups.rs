@@ -997,3 +997,20 @@ fn close_buttons_get_a_pointer_and_a_touch_target() -> Result<(), &'static str> 
     );
     Ok(())
 }
+
+/// The tabs are the items the arrow keys of the bar move through, so they
+/// are focusable to assistive technology and get a finger's area; the close
+/// button inside a tab is not a stop of its own (Delete closes the tab).
+#[test]
+fn the_tabs_of_the_bar_are_focusable_items() {
+    use iron_engine_ui::core::accessibility::AccessibilityRole;
+    let group = iron_engine_ui::docking::DockTabGroup::new(
+        iron_engine_core::docking::NodeIndex(1),
+        vec![PanelId::new("a"), PanelId::new("b")],
+    );
+    let nodes = group.virtual_accessibility_nodes(LayoutRect::new(0.0, 0.0, 400.0, 300.0));
+    assert_eq!(nodes.len(), 4);
+    for node in nodes {
+        assert_eq!(node.is_focusable, node.role == AccessibilityRole::Tab);
+    }
+}

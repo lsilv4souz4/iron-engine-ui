@@ -227,6 +227,8 @@ impl AccessibilityTreeBuild for AccessibilityTree {
         box_map: &LayoutBoxes,
         hits: &[crate::core::interaction::WidgetHitBox],
     ) -> Self {
+        #[cfg(feature = "inspector")]
+        crate::inspector::note_stack(hits);
         let geometry: std::collections::HashMap<_, _> = hits
             .iter()
             .filter_map(|h| {
@@ -254,10 +256,7 @@ impl AccessibilityTreeBuild for AccessibilityTree {
         let mut root_node = root
             .accessible_node(local)
             .unwrap_or_else(|| AccessibleNode::new(root.id(), AccessibilityRole::Window, local));
-        root_node.bounds = matrix.bounds(root_node.bounds);
-        if let Some(text) = &mut root_node.text {
-            text.transform_geometry(matrix);
-        }
+        root_node.transform_geometry(matrix);
         tree.insert_node(root_node, None);
         collect_recursive(root, root.id(), box_map, &geometry, &mut tree);
         tree
@@ -301,10 +300,7 @@ fn collect_recursive(
     let parents: std::collections::HashMap<WidgetId, Option<WidgetId>> =
         nodes.iter().map(|n| (n.id, n.virtual_parent)).collect();
     for mut node in nodes {
-        node.bounds = matrix.bounds(node.bounds);
-        if let Some(text) = &mut node.text {
-            text.transform_geometry(matrix);
-        }
+        node.transform_geometry(matrix);
         tree.virtual_owners.insert(node.id, widget.id());
         let parent = virtual_parent(&parents, node.id).unwrap_or(parent_id);
         tree.insert_node(node, Some(parent));
@@ -317,10 +313,7 @@ fn collect_recursive(
             .copied()
             .unwrap_or((rect, iron_semantics::geometry::Affine2::IDENTITY));
         let next_parent = if let Some(mut node) = child.accessible_node(rect) {
-            node.bounds = matrix.bounds(node.bounds);
-            if let Some(text) = &mut node.text {
-                text.transform_geometry(matrix);
-            }
+            node.transform_geometry(matrix);
             tree.insert_node(node, Some(parent_id));
             child_id
         } else {

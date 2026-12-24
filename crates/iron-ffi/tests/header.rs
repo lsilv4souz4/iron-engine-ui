@@ -345,6 +345,7 @@ fn find_vcvars() -> Option<PathBuf> {
 /// through `vcvars64.bat`) on Windows, `cc` elsewhere. Passes with a notice
 /// only when no C toolchain exists.
 #[test]
+#[cfg_attr(miri, ignore = "runs the C compiler, another program")]
 fn hello_example_runs_headless() {
     let dir = crate_dir();
     let include = dir.join("include");
@@ -369,7 +370,7 @@ fn hello_example_runs_headless() {
     };
     let Some(exe) = built else {
         let _ = std::fs::remove_dir_all(&out_dir);
-        println!("no C toolchain: skipped");
+        eprintln!("SKIPPED (no C toolchain): examples/hello.c was not built");
         return;
     };
 
@@ -786,7 +787,7 @@ fn building_with_panic_abort_is_refused_with_an_explanation() {
         .arg(crate_dir().join("src").join("lib.rs"))
         .output();
     let Ok(out) = out else {
-        println!("rustc not found: skipped");
+        eprintln!("SKIPPED (no rustc): the refusal of panic=abort was not checked");
         return;
     };
     let stderr = String::from_utf8_lossy(&out.stderr);

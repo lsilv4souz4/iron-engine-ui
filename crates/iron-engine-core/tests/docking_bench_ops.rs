@@ -51,7 +51,7 @@ fn sample(mut f: impl FnMut(), reps: usize) -> f64 {
 }
 
 #[test]
-#[ignore]
+#[ignore = "measurement: run with --release -- --ignored --nocapture"]
 fn bench_docking_ops() {
     let (ws, groups) = workspace();
     let panels = ws.all_panels();

@@ -2943,7 +2943,7 @@ fn host_frame_percentiles_while_scrolling_stay_in_budget() -> Result<(), String>
 /// finding (page, severity, rule, role, name, rectangle). Ids are left out
 /// because they change between builds; the rest is stable.
 fn audit_inventory() -> Result<String, String> {
-    use iron_engine_core::inspector::{audit, AuditConfig, Snapshot};
+    use iron_engine_core::inspector::{audit_tree, AuditConfig, Snapshot};
     let mut pages: Vec<&str> = vec![HOME_PAGE];
     pages.extend(get_catalog().iter().map(|i| i.id));
     let mut lines = Vec::new();
@@ -2974,7 +2974,7 @@ fn audit_inventory() -> Result<String, String> {
                 lines.push(format!("{page}	Error	layout-children-mismatch	{name}"));
             }
         }
-        let report = audit(&snapshot, AuditConfig::default());
+        let report = audit_tree(&tree, None, AuditConfig::default());
         if std::env::var("IRON_AUDIT_DEBUG").is_ok_and(|v| v == page) {
             for f in &report.findings {
                 let n = snapshot.find(f.node);
@@ -3065,7 +3065,7 @@ fn buttons_stay_clear_of_the_system_bars() {
 /// Opening a page and leaving it, many times, leaves nothing in the graph:
 /// each visit is built in its own owner (as `fill_page` does) and laid out,
 /// so what is made during layout (the pieces of an animated text) counts.
-/// These are the pages that kept signals before Revisão 94.
+/// These are the pages that kept signals before they moved to states.
 #[test]
 fn visiting_a_page_again_and_again_leaves_nothing_behind() {
     use iron_engine_ui::core::graph::{live_node_count, Owner};

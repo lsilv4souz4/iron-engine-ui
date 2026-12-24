@@ -1560,3 +1560,127 @@ fn diff_view_menu_is_controlled_and_its_lit_item_is_announced() {
     assert_eq!(menu.active_descendant, Some(lit), "menu and view agree");
     assert!(tree.nodes.contains_key(&lit));
 }
+
+/// Only a folded run opens: a line of code keeps the focus and offers no
+/// action to assistive technology.
+#[test]
+fn only_folded_rows_are_announced_as_an_action() {
+    let (old, new) = texts(100, &[50]);
+    let mut h = Harness::new(Md3DiffView::from_texts(old, new));
+    h.frame(Locale::EnUs);
+    let nodes = h.list().virtual_accessibility_nodes(h.list_rect());
+    assert_eq!(nodes.len(), 10, "2 folds, 6 lines of context, the change");
+    for node in &nodes {
+        let label = node.label.as_deref().unwrap_or_default();
+        assert_eq!(
+            node.activates(),
+            label.contains("unchanged lines"),
+            "{label}"
+        );
+        assert!(node.is_focusable, "{label}");
+    }
+}
+
+/// The rows are lower than a touch target: a finger beside a fold opens it, a
+/// mouse there does not, and neither does a press past half a target.
+#[test]
+fn a_finger_beside_a_fold_opens_it() {
+    let opened = |finger: bool, below_center: f32| {
+        let _finger = finger.then(Finger::down);
+        let (old, new) = texts(100, &[50]);
+        let mut h = Harness::new(Md3DiffView::from_texts(old, new));
+        h.frame(Locale::EnUs);
+        let fold = h.list().item_rect(0);
+        let (x, y) = (
+            fold.x + fold.width * 0.5,
+            fold.y + fold.height * 0.5 + below_center,
+        );
+        h.send(DomEvent::pointer_down(x, y, 0));
+        h.send(DomEvent::pointer_up(x, y, 0));
+        h.send(DomEvent::click(x, y));
+        assert!(fold.height < 48.0 && below_center > fold.height * 0.5);
+        h.view().folded_count() == 1
+    };
+    assert!(opened(true, 20.0), "a finger 20 dp from the center");
+    assert!(!opened(false, 20.0), "a mouse on the line of code");
+    assert!(!opened(true, 26.0), "past the touch area of the fold");
+}
+
+/// A fold is a pointer target tall in every profile; the lines keep the
+/// row height of the theme. Every row starts where the one above ends, and is
+/// painted and pressed there.
+#[test]
+fn folds_are_a_pointer_target_tall_and_the_rows_stay_aligned() {
+    let (old, new) = texts(400, &[50, 100, 150, 200, 250, 300, 350]);
+    let mut h = Harness::new(Md3DiffView::from_texts(old, new));
+    h.frame(Locale::EnUs);
+    let rows = rows(&h);
+    let folds = h.view().folded_count();
+    let line = h.view().model.borrow().row_height();
+    assert!(line < 24.0, "{line}");
+    let mut y = h.list().item_rect(0).y;
+    for (i, row) in rows.iter().enumerate() {
+        let r = h.list().item_rect(i);
+        let height = match row {
+            Row::Fold { .. } => 24.0,
+            _ => line,
+        };
+        assert_eq!((r.y, r.height), (y, height), "row {i} {row:?}");
+        y += r.height;
+        assert_eq!(h.view().row_at(r.y + 0.5), Some((i, false)));
+        assert_eq!(h.view().row_at(y - 0.5), Some((i, false)));
+    }
+    let total = folds as f64 * 24.0 + (rows.len() - folds) as f64 * f64::from(line);
+    assert_eq!(h.list().total_height_precise(), total);
+    // Scrolled past several folds, the mounted rows are laid out at the
+    // heights the list counts, and the numbers are drawn inside their rows.
+    h.wheel(0.0, -400.0, false);
+    h.frame(Locale::EnUs);
+    assert_eq!(h.list().total_height_precise(), total);
+    let view = h.list().viewport();
+    let mut checked = 0;
+    for (i, row) in rows.iter().enumerate() {
+        let r = h.list().item_rect(i);
+        if r.y < view.y || r.y + r.height > view.y + view.height {
+            continue;
+        }
+        if let Row::Line(line) = row {
+            let number = h.view().model.borrow().line(*line).and_then(|l| l.new_no);
+            let Some(number) = number else { continue };
+            let inside = h
+                .drawn_at(&number.to_string())
+                .iter()
+                .any(|t| t.baseline_y > r.y && t.baseline_y < r.y + r.height);
+            assert!(inside, "line {number} in {r:?}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 5, "{checked} lines checked");
+    // Opening a fold keeps every row on the grid.
+    h.view_mut().expand_all();
+    h.frame(Locale::EnUs);
+    let n = h.view().row_count() as f64;
+    assert_eq!(h.list().total_height_precise(), n * f64::from(line));
+}
+
+/// A tap on the first visible line does not open the fold scrolled out just
+/// above it.
+#[test]
+fn a_finger_opens_no_fold_out_of_view() {
+    let _finger = Finger::down();
+    let (old, new) = texts(400, &[50, 100, 150, 200, 250, 300, 350]);
+    let mut h = Harness::new(Md3DiffView::from_texts(old, new));
+    h.frame(Locale::EnUs);
+    let folds = h.view().folded_count();
+    let (fold, view) = (h.list().item_rect(0), h.list().viewport());
+    h.wheel(0.0, -fold.height, false);
+    h.frame(Locale::EnUs);
+    let gone = h.list().item_rect(0);
+    assert!(gone.y + gone.height <= view.y, "{gone:?} in {view:?}");
+    let (x, y) = (view.x + view.width * 0.5, view.y + 4.0);
+    assert!(y - (gone.y + gone.height * 0.5) < 24.0, "a finger away");
+    h.send(DomEvent::pointer_down(x, y, 0));
+    h.send(DomEvent::pointer_up(x, y, 0));
+    h.send(DomEvent::click(x, y));
+    assert_eq!(h.view().folded_count(), folds);
+}

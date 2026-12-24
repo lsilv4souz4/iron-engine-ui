@@ -696,7 +696,7 @@ mod tests {
         let mut box_map = LayoutBoxes::default();
         box_map.insert(target_id, LayoutRect::new(0.0, 0.0, 100.0, 100.0));
 
-        // Estrutura mock
+        // Mock structure
         struct MockWidget(WidgetId, bool);
         impl std::fmt::Debug for MockWidget {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

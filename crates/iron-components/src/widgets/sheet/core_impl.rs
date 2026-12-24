@@ -80,7 +80,15 @@ impl SheetCore {
             kind,
             id: WidgetId::next(),
             base: Box::new(base),
-            content: Box::new(Md3ScrollView::new(content)),
+            panel: SheetPanel {
+                id: WidgetId::next(),
+                node: RefCell::default(),
+                controls: SheetControls {
+                    id: Cell::new(WidgetId::next()),
+                    nodes: RefCell::default(),
+                },
+                content: Box::new(Md3ScrollView::new(content)),
+            },
             layout: SubtreeLayout::default(),
             controller,
             modal,
@@ -408,7 +416,7 @@ impl SheetCore {
         if self.kind != Kind::Bottom {
             return;
         }
-        let Some(inner) = self.content.children().first().map(|c| c.id()) else {
+        let Some(inner) = self.panel.content.children().first().map(|c| c.id()) else {
             return;
         };
         let Some(height) = boxes.get(&inner).map(|r| r.height) else {
@@ -446,7 +454,8 @@ impl SheetCore {
 
     /// Scroll offset of the content (the sheet wraps it in a scroll view).
     fn content_offset(&self) -> f32 {
-        self.content
+        self.panel
+            .content
             .as_any()
             .downcast_ref::<Md3ScrollView>()
             .map_or(0.0, Md3ScrollView::scroll_offset)
@@ -507,7 +516,7 @@ impl SheetCore {
             || !self.body_drag
             || !self.visible()
             || self.drag.is_some()
-            || self.content.active_capture_widget().is_some()
+            || self.panel.content.active_capture_widget().is_some()
         {
             return;
         }
@@ -522,6 +531,7 @@ impl SheetCore {
         };
         let g = self.geo(self.viewport.get());
         let response = self
+            .panel
             .content
             .dispatch_event_to_target(target, event, g.content);
         if response != EventResponse::Ignored {
@@ -650,7 +660,36 @@ impl SheetCore {
         self.set_by_user(next)
     }
 
-    fn step(&mut self, up: bool) -> EventResponse {
+    /// Opens a bottom sheet to its highest state when `target`, in its content,
+    /// lies below the window: scrolling the content alone would leave it there.
+    /// Whether it did.
+    pub(super) fn raise_for(&mut self, target: WidgetId) -> bool {
+        if self.kind != Kind::Bottom {
+            return false;
+        }
+        let v = self.viewport.get();
+        let mut boxes = LayoutBoxes::default();
+        self.layout.collect(
+            self.panel.content.as_ref(),
+            self.geo(v).content,
+            v,
+            &mut Vec::new(),
+            &mut boxes,
+        );
+        let below = boxes
+            .get(&target)
+            .is_some_and(|r| r.y + r.height > v.y + v.height);
+        let highest = self.reachable().last().copied();
+        match highest.filter(|state| below && *state != self.controller.state()) {
+            Some(state) => {
+                self.set_by_user(state);
+                self.controller.state() == state
+            }
+            None => false,
+        }
+    }
+
+    pub(super) fn step(&mut self, up: bool) -> EventResponse {
         let order = self.reachable();
         let current = self.controller.state();
         let Some(i) = order.iter().position(|s| *s == current) else {
@@ -845,6 +884,8 @@ impl SheetCore {
                 Some(KEY_ESCAPE) if self.modal => self.set_by_user(SheetState::Hidden),
                 Some(KEY_UP) => self.step(true),
                 Some(KEY_DOWN) => self.step(false),
+                // The scroll action of assistive technology on the panel.
+                Some(vk::PageDown) if self.modal => self.step(true),
                 _ => EventResponse::Ignored,
             },
         }

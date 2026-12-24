@@ -67,11 +67,13 @@ fn clipboard_round_trips_with_a_session_tool() {
             .clipboard
             .get_text()
             .is_err_and(|e| e.is_unsupported() || matches!(e, PlatformError::Failed(_))));
+        eprintln!("SKIPPED (no clipboard tool): the round trip needs a graphical session with one");
         return;
     }
     let text = "iron-platform-linux ✓ \"quotes\" $HOME";
     if services.clipboard.set_text(text).is_err() {
         // Tool present but no reachable graphical server.
+        eprintln!("SKIPPED (no graphical server): the clipboard tool could not write");
         return;
     }
     assert_eq!(services.clipboard.get_text().ok().as_deref(), Some(text));
@@ -81,6 +83,7 @@ fn clipboard_round_trips_with_a_session_tool() {
 fn storage_lives_under_the_xdg_data_root() {
     let services = iron_platform_linux::services();
     let Ok(store) = services.storage.open("iron-platform-linux-test") else {
+        eprintln!("SKIPPED (no data folder): the storage did not open");
         return;
     };
     if store.write("key", b"value").is_ok() {

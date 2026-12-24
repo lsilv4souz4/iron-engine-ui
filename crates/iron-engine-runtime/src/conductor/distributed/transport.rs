@@ -84,3 +84,67 @@ impl Transport for LocalTransport {
         self.incoming.close();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_end_receives_what_the_other_sent_in_order() {
+        let (a, b) = LocalTransport::pair(4);
+        assert_eq!(a.try_recv(), None);
+        assert_eq!(a.send(vec![1]), Ok(()));
+        assert_eq!(a.send(vec![2, 2]), Ok(()));
+        assert_eq!(b.send(vec![3]), Ok(()));
+        assert_eq!(b.try_recv(), Some(vec![1]));
+        assert_eq!(b.try_recv(), Some(vec![2, 2]));
+        assert_eq!(b.try_recv(), None);
+        assert_eq!(a.try_recv(), Some(vec![3]));
+    }
+
+    #[test]
+    fn a_frame_of_one_mebibyte_passes_and_a_byte_more_is_refused() {
+        let (a, b) = LocalTransport::pair(2);
+        assert_eq!(
+            a.send(vec![0; 1_048_577]),
+            Err(TransportError::FrameTooLarge(1_048_577))
+        );
+        assert_eq!(b.try_recv(), None);
+        assert_eq!(a.send(vec![0; 1_048_576]), Ok(()));
+        assert_eq!(b.try_recv().map(|frame| frame.len()), Some(1_048_576));
+    }
+
+    #[test]
+    fn a_full_queue_is_busy_in_that_direction_only() {
+        let (a, b) = LocalTransport::pair(2);
+        assert_eq!((a.send(vec![1]), a.send(vec![2])), (Ok(()), Ok(())));
+        assert_eq!(a.send(vec![3]), Err(TransportError::Busy));
+        assert_eq!(b.send(vec![4]), Ok(()));
+        assert_eq!(b.try_recv(), Some(vec![1]));
+        assert_eq!(a.send(vec![3]), Ok(()), "room again");
+    }
+
+    #[test]
+    fn closing_one_end_disconnects_both_but_keeps_what_arrived() {
+        let (a, b) = LocalTransport::pair(2);
+        assert_eq!(a.send(vec![1]), Ok(()));
+        b.close();
+        assert_eq!(a.send(vec![2]), Err(TransportError::Disconnected));
+        assert_eq!(b.send(vec![2]), Err(TransportError::Disconnected));
+        assert_eq!(b.try_recv(), Some(vec![1]));
+        assert_eq!(b.try_recv(), None);
+    }
+
+    #[test]
+    fn a_transport_error_says_what_happened() {
+        assert_eq!(
+            TransportError::FrameTooLarge(7).to_string(),
+            "frame of 7 bytes exceeds the limit"
+        );
+        assert_eq!(TransportError::Busy.to_string(), "transport busy");
+        assert_eq!(
+            TransportError::Disconnected.to_string(),
+            "peer disconnected"
+        );
+    }
+}

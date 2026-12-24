@@ -64,7 +64,10 @@ fn ratio_of(index: usize) -> (f32, &'static str) {
 fn tile(label: &str, style: FlexDivStyle) -> Md3Card {
     Md3Card::new(CardVariant::Filled)
         .with_color_role(iron_engine_ui::design::ColorRole::SecondaryContainer)
-        .with_style(iron_engine_ui::design::app_style::StyleOverride::NONE.radii(iron_engine_ui::design::tokens::CornerRadius4::all(8.0)))
+        .with_style(
+            iron_engine_ui::design::app_style::StyleOverride::NONE
+                .radii(iron_engine_ui::design::tokens::CornerRadius4::all(8.0)),
+        )
         .with_hover_lift(false)
         .with_layout_style(style.with_padding_all(8.0))
         .with_child(Label::new(label).with_role(TypeRole::LabelLarge))
@@ -75,7 +78,10 @@ fn frame(style: FlexDivStyle) -> Md3Card {
     let mut style = style.with_gap(8.0);
     style.max_width = CssValue::Percent(100.0);
     Md3Card::new(CardVariant::Outlined)
-        .with_style(iron_engine_ui::design::app_style::StyleOverride::NONE.radii(iron_engine_ui::design::tokens::CornerRadius4::all(12.0)))
+        .with_style(
+            iron_engine_ui::design::app_style::StyleOverride::NONE
+                .radii(iron_engine_ui::design::tokens::CornerRadius4::all(12.0)),
+        )
         .with_hover_lift(false)
         .with_layout_style(style)
 }
@@ -267,7 +273,7 @@ fn sizing_section() -> FlexContainer {
     ));
     col.add_child(captioned(
         tr("flex-basis 200 dp in a 320 dp row: only the second one shrinks"),
-        shrink,
+        crate::demos::common::wide(shrink),
     ));
     let mut ratios = wrap_row(12.0);
     ratios.style.align_items = Some(AlignItems::FlexStart);
@@ -443,7 +449,8 @@ fn units_section() -> FlexContainer {
                 .map(|(css, value)| {
                     let mut row = wrap_row(12.0);
                     row.style.align_items = Some(AlignItems::Baseline);
-                    row.add_child(Md3Chip::assist(css));
+                    // A value to read, not a control.
+                    row.add_child(Label::new(css).with_role(TypeRole::LabelLarge));
                     row.add_child(Label::new(value).with_role(TypeRole::BodyMedium));
                     Box::new(row) as Box<dyn Widget>
                 })
@@ -498,6 +505,18 @@ mod tests {
         f.draw(&mut root);
         assert!(f.text.iter().any(|t| t.text == "Subtitle"));
         assert!(f.text.iter().any(|t| t.text == "100dvh"));
+        use iron_engine_ui::core::accessibility::AccessibilityTreeBuild as _;
+        let tree = iron_engine_ui::core::accessibility::AccessibilityTree::build_from_tree(
+            root.as_ref(),
+            &f.boxes,
+        );
+        assert!(
+            !tree
+                .nodes
+                .values()
+                .any(|n| n.activates() && n.label.as_deref() == Some("100dvh")),
+            "a unit is a value, not a button"
+        );
         assert!(
             !f.text.iter().any(|t| t.text == "B hidden"),
             "display: none"

@@ -1,7 +1,7 @@
 //! # Material 3 Expressive range slider
 //!
-//! Two focusable thumbs (each one a `Slider` node in the semantic tree, "Mínimo"
-//! and "Máximo" by default in pt-BR) over the same Expressive track as [`Md3Slider`]:
+//! Two focusable thumbs (each one a `Slider` node in the semantic tree, "Minimum"
+//! and "Maximum" by default) over the same Expressive track as [`Md3Slider`]:
 //! gaps at the thumbs, stop indicators and step marks. The thumbs never
 //! cross: pushing one past the other stops at it (minus the optional minimum
 //! distance). The pointer grabs the nearest thumb; the keyboard follows the
@@ -400,7 +400,7 @@ impl Md3RangeSlider {
         bind_mark Dirty::PAINT, mark Dirty::PAINT
     );
 
-    /// Accessible names of the thumbs (default "Mínimo" and "Máximo").
+    /// Accessible names of the thumbs (default "Minimum" and "Maximum", in the current language).
     pub fn with_thumb_labels(mut self, start: impl Into<String>, end: impl Into<String>) -> Self {
         self.thumb_labels = Some([start.into(), end.into()]);
         self

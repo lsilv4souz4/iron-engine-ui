@@ -305,7 +305,7 @@ impl Widget for DockWorkspaceView {
         instances: &mut Vec<GpuPrimitiveInstance>,
     ) {
         let clip = clip.intersect(rect);
-        // 1. Janelas flutuantes MDI
+        // 1. Floating MDI windows
         for win in &self.floating_windows {
             let win_rect = LayoutRect {
                 x: rect.x + win.x,

@@ -52,7 +52,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })?
     };
 
-    let result = WinitApp::new("Vídeo por textura", 800, 480)
+    let result = WinitApp::new("Video as a texture", 800, 480)
         .with_root(Md3Image::new(ImageSource::Texture(frame)).with_fit(Fit::Contain))
         .run();
 

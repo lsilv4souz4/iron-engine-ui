@@ -553,7 +553,7 @@ fn timer_fires_fill_the_timers_section_and_the_plan() {
     assert!(json.contains("\"kind\": \"interval\""));
     assert!(json.contains("\"period_ms\": 16"));
     assert!(json.contains("\"early\": 1"));
-    assert!(json.contains("\"rules_version\": 4"));
+    assert!(json.contains("\"rules_version\": 5"));
     let findings = t.findings();
     let find = |id: &str| findings.iter().find(|f| f.id.starts_with(id)).cloned();
     let p95 = find("perf.timer_lateness_p95").map(|f| (f.severity, f.metric));
@@ -724,21 +724,73 @@ fn frame_with(t: &TelemetryRecorder, print: u64) {
     t.frame_end(None);
 }
 
+/// A frame that starts `after` from now, on the recorder's explicit clock.
+fn frame_with_after(t: &TelemetryRecorder, print: u64, after: Duration) {
+    let start = Instant::now() + after;
+    t.frame_begin_at(None, start);
+    t.frame_fingerprint(print);
+    t.frame_end_at(None, start + Duration::from_millis(1));
+}
+
+/// A frame past the opening of the page that was just navigated to.
+fn rest_frame_with(t: &TelemetryRecorder, print: u64) {
+    frame_with_after(t, print, Duration::from_millis(1_100));
+}
+
+#[test]
+fn the_opening_of_a_page_is_not_rest() {
+    let t = TelemetryRecorder::new("test", "0");
+    t.record_navigation("p");
+    let rest = || t.with(|s| (s.pages[0].rest_frames, s.pages[0].rest_frames_idle));
+    frame_with(&t, 1);
+    t.note_cause(FrameCause::Animation);
+    frame_with_after(&t, 1, Duration::from_millis(100));
+    assert_eq!(rest(), Some((0, 0)));
+    // The same waste later is still reported.
+    t.note_cause(FrameCause::Animation);
+    frame_with_after(&t, 1, Duration::from_millis(1_500));
+    assert_eq!(rest(), Some((1, 1)));
+}
+
+#[test]
+fn a_slow_job_frame_names_its_page_and_does_not_blame_the_job() {
+    let t = TelemetryRecorder::new("test", "0");
+    t.record_navigation("p");
+    frame_with(&t, 1);
+    for ms in [300, 40] {
+        t.note_cause(FrameCause::Job);
+        let start = Instant::now();
+        t.frame_begin_at(None, start);
+        t.frame_end_at(None, start + Duration::from_millis(ms));
+    }
+    let said = t
+        .findings()
+        .into_iter()
+        .find(|f| f.id == "perf.slow_frames.job")
+        .map(|f| f.suggestion)
+        .unwrap_or_default();
+    assert!(said.contains("worst 300.0 ms on page 'p'"), "{said}");
+    assert!(
+        said.contains("the job itself is not in this time"),
+        "{said}"
+    );
+}
+
 #[test]
 fn unchanged_rest_frames_are_idle_and_name_their_owner() {
     let t = TelemetryRecorder::new("test", "0");
     t.record_navigation("snack");
-    frame_with(&t, 1);
+    rest_frame_with(&t, 1);
     // A ticking widget that changes nothing: idle rest frame.
     t.note_tick_owners(&["Md3Snackbar"]);
     t.note_cause(FrameCause::Animation);
-    frame_with(&t, 1);
+    rest_frame_with(&t, 1);
     // A progress bar that moves: visible rest frame, not waste.
     t.note_tick_owners(&["Md3LinearProgress"]);
     t.note_cause(FrameCause::Animation);
-    frame_with(&t, 2);
+    rest_frame_with(&t, 2);
     // A wake-up without any ticking owner.
-    frame_with(&t, 2);
+    rest_frame_with(&t, 2);
     let counts = t.with(|s| {
         let p = &s.pages[0];
         (p.rest_frames, p.rest_frames_idle, p.rest_frames_visible)
@@ -1231,17 +1283,17 @@ fn rest_frames_name_the_job_and_the_redraw_that_woke_them() {
     use crate::core::dirty;
     let t = TelemetryRecorder::new("test", "0");
     t.record_navigation("home");
-    frame_with(&t, 1);
+    rest_frame_with(&t, 1);
     dirty::set_tick_owner_tracking(true);
     let posted = std::panic::Location::caller();
     dirty::note_wake_site("job", posted);
     t.note_tick_owners(&dirty::take_tick_owners());
     t.note_cause(FrameCause::Job);
-    frame_with(&t, 1);
+    rest_frame_with(&t, 1);
     dirty::note_wake_site("redraw", std::panic::Location::caller());
     dirty::note_wake_owner("redraw:system");
     t.note_tick_owners(&dirty::take_tick_owners());
-    frame_with(&t, 1);
+    rest_frame_with(&t, 1);
     dirty::set_tick_owner_tracking(false);
     let job = dirty::site_label("job", posted);
     assert!(

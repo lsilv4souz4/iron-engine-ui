@@ -3,7 +3,7 @@
 use super::*;
 
 impl TextEditState {
-    // -- movimentos ----------------------------------------------------------------
+    // -- movements -----------------------------------------------------------------
 
     pub(super) fn step_back(&self, pos: TextPos) -> TextPos {
         let pos = self.clamp(pos);

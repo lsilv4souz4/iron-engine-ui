@@ -877,12 +877,13 @@ impl Widget for Md3Scene3D {
                     EventResponse::Ignored
                 }
             }
-            DomEventKind::Wheel { delta_y, .. } => {
-                if !delta_y.is_finite() || *delta_y == 0.0 {
+            DomEventKind::Wheel { .. } => {
+                // Up goes nearer.
+                let (_, down) = event.kind.wheel_travel().unwrap_or_default();
+                if down == 0.0 {
                     return EventResponse::Consumed;
                 }
-                self.orbit
-                    .zoom(1.0015f32.powf(-delta_y.clamp(-600.0, 600.0)));
+                self.orbit.zoom(1.0015f32.powf(-down.clamp(-600.0, 600.0)));
                 self.changed()
             }
             DomEventKind::Pinch { scale, phase, .. } => {

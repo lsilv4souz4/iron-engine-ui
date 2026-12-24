@@ -513,7 +513,7 @@ impl GlyphAtlas {
             return font.covers(cluster).then_some(font.color);
         }
         let verdict = self.db.get().with_face_data(id, |data, index| {
-            let font = FontRef::from_index(data, index as usize)?;
+            let font = crate::text::font_system::usable_face(data, index)?;
             covers(font, cluster).then(|| has_color_tables(font))
         });
         // Unreadable bytes may be transient: the running scan is not memoized.

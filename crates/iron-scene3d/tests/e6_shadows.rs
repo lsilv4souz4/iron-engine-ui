@@ -71,14 +71,16 @@ async fn the_cube_casts_a_shadow_on_the_floor() {
     let shot = async |shadows: bool| {
         let target = RenderTarget::new(&device, SIZE, SIZE, 1);
         let mut renderer = SceneRenderer::new(&device, 1);
-        let stats = renderer.render(
-            &device,
-            &queue,
-            &scene(shadows),
-            &camera,
-            &target,
-            &RenderSettings::default(),
-        ).unwrap();
+        let stats = renderer
+            .render(
+                &device,
+                &queue,
+                &scene(shadows),
+                &camera,
+                &target,
+                &RenderSettings::default(),
+            )
+            .unwrap();
         let img = read_texture_rgba_async(
             &device,
             &queue,

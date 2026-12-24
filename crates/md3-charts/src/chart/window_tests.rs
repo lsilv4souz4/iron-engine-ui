@@ -77,7 +77,7 @@ fn draw_cost(pts: &[(f64, f64)], x0: f64, x1: f64, window: bool) -> usize {
 
 /// `cargo test -p md3-charts --release -- --ignored window_bench --nocapture`
 #[test]
-#[ignore]
+#[ignore = "measurement: run with --release -- --ignored --nocapture"]
 fn window_bench() {
     use std::time::Instant;
     for n in [100_000usize, 1_000_000] {

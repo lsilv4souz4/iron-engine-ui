@@ -515,6 +515,15 @@ fn assert_centre_is_still(root: impl Widget + 'static, what: &str) -> Result<(),
     let rect = host.app.widget_rect(id).ok_or("widget not laid out")?;
     host.app.pointer_moved(center(rect));
     host.settle();
+    // An image still being prepared on another thread is not at rest yet.
+    #[cfg(feature = "image-png")]
+    for _ in 0..5_000 {
+        if iron_engine_ui::widgets::image_decodes_in_flight() == 0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    host.settle();
     let c = center(rect);
     assert_still(&mut host, &[(c.x, c.y)], what);
     Ok(())

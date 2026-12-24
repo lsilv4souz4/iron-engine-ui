@@ -9,6 +9,9 @@ extern crate iron_wasm_test;
 
 mod support;
 
+#[cfg(all(feature = "docking", feature = "components-data"))]
+#[path = "a11y/finger_areas.rs"]
+mod finger_areas;
 #[path = "a11y/focus_glide.rs"]
 mod focus_glide;
 #[path = "a11y/focus_ring_frame.rs"]
@@ -39,6 +42,11 @@ mod r52_a11y;
 mod roles_announce;
 #[path = "a11y/scene_contrast.rs"]
 mod scene_contrast;
+#[path = "a11y/scroll_ranges.rs"]
+mod scroll_ranges;
 #[cfg(all(feature = "docking", feature = "components-media"))]
 #[path = "a11y/states.rs"]
 mod states;
+#[cfg(feature = "components-data")]
+#[path = "a11y/tree_audit.rs"]
+mod tree_audit;

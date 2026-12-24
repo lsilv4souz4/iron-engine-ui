@@ -52,12 +52,7 @@ pub fn only_the_chosen_is_loaded(used: GraphicsApi) -> Result<(), String> {
         unsafe { GetModuleHandleW(name.as_ptr()) != 0 }
     };
     let other: &[&str] = match wanted {
-        GraphicsApi::Direct3d11 => &[
-            "d3d12.dll",
-            "d3d12core.dll",
-            "vulkan-1.dll",
-            "opengl32.dll",
-        ],
+        GraphicsApi::Direct3d11 => &["d3d12.dll", "d3d12core.dll", "vulkan-1.dll", "opengl32.dll"],
         GraphicsApi::Wgpu => &["d3d11.dll", "opengl32.dll"],
     };
     let extra: Vec<_> = other.iter().filter(|name| loaded(name)).collect();

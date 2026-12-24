@@ -68,6 +68,7 @@ fn noop_action() -> MenuActionFn {
 fn the_menu_bar_of_this_system_is_implemented_or_an_honest_empty() {
     let services: PlatformServices = detect();
     let Some(implemented) = menu_bar_is_implemented(services.family) else {
+        eprintln!("SKIPPED (no matrix row): the menu bar has no expected answer on this system");
         return;
     };
     assert_eq!(services.menu.is_supported(), implemented);
@@ -91,6 +92,7 @@ fn the_feedback_of_this_system_is_implemented_or_an_honest_empty() {
     use iron_platform::FeedbackKind;
     let services: PlatformServices = detect();
     let Some((haptics, sounds)) = feedback_is_implemented(services.family) else {
+        eprintln!("SKIPPED (no matrix row): the feedback has no expected answer on this system");
         return;
     };
     let feedback = &services.feedback;
@@ -129,6 +131,9 @@ fn the_feedback_of_this_system_is_implemented_or_an_honest_empty() {
 #[test]
 fn the_speech_recognizer_of_this_system_is_implemented_or_an_honest_empty() {
     let Some(implemented) = speech_is_implemented(detect().family) else {
+        eprintln!(
+            "SKIPPED (no matrix row): the speech recognizer has no expected answer on this system"
+        );
         return;
     };
     assert_eq!(platform_speech_recognizer().is_supported(), implemented);
@@ -150,6 +155,7 @@ fn browser_history_is_an_honest_empty_on_every_native_system() {
 fn the_gpu_budget_of_this_system_is_implemented_or_an_honest_empty() {
     let services = detect();
     let Some(implemented) = gpu_budget_is_implemented(services.family) else {
+        eprintln!("SKIPPED (no matrix row): the GPU budget has no expected answer on this system");
         return;
     };
     assert_eq!(services.memory.supports_gpu_budget(), implemented);
@@ -161,6 +167,9 @@ fn the_services_of_this_system_name_their_platform_in_errors() {
     // crate of its own it must be the system's, never the trait's placeholder.
     let services = detect();
     if services.family == OsFamily::Other {
+        eprintln!(
+            "SKIPPED (no platform crate): the services of this system have no name of their own"
+        );
         return;
     }
     for name in [

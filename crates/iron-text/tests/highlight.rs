@@ -26,7 +26,10 @@ fn dir(sub: &str) -> PathBuf {
 fn render(text: &str, language: &Language) -> String {
     let lines: Vec<&str> = text.split('\n').collect();
     let mut out = String::new();
-    for (index, tokens) in tokenize_all(language.highlighter(), text).iter().enumerate() {
+    for (index, tokens) in tokenize_all(language.highlighter(), text)
+        .iter()
+        .enumerate()
+    {
         let line = lines.get(index).copied().unwrap_or("");
         for token in tokens {
             let piece = line
@@ -113,23 +116,79 @@ macro_rules! sample_test {
     };
 }
 
-sample_test!(rust_sample_highlights_as_recorded, Language::Rust, "rust.rs");
-sample_test!(json_sample_highlights_as_recorded, Language::Json, "json.json");
-sample_test!(toml_sample_highlights_as_recorded, Language::Toml, "toml.toml");
-sample_test!(markdown_sample_highlights_as_recorded, Language::Markdown, "markdown.md");
-sample_test!(javascript_sample_highlights_as_recorded, Language::JavaScript, "javascript.js");
-sample_test!(typescript_sample_highlights_as_recorded, Language::TypeScript, "typescript.ts");
-sample_test!(python_sample_highlights_as_recorded, Language::Python, "python.py");
+sample_test!(
+    rust_sample_highlights_as_recorded,
+    Language::Rust,
+    "rust.rs"
+);
+sample_test!(
+    json_sample_highlights_as_recorded,
+    Language::Json,
+    "json.json"
+);
+sample_test!(
+    toml_sample_highlights_as_recorded,
+    Language::Toml,
+    "toml.toml"
+);
+sample_test!(
+    markdown_sample_highlights_as_recorded,
+    Language::Markdown,
+    "markdown.md"
+);
+sample_test!(
+    javascript_sample_highlights_as_recorded,
+    Language::JavaScript,
+    "javascript.js"
+);
+sample_test!(
+    typescript_sample_highlights_as_recorded,
+    Language::TypeScript,
+    "typescript.ts"
+);
+sample_test!(
+    python_sample_highlights_as_recorded,
+    Language::Python,
+    "python.py"
+);
 sample_test!(sql_sample_highlights_as_recorded, Language::Sql, "sql.sql");
-sample_test!(html_sample_highlights_as_recorded, Language::Html, "html.html");
+sample_test!(
+    html_sample_highlights_as_recorded,
+    Language::Html,
+    "html.html"
+);
 sample_test!(css_sample_highlights_as_recorded, Language::Css, "css.css");
 sample_test!(c_sample_highlights_as_recorded, Language::C, "c.c");
 sample_test!(cpp_sample_highlights_as_recorded, Language::Cpp, "cpp.cpp");
-sample_test!(csharp_sample_highlights_as_recorded, Language::CSharp, "csharp.cs");
-sample_test!(java_sample_highlights_as_recorded, Language::Java, "java.java");
+sample_test!(
+    csharp_sample_highlights_as_recorded,
+    Language::CSharp,
+    "csharp.cs"
+);
+sample_test!(
+    java_sample_highlights_as_recorded,
+    Language::Java,
+    "java.java"
+);
 sample_test!(go_sample_highlights_as_recorded, Language::Go, "go.go");
-sample_test!(kotlin_sample_highlights_as_recorded, Language::Kotlin, "kotlin.kt");
-sample_test!(swift_sample_highlights_as_recorded, Language::Swift, "swift.swift");
+sample_test!(
+    kotlin_sample_highlights_as_recorded,
+    Language::Kotlin,
+    "kotlin.kt"
+);
+sample_test!(
+    swift_sample_highlights_as_recorded,
+    Language::Swift,
+    "swift.swift"
+);
 sample_test!(php_sample_highlights_as_recorded, Language::Php, "php.php");
-sample_test!(bash_sample_highlights_as_recorded, Language::Bash, "bash.sh");
-sample_test!(yaml_sample_highlights_as_recorded, Language::Yaml, "yaml.yaml");
+sample_test!(
+    bash_sample_highlights_as_recorded,
+    Language::Bash,
+    "bash.sh"
+);
+sample_test!(
+    yaml_sample_highlights_as_recorded,
+    Language::Yaml,
+    "yaml.yaml"
+);

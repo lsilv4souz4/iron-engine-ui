@@ -129,10 +129,12 @@ fn threads_named(prefix: &str) -> usize {
 #[test]
 fn reads_subscribes_and_picks_through_a_fake_portal() {
     let Ok(conn) = Connection::session() else {
+        eprintln!("SKIPPED (no session bus): the portal cannot be simulated");
         return;
     };
     if conn.request_name(DEST).is_err() {
         // A real portal is present: nothing to simulate.
+        eprintln!("SKIPPED (real portal present): the portal cannot be simulated");
         return;
     }
     let server = conn.clone();

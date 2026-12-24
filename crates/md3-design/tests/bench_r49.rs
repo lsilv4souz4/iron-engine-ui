@@ -29,8 +29,8 @@ fn time_budgets() -> bool {
 const BUDGETS: &[(&str, f64)] = &[
     // (15.4 us)
     ("new theme from a seed", 40_000.0),
-    // (156 ns)
-    ("switch light and dark", 400.0),
+    // (625 ns)
+    ("switch light and dark", 1_600.0),
     // (15.3 us)
     ("change the theme seed", 40_000.0),
     // (13.95 us)

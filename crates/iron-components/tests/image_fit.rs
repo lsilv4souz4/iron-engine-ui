@@ -23,7 +23,7 @@ fn nan_or_infinite_sizes_give_an_empty_rect() {
     let nan_bounds = LayoutRect::new(0.0, 0.0, f32::NAN, 50.0);
     let r = fit_rect_aligned(Fit::Cover, ImageAlignment::CENTER, nan_bounds, 10.0, 10.0);
     assert_eq!(r, LayoutRect::default());
-    // Tamanhos válidos continuam iguais.
+    // Valid sizes stay as they are.
     let ok = fit_rect_aligned(Fit::Contain, ImageAlignment::CENTER, bounds, 20.0, 20.0);
     assert_eq!((ok.width, ok.height), (50.0, 50.0));
 }

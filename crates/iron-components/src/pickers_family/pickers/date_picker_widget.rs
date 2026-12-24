@@ -300,15 +300,20 @@ impl Md3DatePicker {
                 }
                 EventResponse::Consumed
             }
-            DomEventKind::Wheel { delta_y, .. } if years && delta_y != 0.0 => {
-                if rect.contains_point(event.client_x, event.client_y) {
-                    self.year_first_row = if delta_y > 0.0 {
-                        self.year_first_row + 1
+            DomEventKind::Wheel { .. } if years => {
+                let (_, down) = event.kind.wheel_travel().unwrap_or_default();
+                if down != 0.0 && rect.contains_point(event.client_x, event.client_y) {
+                    let before = self.year_first_row;
+                    self.year_first_row = if down > 0.0 {
+                        before + 1
                     } else {
-                        self.year_first_row.saturating_sub(1)
+                        before.saturating_sub(1)
                     };
                     self.clamp_year_scroll();
-                    return EventResponse::Consumed;
+                    // At an edge the wheel goes on to the page.
+                    if self.year_first_row != before {
+                        return EventResponse::Consumed;
+                    }
                 }
                 EventResponse::Ignored
             }
@@ -385,7 +390,7 @@ impl Widget for Md3DatePicker {
             .with_description(self.typed_message(strings))
             .with_focusable(!self.disabled);
             input.is_invalid = self.typed_error.is_some();
-            return [Some(title), Some(input), mode_node]
+            return [Some(title), mode_node, Some(input)]
                 .into_iter()
                 .flatten()
                 .collect();
@@ -396,6 +401,7 @@ impl Widget for Md3DatePicker {
                 let full_body = self.body_rect_at(rect, header);
                 let body = full_body.intersect(rect);
                 let mut nodes = vec![title];
+                nodes.extend(mode_node);
                 // Only the years on screen. The others were exposed
                 // (201 nodes) and marked disabled, which they are not; the
                 // focused year is kept visible by `ensure_year_visible`.
@@ -415,12 +421,12 @@ impl Widget for Md3DatePicker {
                     node.selected = Some(year == self.pending_year);
                     nodes.push(node);
                 }
-                nodes.extend(mode_node);
                 return nodes;
             }
             DatePickerView::Months => {
                 let body = self.body_rect_at(rect, header);
                 let mut nodes = vec![title];
+                nodes.extend(mode_node);
                 for index in 0..self.month_count() {
                     let id = self.month_id(index);
                     let month = index as u8 + 1;
@@ -441,13 +447,12 @@ impl Widget for Md3DatePicker {
                     node.selected = Some(self.pending_year == self.year && month == self.month);
                     nodes.push(node);
                 }
-                nodes.extend(mode_node);
                 return nodes;
             }
         }
         let grid = self.get_month_grid();
         let grid_y = header + self.metrics.text_height(30.0);
-        let mut nodes: Vec<_> = grid
+        let days: Vec<_> = grid
             .cells
             .iter()
             .enumerate()
@@ -473,34 +478,9 @@ impl Widget for Md3DatePicker {
                 Some(node)
             })
             .collect();
-        // The weekday header row, one
-        // column header per day in the locale's order, named by the
-        // whole day, not the drawn initial.
-        let cell_w = ((rect.width - 24.0) / 7.0).max(0.0);
-        for column in 0..7usize {
-            let Some(name) = self
-                .locale
-                .weekday_names
-                .get((column + self.locale.first_weekday as usize) % 7)
-            else {
-                continue;
-            };
-            let bounds = LayoutRect::new(
-                rect.x + 12.0 + self.visual_column(column) as f32 * cell_w,
-                rect.y + header,
-                cell_w,
-                self.metrics.text_height(30.0),
-            )
-            .intersect(rect);
-            let mut node = AccessibleNode::new(
-                iron_engine_core::core::widget::WidgetId::from_key((self.id.0, "weekday", column)),
-                AccessibilityRole::ColumnHeader,
-                bounds,
-            )
-            .with_label(name.clone());
-            node.column_index = Some(column);
-            nodes.push(node);
-        }
+        // Reading order: the header (title, arrows, mode), the weekdays, the
+        // days.
+        let mut nodes = vec![title];
         let [prev, next] = self.nav_targets(rect, header);
         for (index, label, bounds, forward) in [
             (42, self.locale.previous_month_label.as_str(), prev, false),
@@ -519,8 +499,37 @@ impl Widget for Md3DatePicker {
                     .with_disabled(!enabled),
             );
         }
-        nodes.push(title);
         nodes.extend(mode_node);
+        // The weekday header row, one
+        // column header per day in the locale's order, named by the
+        // whole day, not the drawn initial.
+        let margin = self.grid_margin(rect.width);
+        let cell_w = ((rect.width - 2.0 * margin) / 7.0).max(0.0);
+        for column in 0..7usize {
+            let Some(name) = self
+                .locale
+                .weekday_names
+                .get((column + self.locale.first_weekday as usize) % 7)
+            else {
+                continue;
+            };
+            let bounds = LayoutRect::new(
+                rect.x + margin + self.visual_column(column) as f32 * cell_w,
+                rect.y + header,
+                cell_w,
+                self.metrics.text_height(30.0),
+            )
+            .intersect(rect);
+            let mut node = AccessibleNode::new(
+                iron_engine_core::core::widget::WidgetId::from_key((self.id.0, "weekday", column)),
+                AccessibilityRole::ColumnHeader,
+                bounds,
+            )
+            .with_label(name.clone());
+            node.column_index = Some(column);
+            nodes.push(node);
+        }
+        nodes.extend(days);
         nodes
     }
     fn is_focusable(&self) -> bool {
@@ -724,7 +733,8 @@ impl Widget for Md3DatePicker {
 
         // 42 cells grid
         let grid = self.get_month_grid();
-        let cell_w = (rect.width - 24.0) / 7.0;
+        let margin = self.grid_margin(rect.width);
+        let cell_w = (rect.width - 2.0 * margin) / 7.0;
         let cell_h = self.cell_height();
         let grid_y = rect.y + self.grid_y(rect.width);
         let focused = self.focused_date();
@@ -732,7 +742,7 @@ impl Widget for Md3DatePicker {
         for (idx, cell) in grid.cells.iter().enumerate() {
             let row = idx / 7;
             let col = self.visual_column(idx % 7);
-            let cx = rect.x + 12.0 + (col as f32 * cell_w);
+            let cx = rect.x + margin + (col as f32 * cell_w);
             let cy = grid_y + (row as f32 * cell_h);
 
             let is_selected = self
@@ -1027,11 +1037,12 @@ impl Widget for Md3DatePicker {
                     .map(|initial| initial.as_str())
             })
             .collect();
-        let cell_w = (rect.width - 24.0) / 7.0;
+        let margin = self.grid_margin(rect.width);
+        let cell_w = (rect.width - 2.0 * margin) / 7.0;
         let weekday = self.metrics.type_style(TypeRole::BodyLarge);
         for (column, d) in days.iter().enumerate() {
             let i = self.visual_column(column);
-            let cx = rect.x + 12.0 + (i as f32 + 0.5) * cell_w
+            let cx = rect.x + margin + (i as f32 + 0.5) * cell_w
                 - TextLayout::shape_styled(d, &weekday).width * 0.5;
             text_commands.push(TextDrawCommand::styled(
                 d.to_string(),
@@ -1040,7 +1051,7 @@ impl Widget for Md3DatePicker {
                 &weekday,
                 s.on_surface_variant.to_linear_f32_rgba(),
                 clip.intersect(LayoutRect::new(
-                    rect.x + 12.0 + i as f32 * cell_w,
+                    rect.x + margin + i as f32 * cell_w,
                     rect.y + header_height,
                     cell_w.max(0.0),
                     self.metrics.text_height(30.0),
@@ -1060,7 +1071,7 @@ impl Widget for Md3DatePicker {
             let col = self.visual_column(idx % 7);
             // The day of the month in the calendar system.
             let number = self.rules.day_of(*cell).to_string();
-            let cx = rect.x + 12.0 + (col as f32 + 0.5) * cell_w
+            let cx = rect.x + margin + (col as f32 + 0.5) * cell_w
                 - TextLayout::shape_styled(&number, &day).width * 0.5;
             let cy = grid_y + (row as f32 + 0.5) * cell_h + baseline_offset(day.size);
 
@@ -1358,20 +1369,21 @@ impl Widget for Md3DatePicker {
 
                 // Check 42 grid cells
                 let grid = self.get_month_grid();
-                let cell_w = (rect.width - 24.0) / 7.0;
+                let margin = self.grid_margin(rect.width);
+                let cell_w = (rect.width - 2.0 * margin) / 7.0;
                 let cell_h = self.cell_height();
                 let grid_y = rect.y + self.grid_y(rect.width);
 
                 if cell_w > 0.0
                     && LayoutRect::new(
-                        rect.x + 12.0,
+                        rect.x + margin,
                         grid_y,
-                        (rect.width - 24.0).max(0.0),
+                        (rect.width - 2.0 * margin).max(0.0),
                         6.0 * cell_h,
                     )
                     .contains_point(event.client_x, event.client_y)
                 {
-                    let col = ((event.client_x - (rect.x + 12.0)) / cell_w) as usize;
+                    let col = ((event.client_x - (rect.x + margin)) / cell_w) as usize;
                     let row = ((event.client_y - grid_y) / cell_h) as usize;
                     if col < 7 && row < 6 {
                         let idx = row * 7 + self.visual_column(col);

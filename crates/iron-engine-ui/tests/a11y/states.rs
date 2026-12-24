@@ -1000,3 +1000,71 @@ fn window_buttons_take_48_dp_cells_in_a_touch_window() -> Result<(), String> {
     assert_eq!(drawn.width, 26.0, "the drawing keeps its size");
     Ok(())
 }
+
+/// Outside a touch window a finger gets the whole height of the title bar on
+/// each button; a mouse there drags the window. The accessible rectangle does
+/// not depend on the pointer.
+#[test]
+fn a_finger_presses_a_window_button_over_the_bar_height() {
+    use iron_engine_ui::js::events::set_pointer_is_touch;
+    let rect = LayoutRect::new(0.0, 0.0, 320.0, 240.0);
+    let press = |finger: bool| {
+        set_pointer_is_touch(finger);
+        let (closed, on_close) = counter();
+        let mut win =
+            Md3InternalWindow::new("Inspetor", 0.0, 0.0, 320.0, 240.0).with_on_close(on_close);
+        let tb = win.titlebar_rect(rect);
+        let close = win.control_rect(WindowControl::Close, tb);
+        let (x, y) = (close.x + close.width * 0.5, tb.y + 3.0);
+        assert!(y < close.y, "above the drawn circle");
+        win.handle_event(&DomEvent::pointer_down(x, y, 0), rect);
+        let dragging = win.is_dragging;
+        win.handle_event(&DomEvent::pointer_up(x, y, 0), rect);
+        let node = win
+            .virtual_accessibility_nodes(rect)
+            .first()
+            .map(|n| n.bounds);
+        set_pointer_is_touch(false);
+        assert_eq!(node, Some(close));
+        (closed.get(), dragging)
+    };
+    assert_eq!(press(true), (1, false));
+    assert_eq!(press(false), (0, true));
+}
+
+/// Outside a touch window the circles are 30 dp apart: a finger presses each
+/// one up to halfway to the next, the last one up to the end of the bar and
+/// the first one 24 dp from its center into the title. A mouse keeps the
+/// circles.
+#[test]
+fn a_finger_between_window_buttons_presses_the_nearest() {
+    use iron_engine_ui::js::events::set_pointer_is_touch;
+    let rect = LayoutRect::new(0.0, 0.0, 320.0, 240.0);
+    let pressed = |finger: bool, x: f32| {
+        set_pointer_is_touch(finger);
+        let (closed, on_close) = counter();
+        let mut win =
+            Md3InternalWindow::new("Inspetor", 0.0, 0.0, 320.0, 240.0).with_on_close(on_close);
+        let y = win.titlebar_rect(rect).height * 0.5;
+        win.handle_event(&DomEvent::pointer_down(x, y, 0), rect);
+        win.handle_event(&DomEvent::pointer_up(x, y, 0), rect);
+        set_pointer_is_touch(false);
+        (win.is_minimized, win.is_maximized, closed.get())
+    };
+    let none = (false, false, 0);
+    let (minimize, maximize, close) = ((true, false, 0), (false, true, 0), (false, false, 1));
+    // The centers are at 241, 271 and 301.
+    for (x, finger, mouse) in [
+        (216.0, none, none),
+        (218.0, minimize, none),
+        (255.0, minimize, none),
+        (257.0, maximize, none),
+        (285.0, maximize, none),
+        (287.0, close, none),
+        (301.0, close, close),
+        (319.0, close, none),
+    ] {
+        assert_eq!(pressed(true, x), finger, "finger at {x}");
+        assert_eq!(pressed(false, x), mouse, "mouse at {x}");
+    }
+}

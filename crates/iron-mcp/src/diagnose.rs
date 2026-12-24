@@ -637,6 +637,23 @@ fn rank(severity: &str) -> u8 {
     }
 }
 
+/// Unit of a telemetry metric, read from its name (`pipeline_ms:sdf`).
+fn unit_of(metric: &str) -> &'static str {
+    let name = metric.split(':').next().unwrap_or(metric);
+    let has = |word: &str| name.split('_').any(|part| part == word);
+    if has("ms") {
+        "ms"
+    } else if has("bytes") {
+        "By"
+    } else if has("share") || has("rate") || has("coverage") {
+        "1"
+    } else if has("frames") {
+        "{frame}"
+    } else {
+        ""
+    }
+}
+
 impl McpServer {
     /// `diagnose`: every problem the numbers show now, the worst first.
     pub(super) fn diagnose(&mut self, host: &dyn McpHost, args: &Json) -> Result<String, String> {
@@ -648,9 +665,9 @@ impl McpServer {
                 id: f.id,
                 severity: f.severity.as_str(),
                 page: f.page,
+                unit: unit_of(&f.metric),
                 metric: f.metric,
                 value: f.value,
-                unit: "",
                 threshold: f.threshold,
                 what: f.suggestion,
             });
@@ -669,7 +686,7 @@ impl McpServer {
         let mut not_measured = Vec::new();
         if !iron_engine_runtime::observe::global().is_enabled() {
             not_measured.push(Json::str(
-                "frames, input and queues: recording is off (compare_metrics action start, or observe_control enabled: true)",
+                "the observer's jank, input stages and queues: its recording is off (compare_metrics action start, or observe_control enabled: true); the findings about pages and frames come from the app's telemetry",
             ));
         }
         if telemetry.is_none() {
@@ -920,6 +937,26 @@ mod tests {
             .find(|g| finding.id.starts_with(g.prefix))
             .is_some_and(|g| g.prefix == "stability.defer_stuck"));
         drop((stuck, fresh, waiting));
+    }
+
+    #[test]
+    fn a_telemetry_metric_has_the_unit_its_name_says() {
+        for (metric, unit) in [
+            ("pipeline_ms:sdf", "ms"),
+            ("timer_lateness_p95_ms:interval_16ms", "ms"),
+            ("frame_cpu_p95_ms", "ms"),
+            ("gpu_ms_p95", "ms"),
+            ("upload_bytes_p95_light_frames", "By"),
+            ("slow_frame_share:job", "1"),
+            ("blur_pool_miss_rate", "1"),
+            ("gpu_timing_coverage", "1"),
+            ("rest_frames_idle", "{frame}"),
+            ("layout_solves_per_layout_frame", ""),
+            ("timer_early:interval_16ms", ""),
+            ("dead_clicks", ""),
+        ] {
+            assert_eq!(unit_of(metric), unit, "{metric}");
+        }
     }
 
     #[test]

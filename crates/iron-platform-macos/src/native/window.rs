@@ -139,11 +139,7 @@ pub(crate) fn set_window_material(
         );
         view.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
         view.setState(NSVisualEffectState::FollowsWindowActiveState);
-        frame.addSubview_positioned_relativeTo(
-            &view,
-            NSWindowOrderingMode::Below,
-            Some(&content),
-        );
+        frame.addSubview_positioned_relativeTo(&view, NSWindowOrderingMode::Below, Some(&content));
         view
     });
     view.setMaterial(kind);

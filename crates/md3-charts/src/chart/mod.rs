@@ -365,7 +365,7 @@ impl Md3Chart {
         c
     }
 
-    /// Barras empilhadas.
+    /// Stacked bars.
     #[cfg_attr(feature = "inspector", track_caller)]
     pub fn stacked_bar(categories: Vec<String>, series: Vec<Series>) -> Self {
         Self::bar(categories, series).with_stacking(Stacking::Stacked)
@@ -440,7 +440,7 @@ impl Md3Chart {
         self
     }
 
-    /// Empilhamento atual.
+    /// The current stacking.
     pub fn stacking(&self) -> Stacking {
         self.stacking
     }
@@ -532,7 +532,7 @@ impl Md3Chart {
             .unwrap_or_else(iron_engine_core::scene::canvas_backend)
     }
 
-    // ------------------------------------------------------------- estado
+    // -------------------------------------------------------------- state
 
     /// Entry style.
     pub fn entry_style(&self) -> EntryStyle {

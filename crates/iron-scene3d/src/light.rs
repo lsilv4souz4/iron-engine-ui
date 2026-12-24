@@ -26,7 +26,11 @@ pub enum LightKind {
 
 /// `value` when finite, otherwise zero (no light, no cone).
 fn finite_or_zero(value: f32) -> f32 {
-    if value.is_finite() { value } else { 0.0 }
+    if value.is_finite() {
+        value
+    } else {
+        0.0
+    }
 }
 
 /// A light: kind, linear color and intensity.

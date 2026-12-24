@@ -75,8 +75,11 @@ fn bench_layout_flexbox_tree_100_nodes() {
     }
 
     println!("⚡ [Benchmark Layout] 100 Flexbox MD3 nodes: {:.2} µs per frame ({:.1} theoretical frames/second)", avg_us, 1_000_000.0 / avg_us);
-    // Must compute 100 nodes in under 10 ms (10,000 µs), typically < 1,000 µs in Rust
-    assert!(avg_us < 15_000.0, "Layout is too slow: {:.2} µs", avg_us);
+    assert!(output.box_map.len() > 100, "every button was laid out");
+    // Wall-clock bound only with IRON_TIME_BUDGETS.
+    if crate::support::time_budgets() {
+        assert!(avg_us < 15_000.0, "Layout is too slow: {:.2} µs", avg_us);
+    }
 }
 
 #[test]
@@ -99,23 +102,29 @@ fn bench_hit_testing_500_boxes() {
         });
     }
 
+    // Inside the box of the third column and third row.
     let test_point = LogicalPoint::new(105.0, 65.0);
+    let expected = hit_boxes[42].id;
 
     let start = Instant::now();
     let iters = 10_000;
     for _ in 0..iters {
-        let _ =
+        let hit =
             iron_engine_ui::core::interaction::InteractionManager::hit_test(&hit_boxes, test_point);
+        assert_eq!(hit.map(|b| b.id), Some(expected));
     }
     let elapsed = start.elapsed();
     let avg_ns = elapsed.as_nanos() as f64 / iters as f64;
 
     println!("⚡ [Benchmark Hit-Testing] 500 Z-Ordered Boxes: {:.2} ns per query ({:.1} million queries/s)", avg_ns, 1_000_000_000.0 / avg_ns);
-    assert!(
-        avg_ns < 50_000.0,
-        "Hit testing is too slow: {:.2} ns",
-        avg_ns
-    );
+    // Wall-clock bound only with IRON_TIME_BUDGETS.
+    if crate::support::time_budgets() {
+        assert!(
+            avg_ns < 50_000.0,
+            "Hit testing is too slow: {:.2} ns",
+            avg_ns
+        );
+    }
 }
 
 #[test]

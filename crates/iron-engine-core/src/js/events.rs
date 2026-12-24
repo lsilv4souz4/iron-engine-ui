@@ -88,11 +88,12 @@ pub enum DomEventKind {
     PointerCancel,
     /// Double click.
     DoubleClick,
-    /// Mouse wheel or touchpad scroll.
+    /// Mouse wheel or touchpad scroll, signed like a finger that drags the
+    /// content: a component reads it with [`DomEventKind::wheel_travel`].
     Wheel {
-        /// Horizontal scroll delta.
+        /// Horizontal scroll delta: negative scrolls to the right.
         delta_x: f32,
-        /// Vertical scroll delta.
+        /// Vertical scroll delta: negative scrolls down, toward the end.
         delta_y: f32,
     },
     /// A touch pan or a trackpad gesture that scrolled ended (the
@@ -216,6 +217,22 @@ pub struct DomEvent {
     pub propagation_stopped: bool,
     /// True after `prevent_default`.
     pub default_prevented: bool,
+}
+
+impl DomEventKind {
+    /// How far a wheel turn moves a scroll offset, as (right, down) in dp:
+    /// positive goes toward the end of the content. `None` for any other
+    /// event. The one place that turns the sign of the event into a
+    /// direction, so every component scrolls the same way; a component that
+    /// zooms goes nearer on a negative vertical travel. A delta that is not
+    /// a number moves nothing.
+    pub fn wheel_travel(&self) -> Option<(f32, f32)> {
+        let Self::Wheel { delta_x, delta_y } = self else {
+            return None;
+        };
+        let travel = |v: f32| if v.is_finite() { -v } else { 0.0 };
+        Some((travel(*delta_x), travel(*delta_y)))
+    }
 }
 
 impl DomEvent {
@@ -485,5 +502,13 @@ mod modifier_tests {
             DomEvent::click(1.0, 2.0).modifiers,
             EventModifiers::default()
         );
+    }
+
+    #[test]
+    fn a_wheel_turned_toward_the_user_travels_toward_the_end() {
+        let turn = |delta_x, delta_y| DomEventKind::Wheel { delta_x, delta_y }.wheel_travel();
+        assert_eq!(turn(-30.0, -40.0), Some((30.0, 40.0)));
+        assert_eq!(turn(f32::NAN, 40.0), Some((0.0, -40.0)));
+        assert_eq!(DomEventKind::Click.wheel_travel(), None);
     }
 }

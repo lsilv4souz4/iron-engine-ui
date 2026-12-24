@@ -53,7 +53,7 @@ fn sample_tree() -> WidgetTree {
     }
 }
 
-// ---------- árvore de widgets ----------
+// ---------- widget tree ----------
 
 #[test]
 fn short_type_name_strips_modules_and_generics() {
@@ -117,7 +117,7 @@ fn capture_of_a_real_container_lists_root_and_children() {
     assert_eq!(child.map(|r| r.type_name), Some("FlexContainer"));
 }
 
-// ---------- contraste ----------
+// ---------- contrast -----------
 
 #[test]
 fn ratio_of_white_on_black_is_21() {

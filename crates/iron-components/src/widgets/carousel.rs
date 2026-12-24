@@ -9,7 +9,7 @@ use iron_engine_core::locale::{Locale, UiStrings};
 use iron_engine_core::time::Instant;
 use iron_engine_core::{
     core::{
-        accessibility::{AccessibilityRole, AccessibleNode},
+        accessibility::{AccessibilityRole, AccessibleNode, AccessibleScroll},
         reactive::DisposableSubscription,
     },
     js::events::{DomEvent, DomEventKind},
@@ -948,21 +948,34 @@ impl Widget for Md3Carousel {
         _: &mut Vec<GpuPrimitiveInstance>,
     ) {
     }
+    /// The list of pages, a viewport that scrolls sideways: the pages past its
+    /// edges are what it can scroll to.
     fn accessibility_node(&self, rect: LayoutRect) -> Option<AccessibleNode> {
-        Some(
-            AccessibleNode::new(self.id, AccessibilityRole::List, rect)
-                .with_label(self.strings.carousel_label)
-                .with_value(format!(
-                    "{} / {}",
-                    if self.page_count() == 0 {
-                        0
-                    } else {
-                        self.selected() + 1
-                    },
-                    self.page_count()
-                ))
-                .with_focusable(self.is_focusable()),
-        )
+        let last = self.page_count().saturating_sub(1) as f64;
+        let stride = f64::from(self.stride());
+        let at = self.scroll_offset().clamp(0.0, last);
+        // Measured from the left: in RTL the first page is the rightmost.
+        let x = if self.rtl { last - at } else { at };
+        let mut node = AccessibleNode::new(self.id, AccessibilityRole::List, rect)
+            .with_label(self.strings.carousel_label)
+            .with_value(format!(
+                "{} / {}",
+                if self.page_count() == 0 {
+                    0
+                } else {
+                    self.selected() + 1
+                },
+                self.page_count()
+            ))
+            .with_focusable(self.is_focusable());
+        if last > 0.0 {
+            node = node.with_scroll(AccessibleScroll {
+                x: (x * stride) as f32,
+                x_max: (last * stride) as f32,
+                ..Default::default()
+            });
+        }
+        Some(node)
     }
     fn virtual_accessibility_nodes(&self, rect: LayoutRect) -> Vec<AccessibleNode> {
         let bounds = self.nav_button_rects(rect);
@@ -1062,6 +1075,13 @@ impl Widget for Md3Carousel {
         let selected = self.selected();
         // In RTL, Left advances the page.
         let (prev_key, next_key) = if self.rtl { (39, 37) } else { (37, 39) };
+        // The page keys move as in a sideways scroll view, down to the right;
+        // assistive technology scrolls with them. At an end they pass on.
+        let (page_prev, page_next) = if self.rtl {
+            (vk::PageDown, vk::PageUp)
+        } else {
+            (vk::PageUp, vk::PageDown)
+        };
         let index = match event.kind {
             DomEventKind::KeyDown {
                 key_code,
@@ -1075,6 +1095,18 @@ impl Widget for Md3Carousel {
                 alt: false,
                 ..
             } if key_code == next_key => selected.saturating_add(1),
+            DomEventKind::KeyDown {
+                key_code,
+                ctrl: false,
+                alt: false,
+                ..
+            } if key_code == page_prev && selected > 0 => selected - 1,
+            DomEventKind::KeyDown {
+                key_code,
+                ctrl: false,
+                alt: false,
+                ..
+            } if key_code == page_next && selected + 1 < self.page_count() => selected + 1,
             DomEventKind::KeyDown {
                 key_code: vk::Home, ..
             } => 0,

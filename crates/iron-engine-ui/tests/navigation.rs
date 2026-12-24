@@ -9,6 +9,8 @@ extern crate iron_wasm_test;
 
 mod support;
 
+#[path = "navigation/badges.rs"]
+mod badges;
 #[path = "navigation/bar_rail_drawer.rs"]
 mod bar_rail_drawer;
 #[path = "navigation/breadcrumb.rs"]

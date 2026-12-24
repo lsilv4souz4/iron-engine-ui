@@ -629,7 +629,7 @@ impl Widget for Md3RichText {
         self.marks.is_clean()
     }
     fn is_focusable(&self) -> bool {
-        self.selectable || !self.links.is_empty()
+        !self.links.is_empty() || (self.selectable && self.has_text())
     }
     fn wants_tab(&self) -> bool {
         !self.links.is_empty()
@@ -854,6 +854,10 @@ impl Widget for Md3RichText {
                     .with_focused(self.focused && self.focused_link.is_none()),
             );
         }
+        // A rule or an empty text says nothing to a reader.
+        if self.links.is_empty() && !self.has_text() {
+            return None;
+        }
         let role = if self.is_focusable() {
             AccessibilityRole::Group
         } else {
@@ -911,6 +915,14 @@ impl Widget for Md3RichText {
 }
 
 impl Md3RichText {
+    /// Whether there is any text to select or read (a rule has none).
+    fn has_text(&self) -> bool {
+        self.doc
+            .blocks
+            .iter()
+            .any(|b| b.spans.iter().any(|s| !s.text.is_empty()))
+    }
+
     /// What the text shows beyond its layout: focus, link focus, selection.
     fn paint_state(&self) -> (bool, Option<usize>, Option<RichPos>, Option<RichPos>) {
         (self.focused, self.focused_link, self.anchor, self.focus)

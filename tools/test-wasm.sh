@@ -31,6 +31,10 @@ export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner
 # function need more in a debug module, and fail with "memory access out of
 # bounds". 2 MB is what Rust gives the thread of a native test.
 export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="${CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:-} -Clink-arg=-zstack-size=2097152"
+# Without the data of the debugger: wasm-bindgen reads the whole module of each
+# test file, and took more than half of the time on it. A panic still names the
+# line, and a stack still names the functions.
+export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-0}"
 BROWSER=""
 if [ "${1:-}" = --browser ]; then
   shift
@@ -53,7 +57,19 @@ if [ "${1:-}" = --browser ]; then
   export WASM_BINDGEN_TEST_WEBDRIVER_JSON="${WASM_BINDGEN_TEST_WEBDRIVER_JSON:-$(pwd -W 2>/dev/null || pwd)/tools/webdriver.json}"
   BROWSER=1
 fi
-CRATES="${*:-iron-engine-runtime iron-semantics iron-engine-core iron-layout iron-text iron-controls iron-components iron-components-data iron-components-document md3-design md3-charts md3-icons iron-scene3d iron-platform iron-platform-web iron-platform-detect iron-security iron-gpu-cache iron-gpu-wgpu iron-webview-core iron-webview-web iron-webview iron-js md3-fonts iron-router iron-mcp iron-host-web iron-web iron-host-winit iron-engine-ui}"
+CRATES="${*:-iron-engine-runtime iron-semantics iron-engine-core iron-layout iron-text iron-controls iron-components iron-components-data iron-components-document md3-design md3-charts md3-icons iron-scene3d iron-platform iron-platform-web iron-platform-detect iron-security iron-gpu-cache iron-gpu-wgpu iron-webview-core iron-webview-web iron-webview iron-js iron-router iron-mcp iron-host-web iron-web iron-host-winit iron-engine-ui}"
+# Node sometimes never ends after its last test (it waits inside its own exit,
+# using no processor): each test file has a time limit and one more try.
+# Cargo splits the runner at spaces: a folder with one goes without it.
+HERE="$(pwd -W 2>/dev/null || pwd)"
+case "$HERE" in
+  *" "*) ;;
+  *)
+    if command -v timeout > /dev/null 2>&1; then
+      export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER="sh $HERE/tools/wasm-runner.sh"
+    fi
+    ;;
+esac
 FAILED=""
 for crate in $CRATES; do
   FEATURES=""

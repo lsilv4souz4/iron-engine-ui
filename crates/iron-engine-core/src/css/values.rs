@@ -401,7 +401,7 @@ impl CssContext {
         self.direction = direction;
         self
     }
-    /// Muda o locale.
+    /// Changes the locale.
     pub fn with_locale(mut self, locale: crate::locale::Locale) -> Self {
         self.locale = locale;
         self

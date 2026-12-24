@@ -454,4 +454,225 @@ mod tests {
             }
         }
     }
+
+    fn close(got: &[P], want: &[P]) {
+        fn numbers(seg: &P) -> Vec<f32> {
+            match *seg {
+                P::MoveTo(a) | P::LineTo(a) => a.to_vec(),
+                P::QuadTo(a, b) => [a, b].concat(),
+                P::CubicTo(a, b, c) => [a, b, c].concat(),
+                P::Close => Vec::new(),
+            }
+        }
+        assert_eq!(got.len(), want.len(), "{got:?} is not {want:?}");
+        for (g, w) in got.iter().zip(want) {
+            assert_eq!(std::mem::discriminant(g), std::mem::discriminant(w));
+            for (a, b) in numbers(g).iter().zip(numbers(w)) {
+                assert!((a - b).abs() < 1e-3, "{g:?} is not {w:?}");
+            }
+        }
+    }
+
+    // A quarter of a circle of radius 10 has its control points 5.5228 along
+    // the tangents.
+
+    #[test]
+    fn the_two_arc_flags_choose_one_of_four_arcs() {
+        // From (10, 0) to (0, 10): the centre is (0, 0) or (10, 10).
+        let arc = |flags: &str| parse(&format!("M10 0A10 10 0 {flags} 0 10"))[1..].to_vec();
+        close(
+            &arc("0 1"),
+            &[P::CubicTo([10.0, 5.5228], [5.5228, 10.0], [0.0, 10.0])],
+        );
+        close(
+            &arc("0 0"),
+            &[P::CubicTo([4.4772, 0.0], [0.0, 4.4772], [0.0, 10.0])],
+        );
+        close(
+            &arc("1 1"),
+            &[
+                P::CubicTo([15.5228, 0.0], [20.0, 4.4772], [20.0, 10.0]),
+                P::CubicTo([20.0, 15.5228], [15.5228, 20.0], [10.0, 20.0]),
+                P::CubicTo([4.4772, 20.0], [0.0, 15.5228], [0.0, 10.0]),
+            ],
+        );
+        close(
+            &arc("1 0"),
+            &[
+                P::CubicTo([10.0, -5.5228], [5.5228, -10.0], [0.0, -10.0]),
+                P::CubicTo([-5.5228, -10.0], [-10.0, -5.5228], [-10.0, 0.0]),
+                P::CubicTo([-10.0, 5.5228], [-5.5228, 10.0], [0.0, 10.0]),
+            ],
+        );
+    }
+
+    #[test]
+    fn an_arc_longer_than_a_quarter_is_split_in_equal_parts() {
+        // 120 degrees: two parts of 60.
+        close(
+            &parse("M10 0A10 10 0 0 1 -5 8.660254"),
+            &[
+                P::MoveTo([10.0, 0.0]),
+                P::CubicTo([10.0, 3.5727], [8.0940, 6.8739], [5.0, 8.6603]),
+                P::CubicTo([1.9060, 10.4466], [-1.9060, 10.4466], [-5.0, 8.6603]),
+            ],
+        );
+    }
+
+    #[test]
+    fn an_elliptical_arc_stretches_each_axis_by_its_radius() {
+        close(
+            &parse("M20 0A20 10 0 0 1 0 10"),
+            &[
+                P::MoveTo([20.0, 0.0]),
+                P::CubicTo([20.0, 5.5228], [11.0457, 10.0], [0.0, 10.0]),
+            ],
+        );
+        // The sign of a radius does not matter.
+        assert_eq!(
+            parse("M20 0A-20 -10 0 0 1 0 10"),
+            parse("M20 0A20 10 0 0 1 0 10")
+        );
+    }
+
+    #[test]
+    fn a_turned_ellipse_turns_its_whole_arc() {
+        // The same quarter turned by 90 degrees: the long axis is vertical.
+        close(
+            &parse("M10 0A20 10 90 0 0 0 -20"),
+            &[
+                P::MoveTo([10.0, 0.0]),
+                P::CubicTo([10.0, -11.0457], [5.5228, -20.0], [0.0, -20.0]),
+            ],
+        );
+        // Turned by 30 degrees around (3, 7).
+        close(
+            &parse("M20.320508 17A20 10 30 0 1 -2 15.660254"),
+            &[
+                P::MoveTo([20.3205, 17.0]),
+                P::CubicTo([17.5591, 21.7829], [7.5659, 21.1831], [-2.0, 15.6603]),
+            ],
+        );
+    }
+
+    #[test]
+    fn radii_too_small_to_reach_grow_together() {
+        // Half an ellipse 10 wide: the radii 1 and 2 become 5 and 10.
+        close(
+            &parse("M0 0A1 2 0 0 1 10 0"),
+            &[
+                P::MoveTo([0.0, 0.0]),
+                P::CubicTo([0.0, -5.5228], [2.2386, -10.0], [5.0, -10.0]),
+                P::CubicTo([7.7614, -10.0], [10.0, -5.5228], [10.0, 0.0]),
+            ],
+        );
+        // The same on the vertical.
+        close(
+            &parse("M0 0A2 1 0 0 0 0 10"),
+            &[
+                P::MoveTo([0.0, 0.0]),
+                P::CubicTo([-5.5228, 0.0], [-10.0, 2.2386], [-10.0, 5.0]),
+                P::CubicTo([-10.0, 7.7614], [-5.5228, 10.0], [0.0, 10.0]),
+            ],
+        );
+    }
+
+    #[test]
+    fn an_arc_without_a_shape_is_a_line_or_nothing() {
+        // No height: a line.
+        assert_eq!(parse("M1 2A5 0 0 0 1 3 4")[1..], [P::LineTo([3.0, 4.0])]);
+        // Back on one axis only is still an arc.
+        assert_eq!(parse("M1 2A5 5 0 0 1 1 4").len(), 2);
+        assert_eq!(parse("M1 2A5 5 0 0 1 3 2").len(), 2);
+        // A radius too large for a number draws nothing, but moves on.
+        for path in ["M1 2A1e39 5 0 0 1 3 4l1 1", "M1 2A5 1e39 0 0 1 3 4l1 1"] {
+            assert_eq!(
+                parse(path),
+                [P::MoveTo([1.0, 2.0]), P::LineTo([4.0, 5.0])],
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn relative_commands_start_from_the_current_point() {
+        assert_eq!(
+            parse("M10 20h3v4H1V2"),
+            [
+                P::MoveTo([10.0, 20.0]),
+                P::LineTo([13.0, 20.0]),
+                P::LineTo([13.0, 24.0]),
+                P::LineTo([1.0, 24.0]),
+                P::LineTo([1.0, 2.0]),
+            ]
+        );
+        assert_eq!(
+            parse("M10 20c1 2 3 4 5 6q1 3 7 9"),
+            [
+                P::MoveTo([10.0, 20.0]),
+                P::CubicTo([11.0, 22.0], [13.0, 24.0], [15.0, 26.0]),
+                P::QuadTo([16.0, 29.0], [22.0, 35.0]),
+            ]
+        );
+        assert_eq!(
+            parse("M10 0a10 10 0 0 1 -10 10"),
+            parse("M10 0A10 10 0 0 1 0 10")
+        );
+    }
+
+    #[test]
+    fn a_smooth_curve_after_another_command_starts_at_the_current_point() {
+        assert_eq!(
+            parse("M3 5S1 2 8 9T20 30"),
+            [
+                P::MoveTo([3.0, 5.0]),
+                P::CubicTo([3.0, 5.0], [1.0, 2.0], [8.0, 9.0]),
+                P::QuadTo([8.0, 9.0], [20.0, 30.0]),
+            ]
+        );
+        // A line forgets the control point.
+        assert_eq!(
+            parse("M0 0Q1 3 2 0L5 5T7 7")[3],
+            P::QuadTo([5.0, 5.0], [7.0, 7.0])
+        );
+    }
+
+    #[test]
+    fn closing_goes_back_to_the_start_of_the_shape() {
+        assert_eq!(
+            parse("M2 3l4 5zl1 1"),
+            [
+                P::MoveTo([2.0, 3.0]),
+                P::LineTo([6.0, 8.0]),
+                P::Close,
+                P::LineTo([3.0, 4.0]),
+            ]
+        );
+        // A number right after it has no command to repeat.
+        assert_eq!(parse("M2 3z4 5"), [P::MoveTo([2.0, 3.0]), P::Close]);
+    }
+
+    #[test]
+    fn a_number_stops_where_it_stops_being_one() {
+        assert_eq!(
+            parse("M+1 -2.L3,4"),
+            [P::MoveTo([1.0, -2.0]), P::LineTo([3.0, 4.0])]
+        );
+        // An "e" without digits is not an exponent, and not a command.
+        assert_eq!(
+            parse("M1 2L3 4e+L5 6"),
+            [P::MoveTo([1.0, 2.0]), P::LineTo([3.0, 4.0])]
+        );
+        for broken in ["M1", "M- 1", "M. 1", "M1 1A1 1 0 2 1 3 3"] {
+            assert!(parse(broken).len() < 2, "{broken}");
+        }
+        assert_eq!(parse("M- 1"), []);
+    }
+
+    #[test]
+    fn parsing_into_a_list_adds_to_what_it_holds() {
+        let mut segments = vec![P::Close];
+        SvgPathParser::parse_into("M1 2", &mut segments);
+        assert_eq!(segments, [P::Close, P::MoveTo([1.0, 2.0])]);
+    }
 }

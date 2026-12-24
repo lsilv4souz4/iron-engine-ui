@@ -42,7 +42,7 @@ pub fn security_demo() -> Box<dyn Widget> {
             .with_supporting_text(tr("The right password is 1234"))
             .with_attempt_policy(guard.clone(), "demo", |s| s == "1234"),
     );
-    attempts.add_child(crate::demos::common::wide(
+    attempts.add_child(crate::demos::common::wide_control(
         Md3OtpField::new(6).with_attempt_policy(guard, "otp", |s| s == "123456"),
     ));
     col.add_child(section(tr("Limited attempts"), "", attempts));

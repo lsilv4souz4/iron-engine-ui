@@ -1,7 +1,8 @@
 //! The YCbCr pass on a real Vulkan device: NV12 planes go through the same
 //! conversion the decoder buffers use, and wgpu samples the result. The
 //! colours are compared with the CPU reference of `iron_gpu_wgpu::video_yuv`. Without
-//! a Vulkan adapter with the YCbCr sampler the tests pass doing nothing.
+//! a Vulkan adapter with the YCbCr sampler the tests fail, unless
+//! `IRON_ALLOW_NO_VULKAN` is set.
 #![allow(clippy::indexing_slicing)]
 
 use iron_gpu_wgpu::video_yuv::yuv_to_rgb;

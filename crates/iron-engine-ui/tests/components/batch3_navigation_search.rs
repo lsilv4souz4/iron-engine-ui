@@ -6,11 +6,14 @@
 
 use crate::support::widgets::close;
 use crate::support::widgets::key;
+use crate::support::A11yQuery;
 use iron_engine_ui::layout::engine::LayoutBoxes;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use iron_engine_ui::core::accessibility::AccessibilityRole;
+use iron_engine_ui::core::accessibility::{
+    AccessibilityRole, AccessibilityTree, AccessibilityTreeBuild,
+};
 use iron_engine_ui::core::interaction::WidgetHitBox;
 use iron_engine_ui::js::events::{DomEvent, DomEventKind};
 use iron_engine_ui::layout::LayoutEngine;
@@ -195,15 +198,14 @@ fn navigation_bar_layout_selection_keyboard_and_badge() -> Result<(), String> {
     // Painting: indicator, badge dot and count text.
     assert!(settle(&mut bar).is_some());
     let (prims, text) = paint(&bar, rect);
-    assert!(
-        prims.len() >= 3,
-        "container, indicator, badge and focus layer"
-    );
-    assert!(text.iter().any(|t| t.text == "3"), "badge count painted");
+    assert!(prims.len() >= 2, "container and indicator");
+    let (pills, counts) = paint_overlay(&bar, rect, rect);
+    assert!(!pills.is_empty(), "badges over the icons");
+    assert!(counts.iter().any(|t| t.text == "3"), "badge count painted");
     assert!(text.iter().any(|t| t.text == "Home"));
     bar.set_badge(3, Some(BadgeContent::Count(1200)));
-    let (_, text) = paint(&bar, rect);
-    assert!(text.iter().any(|t| t.text == "999+"));
+    let (_, counts) = paint_overlay(&bar, rect, rect);
+    assert!(counts.iter().any(|t| t.text == "999+"));
     // Accessibility.
     let node = bar.accessibility_node(rect).ok_or("node")?;
     assert_eq!(node.role, AccessibilityRole::Navigation);
@@ -408,7 +410,8 @@ fn standard_drawer_geometry_selection_and_keyboard() -> Result<(), String> {
     let (prims, text) = paint(&drawer, rect);
     assert!(prims.len() >= 3);
     assert!(text.iter().any(|t| t.text == "Boxes"), "section header");
-    assert!(text.iter().any(|t| t.text == "12"), "badge count");
+    let (_, counts) = paint_overlay(&drawer, rect, rect);
+    assert!(counts.iter().any(|t| t.text == "12"), "badge count");
     // Selected indicator is 336 wide (360 - 2 * 12) and 56 tall once settled.
     assert!(settle(&mut drawer).is_some());
     let (prims, _) = paint(&drawer, rect);
@@ -679,9 +682,13 @@ fn standard_bottom_sheet_is_non_modal_and_reduced_motion_is_immediate() -> Resul
         hits.iter().all(|h| h.rect != WINDOW),
         "base stays interactive"
     );
+    let tree = AccessibilityTree::build_from_tree(&sheet, &Default::default());
     assert_eq!(
-        sheet.accessibility_node(rect).map(|n| n.role),
-        Some(AccessibilityRole::Group)
+        A11yQuery::from_tree(tree)
+            .by_role(AccessibilityRole::Group)
+            .len(),
+        1,
+        "the panel is a group, not a dialog"
     );
     // Escape does not dismiss a standard sheet; a click outside is ignored.
     assert_eq!(
@@ -805,9 +812,13 @@ fn standard_side_sheet_is_non_modal_and_idle() -> Result<(), String> {
     assert!(sheet.keyboard_focus_scope().is_none());
     let (prims, _) = paint_overlay(&sheet, rect, WINDOW);
     assert!(prims.iter().all(|p| p.bounds != WINDOW.to_array()));
+    let tree = AccessibilityTree::build_from_tree(&sheet, &Default::default());
     assert_eq!(
-        sheet.accessibility_node(rect).map(|n| n.role),
-        Some(AccessibilityRole::Group)
+        A11yQuery::from_tree(tree)
+            .by_role(AccessibilityRole::Group)
+            .len(),
+        1,
+        "the panel is a group, not a dialog"
     );
     assert_eq!(
         sheet.handle_event(&DomEvent::click(10.0, 10.0), rect),

@@ -513,8 +513,14 @@ impl Md3DateRangePicker {
         rect.y + self.header_height() + self.sizes().nav_height + self.sizes().weekday_height
     }
 
+    /// Margin on each side of the day grid of a picker `width` dp wide.
+    fn grid_margin(&self, width: f32) -> f32 {
+        let touch = self.metrics.components().touch_target;
+        super::day_grid_margin(width, touch, self.sizes().padding)
+    }
+
     fn cell_width(&self, rect: LayoutRect) -> f32 {
-        ((rect.width - 2.0 * self.sizes().padding) / 7.0).max(0.0)
+        ((rect.width - 2.0 * self.grid_margin(rect.width)) / 7.0).max(0.0)
     }
 
     /// Where grid column `column` (0 to 6, in the locale's week order)
@@ -533,7 +539,7 @@ impl Md3DateRangePicker {
             let w = self.cell_width(rect);
             let row_h = self.sizes().row_height;
             LayoutRect::new(
-                rect.x + self.sizes().padding + self.visual_column(index % 7) as f32 * w,
+                rect.x + self.grid_margin(rect.width) + self.visual_column(index % 7) as f32 * w,
                 self.grid_top(rect) + (index / 7) as f32 * row_h,
                 w,
                 row_h,
@@ -546,7 +552,7 @@ impl Md3DateRangePicker {
         let touch = self.metrics.components().touch_target;
         let y = rect.y + self.header_height() + (self.sizes().nav_height - touch) * 0.5;
         LayoutRect::new(
-            rect.x + rect.width - self.sizes().padding - touch * 2.0,
+            rect.x + rect.width - self.grid_margin(rect.width) - touch * 2.0,
             y,
             touch,
             touch,
@@ -999,6 +1005,7 @@ impl Widget for Md3DateRangePicker {
         // Week initials.
         let weekday_row_y = nav_row.y + nav_row.height;
         let cw = self.cell_width(rect);
+        let margin = self.grid_margin(rect.width);
         for c in 0..7 {
             let Some(initial) = self
                 .locale
@@ -1009,7 +1016,7 @@ impl Widget for Md3DateRangePicker {
             };
             let w = styled_text_width(initial, &weekday_style);
             let row = LayoutRect::new(
-                rect.x + pad + self.visual_column(c) as f32 * cw,
+                rect.x + margin + self.visual_column(c) as f32 * cw,
                 weekday_row_y,
                 cw,
                 self.sizes().weekday_height,
@@ -1023,7 +1030,7 @@ impl Widget for Md3DateRangePicker {
                 inner,
             ));
         }
-        // Dias.
+        // Days.
         let day_style = self.metrics.type_style(TypeRole::BodyLarge);
         for (i, date, current) in self.month_cells() {
             let Some(cell) = self.day_bounds(rect, i) else {
@@ -1233,7 +1240,7 @@ impl Widget for Md3DateRangePicker {
     }
 
     fn virtual_accessibility_nodes(&self, rect: LayoutRect) -> Vec<AccessibleNode> {
-        let mut nodes: Vec<AccessibleNode> = self
+        let days: Vec<AccessibleNode> = self
             .month_cells()
             .filter_map(|(i, date, _)| {
                 let cell_id = self.cell_ids.get(i).copied()?;
@@ -1252,6 +1259,8 @@ impl Widget for Md3DateRangePicker {
                 Some(node)
             })
             .collect();
+        // Reading order: the month arrows, then the days.
+        let mut nodes = Vec::with_capacity(days.len() + 2);
         for (id, r, label, forward) in [
             (
                 self.previous_id,
@@ -1276,6 +1285,7 @@ impl Widget for Md3DateRangePicker {
                     .with_disabled(disabled),
             );
         }
+        nodes.extend(days);
         nodes
     }
 }

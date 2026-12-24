@@ -180,7 +180,7 @@ pub enum RowHeight {
     },
 }
 
-// ------------------------------------------------------------ menu, filtro
+// ------------------------------------------------------------ menu, filter
 
 /// Requests from the inner widgets (menus, filters) to the grid, handled
 /// after the event dispatch.
@@ -420,7 +420,7 @@ fn column_menu_items(
     items
 }
 
-// ------------------------------------------------------------------- grade
+// -------------------------------------------------------------------- grid
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BodyState {
@@ -1323,7 +1323,7 @@ impl Md3DataGrid {
         self
     }
 
-    // ------------------------------------------------------------- leitura
+    // ------------------------------------------------------------- reading
 
     /// Rows of the provider.
     pub fn row_count(&self) -> usize {

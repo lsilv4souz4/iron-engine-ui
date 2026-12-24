@@ -563,7 +563,7 @@ mod tests {
     #[test]
     fn chat_attachment_icon_and_kind_by_mime_or_extension() {
         let kind = |name: &str| AttachmentInfo::new("x", name).kind();
-        assert_eq!(kind("foto.JPG"), AttachmentKind::Image);
+        assert_eq!(kind("photo.JPG"), AttachmentKind::Image);
         assert_eq!(kind("clip.mp4"), AttachmentKind::Video);
         assert_eq!(kind("nota.pdf"), AttachmentKind::File);
         assert_eq!(
@@ -664,7 +664,7 @@ mod tests {
 
     #[test]
     fn chat_attachment_tick_is_false_at_rest() {
-        let mut card = Md3Attachment::new(AttachmentInfo::new("a1", "foto.png").with_size(2048));
+        let mut card = Md3Attachment::new(AttachmentInfo::new("a1", "photo.png").with_size(2048));
         lay_out(&mut card, Locale::EnUs);
         assert!(!tick_child(&mut card, 1.0 / 60.0));
         assert!(card.tick_idle());

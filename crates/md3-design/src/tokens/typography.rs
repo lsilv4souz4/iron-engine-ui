@@ -33,35 +33,35 @@ impl TextStyle {
 #[derive(Debug, Clone, Copy, PartialEq)]
 /// MD3 typography scale, with the 15 official styles.
 pub struct TypographyScale {
-    /// Estilo display large.
+    /// Display large style.
     pub display_large: TextStyle,
-    /// Estilo display medium.
+    /// Display medium style.
     pub display_medium: TextStyle,
-    /// Estilo display small.
+    /// Display small style.
     pub display_small: TextStyle,
-    /// Estilo headline large.
+    /// Headline large style.
     pub headline_large: TextStyle,
-    /// Estilo headline medium.
+    /// Headline medium style.
     pub headline_medium: TextStyle,
-    /// Estilo headline small.
+    /// Headline small style.
     pub headline_small: TextStyle,
-    /// Estilo title large.
+    /// Title large style.
     pub title_large: TextStyle,
-    /// Estilo title medium.
+    /// Title medium style.
     pub title_medium: TextStyle,
-    /// Estilo title small.
+    /// Title small style.
     pub title_small: TextStyle,
-    /// Estilo body large.
+    /// Body large style.
     pub body_large: TextStyle,
-    /// Estilo body medium.
+    /// Body medium style.
     pub body_medium: TextStyle,
-    /// Estilo body small.
+    /// Body small style.
     pub body_small: TextStyle,
-    /// Estilo label large.
+    /// Label large style.
     pub label_large: TextStyle,
-    /// Estilo label medium.
+    /// Label medium style.
     pub label_medium: TextStyle,
-    /// Estilo label small.
+    /// Label small style.
     pub label_small: TextStyle,
 }
 

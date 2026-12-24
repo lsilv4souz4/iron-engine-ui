@@ -964,6 +964,7 @@ mod tests {
     #[test]
     fn hit_test_and_caret_agree() {
         if !TextLayout::has_font() {
+            eprintln!("SKIPPED (no font): the hit test and the caret need glyph widths");
             return;
         }
         let l = RichLayout::compute(&doc(), 400.0, &UiMetrics::default(), false);
@@ -1074,6 +1075,7 @@ mod tests {
     #[test]
     fn narrow_width_wraps() {
         if !TextLayout::has_font() {
+            eprintln!("SKIPPED (no font): wrapping needs glyph widths");
             return;
         }
         let d = RichText::from_blocks([Block::paragraph([Span::new("aa bb cc dd ee ff gg")])]);
@@ -1084,6 +1086,7 @@ mod tests {
     #[test]
     fn rtl_blocks_are_right_aligned() {
         if !TextLayout::has_font() {
+            eprintln!("SKIPPED (no font): right alignment needs glyph widths");
             return;
         }
         let d = RichText::from_blocks([Block::paragraph([Span::new("שלום")])]);

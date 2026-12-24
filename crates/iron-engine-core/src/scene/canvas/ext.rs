@@ -720,7 +720,7 @@ mod tests {
 
     #[test]
     fn nine_slice_keeps_corners() {
-        // 3x3: canto vermelho, resto azul.
+        // 3x3: red corner, the rest blue.
         let mut px = vec![0u8; 36];
         for (i, p) in px.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             p.copy_from_slice(if i == 0 {

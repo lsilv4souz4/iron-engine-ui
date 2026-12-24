@@ -2,7 +2,7 @@
 
 use super::*;
 
-// ---------------------------------------------------------------- eixos
+// ----------------------------------------------------------------- axes
 
 /// An axis of the frame.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -31,9 +31,9 @@ pub enum PlotAxis {
 /// x (bottom) and y (left) axes.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PlotAxes {
-    /// Eixo horizontal.
+    /// Horizontal axis.
     pub x: PlotAxis,
-    /// Eixo vertical.
+    /// Vertical axis.
     pub y: PlotAxis,
 }
 
@@ -103,7 +103,7 @@ impl PlotScales {
     }
 }
 
-// --------------------------------------------------------------- tabela
+// ---------------------------------------------------------------- table
 
 /// Value of a cell: number (formatted in accessibility, raw in the CSV) or
 /// text.

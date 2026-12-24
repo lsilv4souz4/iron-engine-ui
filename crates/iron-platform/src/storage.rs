@@ -405,6 +405,7 @@ mod tests {
     /// `update` is one step. Eight threads adding to the same key lose
     /// nothing; with a read followed by a write, increments were lost.
     #[test]
+    #[cfg_attr(miri, ignore = "locks a file, which Miri cannot")]
     #[cfg_attr(
         target_arch = "wasm32",
         ignore = "reads or writes files; wasm32 has no file system"
@@ -445,6 +446,7 @@ mod tests {
     /// The lock holds between processes (an app and its settings
     /// program writing the same key).
     #[test]
+    #[cfg_attr(miri, ignore = "locks a file, which Miri cannot")]
     #[cfg_attr(target_arch = "wasm32", ignore = "launches processes; wasm32 has none")]
     fn updates_from_two_processes_lose_nothing() -> PlatformResult<()> {
         let dir = private_dir("storage-update-processes");
@@ -477,6 +479,7 @@ mod tests {
     /// The three outcomes of an edit, a panic inside it (the lock is
     /// released and the old value stays) and the reserved lock prefix.
     #[test]
+    #[cfg_attr(miri, ignore = "locks a file, which Miri cannot")]
     #[cfg_attr(
         target_arch = "wasm32",
         ignore = "reads or writes files; wasm32 has no file system"

@@ -59,6 +59,7 @@ fn custom_title_bar_shows_three_buttons_at_the_trailing_edge() {
         crate::platform::shared().family,
         crate::platform::OsFamily::Windows | crate::platform::OsFamily::Linux
     ) {
+        eprintln!("SKIPPED (no custom title bar): this system draws its own window buttons");
         return;
     }
     let mut app = WinitApp::new("Barra", 800, 600).with_custom_title_bar(true);

@@ -6,6 +6,15 @@ struct Host {
     log: Vec<u32>,
 }
 
+/// The usual number of jobs with time to spare: a loaded machine, or an
+/// interpreter, takes longer than a frame has.
+fn roomy() -> DrainBudget {
+    DrainBudget {
+        max_time: Duration::from_secs(5),
+        ..DrainBudget::default()
+    }
+}
+
 #[test]
 #[cfg_attr(target_arch = "wasm32", ignore = "wasm32 has no threads")]
 fn jobs_run_in_order_on_drain_and_wakes_coalesce() {
@@ -47,9 +56,9 @@ fn job_posting_a_job_runs_on_the_next_drain() {
         let _ = again.post(|host: &mut Host| host.log.push(2));
     });
     let mut host = Host::default();
-    assert_eq!(main.drain(&mut host, DrainBudget::default()).ran, 1);
+    assert_eq!(main.drain(&mut host, roomy()).ran, 1);
     assert_eq!(host.log, vec![1]);
-    assert_eq!(main.drain(&mut host, DrainBudget::default()).ran, 1);
+    assert_eq!(main.drain(&mut host, roomy()).ran, 1);
     assert_eq!(host.log, vec![1, 2]);
 }
 
@@ -80,11 +89,11 @@ fn budget_cancellation_capacity_and_ask() {
         (report.ran, report.skipped_cancelled, report.remaining),
         (2, 1, 1)
     );
-    let _report = main.drain(&mut host, DrainBudget::default());
+    let _report = main.drain(&mut host, roomy());
     assert_eq!(host.log, vec![0, 1, 2]);
 
     let reply = handle.ask(|host: &mut Host| host.log.len());
-    let _report = main.drain(&mut host, DrainBudget::default());
+    let _report = main.drain(&mut host, roomy());
     assert_eq!(
         reply.map(|r| r.recv_timeout(Duration::from_secs(1))),
         Ok(Ok(3))
@@ -191,7 +200,7 @@ fn zero_budget_still_makes_progress() {
         assert_eq!(report.ran, 1, "exactly one job per drain");
     }
     assert_eq!(host.log, vec![0, 1]);
-    assert_eq!(main.drain(&mut host, DrainBudget::default()).ran, 1);
+    assert_eq!(main.drain(&mut host, roomy()).ran, 1);
 }
 
 // -- Priority lanes ----------------------------------
@@ -271,10 +280,10 @@ fn urgent_jobs_run_before_due_timers_and_jobs_posted_during_the_round_wait(
     });
     let _ = handle.post(|host: &mut Host| host.log.push(6));
     let mut host = Host::default();
-    let report = main.drain(&mut host, DrainBudget::default());
+    let report = main.drain(&mut host, roomy());
     assert_eq!(host.log, vec![1, 5, 6], "urgent, due timer, normal");
     assert_eq!(report.remaining, 2);
-    let _report = main.drain_until_idle(&mut host, DrainBudget::default());
+    let _report = main.drain_until_idle(&mut host, roomy());
     assert_eq!(
         host.log,
         vec![1, 5, 6, 2, 3],
@@ -308,9 +317,9 @@ fn each_lane_has_its_own_capacity_and_full_is_reported_on_the_right_lane() {
     let asked = handle.ask_with(Priority::Urgent, |host: &mut Host| host.log.len());
     assert!(matches!(asked, Err(MailboxError::Full)));
     let mut host = Host::default();
-    let _report = main.drain_until_idle(&mut host, DrainBudget::default());
+    let _report = main.drain_until_idle(&mut host, roomy());
     let asked = handle.ask_with(Priority::Urgent, |host: &mut Host| host.log.len());
-    let _report = main.drain(&mut host, DrainBudget::default());
+    let _report = main.drain(&mut host, roomy());
     assert_eq!(
         asked.map(|r| r.recv_timeout(Duration::from_secs(1))),
         Ok(Ok(2))
@@ -327,7 +336,7 @@ fn cancelled_urgent_jobs_are_skipped_and_dropping_the_conductor_drops_both_lanes
     });
     token.cancel();
     let mut host = Host::default();
-    let report = main.drain(&mut host, DrainBudget::default());
+    let report = main.drain(&mut host, roomy());
     assert_eq!((report.ran, report.skipped_cancelled), (0, 1));
     let pending = handle.ask_with(Priority::Urgent, |host: &mut Host| host.log.len());
     drop(main);
@@ -428,7 +437,7 @@ fn context_may_be_a_trait_object() {
     let main = MainConductor::<dyn Context>::new(8);
     let _ = main.handle().post(|ctx| ctx.push(7));
     let mut host = Host::default();
-    assert_eq!(main.drain(&mut host, DrainBudget::default()).ran, 1);
+    assert_eq!(main.drain(&mut host, roomy()).ran, 1);
     assert_eq!(host.log, vec![7]);
 }
 
@@ -444,7 +453,7 @@ fn nested_drain_is_a_no_op_and_keeps_fifo() {
     let _ = handle.post(|host: &mut Nesting| {
         host.log.push(1);
         let main = host.main.clone();
-        host.nested = Some(main.drain(host, DrainBudget::default()));
+        host.nested = Some(main.drain(host, roomy()));
     });
     let _ = handle.post(|host: &mut Nesting| host.log.push(2));
     let mut host = Nesting {
@@ -452,7 +461,7 @@ fn nested_drain_is_a_no_op_and_keeps_fifo() {
         log: Vec::new(),
         nested: None,
     };
-    let report = main.drain(&mut host, DrainBudget::default());
+    let report = main.drain(&mut host, roomy());
     assert_eq!(report.ran, 2);
     assert_eq!(host.log, vec![1, 2], "the nested call ran nothing");
     assert!(host.nested.is_some_and(|r| r.nested && r.ran == 0));
@@ -549,20 +558,23 @@ fn a_sleep_driven_by_the_ui_queue_is_reported_as_a_sleep_fire() {
     main.set_timer_observer(Some(Arc::new(move |fire: &TimerFire| {
         lock(&sink).push(*fire);
     })));
+    let asked = main.now();
     // Polled outside block_on: the main driver schedules a Sleep timer.
-    let mut future = Box::pin(sleep(ms(5)));
+    let mut future = Box::pin(sleep(ms(50)));
     let mut cx = std::task::Context::from_waker(Waker::noop());
     let pending = future.as_mut().poll(&mut cx).is_pending();
     assert!(pending, "a sleep with a UI conductor waits for its queue");
     let start = main.now();
-    while main.now() < start + ms(6) {
+    // What was left of the sleep when it was scheduled.
+    let left = ms(50).saturating_sub(start - asked);
+    while main.now() < start + ms(51) {
         std::thread::yield_now();
     }
-    let _report = main.drain(&mut Host::default(), DrainBudget::default());
+    let _report = main.drain(&mut Host::default(), roomy());
     let fires = lock(&fires).clone();
     assert_eq!(fires.len(), 1);
     assert_eq!(fires[0].kind, TimerKind::Sleep);
-    assert!(fires[0].period <= ms(5) && fires[0].period >= ms(4));
+    assert!(fires[0].period <= ms(50) && fires[0].period >= left);
     assert!(!fires[0].is_early());
     assert!(future.as_mut().poll(&mut cx).is_ready());
 }
@@ -676,10 +688,10 @@ fn a_timer_can_schedule_another_timer() -> Result<(), MailboxError> {
         })?
         .detach();
     let mut host = Host::default();
-    let report = main.drain(&mut host, DrainBudget::default());
+    let report = main.drain(&mut host, roomy());
     assert_eq!(report.ran, 0);
     rt.advance(ms(100));
-    assert_eq!(main.drain(&mut host, DrainBudget::default()).remaining, 1);
+    assert_eq!(main.drain(&mut host, roomy()).remaining, 1);
     assert_eq!(host.log, vec![1], "the follow-up waits for the next drain");
     assert_eq!(main.time_until_next_timer(), Some(Duration::ZERO));
     let _report = rt.advance_and_drain(&main, &mut host, Duration::ZERO);
@@ -709,14 +721,14 @@ fn a_new_earliest_timer_wakes_the_host_once_and_a_due_timer_respects_the_budget(
         "earliest: recompute the sleep"
     );
     let mut host = Host::default();
-    let _report = main.drain(&mut host, DrainBudget::default());
+    let _report = main.drain(&mut host, roomy());
     let _later = handle.run_after(ms(900), |_: &mut Host| {})?;
     assert_eq!(wakes.load(Ordering::SeqCst), 1, "not earliest: no wake");
     let mut timers = Vec::new();
     for i in 0..3 {
         timers.push(handle.run_after(ms(100), move |host: &mut Host| host.log.push(i))?);
     }
-    let _report = main.drain(&mut host, DrainBudget::default());
+    let _report = main.drain(&mut host, roomy());
     rt.advance(ms(100));
     let one = DrainBudget {
         max_jobs: 2,
@@ -738,7 +750,7 @@ fn post_before_skips_late_work() -> Result<(), MailboxError> {
     handle.post_before(Deadline::after(ms(100)), |host: &mut Host| host.log.push(2))?;
     rt.advance(ms(50));
     let mut host = Host::default();
-    let _report = main.drain(&mut host, DrainBudget::default());
+    let _report = main.drain(&mut host, roomy());
     assert_eq!(host.log, vec![2]);
     Ok(())
 }
@@ -779,7 +791,7 @@ fn a_timer_scheduled_during_a_drain_does_not_wake_the_host_and_is_in_the_report(
     let _ = handle.post(|_: &mut Host| {});
     assert_eq!(wakes.load(Ordering::SeqCst), 1, "the post wakes");
     let mut host = Host::default();
-    let report = main.drain(&mut host, DrainBudget::default());
+    let report = main.drain(&mut host, roomy());
     assert_eq!(report.next_deadline, None, "no timer yet");
     let again = handle.clone();
     let _ = handle.post(move |_: &mut Host| {
@@ -790,7 +802,7 @@ fn a_timer_scheduled_during_a_drain_does_not_wake_the_host_and_is_in_the_report(
             .map(TaskHandle::detach);
     });
     assert_eq!(wakes.load(Ordering::SeqCst), 2);
-    let report = main.drain(&mut host, DrainBudget::default());
+    let report = main.drain(&mut host, roomy());
     assert_eq!(wakes.load(Ordering::SeqCst), 2, "no wake for the timer");
     assert_eq!(report.next_deadline, Some(ms(40)));
     assert_eq!(report.next_deadline, main.next_deadline());
@@ -812,7 +824,7 @@ fn a_timer_scheduled_during_a_drain_does_not_wake_the_host_and_is_in_the_report(
     let gone = handle.run_after(ms(5), |_: &mut Host| {})?;
     drop(gone);
     assert!(main.timers_changed_since_drain(), "dropped after the drain");
-    let report = main.drain(&mut host, DrainBudget::default());
+    let report = main.drain(&mut host, roomy());
     assert_eq!(report.next_deadline, None);
     assert!(!report.nested);
     Ok(())
@@ -830,7 +842,7 @@ fn one_listener_run_delivers_at_most_the_documented_number_of_items() {
             host.log.push(m.unwrap_or(0));
         });
     let mut host = Host::default();
-    let _report = main.drain(&mut host, DrainBudget::default());
+    let _report = main.drain(&mut host, roomy());
     for i in 0..150 {
         bus.publish(i);
     }
@@ -842,7 +854,7 @@ fn one_listener_run_delivers_at_most_the_documented_number_of_items() {
     assert_eq!(report.ran, 1, "a listener run is one job");
     assert_eq!(host.log.len(), crate::conductor::MAX_ITEMS_PER_LISTENER_RUN);
     assert_eq!(report.remaining, 1, "re-queued for the next drain");
-    let _report = main.drain_until_idle(&mut host, DrainBudget::default());
+    let _report = main.drain_until_idle(&mut host, roomy());
     assert_eq!(host.log.len(), 150);
 }
 
@@ -862,7 +874,7 @@ fn a_worker_publishes_to_a_watch_and_the_ui_reads_the_latest_on_drain() {
             host.log.push(p)
         });
     let mut host = Host::default();
-    let _report = main.drain(&mut host, DrainBudget::default());
+    let _report = main.drain(&mut host, roomy());
     assert!(host.log.is_empty(), "registered, nothing published yet");
     let before = wakes.load(Ordering::SeqCst);
     let worker = std::thread::spawn(move || {
@@ -876,11 +888,11 @@ fn a_worker_publishes_to_a_watch_and_the_ui_reads_the_latest_on_drain() {
         before + 1,
         "a hundred sends, one wake"
     );
-    let report = main.drain(&mut host, DrainBudget::default());
+    let report = main.drain(&mut host, roomy());
     assert_eq!(report.ran, 1);
     assert_eq!(host.log, vec![100], "only the latest value");
     drop(listener);
-    let _report = main.drain(&mut host, DrainBudget::default());
+    let _report = main.drain(&mut host, roomy());
     assert_eq!(host.log, vec![100]);
 }
 
@@ -898,13 +910,13 @@ fn listeners_deliver_pubsub_lag_and_signals_and_stop_when_dropped() {
     let cell = SignalCell::new();
     let _sig = handle.listen(cell.clone(), |e: &mut Events, s| e.signals.push(s));
     let mut events = Events::default();
-    let _report = main.drain(&mut events, DrainBudget::default());
+    let _report = main.drain(&mut events, roomy());
     for i in 1..=5 {
         bus.publish(i);
     }
     cell.signal("old");
     cell.signal("new");
-    let _report = main.drain(&mut events, DrainBudget::default());
+    let _report = main.drain(&mut events, roomy());
     assert_eq!(
         events.got,
         vec![Err(crate::conductor::sync::Lagged(3)), Ok(4), Ok(5)],
@@ -918,7 +930,7 @@ fn listeners_deliver_pubsub_lag_and_signals_and_stop_when_dropped() {
         "dropping the handle drops the subscriber"
     );
     bus.publish(6);
-    let _report = main.drain(&mut events, DrainBudget::default());
+    let _report = main.drain(&mut events, roomy());
     assert_eq!(events.got.len(), 3);
 }
 
@@ -947,7 +959,7 @@ fn sleep_on_the_ui_thread_is_driven_by_the_conductor_timer() {
     );
     std::thread::sleep(ms(6));
     let mut host = Host::default();
-    let _report = main.drain(&mut host, DrainBudget::default());
+    let _report = main.drain(&mut host, roomy());
     assert_eq!(count.0.load(Ordering::SeqCst), 1);
     assert!(std::pin::Pin::new(&mut nap).poll(&mut cx).is_ready());
     assert_eq!(main.next_deadline(), None);
@@ -1061,7 +1073,7 @@ fn a_posted_job_reports_its_origin_while_tracked() {
     let untracked = handle.post(|n| *n += 1);
     assert!(untracked.is_ok());
     let mut n = 0;
-    let _ = conductor.drain(&mut n, DrainBudget::default());
+    let _ = conductor.drain(&mut n, roomy());
     assert_eq!(n, 2);
     let origins = conductor.take_job_origins();
     assert_eq!(origins.len(), 1, "only the tracked post has an origin");

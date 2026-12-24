@@ -233,7 +233,8 @@ mod tests {
     #[test]
     fn a_process_without_a_window_rests() {
         let Some(first) = super::gpu_usage() else {
-            return; // a Windows without the counters
+            eprintln!("SKIPPED (no GPU counters): this Windows does not have them");
+            return;
         };
         assert_eq!(first.utilization, None, "a rate needs two readings");
         std::thread::sleep(std::time::Duration::from_millis(50));

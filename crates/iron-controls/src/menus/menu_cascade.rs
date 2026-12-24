@@ -865,7 +865,7 @@ impl MenuCascade {
         let Some(level) = self.levels.get_mut(d) else {
             return false;
         };
-        let scroll = (level.scroll + delta_y).clamp(0.0, max);
+        let scroll = (level.scroll - delta_y).clamp(0.0, max);
         if scroll == level.scroll {
             return false;
         }

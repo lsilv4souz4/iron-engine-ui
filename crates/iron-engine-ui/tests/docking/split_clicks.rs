@@ -352,3 +352,154 @@ fn the_dock_notice_is_in_the_app_language() -> Result<(), String> {
     );
     Ok(())
 }
+
+/// The workspace drawn without a host, driven by a mouse or by a finger.
+struct Pointing {
+    root: Box<dyn Widget>,
+    frame: crate::support::Frame,
+    manager: iron_engine_ui::core::interaction::InteractionManager,
+}
+
+impl Pointing {
+    fn new(finger: bool) -> Self {
+        Self::over(Box::new(split_workspace().0), finger)
+    }
+    fn over(mut root: Box<dyn Widget>, finger: bool) -> Self {
+        let mut manager = iron_engine_ui::core::interaction::InteractionManager::new();
+        manager.touch_input = finger;
+        crate::support::Frame::draw(&mut root, 1000.0, 600.0);
+        let frame = crate::support::Frame::draw(&mut root, 1000.0, 600.0);
+        Self {
+            root,
+            frame,
+            manager,
+        }
+    }
+    fn tab(&self, panel: &str) -> Option<LayoutRect> {
+        let mut groups: Vec<&DockTabGroup> = Vec::new();
+        find(self.root.as_ref(), &mut groups);
+        let group = groups
+            .into_iter()
+            .find(|g| g.tabs.iter().any(|p| p.as_str() == panel))?;
+        let index = group.tabs.iter().position(|p| p.as_str() == panel)?;
+        let rect = self.frame.boxes.get(&group.id())?;
+        Some(group.compute_tab_rect(index, group.tab_bar_rect(*rect)))
+    }
+    fn down(&mut self, x: f32, y: f32) {
+        self.manager.on_pointer_down(
+            LogicalPoint::new(x, y),
+            0,
+            &self.frame.hits,
+            &mut self.root,
+            &self.frame.boxes,
+        );
+    }
+    fn up(&mut self, x: f32, y: f32) {
+        self.manager.on_pointer_up(
+            LogicalPoint::new(x, y),
+            0,
+            &self.frame.hits,
+            &mut self.root,
+            &self.frame.boxes,
+        );
+    }
+    /// The panels in tabs, and those shown.
+    fn panels(&self) -> (Vec<String>, Vec<String>) {
+        let mut groups: Vec<&DockTabGroup> = Vec::new();
+        find(self.root.as_ref(), &mut groups);
+        let all = groups.iter().flat_map(|g| g.tabs.iter());
+        let active = groups.iter().filter_map(|g| g.active_tab.as_ref());
+        (
+            all.map(|p| p.as_str().to_owned()).collect(),
+            active.map(|p| p.as_str().to_owned()).collect(),
+        )
+    }
+}
+
+impl Drop for Pointing {
+    fn drop(&mut self) {
+        iron_engine_ui::js::events::set_pointer_is_touch(false);
+    }
+}
+
+/// Outside a touch window the bar stays 36 dp high, and a finger 4 dp under a
+/// tab still selects it; a mouse there presses the content.
+#[test]
+fn a_finger_just_under_the_bar_selects_the_tab() -> Result<(), String> {
+    for finger in [true, false] {
+        let mut w = Pointing::new(finger);
+        let tab = w.tab("code").ok_or("tab not laid out")?;
+        assert!(tab.height < 48.0);
+        let (x, y) = (tab.x + 30.0, tab.y + tab.height + 4.0);
+        w.down(x, y);
+        w.up(x, y);
+        let (_, active) = w.panels();
+        assert_eq!(active.contains(&"code".to_owned()), finger, "{active:?}");
+    }
+    Ok(())
+}
+
+/// The same inside an animated wrapper, which delivers the group's rectangle
+/// and not the box of the tab.
+#[test]
+fn a_finger_under_the_bar_selects_the_tab_inside_a_transform() -> Result<(), String> {
+    let view = motion::Md3Animated::new(motion::MotionProps::new(), split_workspace().0);
+    let mut w = Pointing::over(Box::new(view), true);
+    let tab = w.tab("code").ok_or("tab not laid out")?;
+    let (x, y) = (tab.x + 30.0, tab.y + tab.height + 4.0);
+    w.down(x, y);
+    w.up(x, y);
+    let (_, active) = w.panels();
+    assert!(active.contains(&"code".to_owned()), "{active:?}");
+    Ok(())
+}
+
+/// A finger closes a tab from the last 48 dp of it, on release and only if it
+/// is still there; a mouse closes on its 24 dp only.
+#[test]
+fn a_finger_closes_a_tab_on_release_from_48_dp() -> Result<(), String> {
+    let has_code = |w: &Pointing| w.panels().0.contains(&"code".to_owned());
+    for finger in [true, false] {
+        let mut w = Pointing::new(finger);
+        let tab = w.tab("code").ok_or("tab not laid out")?;
+        let (x, y) = (tab.x + tab.width - 40.0, tab.y + tab.height * 0.5);
+        w.down(x, y);
+        assert!(has_code(&w), "the press alone closes nothing");
+        w.up(x, y);
+        assert_eq!(has_code(&w), !finger);
+    }
+    let mut w = Pointing::new(true);
+    let tab = w.tab("code").ok_or("tab not laid out")?;
+    let y = tab.y + tab.height * 0.5;
+    w.down(tab.x + tab.width - 20.0, y);
+    w.up(tab.x + 20.0, y);
+    assert!(has_code(&w), "released off the button");
+    Ok(())
+}
+
+/// A finger may drag a tab from its close button: the tab leaves the bar and
+/// is not closed.
+#[test]
+fn a_finger_drags_a_tab_from_its_close_button() -> Result<(), String> {
+    let mut w = Pointing::new(true);
+    let tab = w.tab("code").ok_or("tab not laid out")?;
+    let (x, y) = (tab.x + tab.width - 20.0, tab.y + tab.height * 0.5);
+    w.down(x, y);
+    for step in 1..=5 {
+        w.manager.on_cursor_moved(
+            LogicalPoint::new(x + 6.0 * step as f32, y + 6.0 * step as f32),
+            &w.frame.hits,
+            &mut w.root,
+            &w.frame.boxes,
+        );
+    }
+    assert!(w.root.active_capture_widget().is_some(), "no drag started");
+    let model_has_code = w
+        .root
+        .downcast_ref::<DockWorkspaceView>()
+        .is_some_and(|v| v.model.find_panel_group(&PanelId::new("code")).is_some());
+    assert!(model_has_code, "the drag closed the tab");
+    // The session is of the thread: left open, it would refuse the next drag.
+    w.up(x + 30.0, y + 30.0);
+    Ok(())
+}

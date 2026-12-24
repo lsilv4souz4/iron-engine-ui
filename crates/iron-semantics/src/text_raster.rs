@@ -79,7 +79,7 @@ pub fn has_chroma(rgba: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::has_chroma;
+    use super::*;
 
     #[test]
     fn white_or_gray_pixels_are_a_mask_colored_ones_are_color() {
@@ -87,5 +87,42 @@ mod tests {
         assert!(has_chroma(&[255, 200, 0, 255]));
         // Faint colored fringe below the alpha threshold does not count.
         assert!(!has_chroma(&[255, 0, 0, 10]));
+    }
+
+    #[test]
+    fn a_color_needs_two_channels_far_apart_on_a_visible_pixel() {
+        // Each pair of channels alone: 25 apart, the others closer.
+        for pixel in [[100, 125, 112], [112, 100, 125], [100, 112, 125]] {
+            let [r, g, b] = pixel;
+            assert!(has_chroma(&[r, g, b, 255]), "{pixel:?}");
+        }
+        // 24 apart is still a shade of gray.
+        assert!(!has_chroma(&[100, 124, 112, 255]));
+        assert!(!has_chroma(&[112, 100, 124, 255]));
+        assert!(!has_chroma(&[100, 112, 124, 255]));
+        // Alpha 33 is the faintest that counts.
+        assert!(has_chroma(&[255, 0, 0, 33]));
+        assert!(!has_chroma(&[255, 0, 0, 32]));
+        assert!(!has_chroma(&[]));
+    }
+
+    #[test]
+    fn the_first_installed_rasterizer_stays() {
+        struct Fixed(f32);
+        impl ClusterRasterizer for Fixed {
+            fn advance(&self, _: &str, _: f32, _: bool) -> Option<f32> {
+                Some(self.0)
+            }
+            fn rasterize(&self, _: &str, _: f32, _: bool) -> Option<ClusterBitmap> {
+                None
+            }
+        }
+        // The slot is process-wide; this is the only test that fills it.
+        assert!(cluster_rasterizer().is_none());
+        assert!(install_cluster_rasterizer(Arc::new(Fixed(3.0))).is_ok());
+        let refused = install_cluster_rasterizer(Arc::new(Fixed(9.0))).err();
+        let advance = |r: Arc<dyn ClusterRasterizer>| r.advance("x", 16.0, false);
+        assert_eq!(refused.and_then(advance), Some(9.0));
+        assert_eq!(cluster_rasterizer().and_then(advance), Some(3.0));
     }
 }

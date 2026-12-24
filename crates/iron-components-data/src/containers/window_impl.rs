@@ -169,7 +169,44 @@ impl Md3InternalWindow {
     pub(super) fn control_at(&self, titlebar: LayoutRect, x: f32, y: f32) -> Option<WindowControl> {
         WindowControl::ALL
             .into_iter()
-            .find(|c| self.control_target(*c, titlebar).contains_point(x, y))
+            .find(|c| self.press_target(*c, titlebar).contains_point(x, y))
+    }
+
+    /// What a press of the current pointer takes. A finger outside a touch
+    /// window gets the bar's height and, sideways, the touch area around the
+    /// circle up to halfway to the next button: 34 dp to the end of the bar
+    /// for the last one, 30 dp (the pitch) for the middle one and 39 dp into
+    /// the title for the first. The rest is
+    /// [`control_target`](Self::control_target).
+    pub(super) fn press_target(&self, control: WindowControl, titlebar: LayoutRect) -> LayoutRect {
+        if iron_engine_core::js::events::pointer_is_touch() {
+            self.finger_target(control, titlebar)
+        } else {
+            self.control_target(control, titlebar)
+        }
+    }
+
+    /// [`press_target`](Self::press_target) for a finger.
+    pub(super) fn finger_target(&self, control: WindowControl, titlebar: LayoutRect) -> LayoutRect {
+        let target = self.control_target(control, titlebar);
+        if self.touch {
+            return target;
+        }
+        let area = iron_engine_core::core::interaction::touch_area(target);
+        let halfway = |other: WindowControl| {
+            let other = self.control_target(other, titlebar);
+            (target.x + target.width * 0.5 + other.x + other.width * 0.5) * 0.5
+        };
+        let end = titlebar.x + titlebar.width;
+        let (left, right) = match control {
+            WindowControl::Close => (halfway(WindowControl::Maximize), end),
+            WindowControl::Maximize => (
+                halfway(WindowControl::Minimize),
+                halfway(WindowControl::Close),
+            ),
+            WindowControl::Minimize => (area.x, halfway(WindowControl::Maximize)),
+        };
+        LayoutRect::new(left, titlebar.y, (right - left).max(0.0), titlebar.height)
     }
 
     /// Runs the button: same effect for pointer, keyboard and screen reader.

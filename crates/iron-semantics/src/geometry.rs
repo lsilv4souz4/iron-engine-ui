@@ -571,3 +571,577 @@ impl Interpolate for Affine2 {
         ])
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(got: impl AsRef<[f32]>, want: impl AsRef<[f32]>) {
+        let (got, want) = (got.as_ref(), want.as_ref());
+        assert_eq!(got.len(), want.len(), "{got:?} is not {want:?}");
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() < 2e-3, "{got:?} is not {want:?}");
+        }
+    }
+    fn close_points(got: &[[f32; 2]], want: &[[f32; 2]]) {
+        close(got.as_flattened(), want.as_flattened());
+    }
+    fn close_rect(got: LayoutRect, want: [f32; 4]) {
+        close(got.to_array(), want);
+    }
+    fn rect(x: f32, y: f32, width: f32, height: f32) -> LayoutRect {
+        LayoutRect::new(x, y, width, height)
+    }
+    /// The axis-aligned box as a polygon, clockwise on screen.
+    fn block(x0: f32, y0: f32, x1: f32, y1: f32) -> [[f32; 2]; 4] {
+        [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    }
+
+    const SKEWED: Affine2 = Affine2([3.0, 1.0, 4.0, 2.0, 5.0, 6.0]);
+    /// Perspective with every term in use; the depth at (100, 50) is 4.
+    const DEEP: Projective2 =
+        Projective2([[2.0, 2.0, 200.0], [1.0, 5.0, -50.0], [0.01, 0.04, 1.0]]);
+
+    #[test]
+    fn a_rectangle_contains_its_top_left_edges_but_not_the_bottom_right_ones() {
+        let r = rect(10.0, 20.0, 30.0, 5.0);
+        assert!(r.contains_point(10.0, 20.0));
+        assert!(r.contains_point(39.5, 24.5));
+        for (x, y) in [(40.0, 22.0), (15.0, 25.0), (9.5, 22.0), (15.0, 19.5)] {
+            assert!(!r.contains_point(x, y), "({x}, {y})");
+        }
+    }
+
+    #[test]
+    fn a_rectangle_without_width_or_height_is_empty_and_contains_nothing() {
+        for r in [
+            rect(1.0, 2.0, 0.0, 5.0),
+            rect(1.0, 2.0, 5.0, 0.0),
+            rect(1.0, 2.0, -3.0, 5.0),
+            rect(1.0, 2.0, 5.0, -3.0),
+        ] {
+            assert!(r.is_empty(), "{r:?}");
+            assert!(!r.contains_point(1.0, 2.0), "{r:?}");
+        }
+        assert!(!rect(0.0, 0.0, 0.5, 0.5).is_empty());
+    }
+
+    #[test]
+    fn the_intersection_keeps_only_the_shared_area() {
+        let r = rect(1.0, 2.0, 10.0, 20.0);
+        assert_eq!(
+            r.intersect(rect(4.0, 6.0, 30.0, 3.0)),
+            rect(4.0, 6.0, 7.0, 3.0)
+        );
+        assert_eq!(
+            r.intersect(rect(-4.0, 6.0, 8.0, 90.0)),
+            rect(1.0, 6.0, 3.0, 16.0)
+        );
+        let apart = r.intersect(rect(15.0, 30.0, 4.0, 4.0));
+        assert_eq!((apart.width, apart.height), (0.0, 0.0));
+    }
+
+    #[test]
+    fn an_inset_moves_every_side_in_and_stops_at_zero() {
+        let r = rect(10.0, 20.0, 100.0, 60.0);
+        assert_eq!(r.inset(3.0, 7.0), rect(13.0, 27.0, 94.0, 46.0));
+        assert_eq!(r.inset(-5.0, -1.0), rect(5.0, 19.0, 110.0, 62.0));
+        assert_eq!(r.inset(60.0, 40.0), rect(70.0, 60.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn subtracting_a_cover_leaves_the_four_strips_around_it() {
+        let r = rect(10.0, 20.0, 100.0, 60.0);
+        assert_eq!(
+            r.subtract(rect(30.0, 35.0, 40.0, 15.0)),
+            vec![
+                rect(10.0, 20.0, 100.0, 15.0),
+                rect(10.0, 50.0, 100.0, 30.0),
+                rect(10.0, 35.0, 20.0, 15.0),
+                rect(70.0, 35.0, 40.0, 15.0),
+            ]
+        );
+        assert_eq!(r.subtract(rect(200.0, 0.0, 5.0, 5.0)), vec![r]);
+        assert_eq!(r.subtract(rect(0.0, 0.0, 500.0, 500.0)), vec![]);
+        assert_eq!(rect(0.0, 0.0, 0.0, 4.0).subtract(r), vec![]);
+    }
+
+    #[test]
+    fn an_affine_transform_maps_a_point_by_columns() {
+        let m = Affine2([2.0, 3.0, 5.0, 7.0, 11.0, 13.0]);
+        assert_eq!(m.point(1.0, 10.0), [63.0, 86.0]);
+        assert_eq!(Affine2::default().point(4.0, 9.0), [4.0, 9.0]);
+        assert_eq!(Affine2::translation(3.0, -2.0).point(4.0, 9.0), [7.0, 7.0]);
+        assert_eq!(Affine2::scale(3.0, -2.0).point(4.0, 9.0), [12.0, -18.0]);
+        // A quarter turn takes the x axis to the y axis (down on screen).
+        let quarter = Affine2::rotation(std::f32::consts::FRAC_PI_2);
+        close(quarter.point(4.0, 9.0), [-9.0, 4.0]);
+    }
+
+    #[test]
+    fn then_applies_the_first_transform_before_the_second() {
+        let first = Affine2([2.0, 3.0, 5.0, 7.0, 11.0, 13.0]);
+        let second = Affine2([17.0, 19.0, 23.0, 29.0, 31.0, 37.0]);
+        assert_eq!(
+            first.then(second),
+            Affine2([103.0, 125.0, 246.0, 298.0, 517.0, 623.0])
+        );
+    }
+
+    #[test]
+    fn the_affine_inverse_undoes_the_transform() {
+        let inverse = SKEWED.inverse();
+        assert_eq!(inverse, Some(Affine2([1.0, -0.5, -2.0, 1.5, 7.0, -6.5])));
+        // Small on purpose: the determinant is 1e-6, still invertible.
+        assert!(Affine2::scale(1e-3, 1e-3).inverse().is_some());
+    }
+
+    #[test]
+    fn a_flattened_or_unbounded_affine_transform_has_no_inverse() {
+        for m in [
+            Affine2([2.0, 4.0, 1.0, 2.0, 0.0, 0.0]),
+            Affine2::scale(1e-5, 1e-5),
+            Affine2::translation(f32::NAN, 0.0),
+            Affine2::translation(0.0, f32::INFINITY),
+            // The determinant overflows.
+            Affine2::scale(1e30, 1e30),
+            // The inverse translation overflows.
+            Affine2([1e-3, 0.0, 0.0, 1e-3, 3e38, 0.0]),
+        ] {
+            assert_eq!(m.inverse(), None, "{m:?}");
+        }
+    }
+
+    #[test]
+    fn a_transform_around_a_point_leaves_that_point_in_place() {
+        let m = Affine2::scale(2.0, 3.0).around(10.0, 20.0);
+        assert_eq!(m, Affine2([2.0, 0.0, 0.0, 3.0, -10.0, -40.0]));
+        assert_eq!(m.point(10.0, 20.0), [10.0, 20.0]);
+    }
+
+    #[test]
+    fn the_largest_scale_is_the_longest_stretch_in_any_direction() {
+        let scale = |m: [f32; 6]| Affine2(m).max_scale();
+        // sqrt(45): the squared lengths are 9 and 41, their product 12.
+        close([scale([3.0, 0.0, 4.0, 5.0, 90.0, 80.0])], [6.7082]);
+        close([scale([1.0, 2.0, 3.0, 4.0, 0.0, 0.0])], [5.46499]);
+        close([scale([-2.0, 0.0, 0.0, 7.0, 0.0, 0.0])], [7.0]);
+        let turned = Affine2::scale(3.0, 3.0).then(Affine2::rotation(0.7));
+        close([turned.max_scale()], [3.0]);
+    }
+
+    #[test]
+    fn affine_bounds_enclose_the_four_moved_corners() {
+        let quarter_turn = Affine2([0.0, 1.0, -1.0, 0.0, 5.0, 7.0]);
+        assert_eq!(
+            quarter_turn.bounds(rect(1.0, 2.0, 3.0, 4.0)),
+            rect(-1.0, 8.0, 4.0, 3.0)
+        );
+        let lean_x = Affine2([1.0, 0.0, 0.5, 1.0, 0.0, 0.0]);
+        assert_eq!(
+            lean_x.bounds(rect(2.0, 4.0, 10.0, 6.0)),
+            rect(4.0, 4.0, 13.0, 6.0)
+        );
+        let lean_y = Affine2([1.0, 2.0, 0.0, 1.0, 0.0, 0.0]);
+        assert_eq!(
+            lean_y.bounds(rect(2.0, 4.0, 10.0, 6.0)),
+            rect(2.0, 8.0, 10.0, 26.0)
+        );
+        // Each corner is the outermost one of some lean.
+        let lean_back = Affine2([-1.0, -2.0, 0.5, 1.0, 0.0, 0.0]);
+        assert_eq!(
+            lean_back.bounds(rect(2.0, 4.0, 10.0, 6.0)),
+            rect(-10.0, -20.0, 13.0, 26.0)
+        );
+    }
+
+    #[test]
+    fn a_projection_divides_by_the_depth_of_the_point() {
+        let m = Projective2([[2.0, 3.0, 5.0], [7.0, 11.0, 14.0], [0.5, 0.25, 1.0]]);
+        // Depth 3.
+        assert_eq!(m.point(2.0, 4.0), Some([7.0, 24.0]));
+        // On the viewer's plane and behind it there is no place.
+        assert_eq!(m.point(-2.0, 0.0), None);
+        assert_eq!(m.point(-4.0, 0.0), None);
+        assert_eq!(Projective2::default().point(4.0, 9.0), Some([4.0, 9.0]));
+    }
+
+    #[test]
+    fn projections_apply_in_the_order_they_are_chained() {
+        let first = Projective2([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 10.0]]);
+        let second = Projective2([[2.0, 3.0, 5.0], [7.0, 11.0, 13.0], [17.0, 19.0, 23.0]]);
+        assert_eq!(
+            first.then(second),
+            Projective2([
+                [49.0, 59.0, 74.0],
+                [142.0, 173.0, 217.0],
+                [254.0, 313.0, 395.0]
+            ])
+        );
+    }
+
+    #[test]
+    fn the_projective_inverse_undoes_the_projection() {
+        let m = Projective2([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 10.0]]);
+        let third = 1.0 / 3.0;
+        let got = m.inverse().map(|m| m.0.concat()).unwrap_or_default();
+        close(
+            got,
+            [
+                -2.0 * third,
+                -4.0 * third,
+                1.0,
+                -2.0 * third,
+                11.0 * third,
+                -2.0,
+                1.0,
+                -2.0,
+                1.0,
+            ],
+        );
+        let back = DEEP.inverse().and_then(|m| m.point(125.0, 75.0));
+        close(back.unwrap_or_default(), [100.0, 50.0]);
+    }
+
+    #[test]
+    fn a_plane_seen_edge_on_has_no_inverse() {
+        let flat = Projective2([[1.0, 2.0, 3.0], [2.0, 4.0, 6.0], [0.0, 0.0, 1.0]]);
+        assert_eq!(flat.inverse(), None);
+        let broken = Projective2([[f32::NAN, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+        assert_eq!(broken.inverse(), None);
+        // The inverse is too large for the numbers it is kept in.
+        let huge = Projective2([[1e-3, 0.0, 3e38], [0.0, 1e-3, 0.0], [0.0, 0.0, 1.0]]);
+        assert_eq!(huge.inverse(), None);
+    }
+
+    #[test]
+    fn only_a_projection_without_perspective_reads_back_as_affine() {
+        let m = Affine2([2.0, 3.0, 5.0, 7.0, 11.0, 13.0]);
+        let projective = Projective2::from(m);
+        assert_eq!(
+            projective.0,
+            [[2.0, 5.0, 11.0], [3.0, 7.0, 13.0], [0.0, 0.0, 1.0]]
+        );
+        assert_eq!(projective.affine(), Some(m));
+        assert_eq!(projective.affine_near(rect(3.0, 4.0, 5.0, 6.0)), m);
+        assert_eq!(DEEP.affine(), None);
+    }
+
+    #[test]
+    fn the_nearest_affine_follows_the_projection_around_the_middle() {
+        // The middle is (100, 50), which goes to (125, 75).
+        let near = DEEP.affine_near(rect(80.0, 40.0, 40.0, 20.0));
+        close(near.0, [0.1875, 0.0625, -0.75, 0.5, 143.75, 43.75]);
+        close(near.point(100.0, 50.0), [125.0, 75.0]);
+        // A middle behind the viewer shrinks to nothing.
+        let behind = DEEP.affine_near(rect(-400.0, 0.0, 10.0, 10.0));
+        assert_eq!(behind, Affine2::scale(0.0, 0.0));
+    }
+
+    #[test]
+    fn projected_corners_run_clockwise_from_the_top_left() {
+        let m = Projective2::from(Affine2([2.0, 0.0, 0.0, 3.0, 1.0, 5.0]));
+        let r = rect(10.0, 20.0, 4.0, 6.0);
+        assert_eq!(
+            m.corners(r),
+            Some([[21.0, 65.0], [29.0, 65.0], [29.0, 83.0], [21.0, 83.0]])
+        );
+        assert_eq!(m.bounds(r), Some(rect(21.0, 65.0, 8.0, 18.0)));
+        assert_eq!(rect_polygon(r, m), m.corners(r).unwrap_or_default());
+    }
+
+    #[test]
+    fn projected_bounds_enclose_the_moved_corners_or_do_not_exist() {
+        // The right edge is twice as deep as the left one.
+        let m = Projective2([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.01, 0.0, 1.0]]);
+        let bounds = m.bounds(rect(0.0, 10.0, 100.0, 20.0));
+        close_rect(bounds.unwrap_or_default(), [0.0, 5.0, 50.0, 25.0]);
+        // The left edge is behind the viewer.
+        let crossing = rect(-150.0, 0.0, 200.0, 10.0);
+        assert_eq!(m.corners(crossing), None);
+        assert_eq!(m.bounds(crossing), None);
+        assert_eq!(rect_polygon(crossing, m), Vec::<[f32; 2]>::new());
+    }
+
+    #[test]
+    fn nothing_is_left_of_an_empty_rectangle_or_a_flat_transform() {
+        let none = Vec::<[f32; 2]>::new();
+        assert_eq!(
+            rect_polygon(rect(1.0, 1.0, 0.0, 5.0), Affine2::IDENTITY),
+            none
+        );
+        assert_eq!(
+            rect_polygon(rect(1.0, 1.0, 5.0, 5.0), Affine2::scale(1.0, 0.0)),
+            none
+        );
+    }
+
+    #[test]
+    fn a_component_that_faces_the_viewer_has_no_projection() {
+        assert_eq!(Tilt::default(), Tilt::new(0.0, 0.0));
+        assert_eq!(Tilt::NONE.distance, 800.0);
+        assert!(Tilt::NONE.is_flat());
+        assert!(!Tilt::new(0.1, 0.0).is_flat());
+        assert!(!Tilt::new(0.0, 0.1).is_flat());
+        let r = rect(0.0, 0.0, 10.0, 10.0);
+        assert_eq!(Tilt::NONE.projection(r, [0.5, 0.5]), None);
+    }
+
+    #[test]
+    fn a_tilt_shrinks_the_side_that_turns_away() {
+        let r = rect(100.0, 50.0, 200.0, 100.0);
+        let degrees = |x: f32, y: f32| {
+            Tilt::new(x.to_radians(), y.to_radians())
+                .with_distance(1000.0)
+                .projection(r, [0.5, 0.5])
+                .unwrap_or_default()
+        };
+        let at = |m: Projective2, x, y| m.point(x, y).unwrap_or_default();
+        // Around the vertical axis: the right edge goes away.
+        let sideways = degrees(0.0, 60.0);
+        close(at(sideways, 200.0, 100.0), [200.0, 100.0]);
+        close(at(sideways, 300.0, 50.0), [246.0151, 53.9849]);
+        close(at(sideways, 100.0, 50.0), [145.2594, 45.2594]);
+        // Around the horizontal axis: the top edge goes away.
+        let back = degrees(30.0, 0.0);
+        close(at(back, 300.0, 50.0), [297.561, 57.7548]);
+        // Both at once.
+        close(at(degrees(30.0, 60.0), 300.0, 150.0), [266.7074, 140.3139]);
+    }
+
+    #[test]
+    fn a_tilt_turns_around_its_pivot() {
+        let r = rect(100.0, 50.0, 200.0, 100.0);
+        let m = Tilt::new(0.4, 0.9)
+            .projection(r, [0.25, 0.8])
+            .unwrap_or_default();
+        close(m.point(150.0, 130.0).unwrap_or_default(), [150.0, 130.0]);
+    }
+
+    #[test]
+    fn the_viewer_of_a_tilt_stays_outside_of_what_turns() {
+        let r = rect(0.0, 0.0, 30.0, 40.0);
+        let right_edge = |distance: f32| {
+            Tilt::new(0.0, 60f32.to_radians())
+                .with_distance(distance)
+                .projection(r, [0.0, 0.0])
+                .and_then(|m| m.point(30.0, 0.0))
+                .unwrap_or_default()
+        };
+        // Too close: moved back to 1.25 times the diagonal, 62.5.
+        close(right_edge(1.0), [10.5955, 0.0]);
+        // Endlessly far: no perspective, only the turn.
+        close(right_edge(f32::INFINITY), [15.0, 0.0]);
+    }
+
+    #[test]
+    fn a_tilt_seen_edge_on_leaves_nothing_to_draw() {
+        let r = rect(0.0, 0.0, 30.0, 40.0);
+        for tilt in [
+            Tilt::new(90f32.to_radians(), 0.0),
+            Tilt::new(0.0, 90f32.to_radians()),
+            Tilt::new(f32::NAN, 0.5),
+        ] {
+            let m = tilt.projection(r, [0.5, 0.5]);
+            assert_eq!(m, Some(Projective2([[0.0; 3]; 3])), "{tilt:?}");
+        }
+        // Half a degree before the edge there is still something to see.
+        let almost = Tilt::new(0.0, 89.5f32.to_radians()).projection(r, [0.5, 0.5]);
+        assert!(almost.is_some_and(|m| m.inverse().is_some()));
+    }
+
+    #[test]
+    fn a_turned_clip_tests_the_point_in_its_own_space() {
+        // A quarter turn: x from -4 to 0, y from 0 to 10.
+        let clip = TransformClip {
+            rect: rect(0.0, 0.0, 10.0, 4.0),
+            transform: Affine2([0.0, 1.0, -1.0, 0.0, 0.0, 0.0]),
+        };
+        assert!(clip.contains(-2.0, 8.0));
+        assert!(!clip.contains(8.0, 2.0));
+        let flat = TransformClip {
+            rect: rect(0.0, 0.0, 10.0, 4.0),
+            transform: Affine2::scale(1.0, 0.0),
+        };
+        assert!(!flat.contains(1.0, 0.0));
+    }
+
+    #[test]
+    fn the_area_of_a_polygon_is_signed_by_its_winding() {
+        assert_eq!(area(&[[1.0, 2.0], [5.0, 2.0], [5.0, 5.0]]), 6.0);
+        assert_eq!(area(&[[5.0, 5.0], [5.0, 2.0], [1.0, 2.0]]), -6.0);
+        assert_eq!(area(&block(1.0, 2.0, 5.0, 9.0)), 28.0);
+    }
+
+    #[test]
+    fn a_half_plane_cuts_the_polygon_along_the_line() {
+        let poly = block(2.0, 1.0, 8.0, 5.0);
+        let (a, b) = ([4.0, 0.0], [4.0, 10.0]);
+        let left = [[2.0, 1.0], [4.0, 1.0], [4.0, 5.0], [2.0, 5.0]];
+        let right = [[4.0, 1.0], [8.0, 1.0], [8.0, 5.0], [4.0, 5.0]];
+        close_points(&half_plane(&poly, a, b, 1.0, true), &left);
+        close_points(&half_plane(&poly, a, b, 1.0, false), &right);
+        // The other winding swaps the sides.
+        close_points(&half_plane(&poly, a, b, -1.0, true), &right);
+        close_points(&half_plane(&poly, a, b, -1.0, false), &left);
+    }
+
+    #[test]
+    fn a_slanted_half_plane_cuts_where_the_line_crosses_the_sides() {
+        // The line y = 2x + 1; below it on screen is inside.
+        let poly = block(0.0, 0.0, 6.0, 11.0);
+        close_points(
+            &half_plane(&poly, [1.0, 3.0], [3.0, 7.0], 1.0, true),
+            &[[5.0, 11.0], [0.0, 11.0], [0.0, 1.0]],
+        );
+    }
+
+    #[test]
+    fn a_half_plane_that_only_touches_an_edge_keeps_nothing() {
+        let poly = block(2.0, 1.0, 8.0, 5.0);
+        let (a, b) = ([2.0, 0.0], [2.0, 10.0]);
+        assert_eq!(half_plane(&poly, a, b, 1.0, true), Vec::<[f32; 2]>::new());
+        close_points(&half_plane(&poly, a, b, 1.0, false), &poly);
+    }
+
+    #[test]
+    fn two_polygons_intersect_whatever_the_winding_of_the_clip() {
+        let subject = block(0.0, 0.0, 10.0, 6.0);
+        let mut clip = block(4.0, 2.0, 14.0, 9.0);
+        for _ in 0..2 {
+            let shared = intersect_polygon(&subject, &clip);
+            assert_eq!(shared.len(), 4, "{shared:?}");
+            for corner in block(4.0, 2.0, 10.0, 6.0) {
+                assert!(shared.contains(&corner), "{corner:?} not in {shared:?}");
+            }
+            clip.reverse();
+        }
+        let none = Vec::<[f32; 2]>::new();
+        assert_eq!(
+            intersect_polygon(&subject, &block(20.0, 0.0, 30.0, 6.0)),
+            none
+        );
+        assert_eq!(intersect_polygon(&subject, &clip[..2]), none);
+        // A triangle is already a clip: half of the box is left.
+        let half = intersect_polygon(&subject, &[[0.0, 0.0], [10.0, 0.0], [10.0, 6.0]]);
+        close([area(&half)], [30.0]);
+    }
+
+    #[test]
+    fn subtracting_a_polygon_leaves_disjoint_pieces_outside_it() {
+        let subject = block(0.0, 0.0, 10.0, 6.0);
+        let mut clip = block(4.0, 2.0, 14.0, 9.0);
+        let pieces = subtract_polygon(&subject, &clip);
+        // Above the clip, then left of it.
+        assert_eq!(pieces.len(), 2);
+        close([area(&pieces[0]), area(&pieces[1])], [20.0, 16.0]);
+        clip.reverse();
+        let pieces = subtract_polygon(&subject, &clip);
+        close([pieces.iter().map(|p| area(p)).sum::<f32>()], [36.0]);
+        for piece in &pieces {
+            assert!(intersect_polygon(piece, &clip).is_empty(), "{piece:?}");
+        }
+    }
+
+    #[test]
+    fn subtracting_everything_or_nothing_is_exact() {
+        let subject = block(0.0, 0.0, 10.0, 6.0);
+        let whole = vec![subject.to_vec()];
+        assert_eq!(subtract_polygon(&subject, &subject[..2]), whole);
+        let around = block(-1.0, -1.0, 11.0, 7.0);
+        assert!(subtract_polygon(&subject, &around).is_empty());
+        let apart = subtract_polygon(&subject, &block(20.0, 0.0, 30.0, 6.0));
+        close([apart.iter().map(|p| area(p)).sum::<f32>()], [60.0]);
+        // A triangle takes its own half away.
+        let half = subtract_polygon(&subject, &[[0.0, 0.0], [10.0, 0.0], [10.0, 6.0]]);
+        close([half.iter().map(|p| area(p)).sum::<f32>()], [30.0]);
+    }
+
+    #[test]
+    fn each_side_of_a_polygon_gives_one_strip_that_reaches_across_it() {
+        let clips = polygon_clips(&[[0.0, 0.0], [8.0, 0.0], [0.0, 6.0]]);
+        let want: [([f32; 4], [f32; 6]); 3] = [
+            ([-1.0, 0.0, 10.0, 7.0], [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
+            ([-1.0, 0.0, 12.0, 5.8], [-0.8, 0.6, -0.6, -0.8, 8.0, 0.0]),
+            ([-1.0, 0.0, 8.0, 9.0], [0.0, -1.0, 1.0, 0.0, 0.0, 6.0]),
+        ];
+        assert_eq!(clips.len(), 3);
+        for (clip, (rect, transform)) in clips.iter().zip(want) {
+            close_rect(clip.rect, rect);
+            close(clip.transform.0, transform);
+        }
+    }
+
+    #[test]
+    fn the_strips_of_a_polygon_meet_only_inside_it() {
+        let mut poly = vec![[3.0, 2.0], [11.0, 2.0], [3.0, 8.0]];
+        for _ in 0..2 {
+            let clips = polygon_clips(&poly);
+            let inside = |x, y| clips.iter().all(|c| c.contains(x, y));
+            assert!(inside(4.0, 3.0) && inside(9.0, 3.0) && inside(3.5, 7.0));
+            for (x, y) in [(10.0, 7.0), (2.5, 3.0), (4.0, 1.5), (11.5, 2.5)] {
+                assert!(!inside(x, y), "({x}, {y})");
+            }
+            poly.reverse();
+        }
+    }
+
+    #[test]
+    fn a_repeated_corner_gives_no_strip() {
+        let poly = [[0.0, 0.0], [8.0, 0.0], [8.0, 0.0], [0.0, 6.0]];
+        assert_eq!(polygon_clips(&poly).len(), 3);
+        assert_eq!(polygon_clips(&poly[..2]).len(), 0);
+    }
+
+    #[test]
+    fn a_rectangle_blends_side_by_side_and_never_turns_inside_out() {
+        let from = rect(0.0, 10.0, 100.0, 40.0);
+        let to = rect(20.0, 50.0, 60.0, 0.0);
+        close_rect(from.interpolate(&to, 0.25), [5.0, 20.0, 90.0, 30.0]);
+        close_rect(from.interpolate(&to, 3.0), [60.0, 130.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_blended_rotation_stays_a_rotation_and_takes_the_short_way() {
+        let turn = |degrees: f32| Affine2::rotation(degrees.to_radians());
+        close(turn(0.0).interpolate(&turn(90.0), 0.5).0, turn(45.0).0);
+        // Through 180 degrees, not back through 0.
+        close(turn(170.0).interpolate(&turn(-160.0), 0.5).0, turn(185.0).0);
+        close(turn(-160.0).interpolate(&turn(170.0), 0.5).0, turn(185.0).0);
+        let moved =
+            Affine2::translation(1.0, 2.0).interpolate(&Affine2::translation(5.0, 12.0), 0.25);
+        close(moved.0, [1.0, 0.0, 0.0, 1.0, 2.0, 4.5]);
+    }
+
+    #[test]
+    fn scale_and_shear_blend_apart_from_the_rotation() {
+        // Scales 10 and 30 with shear 20, to scales 30 and 50 with shear 40 turned
+        // by 90 degrees: half way is 20, 40 and 30 turned by 45.
+        let from = Affine2([10.0, 0.0, 20.0, 30.0, 0.0, 0.0]);
+        let to = Affine2([0.0, 30.0, -50.0, 40.0, 0.0, 0.0]);
+        let half = from.interpolate(&to, 0.5);
+        close(half.0, [14.1421, 14.1421, -7.0711, 49.4975, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_blend_starts_and_ends_on_the_given_transforms() {
+        let from = Affine2([3.0, 4.0, -1.0, 7.0, 2.0, 9.0]);
+        let to = Affine2([-6.0, 8.0, 5.0, 1.0, -4.0, 3.0]);
+        close(from.interpolate(&to, 0.0).0, from.0);
+        close(from.interpolate(&to, 1.0).0, to.0);
+    }
+
+    #[test]
+    fn a_transform_without_a_direction_blends_number_by_number() {
+        let nothing = Affine2::scale(0.0, 0.0);
+        let to = Affine2([2.0, 6.0, -4.0, 8.0, 10.0, 0.0]);
+        close(
+            nothing.interpolate(&to, 0.5).0,
+            [1.0, 3.0, -2.0, 4.0, 5.0, 0.0],
+        );
+        close(
+            to.interpolate(&nothing, 0.25).0,
+            [1.5, 4.5, -3.0, 6.0, 7.5, 0.0],
+        );
+    }
+}

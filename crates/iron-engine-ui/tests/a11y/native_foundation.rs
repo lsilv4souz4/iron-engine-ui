@@ -446,15 +446,13 @@ fn calendar_exposes_actionable_cells_selection_and_month_controls() {
     let mut picker = Md3DatePicker::new(2024, 2);
     let rect = LayoutRect::new(0.0, 0.0, 320.0, 320.0);
     let nodes = picker.virtual_accessibility_nodes(rect);
-    // 42 days, 7 weekday headers, previous, next and the title.
+    // The title, previous, next, 7 weekday headers and 42 days.
     assert_eq!(nodes.len(), 52);
-    let index = picker
-        .get_month_grid()
-        .cells
+    let index = nodes
         .iter()
-        .position(|c| c.month == 2 && c.day == 29)
+        .position(|n| n.label.as_deref() == Some("February 29, 2024"))
         .unwrap_or(99);
-    assert!(index < 42);
+    assert!(index < nodes.len());
     picker.handle_event(
         &DomEvent::new(DomEventKind::AccessibilityItem {
             target: nodes[index].id,
@@ -469,8 +467,6 @@ fn calendar_exposes_actionable_cells_selection_and_month_controls() {
         picker.virtual_accessibility_nodes(rect)[index].selected,
         Some(true)
     );
-    // The weekday headers come before the month buttons; find "next"
-    // by its label.
     let next = nodes
         .iter()
         .position(|n| n.label.as_deref() == Some("Next month"))

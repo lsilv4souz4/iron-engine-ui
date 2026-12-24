@@ -26,7 +26,9 @@ use std::time::Duration;
 static RECORD: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn record_lock() -> std::sync::MutexGuard<'static, ()> {
-    RECORD.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    RECORD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Drains the host until `done` holds (or 5 s pass).

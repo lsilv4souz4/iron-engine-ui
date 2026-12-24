@@ -696,4 +696,98 @@ mod tests {
             Err(MailboxError::Full)
         );
     }
+
+    /// (queued, peak, sent, full, dropped)
+    fn counters<M>(mailbox: &Mailbox<M>) -> (usize, usize, u64, u64, u64) {
+        let s = mailbox.stats();
+        (s.queued, s.peak, s.sent, s.full, s.dropped)
+    }
+
+    #[test]
+    fn a_mailbox_counts_what_it_queued_and_its_largest_backlog() {
+        let mailbox = Mailbox::bounded(3, Overflow::Fail);
+        assert_eq!(counters(&mailbox), (0, 0, 0, 0, 0));
+        for n in 1..=2 {
+            assert_eq!(mailbox.send(n), Ok(()));
+        }
+        assert_eq!(counters(&mailbox), (2, 2, 2, 0, 0));
+        // The backlog shrinks; its largest size stays.
+        assert_eq!((mailbox.try_recv(), mailbox.try_recv()), (Some(1), Some(2)));
+        assert_eq!(mailbox.send(3), Ok(()));
+        assert_eq!(counters(&mailbox), (1, 2, 3, 0, 0));
+        assert_eq!(mailbox.capacity(), 3);
+    }
+
+    #[test]
+    fn a_full_mailbox_counts_by_its_overflow_policy() {
+        let after_five = |overflow| {
+            let mailbox = Mailbox::bounded(2, overflow);
+            let accepted = (1..=5).filter(|n| mailbox.send(*n).is_ok()).count();
+            (accepted, counters(&mailbox))
+        };
+        assert_eq!(after_five(Overflow::Fail), (2, (2, 2, 2, 3, 0)));
+        assert_eq!(after_five(Overflow::Wait), (2, (2, 2, 2, 3, 0)));
+        // A dropped newest was never queued; the one that pushed out the
+        // oldest was.
+        assert_eq!(after_five(Overflow::DropNewest), (5, (2, 2, 2, 0, 3)));
+        assert_eq!(after_five(Overflow::DropOldest), (5, (2, 2, 5, 0, 3)));
+    }
+
+    #[test]
+    fn a_closed_mailbox_refuses_without_counting() {
+        let mailbox = Mailbox::bounded(1, Overflow::DropOldest);
+        assert!(!mailbox.is_closed() && mailbox.is_empty());
+        assert_eq!(mailbox.send(1), Ok(()));
+        mailbox.close();
+        assert_eq!(mailbox.send(2), Err(MailboxError::Closed));
+        assert_eq!(counters(&mailbox), (1, 1, 1, 0, 0));
+        assert!(mailbox.is_closed() && mailbox.stats().closed);
+        assert!(!mailbox.is_empty());
+        assert_eq!(mailbox.close_and_drain(), [1]);
+        assert!(mailbox.is_empty());
+    }
+
+    #[test]
+    fn messages_taken_in_a_batch_hold_their_place_until_they_run() {
+        let mailbox = Mailbox::bounded(3, Overflow::Fail);
+        let mut batch = VecDeque::new();
+        for n in 1..=3 {
+            assert_eq!(mailbox.send(n), Ok(()));
+        }
+        mailbox.take_front(2, &mut batch);
+        assert_eq!(batch, [1, 2]);
+        assert_eq!(mailbox.len(), 3);
+        assert_eq!(mailbox.send(4), Err(MailboxError::Full));
+
+        // One of them runs: room for one, and the backlog is 3 again.
+        assert_eq!(batch.pop_front(), Some(1));
+        mailbox.finish_one();
+        assert_eq!(mailbox.len(), 2);
+        assert_eq!(mailbox.send(4), Ok(()));
+        assert_eq!(counters(&mailbox), (3, 3, 4, 1, 0));
+
+        // The rest goes back in front of what waits.
+        mailbox.put_front(&mut batch);
+        assert!(batch.is_empty());
+        assert_eq!(mailbox.len(), 3);
+        let order: Vec<_> = std::iter::from_fn(|| mailbox.try_recv()).collect();
+        assert_eq!(order, [2, 3, 4]);
+    }
+
+    #[test]
+    fn a_batch_takes_no_more_than_there_is() {
+        let mailbox = Mailbox::bounded(4, Overflow::Fail);
+        for n in 1..=3 {
+            assert_eq!(mailbox.send(n), Ok(()));
+        }
+        // Added after what the batch already holds.
+        let mut batch = VecDeque::from([0]);
+        mailbox.take_front(9, &mut batch);
+        assert_eq!(batch, [0, 1, 2, 3]);
+        assert_eq!((mailbox.len(), mailbox.try_recv()), (3, None));
+        for _ in 0..3 {
+            mailbox.finish_one();
+        }
+        assert!(mailbox.is_empty());
+    }
 }

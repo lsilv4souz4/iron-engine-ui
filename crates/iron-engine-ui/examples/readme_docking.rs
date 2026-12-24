@@ -8,7 +8,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let explorer = PanelId::new("explorer");
     let editor = PanelId::new("editor");
     registry.register(
-        PanelMetadata::new(explorer.clone(), "Arquivos"),
+        PanelMetadata::new(explorer.clone(), "Files"),
         Box::new(Md3Card::new(CardVariant::Filled)),
     );
     registry.register(
@@ -16,7 +16,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Box::new(Md3CodeEditor::from_text("fn main() {}")),
     );
 
-    // Comandos atômicos: em caso de erro o modelo permanece inalterado.
+    // Commands are atomic: on an error the model stays as it was.
     let mut model = WorkspaceModel::new();
     model.apply(DockCommand::DockPanel {
         source_panel: explorer.clone(),
@@ -26,7 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let explorer_group = model
         .find_panel_group(&explorer)
         .map(|group| group.id)
-        .ok_or("o painel de arquivos deveria estar encaixado")?;
+        .ok_or("the files panel should be docked")?;
     model.apply(DockCommand::DockPanel {
         source_panel: editor,
         target_group: Some(explorer_group),

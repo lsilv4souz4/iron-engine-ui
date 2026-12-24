@@ -125,7 +125,7 @@ impl PartialEq for Treemap {
     }
 }
 
-/// Treemap (ver [`Treemap`]).
+/// Treemap (see [`Treemap`]).
 pub type Md3Treemap = Md3Plot<Treemap>;
 
 impl Treemap {

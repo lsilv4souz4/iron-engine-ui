@@ -9,7 +9,8 @@
 extern crate iron_wasm_test;
 
 use iron_layout::{
-    AvailableSpace, FlexDirection, FlexWrap, LayoutError, LayoutTree, Length, NodeId, Size, Style,
+    AvailableSpace, Display, FlexDirection, FlexWrap, LayoutError, LayoutTree, Length, NodeId,
+    Size, Style,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -276,5 +277,106 @@ fn rounding_follows_a_subtree_that_moved() -> Result<(), LayoutError> {
     tree.compute_layout(root, available(200.0))?;
     fresh.compute_layout(fresh_root, available(200.0))?;
     assert_eq!(snapshot(&tree, &nodes)?, snapshot(&fresh, &fresh_nodes)?);
+    Ok(())
+}
+
+/// Hiding a container empties every box inside it. Shown again, all of them
+/// have to come back, not only the ones the container places itself.
+#[test]
+fn what_was_hidden_comes_back_whole() -> Result<(), LayoutError> {
+    for shown in [Display::Flex, Display::Grid, Display::Contents] {
+        let mut tree = LayoutTree::new();
+        let text = tree.new_node(Style {
+            size: Size::new(Length::Points(30.0), Length::Points(10.0)),
+            ..Style::default()
+        });
+        let inner = tree.new_node(Style::default());
+        let middle = tree.new_node(Style {
+            display: Display::Grid,
+            ..Style::default()
+        });
+        let style = Style {
+            display: shown,
+            ..Style::default()
+        };
+        let container = tree.new_node(style);
+        let root = tree.new_node(Style::default());
+        tree.set_children(inner, &[text])?;
+        tree.set_children(middle, &[inner])?;
+        tree.set_children(container, &[middle])?;
+        tree.set_children(root, &[container])?;
+        let nodes = [root, container, middle, inner, text];
+        let boxes = |tree: &LayoutTree| -> Result<Vec<_>, LayoutError> {
+            nodes.iter().map(|id| tree.layout(*id)).collect()
+        };
+
+        tree.compute_layout(root, available(200.0))?;
+        let first = boxes(&tree)?;
+        assert_eq!(tree.layout(text)?.width, 30.0);
+
+        let hidden = Style {
+            display: Display::None,
+            ..style
+        };
+        tree.set_style(container, hidden)?;
+        tree.compute_layout(root, available(200.0))?;
+        assert_eq!(tree.layout(text)?.width, 0.0);
+
+        tree.set_style(container, style)?;
+        tree.compute_layout(root, available(200.0))?;
+        assert_eq!(boxes(&tree)?, first, "{shown:?}");
+    }
+    Ok(())
+}
+
+/// A container that arrives in a tree already laid out: what it holds gets its
+/// boxes, whether it comes hidden and is shown later or comes shown, and even
+/// when nothing else in the tree changes.
+#[test]
+fn what_joins_a_laid_out_tree_gets_its_boxes() -> Result<(), LayoutError> {
+    let boxed = |width: f32, height: f32| Style {
+        size: Size::new(Length::Points(width), Length::Points(height)),
+        flex_shrink: 0.0,
+        ..Style::default()
+    };
+    for hidden_first in [true, false] {
+        for insert in [true, false] {
+            for shown in [Display::Contents, Display::Flex] {
+                let mut tree = LayoutTree::new();
+                let root = tree.new_node(boxed(200.0, 200.0));
+                tree.compute_layout(root, available(200.0))?;
+
+                let child = tree.new_node(boxed(30.0, 10.0));
+                // Of no size itself: only the child has a box to show.
+                let style = Style {
+                    display: shown,
+                    ..boxed(0.0, 0.0)
+                };
+                let container = tree.new_node(style);
+                tree.set_children(container, &[child])?;
+                if insert {
+                    tree.insert_child(root, 0, container)?;
+                } else {
+                    tree.set_children(root, &[container])?;
+                }
+                if hidden_first {
+                    let hidden = Style {
+                        display: Display::None,
+                        ..style
+                    };
+                    tree.set_style(container, hidden)?;
+                    tree.compute_layout(root, available(200.0))?;
+                    assert_eq!(tree.layout(child)?.width, 0.0);
+                    tree.set_style(container, style)?;
+                }
+                tree.compute_layout(root, available(200.0))?;
+                assert_eq!(
+                    tree.layout(child)?.width,
+                    30.0,
+                    "{shown:?}, hidden first: {hidden_first}, inserted: {insert}"
+                );
+            }
+        }
+    }
     Ok(())
 }

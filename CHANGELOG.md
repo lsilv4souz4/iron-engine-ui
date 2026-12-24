@@ -5,7 +5,101 @@ All notable changes to Iron Engine UI are listed here. The format follows
 semantic versioning (before 1.0, a change of the middle number may break the
 public API).
 
-## [Unreleased]
+## [0.6.1] - 2026-12-24
+
+### Added
+
+- `read_metrics` tells the graphics API and the adapter that draw
+  (`iron.gpu.device`): an app that asked for one and got another shows it.
+- `inspector::audit_tree` audits the accessibility tree itself, so it knows what
+  scrolls and which parts belong to one component. With it come
+  `AccessibleNode::whole_bounds` and `AccessibleNode::transform_geometry`.
+- `AccessibleNode::with_finger_area`: a component that handles touch for its
+  own parts can say what area a finger reaches.
+- `VirtualItemProvider::is_activatable`: a virtual list can say which of its
+  items have an action.
+- The driver version is reported with Direct3D 11 too (`Gpu::driver_version`).
+- `DomEventKind::wheel_travel`: how far a wheel turn moves a scroll offset, for
+  components that scroll or zoom by themselves.
+- `iron_gpu_d3d11::Gpu::with_debug_layer` opens Direct3D 11 with the system's
+  debug layer, and `Gpu::take_debug_messages` gives what it says about each call.
+- `iron test --no-time-limits` leaves out the milliseconds of `assert_perf`, and
+  says which, for a machine that does other work meanwhile.
+
+### Fixed
+
+- The panel of the developer tools (`devtools`) had its title in Portuguese.
+- A row whose content is wider than the row has a scrollbar of its own, and
+  was visited again on every scroll of the page even out of sight. It is now
+  moved with the rest.
+- A recording of component times that was turned off while another check ran
+  could turn itself on again.
+- The mouse wheel goes the same way everywhere. It was reversed in the code
+  editor, the document editor, scrolling tabs, the open search view, the years
+  of the date picker, the wheel pickers and menus taller than the window; and
+  turning it up now zooms in on images, charts and 3D scenes. With the code
+  editor, the years or a docking tab bar at their edge, the page scrolls.
+- Web view on Windows: no event reaches the app after `Closed`, and a view
+  dropped while it starts reports nothing more.
+- Declarative screens in TOML: dotted keys and table headers follow the same
+  nesting limit as arrays and inline tables. A small malformed file could end
+  the program.
+- A font file that measuring text cannot work with (a table it depends on is
+  missing, a value is out of range) is refused when it is loaded, instead of
+  failing while text is measured. So is one whose character table points past
+  the end of the file.
+- Date and date range pickers: a screen reader meets the month and its arrows
+  before the days.
+- Diff view: only folded runs are announced as an action, and a finger just
+  beside a fold opens it.
+- A finger reaches more of the small controls, which look the same: compact
+  tabs, docking tabs and their close button, the title bar buttons of internal
+  windows and the buttons of a status bar. The buttons of a connected group are
+  at least 48 dp wide.
+- Tabs: the close button of a tab scrolled out of view keeps its real place for
+  assistive technology.
+- Rich text with nothing to read, such as a lone rule, is no longer a Tab stop.
+- Markdown editor: the lines of a wrapped toolbar no longer touch.
+- The first color emoji sends only its own rows to the graphics card.
+- Direct3D 11: a texture the effects read is let go before it is drawn to again,
+  instead of being left for the system to take away.
+- Accessibility audit: no more notes about content that can be scrolled to,
+  rows cut by the edge of their list, links inside a sentence, parts of one
+  component taken for Tab stops, or borders a control does not need. Icons are
+  measured against the surface they are drawn on.
+- Telemetry: a frame that only changes opacity, effects, a material, a texture
+  or a vector drawing is no longer reported as one that changed nothing, and
+  the opening of a page is no longer judged as rest. Geometry sent for canvases
+  and charts counts as an upload, a renderer made on first use is not called a
+  rebuild, and slow job frames name their page.
+- MCP `diagnose`: what comes from telemetry carries its unit.
+- Layout: everything inside a container that was hidden (`Display::None`) comes
+  back when it is shown again, and what is attached to a tree already laid out
+  gets its boxes. Content more than one level down could stay with an empty one.
+- Windows: the stack of a thread that does not answer is copied by the system,
+  so a page that cannot be read no longer ends the program.
+- A container that scrolls because its content overflows tells assistive
+  technology how far it goes, obeys its scroll actions and brings a child out
+  of sight into view. It stays out of the tree while everything fits.
+- Carousel: its pages are a scroll range for assistive technology, and Page Up
+  and Page Down change the page.
+- Standard sheets: the open sheet is a panel beside the page for assistive
+  technology, no longer the parent of the page. Its handle and close button are
+  read from the tree (`AccessibilityTree`), in the panel, and no longer from
+  the sheet's own `virtual_accessibility_nodes`; what is below the window is a
+  scroll range, and scrolling down opens the sheet further.
+- Navigation bar, rail and drawer: the badge is drawn over the icon, not under
+  it.
+- Status bar: a button no longer passes the lower edge of the bar.
+- Gallery: chart pairs share the line and fill it at every width, scrollbars no
+  longer cover the border of a control, and images, cards and toolbars keep
+  within the page on a phone.
+- Third-party libraries updated to the releases that carry their own
+  corrections, `serde_json` 1.0.157 among them (now the minimum we ask for).
+- Dependencies nothing used are gone, and the crates for Windows ask for the
+  runtime only when built for Windows.
+- Documentation, comments and examples that were still in Portuguese are in
+  English.
 
 ## [0.6.0] - 2026-12-22
 

@@ -707,6 +707,7 @@ mod tests {
     #[test]
     fn a_delivered_pick_releases_its_listener_closures() {
         if !browser() {
+            wasm_bindgen_test::console_log!("SKIPPED (no browser): the test needs a page");
             return;
         }
         let deliveries: Deliveries = Arc::new(Mutex::new(Vec::new()));
@@ -731,6 +732,7 @@ mod tests {
     #[test]
     fn a_cancel_with_files_in_the_input_delivers_them() {
         if !browser() {
+            wasm_bindgen_test::console_log!("SKIPPED (no browser): the test needs a page");
             return;
         }
         let deliveries: Deliveries = Arc::new(Mutex::new(Vec::new()));
@@ -748,6 +750,7 @@ mod tests {
     #[test]
     fn a_change_then_a_cancel_deliver_only_once() {
         if !browser() {
+            wasm_bindgen_test::console_log!("SKIPPED (no browser): the test needs a page");
             return;
         }
         let deliveries: Deliveries = Arc::new(Mutex::new(Vec::new()));

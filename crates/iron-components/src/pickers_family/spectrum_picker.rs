@@ -215,7 +215,7 @@ macro_rules! debug_part {
 }
 
 // ---------------------------------------------------------------------------
-// O seletor
+// The picker
 // ---------------------------------------------------------------------------
 
 /// What the child fields left for the picker to apply.
@@ -456,7 +456,7 @@ impl Md3SpectrumPicker {
             flags.push(control.retained.handle());
             inner.add_child(control);
         }
-        // Amostra + hex.
+        // Swatch + hex.
         let preview = Preview {
             id: id("preview"),
             shared: self.shared.clone(),

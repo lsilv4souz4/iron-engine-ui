@@ -19,6 +19,7 @@
 //! Compose). `surface` container; the destination colors are those of the bar.
 
 use iron_engine_core::layout::NodeId;
+use std::cell::Cell;
 
 use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
 use iron_engine_core::core::dirty::{Dirty, Retained};
@@ -71,6 +72,9 @@ pub struct Md3NavigationRail {
     rtl: bool,
     /// Collapsed state with icons only (56 dp); the label becomes a tooltip.
     compact: bool,
+    /// Clip of the last paint. The badges go in the top layer, whose clip is
+    /// the window for the tooltip of the compact rail.
+    badge_clip: Cell<LayoutRect>,
 }
 
 impl std::fmt::Debug for Md3NavigationRail {
@@ -100,6 +104,7 @@ impl Md3NavigationRail {
             menu_button: false,
             menu_focus: false,
             menu_flags: InteractionFlags::default(),
+            badge_clip: Cell::default(),
             on_expanded_change: None,
             retained: Retained::new(),
             reduced_seen: None,
@@ -511,6 +516,11 @@ impl Widget for Md3NavigationRail {
         theme: &ThemeManager,
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
+        if self.core.has_badge() {
+            let (geos, inner) = (self.geometry(rect), self.badge_clip.get().intersect(rect));
+            self.core
+                .paint_badges(&geos, inner, theme, self.metrics, out);
+        }
         if let Some(tip) = self.visible_tooltip(rect, clip) {
             tip.render(tip.bounds(), clip, theme, out);
         }
@@ -523,6 +533,11 @@ impl Widget for Md3NavigationRail {
         theme: &ThemeManager,
         out: &mut Vec<TextDrawCommand>,
     ) {
+        if self.core.has_badge() {
+            let (geos, inner) = (self.geometry(rect), self.badge_clip.get().intersect(rect));
+            self.core
+                .paint_badge_text(&geos, inner, theme, self.metrics, out);
+        }
         if let Some(tip) = self.visible_tooltip(rect, clip) {
             tip.render_text(tip.bounds(), clip, theme, out);
         }
@@ -584,6 +599,7 @@ impl Widget for Md3NavigationRail {
             0.0,
         ));
         let inner = clip.intersect(rect);
+        self.badge_clip.set(clip);
         if let Some(m) = self.menu_rect(rect) {
             let flags = InteractionFlags {
                 focused: self.menu_focus && self.core.focused,
@@ -603,8 +619,7 @@ impl Widget for Md3NavigationRail {
                 out.push(p);
             }
         }
-        self.core
-            .paint(&self.geometry(rect), inner, theme, self.metrics, out);
+        self.core.paint(&self.geometry(rect), inner, theme, out);
     }
 
     fn render_text(
@@ -641,7 +656,6 @@ impl Widget for Md3NavigationRail {
             &self.geometry(rect),
             inner,
             theme,
-            self.metrics,
             active,
             self.sizes().icon_size,
             if self.expansion() > 0.5 {

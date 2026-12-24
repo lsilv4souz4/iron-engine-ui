@@ -54,6 +54,8 @@ Two Desktop shortcuts (**Iron Gallery - Tests** and **Iron Gallery Web**) are cr
 ## Scripts and probes
 
 - `scripts/`: `iron test` scripts. The eight visitor tasks are in `scripts/tasks/`.
+  A fault raised by the app fails the script; one that is expected goes in `"allow_faults"`.
+  A missing reference picture fails too: `--record-baselines` records it.
 - `--idle-probe=N --page=<id>`: measures the idle work of a page.
 - `--mcp-http`: exposes the local MCP server the scripts use.
 - Telemetry: `target/telemetry/`, summarized by `node tools/telemetry-report.mjs`. An installed copy keeps it in the user data folder. It is a local file: nothing is sent anywhere, and `--no-telemetry` turns it off.

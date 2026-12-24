@@ -350,7 +350,7 @@ fn preview_wheel_zooms_at_the_cursor_drag_pans_and_click_outside_closes() -> Res
     let wheel = DomEvent::with_coords(
         DomEventKind::Wheel {
             delta_x: 0.0,
-            delta_y: -200.0,
+            delta_y: 200.0,
         },
         450.0,
         300.0,

@@ -133,6 +133,7 @@ fn out_dir(name: &str) -> PathBuf {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "runs the compiler, another program")]
 #[cfg_attr(
     target_arch = "wasm32",
     ignore = "reads or writes files; wasm32 has no file system"
@@ -172,6 +173,7 @@ fn invalid_route_tables_do_not_compile() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "runs the compiler, another program")]
 #[cfg_attr(
     target_arch = "wasm32",
     ignore = "reads or writes files; wasm32 has no file system"

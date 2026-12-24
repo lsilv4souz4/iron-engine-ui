@@ -35,7 +35,7 @@ pub(super) const PASSES: [Pass; 12] = [
 
 impl Pass {
     pub(super) fn spec(self) -> (&'static str, &'static str, bool, bool) {
-        // (vertex, fragment, alvo largo?, mistura pré-multiplicada?)
+        // (vertex, fragment, wide target?, premultiplied blend?)
         match self {
             Pass::Composite => ("vs_quad", "fs_composite", false, false),
             Pass::BlurWide => ("vs_quad", "fs_blur", true, false),

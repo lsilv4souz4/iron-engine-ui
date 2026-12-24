@@ -283,6 +283,47 @@ fn memory_tracking_registers_one_scope_per_encoding_and_releases_discarded_ones(
     target_arch = "wasm32",
     ignore = "needs a GPU device; these tests cannot open one on wasm32"
 )]
+fn the_first_emoji_sends_its_rows_and_not_the_whole_page() -> Result<(), Box<dyn std::error::Error>>
+{
+    const PAGE: u64 = 1024 * 1024 * 4;
+    let _gpu = gpu_lock();
+    let gpu = Gpu::new()?;
+    let mut renderer = gpu.renderer(GpuMemoryTracker::default())?;
+    renderer.set_damage_cache_enabled(false);
+    let scene = [PaintCommand::Paint {
+        primitives: vec![],
+        text: vec![TextDrawCommand::text(
+            "🎉",
+            20.0,
+            64.0,
+            40,
+            [1.0; 4],
+            [0.0, 0.0, 96.0, 96.0],
+        )],
+    }];
+    let by_rows = gpu.draw(&mut renderer, &scene)?;
+    let first = renderer.last_frame_stats().atlas_upload_bytes;
+    // Everything is sent again: the picture made of rows has to be the same.
+    renderer.invalidate_cache();
+    let whole = gpu.draw(&mut renderer, &scene)?;
+    if renderer.last_frame_stats().atlas_upload_bytes < PAGE {
+        assert_ne!(std::env::consts::OS, "windows", "it has a color font");
+        return Ok(());
+    }
+    assert!(first > 0 && first < PAGE / 4, "{first} bytes");
+    assert!(
+        by_rows.chunks(4).any(|p| p[0].abs_diff(p[2]) > 40),
+        "the emoji shows in color"
+    );
+    assert_eq!(by_rows, whole);
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(
+    target_arch = "wasm32",
+    ignore = "needs a GPU device; these tests cannot open one on wasm32"
+)]
 fn scene_cache_retains_a_digest_not_the_user_payload() -> Result<(), Box<dyn std::error::Error>> {
     let _gpu = gpu_lock();
     let gpu = Gpu::new()?;

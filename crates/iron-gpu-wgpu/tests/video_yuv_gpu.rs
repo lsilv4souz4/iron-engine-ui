@@ -1,5 +1,6 @@
-//! Real conversion on the GPU, compared with the CPU reference. With no
-//! adapter available, the tests pass without doing anything.
+//! Real conversion on the GPU, compared with the CPU reference. A
+//! machine without a GPU fails these tests, unless `IRON_ALLOW_NO_GPU` is set
+//! (see `support`).
 #![allow(clippy::indexing_slicing)]
 
 // Wasm tests (tools/test-wasm.sh): on wasm32 every `#[test]` here runs as
@@ -7,6 +8,8 @@
 #[cfg(target_arch = "wasm32")]
 #[macro_use]
 extern crate iron_wasm_test;
+
+mod support;
 
 use iron_gpu_wgpu::video_yuv::{
     yuv_to_rgb, ChromaSiting, Layout, Matrix, PlaneFrame, YuvConverter,
@@ -20,15 +23,8 @@ struct Gpu {
     queue: wgpu::Queue,
 }
 
-fn gpu() -> Option<Gpu> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let adapter =
-        iron_engine_runtime::conductor::block_on(instance.request_adapter(&Default::default()))
-            .ok()?;
-    let (device, queue) =
-        iron_engine_runtime::conductor::block_on(adapter.request_device(&Default::default()))
-            .ok()?;
-    Some(Gpu { device, queue })
+fn gpu() -> Res<Option<Gpu>> {
+    Ok(support::gpu()?.map(|(device, queue)| Gpu { device, queue }))
 }
 
 /// Converts `frame` into an `Rgba8Unorm` target of `width × height` and returns the pixels.
@@ -117,7 +113,7 @@ fn close(a: [u8; 4], b: [u8; 3]) -> bool {
     ignore = "needs a GPU device; these tests cannot open one on wasm32"
 )]
 fn solid_nv12_red_matches_the_cpu_reference() -> Res<()> {
-    let Some(gpu) = gpu() else {
+    let Some(gpu) = gpu()? else {
         return Ok(());
     };
     // 8 × 4 visible in a buffer of 16 bytes per row (stride larger than the width).
@@ -148,7 +144,7 @@ fn solid_nv12_red_matches_the_cpu_reference() -> Res<()> {
     ignore = "needs a GPU device; these tests cannot open one on wasm32"
 )]
 fn i420_luma_halves_and_scaling_down_keep_their_greys() -> Res<()> {
-    let Some(gpu) = gpu() else {
+    let Some(gpu) = gpu()? else {
         return Ok(());
     };
     // Left half Y 60, right half Y 200, neutral chroma; crop of 2 columns on the left.
@@ -192,7 +188,7 @@ fn i420_luma_halves_and_scaling_down_keep_their_greys() -> Res<()> {
     ignore = "needs a GPU device; these tests cannot open one on wasm32"
 )]
 fn broken_frames_are_refused_before_touching_the_gpu() -> Res<()> {
-    let Some(gpu) = gpu() else {
+    let Some(gpu) = gpu()? else {
         return Ok(());
     };
     let data = [0u8; 10];
@@ -219,7 +215,7 @@ fn broken_frames_are_refused_before_touching_the_gpu() -> Res<()> {
     ignore = "needs a GPU device; these tests cannot open one on wasm32"
 )]
 fn chroma_siting_left_moves_the_colour_a_quarter_chroma_texel() -> Res<()> {
-    let Some(gpu) = gpu() else {
+    let Some(gpu) = gpu()? else {
         return Ok(());
     };
     // Constant luma; U as a step: chroma columns 128, 128, 240, 240.

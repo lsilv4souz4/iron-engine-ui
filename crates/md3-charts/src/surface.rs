@@ -597,7 +597,7 @@ impl SurfaceSlot {
         Some(done.surface)
     }
 
-    /// Solta a textura e a cena.
+    /// Drops the texture and the scene.
     pub(crate) fn release(&mut self) {
         self.pending = None;
         if let Some(t) = self.texture.take() {

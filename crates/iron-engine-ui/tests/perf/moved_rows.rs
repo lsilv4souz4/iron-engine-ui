@@ -286,6 +286,29 @@ fn a_scroll_does_not_visit_the_rows_out_of_sight() {
     assert!(paint.widgets_culled > widgets / 2, "{paint:?}");
 }
 
+/// A row wider than the page scrolls on its own and has a scrollbar: out of
+/// sight it is moved like any other.
+#[test]
+fn a_scroll_does_not_visit_wide_rows_out_of_sight() {
+    let mut page = Page::new(300, true);
+    page.rows.update(|rows| {
+        for row in rows {
+            row.label = "a label that is a good deal wider than a page this narrow".into();
+        }
+    });
+    // The new labels are laid out, and the bars they bring come to rest.
+    for _ in 0..8 {
+        page.frame();
+    }
+    page.scroll(900.0);
+    page.frame();
+    page.scroll(930.0);
+    let (layout, paint) = page.frame();
+    let widgets = page.boxes.len() as u64;
+    assert!(layout.nodes_painted < 300 + 150, "{layout:?} of {widgets}");
+    assert!(paint.widgets_culled > widgets / 2, "{paint:?}");
+}
+
 /// The list among what does care where it is: a header that sticks, a view
 /// and a container that scroll on their own, a wrapper that shares its id.
 fn rich_page(rows: Signal<Vec<Row>>) -> Box<dyn Widget> {

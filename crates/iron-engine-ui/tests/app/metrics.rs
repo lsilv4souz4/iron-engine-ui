@@ -304,8 +304,9 @@ fn scaled_calendar_cells_keep_pointer_and_virtual_accessibility_in_agreement(
         let r = f.boxes[&root.id()];
         assert!(r.height > 320.);
         let nodes = root.virtual_accessibility_nodes(r);
-        // 42 days, 7 weekday headers, previous, next and the title.
+        // The title, previous, next, 7 weekday headers and 42 days.
         assert_eq!(nodes.len(), 52);
+        let nodes = &nodes[nodes.len() - 42..];
         for index in [0, 12, 41] {
             let bounds = nodes[index].bounds;
             assert!(bounds.height >= 44.);

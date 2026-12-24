@@ -223,6 +223,7 @@ mod tests {
     #[test]
     async fn a_sink_that_stops_on_the_first_level_stops_without_a_panic() {
         if !browser() {
+            wasm_bindgen_test::console_log!("SKIPPED (no browser): the test needs a page");
             return;
         }
         let meter = WebMeter::default();
@@ -264,6 +265,7 @@ mod tests {
     #[test]
     async fn a_refused_microphone_lets_the_next_start_ask_again() {
         if !browser() {
+            wasm_bindgen_test::console_log!("SKIPPED (no browser): the test needs a page");
             return;
         }
         let Some(window) = web_sys::window() else {

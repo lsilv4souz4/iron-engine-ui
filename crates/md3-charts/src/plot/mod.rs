@@ -566,7 +566,7 @@ impl<S: PlotSpec> Md3Plot<S> {
             .flatten()
     }
 
-    // ------------------------------------------------------------ interno
+    // ----------------------------------------------------------- internal
 
     /// The kinds count their columns without the table; for
     /// another spec the table is built once for the revision and shared with

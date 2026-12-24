@@ -2,12 +2,16 @@
 //! atlas must load it or ignore it, then shape and measure, never panic.
 #![no_main]
 
+#[path = "../keep.rs"]
+mod keep;
+
 use iron_engine_core::text::atlas::GlyphAtlas;
 use iron_engine_core::text::font_system::FontSourceConfig;
 use libfuzzer_sys::fuzz_target;
 use std::sync::Arc;
 
 fuzz_target!(|data: &[u8]| {
+    keep::keep("font_load", data);
     let config = FontSourceConfig {
         system_fonts: false,
         registered_embedded_fonts: false,

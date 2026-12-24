@@ -606,6 +606,7 @@ fn text_selectable_ctrl_a_and_ctrl_c_copy_all() -> Result<(), String> {
 fn text_drag_selects_a_non_empty_prefix() -> Result<(), String> {
     if !TextLayout::has_font() {
         // With no font at all the text geometry does not exist: nothing to measure.
+        eprintln!("SKIPPED (no font): the drag needs text geometry");
         return Ok(());
     }
     let text = "Arraste sobre este texto para selecionar";

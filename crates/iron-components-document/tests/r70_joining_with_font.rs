@@ -36,7 +36,7 @@ fn register_fonts() -> Result<bool, String> {
         .iter()
         .find_map(|p| std::fs::read(p).ok().map(|b| (p, b)))
     else {
-        println!("no Arabic font with joining ({JOINING_FACES:?}); test skipped");
+        eprintln!("SKIPPED (no Arabic font): none of {JOINING_FACES:?} is installed");
         return Ok(false);
     };
     iron_engine_core::text::font_system::register_embedded_font(Arc::from(bytes), 0)

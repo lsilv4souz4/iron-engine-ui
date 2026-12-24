@@ -302,7 +302,7 @@ impl Md3DataGrid {
         Some(changed)
     }
 
-    // --------------------------------------------------------------- filtros
+    // --------------------------------------------------------------- filters
 
     /// Replaces the column filter (`None` or an inactive filter removes it),
     /// refilters (with sorting and pagination) and announces the count.
@@ -428,7 +428,7 @@ impl Md3DataGrid {
                 Some(Some(ColumnFilter::Values(set))) => Some(set.clone()),
                 _ => None,
             };
-            // Todos os valores, ordenados; a vista limita o que mostra.
+            // Every value, sorted; the view limits what it shows.
             draft.values = distinct_values(&data, dc, usize::MAX)
                 .into_iter()
                 .map(|v| {

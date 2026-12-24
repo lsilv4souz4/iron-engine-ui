@@ -106,6 +106,7 @@ async fn a_mesh_over_the_buffer_limit_is_an_error_not_a_gpu_validation_failure()
     // the browser device may allow far more than 4096 bytes: then there is
     // no over-limit mesh to test.
     if device.limits().max_buffer_size != 4096 {
+        eprintln!("SKIPPED (buffer limit raised): the device allows more than 4096 bytes");
         return Ok(());
     }
     let mut scene = Scene::new();

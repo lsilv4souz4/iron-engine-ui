@@ -88,7 +88,10 @@ fn fib_sequential(n: u64) -> u64 {
 fn par_sort_by_matches_std_and_is_stable() -> TestResult {
     let _serial = serial();
     let mut rng = Lcg(0x5eed);
-    for len in [0usize, 1, 2, 1_000, 50_000, 300_000] {
+    let lengths = [0usize, 1, 2, 1_000, 50_000, 300_000];
+    // Interpreted, the long ones take hours.
+    let some = if cfg!(miri) { 4 } else { lengths.len() };
+    for len in lengths.into_iter().take(some) {
         // Many duplicates: keys in 0..16.
         let keyed: Vec<(u8, usize)> = (0..len)
             .map(|index| ((rng.next_u32() % 16) as u8, index))
@@ -114,7 +117,9 @@ fn par_sort_by_matches_std_and_is_stable() -> TestResult {
 #[test]
 fn par_map_and_par_for_each_match_sequential() -> TestResult {
     let _serial = serial();
-    let values: Vec<u64> = (0..100_000u64).map(|i| i * 7 % 1_013).collect();
+    let values: Vec<u64> = (0..if cfg!(miri) { 2_000 } else { 100_000u64 })
+        .map(|i| i * 7 % 1_013)
+        .collect();
 
     let got = compute::par_map(&values, 1, |x| x * x + 1)?;
     let want: Vec<u64> = values.iter().map(|x| x * x + 1).collect();

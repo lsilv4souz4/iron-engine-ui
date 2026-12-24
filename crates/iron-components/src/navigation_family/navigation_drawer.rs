@@ -585,7 +585,7 @@ impl Md3NavigationDrawer {
                 out.push(shape(line, inner, [0.0; 4], s.outline_variant, none, 0.0));
             }
         }
-        self.core.paint(&geos, inner, theme, self.metrics, out);
+        self.core.paint(&geos, inner, theme, out);
     }
 
     fn draw_text(
@@ -630,7 +630,6 @@ impl Md3NavigationDrawer {
             &geos,
             inner,
             theme,
-            self.metrics,
             s.on_secondary_container,
             self.sizes().icon_size,
             item,
@@ -646,6 +645,34 @@ impl Md3NavigationDrawer {
                 s.on_surface_variant.to_linear_f32_rgba(),
                 inner.to_array(),
             ));
+        }
+    }
+
+    fn draw_badges(
+        &self,
+        panel: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        if self.core.has_badge() {
+            let (geos, _) = self.layout_entries(panel);
+            self.core
+                .paint_badges(&geos, clip.intersect(panel), theme, self.metrics, out);
+        }
+    }
+
+    fn draw_badge_text(
+        &self,
+        panel: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<TextDrawCommand>,
+    ) {
+        if self.core.has_badge() {
+            let (geos, _) = self.layout_entries(panel);
+            self.core
+                .paint_badge_text(&geos, clip.intersect(panel), theme, self.metrics, out);
         }
     }
 
@@ -748,6 +775,41 @@ impl Widget for Md3NavigationDrawer {
         self.variant == DrawerVariant::Modal && self.visible()
     }
 
+    /// The badges of a modal drawer close its paint (`render_overlay`). One
+    /// flat layer would draw every icon over them, so they are split off into
+    /// a group that is drawn in order.
+    fn ordered_paint(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        primitives: &[GpuPrimitiveInstance],
+        text: &[TextDrawCommand],
+        overlay: bool,
+        out: &mut Vec<iron_engine_core::scene::PaintCommand>,
+    ) {
+        use iron_engine_core::scene::paint::append_paint;
+        let _ = rect;
+        if !overlay || !self.requires_ordered_paint() || !self.core.has_badge() {
+            append_paint(out, primitives, text);
+            return;
+        }
+        let (mut pills, mut labels) = (Vec::new(), Vec::new());
+        self.draw_badges(self.slid_panel(clip), clip, theme, &mut pills);
+        self.draw_badge_text(self.slid_panel(clip), clip, theme, &mut labels);
+        let (under, pills) = primitives.split_at(primitives.len().saturating_sub(pills.len()));
+        let (under_text, labels) = text.split_at(text.len().saturating_sub(labels.len()));
+        let mut commands = Vec::new();
+        append_paint(&mut commands, under, under_text);
+        append_paint(&mut commands, pills, labels);
+        out.push(iron_engine_core::scene::PaintCommand::Transform {
+            matrix: iron_engine_core::scene::Affine2::IDENTITY,
+            clip,
+            opacity: 1.0,
+            commands,
+        });
+    }
+
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
         // The springs of the theme (and of a `ThemeScope`).
         self.reveal.set_motion(&ctx.motion);
@@ -835,12 +897,13 @@ impl Widget for Md3NavigationDrawer {
 
     fn render_overlay(
         &self,
-        _rect: LayoutRect,
+        rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
         out: &mut Vec<GpuPrimitiveInstance>,
     ) {
         if self.variant != DrawerVariant::Modal {
+            self.draw_badges(rect, clip, theme, out);
             return;
         }
         self.viewport.set(clip);
@@ -850,17 +913,21 @@ impl Widget for Md3NavigationDrawer {
         let scrim = self.metrics.components().sheet.scrim_opacity * self.shown();
         out.push(iron_controls::widget_kit::overlay_core::scrim(clip, scrim));
         self.draw(self.slid_panel(clip), clip, theme, out);
+        self.draw_badges(self.slid_panel(clip), clip, theme, out);
     }
 
     fn render_overlay_text(
         &self,
-        _rect: LayoutRect,
+        rect: LayoutRect,
         clip: LayoutRect,
         theme: &ThemeManager,
         out: &mut Vec<TextDrawCommand>,
     ) {
-        if self.variant == DrawerVariant::Modal && self.visible() {
+        if self.variant != DrawerVariant::Modal {
+            self.draw_badge_text(rect, clip, theme, out);
+        } else if self.visible() {
             self.draw_text(self.slid_panel(clip), clip, theme, out);
+            self.draw_badge_text(self.slid_panel(clip), clip, theme, out);
         }
     }
 

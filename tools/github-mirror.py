@@ -29,6 +29,10 @@ EXCLUDE = [
     "tools/function-map",
     "tools/function-map.sh",
     "tools/measure-version.sh",
+    # The checks that follow a release.
+    "tools/iron-checks",
+    "tools/iron-gaps",
+    "tools/checks.sh",
     # Portuguese stays local: everything published is in English.
     "*.pt-BR.md",
     "*/*.pt-BR.md",

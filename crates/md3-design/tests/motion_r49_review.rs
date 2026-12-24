@@ -133,7 +133,7 @@ fn settling_duration_agrees_with_stepping_after_the_rest_change() {
 /// Frames to rest of each preset and of the scroll overscroll spring
 /// (informative: `-- --ignored --nocapture`).
 #[test]
-#[ignore]
+#[ignore = "a report, not a check: run with -- --ignored --nocapture"]
 fn report_spring_frames_to_rest() {
     for scheme in [MotionScheme::Standard, MotionScheme::Expressive] {
         for preset in PRESETS {

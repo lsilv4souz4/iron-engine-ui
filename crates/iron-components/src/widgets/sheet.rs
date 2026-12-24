@@ -52,7 +52,7 @@
 //! per change made by the user.
 
 use iron_engine_core::layout::engine::LayoutBoxes;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use iron_engine_core::layout::NodeId;
@@ -60,9 +60,10 @@ use md3_design::color::Argb;
 use md3_design::motion::SpringPreset;
 
 use crate::prelude::*;
-use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode};
+use iron_engine_core::core::accessibility::{AccessibilityRole, AccessibleNode, AccessibleScroll};
 use iron_engine_core::core::dirty::{Dirty, DirtyFlags, Retained};
 use iron_engine_core::core::interaction::{KeyboardFocusScope, WidgetHitBox};
+use iron_engine_core::core::keyboard::vk;
 use iron_engine_core::core::metrics::TypeRole;
 use iron_engine_core::core::prop::Watch;
 use iron_engine_core::core::subtree::SubtreeLayout;
@@ -140,12 +141,12 @@ impl SheetController {
         self.set_state(SheetState::Partial);
     }
 
-    /// Expande a folha.
+    /// Expands the sheet.
     pub fn expand(&self) {
         self.set_state(SheetState::Expanded);
     }
 
-    /// Oculta a folha.
+    /// Hides the sheet.
     pub fn hide(&self) {
         self.set_state(SheetState::Hidden);
     }
@@ -202,7 +203,9 @@ struct SheetCore {
     kind: Kind,
     id: WidgetId,
     base: Box<dyn Widget>,
-    content: Box<dyn Widget>,
+    /// The panel of the sheet: its content and, in a standard sheet, its part
+    /// of the accessibility tree.
+    panel: SheetPanel,
     layout: SubtreeLayout,
     controller: SheetController,
     modal: bool,
@@ -288,6 +291,76 @@ struct SheetCore {
     /// State style of the drag handle and of the close button (the
     /// `ToolbarItem` slot).
     parts_fade: ItemFade<SheetPart>,
+}
+
+/// The panel of a standard sheet as a semantic child after the page: a group
+/// with the handle, the close button and the content. The page is not part of
+/// that group, and is read before it. It has an id of its own because the
+/// sheet, whose child the page is, may be the root of the window.
+#[derive(Debug)]
+struct SheetPanel {
+    id: WidgetId,
+    node: RefCell<Option<AccessibleNode>>,
+    controls: SheetControls,
+    content: Box<dyn Widget>,
+}
+
+impl Widget for SheetPanel {
+    fn id(&self) -> WidgetId {
+        self.id
+    }
+    fn layout(&mut self, engine: &mut LayoutEngine, _: &CssContext) -> NodeId {
+        engine.fallback_leaf_node()
+    }
+    fn render(
+        &self,
+        _: LayoutRect,
+        _: LayoutRect,
+        _: &ThemeManager,
+        _: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+    }
+    fn handle_event(&mut self, _: &DomEvent, _: LayoutRect) -> EventResponse {
+        EventResponse::Ignored
+    }
+    fn semantic_children(&self) -> Vec<&dyn Widget> {
+        vec![&self.controls, self.content.as_ref()]
+    }
+    fn accessibility_node(&self, _: LayoutRect) -> Option<AccessibleNode> {
+        self.node.borrow().clone()
+    }
+}
+
+/// The handle and the close button of a standard sheet. The part answers with
+/// the id of the sheet, so what assistive technology does to its nodes reaches
+/// the sheet.
+#[derive(Debug)]
+struct SheetControls {
+    id: Cell<WidgetId>,
+    nodes: RefCell<Vec<AccessibleNode>>,
+}
+
+impl Widget for SheetControls {
+    fn id(&self) -> WidgetId {
+        self.id.get()
+    }
+    fn layout(&mut self, engine: &mut LayoutEngine, _: &CssContext) -> NodeId {
+        engine.fallback_leaf_node()
+    }
+    fn render(
+        &self,
+        _: LayoutRect,
+        _: LayoutRect,
+        _: &ThemeManager,
+        _: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+    }
+    fn handle_event(&mut self, _: &DomEvent, _: LayoutRect) -> EventResponse {
+        EventResponse::Ignored
+    }
+    fn virtual_accessibility_nodes(&self, _: LayoutRect) -> Vec<AccessibleNode> {
+        self.nodes.borrow().clone()
+    }
 }
 
 /// An area of the sheet it paints and hit-tests by itself.

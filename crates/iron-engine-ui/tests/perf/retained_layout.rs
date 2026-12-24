@@ -518,6 +518,8 @@ fn a_font_change_makes_clean_retained_text_measure_again() -> Result<(), Box<dyn
     assert_eq!((quiet.solves, quiet.measure_evals), (0, 0));
 
     // A different primary face changes every width, though no widget was marked.
+    // The tests after this one may run on this thread: they get theirs back.
+    let (before, index) = iron_engine_ui::text::GlyphAtlas::new(64).primary_font_bytes();
     let symbols: std::sync::Arc<[u8]> = std::sync::Arc::from(
         include_bytes!("../../../md3-icons-outlined/assets/Outlined.ttf").as_slice(),
     );
@@ -530,6 +532,7 @@ fn a_font_change_makes_clean_retained_text_measure_again() -> Result<(), Box<dyn
     let twin_values: Vec<_> = values.iter().map(|v| Signal::new(v.get())).collect();
     let mut twin = text_form(&twin_values);
     assert_matches_fresh(root.as_ref(), &rig, &mut twin);
+    TextLayout::set_primary_font(before, index)?;
     Ok(())
 }
 

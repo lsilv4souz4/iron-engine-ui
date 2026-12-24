@@ -11,10 +11,10 @@ use std::sync::{Arc, Mutex};
 
 fn describe(paths: &[PathBuf]) -> String {
     if paths.is_empty() {
-        return "Cancelado".to_owned();
+        return "Canceled".to_owned();
     }
     let names: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
-    format!("{} selecionado(s): {}", names.len(), names.join(" | "))
+    format!("{} selected: {}", names.len(), names.join(" | "))
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -22,7 +22,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.main_handle();
 
     let status = Md3Text::new("Choose files, a folder, or show an item in Explorer.");
-    // Escrita segura de qualquer thread: o host aplica na thread de UI.
+    // Safe to write from any thread: the host applies it on the UI thread.
     let shown = Arc::new(status.signal().remote(&handle));
     // Last chosen path, for "Show in Explorer".
     let last = Arc::new(Mutex::new(None::<PathBuf>));
@@ -30,8 +30,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let open_files = {
         let shown = shown.clone();
         let last = last.clone();
-        Md3Button::new("Abrir arquivos", ButtonVariant::Filled).with_on_click(move || {
-            let options = FileDialogOptions::new("Escolher arquivos").with_filter(FileFilter::new(
+        Md3Button::new("Open files", ButtonVariant::Filled).with_on_click(move || {
+            let options = FileDialogOptions::new("Choose files").with_filter(FileFilter::new(
                 "Video and image",
                 ["*.mp4", "*.mov", "*.png"],
             ));
@@ -44,12 +44,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         describe(&paths)
                     }
-                    Err(error) => format!("Erro: {error}"),
+                    Err(error) => format!("Error: {error}"),
                 };
                 let _ = done.set(text);
             });
             if let Err(error) = started {
-                let _ = shown.set(format!("Erro: {error}"));
+                let _ = shown.set(format!("Error: {error}"));
             }
         })
     };
@@ -57,8 +57,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let choose_folder = {
         let shown = shown.clone();
         let last = last.clone();
-        Md3Button::new("Escolher pasta", ButtonVariant::Tonal).with_on_click(move || {
-            let options = FileDialogOptions::new("Escolher pasta");
+        Md3Button::new("Choose folder", ButtonVariant::Tonal).with_on_click(move || {
+            let options = FileDialogOptions::new("Choose folder");
             let (done, last_done) = (shown.clone(), last.clone());
             let started = FileDialogService::new().pick_folder_async(options, move |result| {
                 let text = match result {
@@ -66,15 +66,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         if let Ok(mut slot) = last_done.lock() {
                             *slot = Some(folder.clone());
                         }
-                        format!("Pasta: {}", folder.display())
+                        format!("Folder: {}", folder.display())
                     }
-                    Ok(None) => "Cancelado".to_owned(),
-                    Err(error) => format!("Erro: {error}"),
+                    Ok(None) => "Canceled".to_owned(),
+                    Err(error) => format!("Error: {error}"),
                 };
                 let _ = done.set(text);
             });
             if let Err(error) = started {
-                let _ = shown.set(format!("Erro: {error}"));
+                let _ = shown.set(format!("Error: {error}"));
             }
         })
     };
@@ -82,15 +82,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let reveal = {
         let shown = shown.clone();
         let last = last.clone();
-        Md3Button::new("Mostrar no Explorer", ButtonVariant::Outlined).with_on_click(move || {
+        Md3Button::new("Show in Explorer", ButtonVariant::Outlined).with_on_click(move || {
             // With no previous choice, shows the program's current folder.
             let chosen = last.lock().ok().and_then(|slot| slot.clone());
             let target = chosen.or_else(|| std::env::current_dir().ok());
             let text = match target {
                 None => "Nothing to show".to_owned(),
                 Some(path) => match FileDialogService::new().reveal_in_file_manager(&path) {
-                    Ok(()) => format!("Mostrado: {}", path.display()),
-                    Err(error) => format!("Erro: {error}"),
+                    Ok(()) => format!("Shown: {}", path.display()),
+                    Err(error) => format!("Error: {error}"),
                 },
             };
             let _ = shown.set(text);

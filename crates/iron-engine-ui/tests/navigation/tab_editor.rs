@@ -177,13 +177,22 @@ fn tabs_close_by_click_keyboard_and_accessibility_action() -> Result<(), String>
 type Drawn = (Vec<WidgetHitBox>, LayoutBoxes);
 
 fn draw(root: &mut Box<dyn Widget>) -> Drawn {
+    draw_at(root, 600.0)
+}
+
+/// A window past the compact size class.
+fn draw_wide(root: &mut Box<dyn Widget>) -> Drawn {
+    draw_at(root, 900.0)
+}
+
+fn draw_at(root: &mut Box<dyn Widget>, width: f32) -> Drawn {
     let (mut hits, mut boxes) = (Vec::new(), LayoutBoxes::default());
     render_widget_tree(
         root,
         &mut LayoutEngine::new(),
-        &CssContext::new(600.0, 400.0),
+        &CssContext::new(width, 400.0),
         &ThemeManager::default(),
-        600.0,
+        width,
         400.0,
         &mut RenderOutput::new(
             &mut Vec::new(),
@@ -273,5 +282,46 @@ fn compact_tabs_take_48_dp_in_a_touch_window() -> Result<(), String> {
     let (mut tabs, _) = editor_tabs(TabsDensity::Compact);
     let touch = layout(&mut tabs, 400.0, UiMetrics::default())?;
     assert!(touch.height >= 48.0, "touch {}", touch.height);
+    Ok(())
+}
+
+/// The host gives the 36 dp row to a finger 6 dp past each edge; the press
+/// there is the tab's. A mouse has to be on the row.
+#[test]
+fn a_finger_next_to_a_compact_row_selects_the_tab() -> Result<(), String> {
+    let selected_by = |touch: bool, below: bool| -> Result<usize, String> {
+        let (tabs, _) = editor_tabs(TabsDensity::Compact);
+        let id = tabs.id;
+        let mut col = FlexContainer::col();
+        col.style.padding_top = CssValue::Dp(40.0);
+        col.style.width = CssValue::Percent(100.0);
+        // A finger in a wide window: the row keeps its 36 dp.
+        let mut root: Box<dyn Widget> = Box::new(col.with_child(tabs));
+        let (hits, boxes) = draw_wide(&mut root);
+        let rect = boxes.get(&id).copied().ok_or("tabs box")?;
+        assert_eq!(rect.height, 36.0);
+        let tabs = |root: &dyn Widget| {
+            iron_engine_ui::core::widget::find_widget(root, id)
+                .and_then(|w| w.as_any().downcast_ref::<Md3Tabs>())
+                .map(|t| (t.selected(), t.tab_rects(rect)))
+        };
+        let (_, rects) = tabs(root.as_ref()).ok_or("tabs")?;
+        let y = if below {
+            rect.y + rect.height + 3.0
+        } else {
+            rect.y - 3.0
+        };
+        let point = LogicalPoint::new(rects[2].x + 10.0, y);
+        let mut manager = InteractionManager::new();
+        manager.touch_input = touch;
+        manager.on_pointer_down(point, 0, &hits, &mut root, &boxes);
+        manager.on_pointer_up(point, 0, &hits, &mut root, &boxes);
+        iron_engine_ui::js::events::set_pointer_is_touch(false);
+        Ok(tabs(root.as_ref()).ok_or("tabs")?.0)
+    };
+    for below in [false, true] {
+        assert_eq!(selected_by(true, below)?, 2, "finger, below: {below}");
+        assert_eq!(selected_by(false, below)?, 0, "mouse, below: {below}");
+    }
     Ok(())
 }

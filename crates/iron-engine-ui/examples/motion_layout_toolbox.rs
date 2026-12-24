@@ -6,10 +6,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let width = Signal::new(640.0_f32);
     let mut page = FlexContainer::col();
     page.style = page.style.with_padding_all(24.0).with_gap(12.0);
-    page.add_child(Md3Text::heading("Motion e layout públicos"));
+    page.add_child(Md3Text::heading("Public motion and layout"));
     let state = motion.clone();
     page.add_child(
-        Md3Button::new("Inverter alvo", ButtonVariant::Filled)
+        Md3Button::new("Reverse target", ButtonVariant::Filled)
             .with_on_click(move || state.reverse()),
     );
     let status = Md3Text::new("");
@@ -21,12 +21,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     page.add_child(status);
     let state = width;
     page.add_child(
-        Md3Button::new("Alternar largura", ButtonVariant::Outlined)
+        Md3Button::new("Toggle width", ButtonVariant::Outlined)
             .with_on_click(move || state.set(if state.get() == 640.0 { 320.0 } else { 640.0 })),
     );
     let mut panels = AdaptiveBox::new(500.0)
-        .with_child(Md3Text::new("Painel A"))
-        .with_child(Md3Text::new("Painel B"));
+        .with_child(Md3Text::new("Panel A"))
+        .with_child(Md3Text::new("Panel B"));
     panels.style.max_width = CssValue::Percent(100.0);
     panels.style.gap_col = CssValue::Dp(12.0);
     page.add_child(StateObserver::new(panels, |_| {}).with_layout_input(

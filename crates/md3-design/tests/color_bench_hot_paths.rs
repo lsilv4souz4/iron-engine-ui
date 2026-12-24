@@ -136,7 +136,7 @@ fn analytic_solver_changes_against_bisection() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "measurement: run with --release -- --ignored --nocapture"]
 fn bench_solver_interleaved() {
     let g = grid();
     let run = |new: bool| -> f64 {

@@ -415,7 +415,8 @@ fn ordinary_scenes_keep_the_ordered_executor_alive() -> Result<(), String> {
     let Ok(adapter) =
         iron_engine_runtime::conductor::block_on(instance.request_adapter(&Default::default()))
     else {
-        return Ok(()); // No adapter available: nothing to retain.
+        eprintln!("SKIPPED (no GPU adapter): there is no executor to keep");
+        return Ok(());
     };
     let (device, queue) =
         iron_engine_runtime::conductor::block_on(adapter.request_device(&Default::default()))

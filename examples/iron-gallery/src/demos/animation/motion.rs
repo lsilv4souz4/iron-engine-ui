@@ -3,7 +3,7 @@ use crate::catalog::GallerySection;
 use crate::demos::common::{page, wrap_row};
 use crate::i18n::{is_pt, tr};
 use crate::page::Page;
-use crate::template::{section, Playground};
+use crate::template::{column, section, Playground};
 use iron_engine_ui::prelude::motion::*;
 use iron_engine_ui::prelude::*;
 
@@ -178,7 +178,7 @@ pub fn build_carousel_demo() -> Box<dyn Widget> {
             ) as Box<dyn Widget>
         })
         .collect();
-    let mut controls = FlexContainer::row();
+    let mut controls = row();
     let previous = controller.clone();
     controls.add_child(
         Md3Button::new(tr("Previous"), ButtonVariant::Tonal)
@@ -193,17 +193,17 @@ pub fn build_carousel_demo() -> Box<dyn Widget> {
     content.add_child(section(
         tr("Carousel of editable text"),
         tr("Drag horizontally or use the arrow keys. Edit a page and come back to check its state."),
-        FlexContainer::col()
+        column(8.0)
             .with_child(controls)
             .with_child(Md3Carousel::new(pages, controller).with_page_width(260.0)),
     ));
     let lazy = CarouselController::default();
     let jump = lazy.clone();
     let home = lazy.clone();
-    let mut lazy_body = FlexContainer::col();
+    let mut lazy_body = column(8.0);
     lazy_body.add_child(Md3Text::new(tr("The library builds only the visible region and keeps up to four pages outside it. The app model must keep the data of discarded pages. Pinch on a touch screen adjusts the width; the Windows touchpad depends on the backend.")));
     lazy_body.add_child(
-        FlexContainer::row()
+        row()
             .with_child(
                 Md3Button::new(tr("First page"), ButtonVariant::Outlined)
                     .with_on_click(move || home.select(0)),

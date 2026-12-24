@@ -98,7 +98,7 @@ pub struct Gantt {
     tasks: Vec<GanttTask>,
 }
 
-/// Gantt (ver [`Gantt`]).
+/// Gantt (see [`Gantt`]).
 pub type Md3Gantt = Md3Plot<Gantt>;
 
 impl Gantt {

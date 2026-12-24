@@ -68,7 +68,7 @@ impl std::fmt::Debug for ShapedFont {
 impl ShapedFont {
     pub(super) fn new(data: FontBytes, index: u32) -> Option<Arc<Self>> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        let font = FontRef::from_index(&data, index as usize)?;
+        let font = crate::text::font_system::usable_face(&data, index)?;
         let (offset, cache_key) = (font.offset, font.key);
         let color = has_color_tables(font);
         let key = NEXT.fetch_add(1, Ordering::Relaxed);

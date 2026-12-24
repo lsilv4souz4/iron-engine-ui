@@ -438,6 +438,7 @@ mod tests {
     #[test]
     fn a_cancel_from_the_sink_of_a_result_ends_the_session() {
         if !browser() {
+            wasm_bindgen_test::console_log!("SKIPPED (no browser): the test needs a page");
             return;
         }
         let recognizer = Rc::new(RefCell::new(BrowserSpeechRecognizer::default()));

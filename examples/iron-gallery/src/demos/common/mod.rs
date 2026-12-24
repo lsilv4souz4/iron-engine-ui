@@ -6,6 +6,7 @@
 
 use crate::template::{column, wrap, GAP_PAGE};
 use iron_engine_ui::core::widget::{FlexContainer, Widget};
+use iron_engine_ui::css::values::CssValue;
 use iron_engine_ui::prelude::Axes;
 use iron_engine_ui::widgets::Md3ScrollView;
 
@@ -14,6 +15,18 @@ use iron_engine_ui::widgets::Md3ScrollView;
 pub fn page() -> FlexContainer {
     let mut col = column(GAP_PAGE);
     col.style = col.style.with_padding_all(GAP_PAGE);
+    col
+}
+
+/// [`page`] for content that needs the whole width of a phone (a calendar's
+/// seven 48 dp columns): there the panel's own margin is the only one at the
+/// sides. From 616 dp on it is the same as [`page`].
+pub fn page_to_the_sides() -> FlexContainer {
+    let mut col = page();
+    if let Ok(side) = CssValue::parse("clamp(0px, calc(100vw - 600px), 16px)") {
+        col.style.padding_left = side.clone();
+        col.style.padding_right = side;
+    }
     col
 }
 
@@ -30,6 +43,23 @@ pub fn wrap_row(gap: f32) -> FlexContainer {
 /// sideways instead of losing its end.
 pub fn wide(child: impl Widget + 'static) -> Md3ScrollView {
     Md3ScrollView::new(child).with_axes(Axes::Horizontal)
+}
+
+/// A cell no wider than its line, for a `child` of fixed width that narrows
+/// with the screen (`max_width` of 100%) or slides by itself.
+pub fn within_line(child: impl Widget + 'static) -> FlexContainer {
+    let mut cell = FlexContainer::col();
+    cell.style.max_width = CssValue::Percent(100.0);
+    cell.with_child(child)
+}
+
+/// [`wide`] for a control with an outline: the scrollbar goes below its lower
+/// border instead of over it.
+pub fn wide_control(child: impl Widget + 'static) -> Md3ScrollView {
+    const SCROLLBAR_ROOM: f32 = 8.0;
+    let mut style = iron_engine_ui::css::flexbox::FlexDivStyle::col();
+    style.padding_bottom = CssValue::Dp(SCROLLBAR_ROOM);
+    wide(FlexContainer::new(style).with_child(child))
 }
 
 #[cfg(test)]
@@ -216,5 +246,53 @@ pub(crate) mod test_frame {
             let after = self.host.paint_stats().since(before);
             assert_eq!(after.frames_skipped, 10, "{what}: {after:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iron_engine_ui::core::theme::ThemeManager;
+    use iron_engine_ui::core::widget::{render_widget_tree, RenderOutput};
+    use iron_engine_ui::css::values::CssContext;
+    use iron_engine_ui::layout::LayoutEngine;
+    use iron_engine_ui::prelude::LayoutBoxes;
+
+    /// Where `page_to_the_sides` puts its content in a window `width` dp wide.
+    fn content(width: f32) -> (f32, f32) {
+        let mut col = page_to_the_sides();
+        col.style.width = CssValue::Percent(100.0);
+        let mut child = FlexContainer::col();
+        child.style.width = CssValue::Percent(100.0);
+        child.style.height = CssValue::Dp(40.0);
+        let id = child.id();
+        col.add_child(child);
+        let mut root: Box<dyn Widget> = Box::new(col);
+        let mut boxes = LayoutBoxes::default();
+        render_widget_tree(
+            &mut root,
+            &mut LayoutEngine::new(),
+            &CssContext::new(width, 600.0),
+            &ThemeManager::default(),
+            width,
+            600.0,
+            &mut RenderOutput::new(
+                &mut Vec::new(),
+                &mut Vec::new(),
+                &mut Vec::new(),
+                &mut Vec::new(),
+                &mut Vec::new(),
+                &mut boxes,
+            ),
+        );
+        boxes.get(&id).map_or((-1.0, -1.0), |r| (r.x, r.width))
+    }
+
+    #[test]
+    fn a_page_to_the_sides_has_no_side_margin_of_its_own_on_a_phone() {
+        assert_eq!(content(360.0), (0.0, 360.0));
+        assert_eq!(content(411.0), (0.0, 411.0));
+        assert_eq!(content(800.0), (16.0, 768.0));
+        assert_eq!(content(1280.0), (16.0, 1248.0));
     }
 }

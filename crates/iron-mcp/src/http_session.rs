@@ -279,7 +279,8 @@ mod tests {
     fn sessions_open_end_and_stay_gone() {
         let sessions = Sessions::default();
         let Some(opened) = sessions.open(7) else {
-            return; // no secure random source on this system
+            eprintln!("SKIPPED (no secure random source): no session can be opened");
+            return;
         };
         let id = opened.id;
         assert!(id.bytes().all(|b| (0x21..=0x7e).contains(&b)));

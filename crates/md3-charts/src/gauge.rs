@@ -48,7 +48,7 @@ pub struct Gauge {
     thresholds: Vec<f64>,
 }
 
-/// Medidor (ver [`Gauge`]).
+/// Gauge (see [`Gauge`]).
 pub type Md3Gauge = Md3Plot<Gauge>;
 
 impl Gauge {

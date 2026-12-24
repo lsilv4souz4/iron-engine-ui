@@ -83,7 +83,7 @@ impl PartialEq for Sankey {
     }
 }
 
-/// Sankey (ver [`Sankey`]).
+/// Sankey (see [`Sankey`]).
 pub type Md3Sankey = Md3Plot<Sankey>;
 
 impl Sankey {
@@ -855,7 +855,7 @@ mod tests {
                 SankeyLink::new(0, 2, 3.0),
                 SankeyLink::new(1, 3, 4.0),
                 SankeyLink::new(2, 3, 3.0),
-                SankeyLink::new(3, 0, 1.0), // ciclo: ignorada
+                SankeyLink::new(3, 0, 1.0), // cycle: ignored
                 SankeyLink::new(1, 1, 1.0), // self-link: ignored
             ],
         );

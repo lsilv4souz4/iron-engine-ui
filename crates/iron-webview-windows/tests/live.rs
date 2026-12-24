@@ -16,8 +16,11 @@ use std::net::{TcpListener, TcpStream};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use windows::core::HSTRING;
+use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
+    DispatchMessageW, FindWindowW, PeekMessageW, SendMessageW, TranslateMessage, MSG, PM_REMOVE,
+    WM_CLOSE,
 };
 
 /// One WebView2 at a time per process: the tests share the user data folder.
@@ -126,15 +129,20 @@ struct Live {
 }
 
 impl Live {
-    fn open(policy: WebViewPolicy) -> Result<Self, String> {
+    /// The view right after `create_window`: the engine is still starting.
+    fn starting(policy: WebViewPolicy, title: &str) -> Result<Self, String> {
         let recorder = Rc::new(Recorder {
             events: RefCell::new(Vec::new()),
             policy: policy.clone(),
         });
         let sink = Sink::new(recorder.clone());
-        let view = iron_webview_windows::create_window(sink, &policy, "live", 500, 400)
+        let view = iron_webview_windows::create_window(sink, &policy, title, 500, 400)
             .map_err(|e| format!("{e:?}"))?;
-        let live = Self { recorder, view };
+        Ok(Self { recorder, view })
+    }
+
+    fn open(policy: WebViewPolicy) -> Result<Self, String> {
+        let live = Self::starting(policy, "live")?;
         if !pump(Duration::from_secs(30), || {
             live.has(|e| matches!(e, WebViewEvent::Ready))
         }) {
@@ -309,6 +317,64 @@ fn a_refused_html_does_not_let_the_next_data_url_through() -> Result<(), String>
             "a data: URL passed as if it were the app's HTML: {:?}",
             view.recorder.events.borrow()
         ));
+    }
+    Ok(())
+}
+
+/// Pumps until what an earlier view asked of WebView2 has been answered: a
+/// view created after it gets to `Ready`, and then the queue has one more
+/// second to deliver anything late.
+fn let_earlier_answers_arrive() -> Result<(), String> {
+    let _later = Live::open(policy(&[]))?;
+    pump(Duration::from_secs(1), || false);
+    Ok(())
+}
+
+/// A view dropped while WebView2 is still being created is gone for the app:
+/// the answers that arrive later report nothing.
+#[test]
+fn a_view_dropped_while_starting_reports_nothing() -> Result<(), String> {
+    let _one = ONE_AT_A_TIME.lock().map_err(|e| e.to_string())?;
+    let Live { recorder, view } = Live::starting(policy(&[]), "dropped while starting")?;
+    drop(view);
+    let_earlier_answers_arrive()?;
+    let events = recorder.events.borrow();
+    if events.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("events after the drop: {events:?}"))
+    }
+}
+
+/// The user closes the window while WebView2 is still being created, at
+/// several points of the start: `Closed` arrives once and is the last event.
+/// The backend stays alive, as it does until the app reacts.
+#[test]
+fn closed_is_the_last_event_of_a_window_closed_while_starting() -> Result<(), String> {
+    let _one = ONE_AT_A_TIME.lock().map_err(|e| e.to_string())?;
+    for wait_ms in [0, 30, 100, 300] {
+        let title = format!("closed after {wait_ms} ms");
+        let live = Live::starting(policy(&[]), &title)?;
+        if wait_ms > 0 {
+            pump(Duration::from_millis(wait_ms), || false);
+        }
+        // SAFETY: the title outlives the call.
+        let hwnd = unsafe { FindWindowW(None, &HSTRING::from(title.as_str())) }
+            .map_err(|e| format!("{title}: window not found: {e}"))?;
+        // SAFETY: a live window of this thread; the message carries no pointer.
+        unsafe { SendMessageW(hwnd, WM_CLOSE, Some(WPARAM(0)), Some(LPARAM(0))) };
+        if !live.has(|e| matches!(e, WebViewEvent::Closed)) {
+            return Err(format!("{title}: no Closed event"));
+        }
+        let_earlier_answers_arrive()?;
+        let events = live.recorder.events.borrow();
+        let closed = events
+            .iter()
+            .filter(|e| matches!(e, WebViewEvent::Closed))
+            .count();
+        if closed != 1 || !matches!(events.last(), Some(WebViewEvent::Closed)) {
+            return Err(format!("{title}: Closed is not the last event: {events:?}"));
+        }
     }
     Ok(())
 }

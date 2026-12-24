@@ -34,7 +34,6 @@
 use iron_engine_core::core::keyboard::vk;
 use iron_engine_core::layout::engine::LayoutBoxes;
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use iron_engine_core::core::accessibility::AccessibleNode;
@@ -1051,7 +1050,7 @@ impl Widget for Md3Inspector {
         let mut y = panel.y + 12.0 + title.line_height * 0.75;
         let tabs: Vec<&str> = InspectorPanel::ALL.iter().map(|p| p.label()).collect();
         o.push(TextDrawCommand::styled(
-            format!("Inspetor · {} (F9)", state.panel.label()),
+            format!("Inspector · {} (F9)", state.panel.label()),
             x,
             y,
             &title,

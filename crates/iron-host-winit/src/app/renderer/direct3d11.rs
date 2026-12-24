@@ -124,7 +124,7 @@ impl DirectDevice {
             device_id: adapter.device,
             backend: "Direct3D 11".into(),
             device_type: kind.into(),
-            driver: String::new(),
+            driver: self.gpu.driver_version().to_owned(),
             class,
         }
     }

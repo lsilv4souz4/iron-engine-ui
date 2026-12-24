@@ -619,7 +619,7 @@ mod tests {
         let _serial = serial();
         let previous = match clipboard_text() {
             Err(ClipboardError::Busy) => {
-                eprintln!("SKIPPED hdrop round trip: clipboard cannot be opened");
+                eprintln!("SKIPPED (clipboard busy): the round trip of files was not checked");
                 return Ok(());
             }
             other => other?,
@@ -632,7 +632,9 @@ mod tests {
         let text_after = clipboard_text();
         let _ = set_clipboard_text(&previous);
         match result {
-            Err(ClipboardError::Busy) => eprintln!("SKIPPED: clipboard became busy"),
+            Err(ClipboardError::Busy) => {
+                eprintln!("SKIPPED (clipboard busy): the round trip of files was not checked");
+            }
             read => {
                 assert_eq!(read?, files);
                 // Only files were placed: no stale text remains.
@@ -649,7 +651,7 @@ mod tests {
         let _serial = serial();
         let previous = match clipboard_text() {
             Err(ClipboardError::Busy) => {
-                eprintln!("SKIPPED html round trip: clipboard cannot be opened");
+                eprintln!("SKIPPED (clipboard busy): the round trip of HTML was not checked");
                 return Ok(());
             }
             other => other?,
@@ -662,7 +664,7 @@ mod tests {
         let _ = set_clipboard_text(&previous);
         match (read, plain) {
             (Err(ClipboardError::Busy), _) | (_, Err(ClipboardError::Busy)) => {
-                eprintln!("SKIPPED: clipboard became busy");
+                eprintln!("SKIPPED (clipboard busy): the round trip of HTML was not checked");
             }
             (read, plain) => {
                 assert_eq!(read?, ("Olá mundo".to_owned(), Some(html.to_owned())));
@@ -704,7 +706,7 @@ mod tests {
         let _serial = serial();
         let previous = match clipboard_text() {
             Err(ClipboardError::Busy) => {
-                eprintln!("SKIPPED unicode_text_round_trip_is_exact: clipboard cannot be opened");
+                eprintln!("SKIPPED (clipboard busy): the round trip of text was not checked");
                 return Ok(());
             }
             other => other?,
@@ -719,9 +721,7 @@ mod tests {
         let mut checked = 0;
         for sample in samples {
             match set_clipboard_text(sample).and_then(|()| clipboard_text()) {
-                Err(ClipboardError::Busy) => {
-                    eprintln!("SKIPPED sample {sample:?}: clipboard became busy");
-                }
+                Err(ClipboardError::Busy) => {}
                 read => {
                     assert_eq!(read?, sample);
                     checked += 1;
@@ -733,6 +733,13 @@ mod tests {
             checked > 0,
             "the clipboard opened but no sample was verified"
         );
+        if checked < samples.len() {
+            eprintln!(
+                "SKIPPED (clipboard busy): {} of {} samples were not checked",
+                samples.len() - checked,
+                samples.len()
+            );
+        }
         Ok(())
     }
 }

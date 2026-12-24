@@ -15,8 +15,8 @@
 //! - Each handle is its own focus target (Tab visits both), with a 48 dp
 //!   touch target. Arrows move by 0.01 (Shift: 0.1): Left/Right the time,
 //!   Up/Down the progress; every key that changes the value also commits.
-//! - Screen readers read each handle as "Alça 1" with the value "tempo 42%,
-//!   progresso 0%" (texts from [`UiStrings`]).
+//! - Screen readers read each handle as "Handle 1" with the value "time 42%,
+//!   progress 0%" (texts from [`UiStrings`]).
 //!
 //! The lines and the curve are a vector scene (like the charts), re-recorded
 //! only when the value, the size or the theme change; the handles are primitives.
@@ -519,7 +519,7 @@ impl Md3BezierEditor {
         let arm = color(s.on_surface_variant);
         c.stroke_line((x0, y0), h0, 1.5, arm);
         c.stroke_line((x1, y1), h1, 1.5, arm);
-        // A curva.
+        // The curve.
         let mut curve = Path2D::new();
         curve
             .move_to(x0, y0)

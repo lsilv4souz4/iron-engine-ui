@@ -199,3 +199,47 @@ fn sheets_and_modal_are_idle_once_settled() -> Result<(), String> {
     );
     assert_idle(&mut side, rect())
 }
+
+/// A standard sheet lies over the end of its page: assistive technology
+/// reads the page, then the handle, then the content, and an action on the
+/// handle still reaches the sheet.
+#[test]
+fn standard_sheet_reads_the_page_before_its_handle() -> Result<(), String> {
+    use iron_engine_ui::core::accessibility::{AccessibilityTree, AccessibilityTreeBuild};
+    let controller = SheetController::with_state(SheetState::Partial);
+    let mut sheet = Md3BottomSheet::standard(
+        base(),
+        Md3Button::new("Content", ButtonVariant::Filled),
+        controller.clone(),
+    );
+    std_layout(&mut sheet, W)?;
+    let tree = AccessibilityTree::build_from_tree(&sheet, &Default::default());
+    let mut order = Vec::new();
+    let mut open = vec![sheet.id()];
+    while let Some(id) = open.pop() {
+        if let Some(node) = tree.nodes.get(&id) {
+            if node.role == AccessibilityRole::Button {
+                order.push(id);
+            }
+        }
+        open.extend(tree.children.get(&id).into_iter().flatten().rev());
+    }
+    let handle = sheet.handle_id();
+    assert_eq!(order.len(), 3, "{order:?}");
+    assert_eq!(order[1], handle);
+    assert_eq!(
+        tree.nodes[&order[0]].label.as_deref(),
+        Some("Background"),
+        "the page comes first"
+    );
+    assert_eq!(tree.virtual_owners.get(&handle), Some(&sheet.id()));
+    sheet.handle_event(
+        &DomEvent::new(DomEventKind::AccessibilityItem {
+            target: handle,
+            activate: true,
+        }),
+        rect(),
+    );
+    assert_ne!(controller.state(), SheetState::Partial);
+    Ok(())
+}

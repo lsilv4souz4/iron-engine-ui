@@ -303,6 +303,38 @@ fn inspect_audit_reports_low_contrast_from_the_frame() -> Result<(), McpError> {
     Ok(())
 }
 
+/// The audit reads the tree: content past the edge of a scroll area is there
+/// to scroll to, and only what no scrolling reaches is outside.
+#[test]
+fn inspect_audit_knows_what_scrolls() -> Result<(), McpError> {
+    let config = McpConfig::from_profile(&allowed_profile())?;
+    let mut c = initialized(config);
+    let mut t = tree();
+    let node = |id, role, y| {
+        AccessibleNode::new(WidgetId(id), role, LayoutRect::new(0.0, y, 200.0, 48.0))
+            .with_label(format!("n{id}"))
+    };
+    let mut list = node(5, AccessibilityRole::Group, 200.0);
+    list.scroll = Some(iron_engine_core::core::accessibility::AccessibleScroll {
+        y_max: 300.0,
+        ..Default::default()
+    });
+    t.insert_node(list, Some(WidgetId(1)));
+    for (id, y) in [(6, 400.0), (7, 900.0)] {
+        t.insert_node(node(id, AccessibilityRole::Button, y), Some(WidgetId(5)));
+    }
+    c.send(
+        "tools/call",
+        Json::object([("name", Json::str("inspect_audit"))]),
+    );
+    c.server.on_frame(&t);
+    c.server.process_pending(&mut c.host);
+    let text = result_text(&c.take().pop().unwrap_or(Json::Null));
+    assert!(!text.contains("outside-parent #6"), "{text}");
+    assert!(text.contains("outside-parent #7"), "{text}");
+    Ok(())
+}
+
 #[test]
 fn inspect_pick_returns_deepest_node() -> Result<(), McpError> {
     let config = McpConfig::from_profile(&allowed_profile())?;

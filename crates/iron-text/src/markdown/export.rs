@@ -376,7 +376,7 @@ pub(crate) fn export(doc: &RichText) -> String {
                 out.push_str(&fence);
             }
             BlockKind::Rule => out.push_str("---"),
-            // O bloco cru sai byte a byte.
+            // The raw block goes out byte by byte.
             BlockKind::Raw => out.push_str(&block.text()),
             BlockKind::Image => {
                 out.push_str(&indent);

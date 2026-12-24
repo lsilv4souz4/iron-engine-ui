@@ -65,31 +65,34 @@ pub fn build_fab_toolbar_demo() -> Box<dyn Widget> {
     col.add_child(section(
         tr("Horizontal floating toolbar (standard) with FAB"),
         "",
-        Md3FloatingToolbar::new(
-            tr("Editing"),
-            vec![
-                ToolbarAction::new(tr("Edit"), Md3IconPaths::EDIT),
-                ToolbarAction::new(tr("Favorite"), Md3IconPaths::FAVORITE_BORDER).toggleable(false),
-                ToolbarAction::new(tr("Share"), Md3IconPaths::SHARE),
-                ToolbarAction::new(tr("Delete"), Md3IconPaths::DELETE).with_disabled(true),
-            ],
-        )
-        .with_fab(Md3IconPaths::ADD, tr("New"))
-        .with_on_action(move |i| {
-            a.set(if is_pt() {
-                format!("Toolbar: ação {i}")
-            } else {
-                format!("Toolbar: action {i}")
+        crate::demos::common::wide_control(
+            Md3FloatingToolbar::new(
+                tr("Editing"),
+                vec![
+                    ToolbarAction::new(tr("Edit"), Md3IconPaths::EDIT),
+                    ToolbarAction::new(tr("Favorite"), Md3IconPaths::FAVORITE_BORDER)
+                        .toggleable(false),
+                    ToolbarAction::new(tr("Share"), Md3IconPaths::SHARE),
+                    ToolbarAction::new(tr("Delete"), Md3IconPaths::DELETE).with_disabled(true),
+                ],
+            )
+            .with_fab(Md3IconPaths::ADD, tr("New"))
+            .with_on_action(move |i| {
+                a.set(if is_pt() {
+                    format!("Toolbar: ação {i}")
+                } else {
+                    format!("Toolbar: action {i}")
+                })
             })
-        })
-        .with_on_toggle(move |i, on| {
-            t.set(if is_pt() {
-                format!("Toolbar: alternou {i} = {on}")
-            } else {
-                format!("Toolbar: toggled {i} = {on}")
+            .with_on_toggle(move |i, on| {
+                t.set(if is_pt() {
+                    format!("Toolbar: alternou {i} = {on}")
+                } else {
+                    format!("Toolbar: toggled {i} = {on}")
+                })
             })
-        })
-        .with_on_fab(move || f.set("Toolbar: FAB".to_string())),
+            .with_on_fab(move || f.set("Toolbar: FAB".to_string())),
+        ),
     ));
     let mut row = wrap_row(24.0);
     row.add_child(

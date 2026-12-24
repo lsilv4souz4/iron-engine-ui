@@ -227,8 +227,7 @@ impl Md3EmptyState {
         }
         if self.primary.is_some() || self.secondary.is_some() {
             let mut row = FlexContainer::row();
-            row.style =
-                FlexDivStyle::row().with_gap(self.metrics.components().empty_state.action_gap);
+            row.style = self.action_row_style();
             for (action, variant) in [
                 (self.primary.take(), ButtonVariant::Tonal),
                 (self.secondary.take(), ButtonVariant::Text),
@@ -242,9 +241,19 @@ impl Md3EmptyState {
         self.children = children;
     }
 
+    /// Row of the actions, centered; the second goes below the first when
+    /// both do not fit in one line.
+    fn action_row_style(&self) -> FlexDivStyle {
+        let mut style = FlexDivStyle::row()
+            .with_gap(self.metrics.components().empty_state.action_gap)
+            .with_justify_content(iron_engine_core::layout::JustifyContent::Center);
+        style.wrap = iron_engine_core::layout::FlexWrap::Wrap;
+        style
+    }
+
     /// Applies the theme's gap to the row of actions, which is built once.
     fn sync_action_gap(&mut self) {
-        let style = FlexDivStyle::row().with_gap(self.metrics.components().empty_state.action_gap);
+        let style = self.action_row_style();
         // Looked at without the mutable access, which counts as a change of
         // the child: at rest nothing is touched and the frame is skipped.
         let stale = self

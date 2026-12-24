@@ -254,7 +254,12 @@ mod tests {
 
     #[test]
     fn only_numeric_127_hosts_are_loopback() {
-        for url in ["http://127.evil.com/", "http://127.0.0.1.evil.com/"] {
+        for url in [
+            "http://127.evil.com/",
+            "http://127.0.0.1.evil.com/",
+            "http://10.0.0.5/",
+            "http://192.168.127.1/",
+        ] {
             assert!(
                 Origin::parse(url).is_some_and(|o| !o.is_loopback()),
                 "{url}"

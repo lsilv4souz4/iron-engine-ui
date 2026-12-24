@@ -74,7 +74,7 @@ impl RowProvider for WideRows {
     }
 }
 
-/// 1,000 rows with alternating height: 36 dp on even rows and 72 dp on odd rows.
+/// 1,000 rows with alternating height: 48 dp on even rows and 72 dp on odd rows.
 struct VariableRows;
 
 impl RowProvider for VariableRows {
@@ -83,7 +83,7 @@ impl RowProvider for VariableRows {
     }
 
     fn row_height_hint(&self, row: usize) -> Option<f32> {
-        Some(if row.is_multiple_of(2) { 36.0 } else { 72.0 })
+        Some(if row.is_multiple_of(2) { 48.0 } else { 72.0 })
     }
 
     fn cell(&self, row: usize, column: &str) -> CellValue {
@@ -169,7 +169,7 @@ pub fn build_data_r9_demo() -> Box<dyn Widget> {
     ));
 
     col.add_child(section(
-        tr("Variable height: rows of 36 and 72 dp, measured when they enter the screen"),
+        tr("Variable height: rows of 48 and 72 dp, measured when they enter the screen"),
         "",
         boxed(variable_grid_demo()),
     ));

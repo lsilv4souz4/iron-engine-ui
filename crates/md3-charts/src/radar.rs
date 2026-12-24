@@ -27,7 +27,7 @@ pub struct Radar {
     outer: f64,
 }
 
-/// Radar (ver [`Radar`]).
+/// Radar (see [`Radar`]).
 pub type Md3Radar = Md3Plot<Radar>;
 
 impl Radar {

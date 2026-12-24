@@ -490,14 +490,15 @@ impl Widget for Md3DocumentEditor {
                     self.set_selection(RichPos::new(pos.block, s), RichPos::new(pos.block, e));
                     EventResponse::Consumed
                 }
-                DomEventKind::Wheel { delta_x, delta_y } => {
+                DomEventKind::Wheel { .. } => {
                     if !r.contains_point(event.client_x, event.client_y) {
                         return EventResponse::Ignored;
                     }
-                    let (dx, dy) = if event.modifiers.shift && *delta_x == 0.0 {
-                        (*delta_y, 0.0)
+                    let (right, down) = event.kind.wheel_travel().unwrap_or_default();
+                    let (dx, dy) = if event.modifiers.shift && right == 0.0 {
+                        (down, 0.0)
                     } else {
-                        (*delta_x, *delta_y)
+                        (right, down)
                     };
                     let before = (self.scroll_y, self.scroll_x);
                     if dy != 0.0 {

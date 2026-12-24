@@ -50,7 +50,7 @@ impl ColumnPin {
     }
 }
 
-// ------------------------------------------------------------------ filtros
+// ------------------------------------------------------------------ filters
 
 /// Comparison of the text filter (case-insensitive).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -601,7 +601,7 @@ fn parse_state_line(line: &str, p: &UiStrings) -> Result<StateLine, LineProblem>
     }
 }
 
-// ----------------------------------------------------------------- larguras
+// ------------------------------------------------------------------- widths
 
 /// Width request of a visible column for [`resolve_widths`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -975,7 +975,7 @@ impl EditHistory {
     }
 }
 
-// ----------------------------------------------------------- CSV e TSV
+// --------------------------------------------------------- CSV and TSV
 
 /// Fields separated by `delimiter`, one line per record, with the rules
 /// of RFC 4180: the field is quoted when it has the separator, quotes,

@@ -5,7 +5,8 @@
 //! counters) and installs no hook: nothing runs unless someone calls it.
 //!
 //! - [`Snapshot`]: snapshot of the tree, with a point picker ([`Snapshot::pick`]).
-//! - [`audit`]: accessibility and Material Design 3 rules.
+//! - [`audit_tree`]: accessibility and Material Design 3 rules over a tree,
+//!   [`audit`] over a snapshot alone.
 //! - [`IdleReport`]: what moved between two snapshots of counters.
 //! - [`diff`]: what changed between two snapshots.
 //! - [`Snapshot::to_text`] and [`Snapshot::to_json`]: export.
@@ -16,8 +17,11 @@ mod diff;
 mod idle;
 mod json;
 mod scene_audit;
+mod scrolled;
 mod snapshot;
+mod stack;
 mod timeline;
+mod tree_facts;
 mod widget_tree;
 
 pub use audit::{
@@ -30,8 +34,11 @@ pub use contrast::{
 };
 pub use diff::{diff, Change, SnapshotDiff};
 pub use idle::IdleReport;
-pub use scene_audit::{audit_scene, MarkKind, MarkSample, SceneSamples, NONTEXT_MIN_RATIO};
+pub use scene_audit::{
+    audit_scene, audit_tree, MarkKind, MarkSample, SceneSamples, NONTEXT_MIN_RATIO,
+};
 pub use snapshot::{NodeView, Rect, Snapshot};
+pub(crate) use stack::note as note_stack;
 pub use timeline::{percentile, FrameSummary, FRAME_BUDGET_MS};
 pub use widget_tree::{short_type_name, WidgetRow, WidgetTree, MAX_WIDGET_ROWS};
 

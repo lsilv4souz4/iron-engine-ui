@@ -191,6 +191,9 @@ mod tests {
     #[test]
     fn a_frame_put_aside_comes_back_once() {
         if !SIGNALS {
+            eprintln!(
+                "SKIPPED (no frame signals): windows do not signal their turn on this system"
+            );
             return;
         }
         let now = crate::HostInstant::now();
@@ -212,6 +215,9 @@ mod tests {
     #[test]
     fn after_a_frame_not_drawn_the_pace_stays() {
         if !SIGNALS {
+            eprintln!(
+                "SKIPPED (no frame signals): windows do not signal their turn on this system"
+            );
             return;
         }
         let mut now = crate::HostInstant::now();
@@ -240,6 +246,9 @@ mod tests {
     #[test]
     fn a_frame_drawn_meanwhile_is_not_asked_for_again() {
         if !SIGNALS {
+            eprintln!(
+                "SKIPPED (no frame signals): windows do not signal their turn on this system"
+            );
             return;
         }
         let now = crate::HostInstant::now();
@@ -253,6 +262,9 @@ mod tests {
     #[test]
     fn a_signal_that_never_comes_is_reported_once() {
         if !SIGNALS {
+            eprintln!(
+                "SKIPPED (no frame signals): windows do not signal their turn on this system"
+            );
             return;
         }
         let now = crate::HostInstant::now();

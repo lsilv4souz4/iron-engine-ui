@@ -96,6 +96,7 @@ fn draw_commands_carry_the_canonical_style_weight() {
 #[test]
 fn style_weight_reaches_the_raster() -> Result<(), String> {
     if !geist() {
+        eprintln!("SKIPPED (no Geist font): the weight in the raster needs it");
         return Ok(());
     }
     let settings = FontSettings::default();
@@ -149,6 +150,7 @@ fn style_weight_reaches_the_raster() -> Result<(), String> {
 #[test]
 fn weighted_layouts_have_their_own_cache_entries() {
     if !geist() {
+        eprintln!("SKIPPED (no Geist font): the weighted layouts need it");
         return;
     }
     TextLayout::set_font_settings(&FontSettings::default());

@@ -791,7 +791,11 @@ mod r61_t12_tests {
     #[test]
     fn quat_from_zero_axis_is_identity() {
         let q = Quat::from_axis_angle(Vec3::ZERO, 1.0);
-        assert_eq!(q, Quat::IDENTITY, "a rotation around no axis is no rotation");
+        assert_eq!(
+            q,
+            Quat::IDENTITY,
+            "a rotation around no axis is no rotation"
+        );
     }
 
     #[test]

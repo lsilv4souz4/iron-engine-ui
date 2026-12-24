@@ -35,6 +35,7 @@ fn bmp(side: u32, level: u8) -> Vec<u8> {
 fn a_memory_notice_empties_the_text_caches_and_text_shapes_the_same() {
     let _alone = alone();
     if !TextLayout::has_font() {
+        eprintln!("SKIPPED (no font): filling the text caches needs one");
         return;
     }
     let before = TextLayout::shape("Memory notice", 16);
@@ -53,20 +54,28 @@ fn a_memory_notice_empties_the_text_caches_and_text_shapes_the_same() {
     assert!(freed as u64 >= held.usage.bytes);
     assert!(after.reclaimed_bytes >= held.usage.bytes);
     let again = TextLayout::shape("Memory notice", 16);
-    assert_eq!(format!("{:?}", again.glyphs), format!("{:?}", before.glyphs));
+    assert_eq!(
+        format!("{:?}", again.glyphs),
+        format!("{:?}", before.glyphs)
+    );
 }
 
 #[test]
 fn in_the_background_the_most_recent_texts_stay() {
     let _alone = alone();
     if !TextLayout::has_font() {
+        eprintln!("SKIPPED (no font): filling the text caches needs one");
         return;
     }
     guardian::memory_pressure(Pressure::Critical);
     let _ = TextLayout::shape("On screen", 16);
     let small = line("text.layout").usage.bytes;
     guardian::memory_pressure(Pressure::Moderate);
-    assert_eq!(line("text.layout").usage.bytes, small, "under a quarter of the budget");
+    assert_eq!(
+        line("text.layout").usage.bytes,
+        small,
+        "under a quarter of the budget"
+    );
 }
 
 #[test]

@@ -72,3 +72,5 @@ if command -v node >/dev/null 2>&1 && command -v wasm-bindgen >/dev/null 2>&1; t
 else
   echo "SKIP: node or wasm-bindgen not found"
 fi
+# What was built there is of use only to look into a failure.
+rm -rf "$TMP"

@@ -1,6 +1,7 @@
 //! Generic Flexbox container that composes child widgets with the layout engine.
 
 use super::*;
+use crate::core::keyboard::KeyCode;
 use crate::core::scroll_controller::{
     chain_wheel, paint_scrollbars, NoSnap, ScrollController, ScrollWake, ScrollbarInteraction,
     ScrollbarStyle, WheelClaim,
@@ -18,6 +19,8 @@ struct AutoScroll {
     bar: ScrollbarInteraction,
     style: ScrollbarStyle,
     bounds: LayoutRect,
+    /// Descendant to bring into view at the next layout.
+    reveal: Option<WidgetId>,
     /// The marks this container's own scroll makes.
     marks: crate::core::dirty::ScrollMarks,
 }
@@ -31,6 +34,7 @@ impl AutoScroll {
             bar: ScrollbarInteraction::default(),
             style: ScrollbarStyle::default(),
             bounds: LayoutRect::default(),
+            reveal: None,
             marks: crate::core::dirty::ScrollMarks::new(),
         }
     }
@@ -254,6 +258,29 @@ impl FlexContainer {
         {
             self.flags.mark(Dirty::PAINT);
         }
+    }
+
+    /// Scrolls to the descendant that asked to be seen, once its box is
+    /// known. Boxes carry the paint shift, so it is added back. Returns
+    /// whether the offset changed.
+    fn reveal_pending(&mut self, boxes: &LayoutBoxes) -> bool {
+        let Some(s) = &mut self.scroller else {
+            return false;
+        };
+        let Some(r) = s.reveal.take().and_then(|id| boxes.get(&id)) else {
+            return false;
+        };
+        let (shift_x, shift_y) = s.scroll.visual_offset();
+        let moved = s.scroll.reveal(LayoutRect::new(
+            r.x - s.bounds.x + shift_x,
+            r.y - s.bounds.y + shift_y,
+            r.width,
+            r.height,
+        ));
+        if moved {
+            self.after_scroll();
+        }
+        moved
     }
 
     /// The offset changed: repaint and show the scrollbar.
@@ -499,10 +526,32 @@ impl Widget for FlexContainer {
         }
         if self.scrolls() {
             self.measure_overflow(boxes);
+            if !again {
+                again = self.reveal_pending(boxes);
+            }
         } else if self.scroller.take().is_some() {
             self.flags.mark(Dirty::PAINT);
         }
         again
+    }
+
+    /// A container that scrolls brings the target into its box, after the
+    /// scroll areas inside it did the same.
+    fn request_keyboard_reveal(&mut self, target: WidgetId) -> bool {
+        let inside = self.children.iter_mut().fold(false, |found, child| {
+            child.request_keyboard_reveal(target) | found
+        });
+        let Some(s) = &mut self.scroller else {
+            return inside;
+        };
+        let owns = |child: &dyn Widget| super::find_widget(child, target).is_some();
+        if !self.children.iter().any(|child| owns(child.as_ref())) {
+            return inside;
+        }
+        s.reveal = Some(target);
+        // Resolved in `prepare_layout`, which runs only on a layout pass.
+        self.flags.mark(Dirty::LAYOUT);
+        true
     }
 
     fn set_wakeup_notifier(&mut self, wakeup: ScrollWake) {
@@ -803,17 +852,49 @@ impl Widget for FlexContainer {
         }
     }
 
-    fn handle_event(&mut self, _event: &DomEvent, _rect: LayoutRect) -> EventResponse {
-        EventResponse::Ignored
+    /// The page keys reach a container that scrolls only as the scroll
+    /// actions of assistive technology: it takes no keyboard focus.
+    fn handle_event(&mut self, event: &DomEvent, _rect: LayoutRect) -> EventResponse {
+        let DomEventKind::KeyDown { key_code, .. } = event.kind else {
+            return EventResponse::Ignored;
+        };
+        let key = KeyCode::from_vk(key_code)
+            .filter(|key| matches!(key, KeyCode::PageUp | KeyCode::PageDown));
+        let moved = match (key, &mut self.scroller) {
+            (Some(key), Some(s)) => s.scroll.handle_key(key),
+            _ => false,
+        };
+        if !moved {
+            return EventResponse::Ignored;
+        }
+        self.after_scroll();
+        EventResponse::Consumed
     }
 
+    /// The node the app asked for, or, while the content exceeds the box, a
+    /// group; then with the offsets and their range. A container that neither
+    /// has a name or role nor scrolls stays out of the tree.
     fn accessibility_node(
         &self,
         rect: LayoutRect,
     ) -> Option<crate::core::accessibility::AccessibleNode> {
-        let s = self.semantics.as_deref()?;
-        let mut node = crate::core::accessibility::AccessibleNode::new(self.id, s.role, rect);
-        node.label = s.label.clone();
+        use crate::core::accessibility::{AccessibilityRole, AccessibleNode, AccessibleScroll};
+        let semantics = self.semantics.as_deref();
+        let scroll = self
+            .scroller
+            .as_ref()
+            .filter(|s| s.scroll.can_scroll())
+            .map(|s| {
+                let ((x, y), (x_max, y_max)) = (s.scroll.offset(), s.scroll.max_offset());
+                AccessibleScroll { x, x_max, y, y_max }
+            });
+        if semantics.is_none() && scroll.is_none() {
+            return None;
+        }
+        let role = semantics.map_or(AccessibilityRole::Group, |s| s.role);
+        let mut node = AccessibleNode::new(self.id, role, rect);
+        node.label = semantics.and_then(|s| s.label.clone());
+        node.scroll = scroll;
         Some(node)
     }
 

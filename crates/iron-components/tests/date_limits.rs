@@ -389,3 +389,37 @@ fn pickers_share_the_calendar_settings() {
     );
     assert!(r.allows_unavailable_in_range());
 }
+
+/// The virtual nodes follow the reading order: the header, the weekdays and
+/// the days, so a reader hears the month before its days.
+#[test]
+fn the_calendar_header_is_read_before_the_days() {
+    let position = |w: &dyn Widget, label: &str| {
+        w.virtual_accessibility_nodes(RECT)
+            .iter()
+            .position(|n| n.label.as_deref() == Some(label))
+    };
+    let mut picker = Md3DatePicker::new(2026, 1)
+        .with_locale(CalendarLocale::en_us())
+        .with_mode_toggle(true);
+    let range = Md3DateRangePicker::new(2026, 1).with_locale(CalendarLocale::en_us());
+    for w in [&picker as &dyn Widget, &range] {
+        let day = position(w, "January 1, 2026");
+        assert!(day.is_some());
+        for arrow in ["Previous month", "Next month"] {
+            let arrow = position(w, arrow);
+            assert!(arrow.is_some() && arrow < day, "{arrow:?} {day:?}");
+        }
+    }
+    let title = picker
+        .virtual_accessibility_nodes(RECT)
+        .first()
+        .map(|n| n.expanded.is_some());
+    assert_eq!(title, Some(true), "the title comes first");
+    let mode = position(&picker, "Switch to text input");
+    assert!(mode.is_some() && mode < position(&picker, "January 1, 2026"));
+    for view in [DatePickerView::Years, DatePickerView::Months] {
+        picker.set_view(view);
+        assert_eq!(position(&picker, "Switch to text input"), Some(1));
+    }
+}

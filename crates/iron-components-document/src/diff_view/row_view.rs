@@ -450,9 +450,14 @@ impl Widget for DiffRowView {
     }
 
     fn layout(&mut self, engine: &mut LayoutEngine, ctx: &CssContext) -> NodeId {
-        let style = FlexDivStyle::row()
+        let height = self
+            .model
+            .try_borrow()
+            .map_or(0.0, |model| model.height_of(self.row));
+        let mut style = FlexDivStyle::row()
             .with_width(CssValue::Percent(100.0))
-            .with_height(CssValue::Percent(100.0));
+            .with_height(CssValue::Dp(height));
+        style.flex_shrink = 0.0;
         if let Some(node) = self.retained.recall(engine, ctx, &style, self.row.key()) {
             return node;
         }

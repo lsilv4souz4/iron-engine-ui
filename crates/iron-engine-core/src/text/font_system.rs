@@ -500,17 +500,20 @@ pub(crate) const MAX_APP_FONT_BYTES: usize = 64 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum FontLoadError {
-    /// The bytes hold no font face at `index` (primary font).
+    /// The bytes hold no font face at `index`, or that face lacks what
+    /// measuring text needs: `head`, `maxp`, a metric in `hhea` (primary font).
     InvalidFont {
         /// The face index asked for.
         index: u32,
     },
-    /// The bytes hold no font face at `index` (fallback font).
+    /// The bytes hold no font face at `index`, or that face lacks what
+    /// measuring text needs: `head`, `maxp`, a metric in `hhea` (fallback font).
     InvalidFallbackFont {
         /// The face index asked for.
         index: u32,
     },
-    /// The bytes hold no font face at `index` (embedded font).
+    /// The bytes hold no font face at `index`, or that face lacks what
+    /// measuring text needs: `head`, `maxp`, a metric in `hhea` (embedded font).
     InvalidEmbeddedFont {
         /// The face index asked for.
         index: u32,
@@ -547,6 +550,93 @@ impl std::fmt::Display for FontLoadError {
 
 impl std::error::Error for FontLoadError {}
 
+/// Face `index` of a font file, when text can be measured with it. The shaping
+/// library counts on what the format asks for: the tables `head` and `maxp`,
+/// one metric or more in `hhea`, descenders that can change sign and glyph
+/// numbers of 16 bits.
+pub(crate) fn usable_face(data: &[u8], index: u32) -> Option<swash::FontRef<'_>> {
+    use swash::TableProvider;
+    /// Where `hhea` keeps its number of metrics.
+    const METRICS: std::ops::Range<usize> = 34..36;
+    /// Where `hhea` and `vhea` keep their descender, and `OS/2` its
+    /// typographic one.
+    const DESCENDER: std::ops::Range<usize> = 6..8;
+    const TYPOGRAPHIC_DESCENDER: std::ops::Range<usize> = 70..72;
+    let font = swash::FontRef::from_index(data, index as usize)?;
+    let table = |tag| font.table_by_tag(swash::tag_from_bytes(tag));
+    let counted = table(b"hhea")
+        .is_none_or(|header| header.get(METRICS).is_some_and(|count| count != [0, 0]));
+    // The lowest 16-bit number has no opposite.
+    let signed = [
+        (b"hhea", DESCENDER),
+        (b"vhea", DESCENDER),
+        (b"OS/2", TYPOGRAPHIC_DESCENDER),
+    ]
+    .into_iter()
+    .all(|(tag, place)| table(tag).is_none_or(|t| t.get(place) != Some(&[0x80, 0])));
+    let usable = table(b"head").is_some()
+        && table(b"maxp").is_some()
+        && counted
+        && signed
+        && character_tables(data, font.offset).all(glyph_numbers_fit);
+    usable.then_some(font)
+}
+
+/// From where each `cmap` table of a face starts to the end of the file. The
+/// shaping library follows the offsets, in the directory and in the table,
+/// whatever length the directory gives.
+fn character_tables(data: &[u8], face: u32) -> impl Iterator<Item = &[u8]> {
+    let directory = data.get(face as usize..).unwrap_or_default();
+    let count = match directory {
+        [_, _, _, _, high, low, ..] => u16::from_be_bytes([*high, *low]),
+        _ => 0,
+    };
+    let (records, _) = directory.get(12..).unwrap_or_default().as_chunks::<16>();
+    records
+        .iter()
+        .take(usize::from(count))
+        .filter_map(move |record| match record {
+            [b'c', b'm', b'a', b'p', _, _, _, _, a, b, c, d, ..] => {
+                data.get(u32::from_be_bytes([*a, *b, *c, *d]) as usize..)
+            }
+            _ => None,
+        })
+}
+
+/// Whether the groups of a `cmap` table (subtables of format 12) start at glyph
+/// numbers of 16 bits, the only ones a font has. The shaping library reads only
+/// the low byte of the format, so that byte decides here too.
+fn glyph_numbers_fit(cmap: &[u8]) -> bool {
+    let long = |at: usize| -> Option<u32> {
+        let bytes = cmap.get(at..at.checked_add(4)?)?;
+        Some(u32::from_be_bytes(bytes.try_into().ok()?))
+    };
+    let (records, _) = cmap.get(4..).unwrap_or_default().as_chunks::<8>();
+    let count = long(0).map_or(0, |version_and_count| version_and_count & 0xFFFF);
+    records
+        .iter()
+        .take(count as usize)
+        .all(|&[_, _, _, _, a, b, c, d]| {
+            let offset = u32::from_be_bytes([a, b, c, d]) as usize;
+            let subtable = cmap.get(offset..).unwrap_or_default();
+            if !matches!(subtable, [_, 12, ..]) {
+                return true;
+            }
+            let count = offset.checked_add(12).and_then(long).unwrap_or(0);
+            // Its header takes 16 bytes, and the library reads past them without
+            // asking whether they are there.
+            let Some(groups) = subtable.get(16..) else {
+                return false;
+            };
+            let (groups, _) = groups.as_chunks::<12>();
+            // The first glyph is the last of the three numbers of a group.
+            groups
+                .iter()
+                .take(count as usize)
+                .all(|group| matches!(group, [.., 0, 0, _, _]))
+        })
+}
+
 /// Registers an application font file for every atlas/shaper of the process.
 ///
 /// Fallback order of the primary face: platform system families, generic
@@ -556,7 +646,7 @@ impl std::error::Error for FontLoadError {}
 /// primary face does not change; use `TextLayout::set_primary_font` to force one.
 /// At most 16 fonts / 64 MiB.
 pub fn register_embedded_font(data: Arc<[u8]>, index: u32) -> Result<(), FontLoadError> {
-    if swash::FontRef::from_index(&data, index as usize).is_none() {
+    if usable_face(&data, index).is_none() {
         return Err(FontLoadError::InvalidEmbeddedFont { index });
     }
     let mut registry = embedded_registry()

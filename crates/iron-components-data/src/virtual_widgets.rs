@@ -360,6 +360,9 @@ impl VirtualItemProvider for Estimated {
     fn is_disabled(&self, index: usize) -> bool {
         self.inner.is_disabled(index)
     }
+    fn is_activatable(&self, index: usize) -> bool {
+        self.inner.is_activatable(index)
+    }
     fn change_signal(&self) -> Option<iron_engine_core::core::graph::Signal<u64>> {
         self.inner.change_signal()
     }

@@ -10,11 +10,11 @@
 //!
 //! let fixed: Prop<String> = "Save".into();
 //! let count = Signal::new(0_i32);
-//! let live: Prop<String> = Prop::derived(move || format!("{} itens", count.get()));
+//! let live: Prop<String> = Prop::derived(move || format!("{} items", count.get()));
 //! let flag: Prop<bool> = Computed::new(move || count.get() > 3).into();
 //! assert_eq!(fixed.get(), "Save");
 //! count.set(5);
-//! assert_eq!(live.get(), "5 itens");
+//! assert_eq!(live.get(), "5 items");
 //! assert!(flag.get());
 //! ```
 //!

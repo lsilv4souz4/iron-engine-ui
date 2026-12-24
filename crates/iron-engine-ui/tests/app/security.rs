@@ -110,7 +110,7 @@ fn profile_from_text_ignores_bad_values() -> TestResult {
     Ok(())
 }
 
-// ------------------------------------------------------ administrador
+// ------------------------------------------------------ administrator
 
 #[test]
 fn admin_lock_refuses_user_change_and_wins_in_effective() -> TestResult {

@@ -39,9 +39,9 @@ pub mod field_validation;
 pub mod glass_chrome;
 pub mod overlay_core;
 // Icon names typed by apps: one rule for toolbar, FAB menu and icon button.
-pub mod icon_lookup;
 /// The handle that turns into a clear lens while it is held.
 pub mod held_lens;
+pub mod icon_lookup;
 // The indices of a multiple selection, one check for every component.
 pub mod index_selection;
 // Hover, focus, press, long press, double click and repeat, one implementation.

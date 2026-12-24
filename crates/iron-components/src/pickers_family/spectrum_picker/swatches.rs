@@ -376,13 +376,11 @@ impl Widget for Swatches {
             .into_iter()
             .zip(self.ids.iter())
             .map(|((section, index, color), &id)| {
-                AccessibleNode::new(
-                    id,
-                    AccessibilityRole::Button,
-                    geometry.target(r, presets, section, index),
-                )
-                .with_label(hex_of(color, alpha))
-                .with_selected(color == current)
+                let target = geometry.target(r, presets, section, index);
+                AccessibleNode::new(id, AccessibilityRole::Button, target)
+                    .with_finger_area(geometry.cell(r, presets, section, index), target)
+                    .with_label(hex_of(color, alpha))
+                    .with_selected(color == current)
             })
             .collect()
     }

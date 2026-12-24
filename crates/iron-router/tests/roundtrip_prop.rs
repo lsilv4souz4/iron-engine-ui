@@ -94,8 +94,10 @@ fn parse(matcher: &Matcher, url: &str) -> Route {
     }
 }
 
+// Interpreted by Miri a case takes thousands of times longer: a few are enough
+// to look at the memory it uses.
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(2000))]
+    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 16 } else { 2000 }))]
 
     #[test]
     fn route_round_trips(
@@ -131,7 +133,7 @@ fn mixed_case_boards() -> impl Strategy<Value = String> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(500))]
+    #![proptest_config(ProptestConfig::with_cases(if cfg!(miri) { 16 } else { 500 }))]
 
     /// The host of a custom-scheme link is case-insensitive.
     #[test]

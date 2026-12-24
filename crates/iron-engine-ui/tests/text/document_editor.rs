@@ -43,7 +43,7 @@ fn hundred_thousand_lines_open_and_scroll() -> Result<(), String> {
     for _ in 0..200 {
         let wheel = DomEvent::new(DomEventKind::Wheel {
             delta_x: 0.0,
-            delta_y: 120.0,
+            delta_y: -120.0,
         })
         .with_coords_of(rect.x + 50.0, rect.y + 50.0);
         editor.handle_event(&wheel, rect);
@@ -240,7 +240,7 @@ fn ctrl_a_selects_whole_document() -> Result<(), String> {
 fn home_and_end_move_to_line_edges() -> Result<(), String> {
     let (mut e, rect) = focused("hello world")?;
     if !TextLayout::has_font() {
-        println!("no embedded font: Home/End not measured");
+        eprintln!("SKIPPED (no font): Home and End need text geometry");
         return Ok(());
     }
     e.set_selection(RichPos::new(0, 5), RichPos::new(0, 5));
@@ -256,7 +256,7 @@ fn home_and_end_move_to_line_edges() -> Result<(), String> {
 fn up_and_down_keep_a_sticky_column() -> Result<(), String> {
     let (mut e, rect) = focused("abcdef\nab\nabcdef")?;
     if !TextLayout::has_font() {
-        println!("no embedded font: sticky column not measured");
+        eprintln!("SKIPPED (no font): the sticky column needs text geometry");
         return Ok(());
     }
     e.set_selection(RichPos::new(0, 4), RichPos::new(0, 4));
@@ -275,7 +275,7 @@ fn mouse_drag_selects_text() -> Result<(), String> {
     let text = "hello world, this is a drag test";
     let (mut e, rect) = focused(text)?;
     if !TextLayout::has_font() {
-        println!("no embedded font: drag not measured");
+        eprintln!("SKIPPED (no font): the drag needs text geometry");
         return Ok(());
     }
     let y = rect.y + 24.0;
@@ -292,7 +292,7 @@ fn mouse_drag_selects_text() -> Result<(), String> {
 fn double_click_selects_a_word() -> Result<(), String> {
     let (mut e, rect) = focused("alpha beta gamma")?;
     if !TextLayout::has_font() {
-        println!("no embedded font: double click not measured");
+        eprintln!("SKIPPED (no font): the double click needs text geometry");
         return Ok(());
     }
     let _ = paint(&e, rect);
@@ -502,7 +502,7 @@ fn ime_caret_area_is_none_without_focus() -> Result<(), String> {
 fn rtl_paragraph_left_arrow_moves_forward_logically() -> Result<(), String> {
     let (mut e, rect) = focused("שלום עולם")?;
     if !TextLayout::has_font() {
-        println!("no embedded font: RTL not measured");
+        eprintln!("SKIPPED (no font): the right-to-left arrows need text geometry");
         return Ok(());
     }
     e.set_selection(RichPos::new(0, 0), RichPos::new(0, 0));
@@ -588,7 +588,7 @@ fn wheel_scrolls_twenty_thousand_lines_lazily() -> Result<(), String> {
     for _ in 0..30 {
         let wheel = DomEvent::new(DomEventKind::Wheel {
             delta_x: 0.0,
-            delta_y: 200.0,
+            delta_y: -200.0,
         })
         .with_coords_of(rect.x + 40.0, rect.y + 40.0);
         e.handle_event(&wheel, rect);

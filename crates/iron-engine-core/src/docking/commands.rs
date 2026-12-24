@@ -113,12 +113,12 @@ pub enum DockCommand {
     },
     /// Closes a workspace panel.
     ClosePanel {
-        /// Painel a fechar.
+        /// Panel to close.
         panel: PanelId,
     },
     /// Docks a panel into a specific zone of a target group or of the outer edge.
     DockPanel {
-        /// Painel a encaixar.
+        /// Panel to dock.
         source_panel: PanelId,
         /// Target group; None for the outer edges.
         target_group: Option<NodeIndex>,
@@ -134,7 +134,7 @@ pub enum DockCommand {
     },
     /// Detaches a panel into an independent floating window.
     FloatPanel {
-        /// Painel a desacoplar.
+        /// Panel to undock.
         panel: PanelId,
         /// Initial rectangle of the floating window.
         bounds: crate::docking::model::DockRect,

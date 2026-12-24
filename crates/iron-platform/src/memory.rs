@@ -171,10 +171,10 @@ mod tests {
     fn default_policy_is_valid_and_limit_subtracts_the_larger_headroom() {
         let policy = OsMemoryBudgetPolicy::default();
         assert!(policy.validate().is_ok());
-        // 10% de 4 GiB (~409 MiB) vence os 64 MiB mínimos.
+        // 10% of 4 GiB (~409 MiB) is more than the 64 MiB minimum.
         let four_gib = 4u64 << 30;
         assert_eq!(policy.limit(four_gib), four_gib - fraction(four_gib, 1000));
-        // Em orçamento pequeno vale o mínimo absoluto.
+        // With a small budget the absolute minimum applies.
         assert_eq!(policy.limit(100 << 20), (100 << 20) - (64 << 20));
         assert_eq!(policy.limit(10), 0);
     }

@@ -27,7 +27,7 @@ impl CssColorEngine {
         let h1 = Hct::from_argb(c1);
         let h2 = Hct::from_argb(c2);
 
-        // Interpola o menor arco de matiz (Hue)
+        // Interpolates along the shorter arc of hue
         let mut diff_hue = h2.hue() - h1.hue();
         if diff_hue > 180.0 {
             diff_hue -= 360.0;

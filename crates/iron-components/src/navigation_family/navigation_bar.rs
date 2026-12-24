@@ -262,6 +262,41 @@ impl Md3NavigationBar {
         self.metrics.type_style(TypeRole::LabelMedium)
     }
 
+    /// Width of each destination with the icon beside the whole label.
+    fn icon_start_widths(&self) -> Vec<f32> {
+        let sizes = self.sizes();
+        self.core
+            .destinations
+            .iter()
+            .map(|d| {
+                sizes.bar_horizontal_indicator_padding * 2.0
+                    + sizes.icon_size
+                    + sizes.icon_label_space
+                    + styled_text_width(&d.label, &self.label_style())
+            })
+            .collect()
+    }
+
+    /// The arrangement painted in `rect`: a bar too narrow for its labels
+    /// beside the icons puts them under the icons, as Material 3 does in a
+    /// compact window. A bar that shrinks on scroll keeps the arrangement it
+    /// was given.
+    fn style_in(&self, rect: LayoutRect) -> NavigationBarStyle {
+        if self.style == NavigationBarStyle::IconTop || self.minimize.is_some() {
+            return self.style;
+        }
+        let sizes = self.sizes();
+        let widths = self.icon_start_widths();
+        let beside = widths.iter().sum::<f32>()
+            + sizes.icon_label_space * widths.len().saturating_sub(1) as f32;
+        let stacked = sizes.bar_indicator_height + sizes.bar_icon_label_space + self.label_line();
+        if beside > rect.width && stacked <= rect.height {
+            NavigationBarStyle::IconTop
+        } else {
+            self.style
+        }
+    }
+
     /// Geometry of the destinations for the box `rect`.
     pub(crate) fn geometry(&self, rect: LayoutRect) -> Vec<ItemGeometry> {
         let n = self.core.destinations.len();
@@ -270,7 +305,7 @@ impl Md3NavigationBar {
         }
         let sizes = *self.sizes();
         let icon = sizes.icon_size;
-        match self.style {
+        match self.style_in(rect) {
             NavigationBarStyle::IconTop => {
                 let w = rect.width / n as f32;
                 let label = sizes.bar_icon_label_space + self.label_line();
@@ -307,17 +342,7 @@ impl Md3NavigationBar {
             }
             NavigationBarStyle::IconStart => {
                 let pad = sizes.bar_horizontal_indicator_padding;
-                let widths: Vec<f32> = self
-                    .core
-                    .destinations
-                    .iter()
-                    .map(|d| {
-                        pad * 2.0
-                            + icon
-                            + sizes.icon_label_space
-                            + styled_text_width(&d.label, &self.label_style())
-                    })
-                    .collect();
+                let widths = self.icon_start_widths();
                 let gap = sizes.icon_label_space;
                 let total: f32 = widths.iter().sum::<f32>() + gap * (n - 1) as f32;
                 let scale = if total > rect.width {
@@ -447,6 +472,16 @@ impl Widget for Md3NavigationBar {
         } else {
             iron_engine_core::scene::paint::append_paint(out, primitives, text);
         }
+        if !overlay && self.core.has_badge() {
+            // In place, so that the lens shows them too.
+            let (geos, inner) = (self.geometry(rect), clip.intersect(rect));
+            let (mut pills, mut labels) = (Vec::new(), Vec::new());
+            self.core
+                .paint_badges(&geos, inner, theme, self.metrics, &mut pills);
+            self.core
+                .paint_badge_text(&geos, inner, theme, self.metrics, &mut labels);
+            iron_engine_core::scene::paint::append_paint(out, &pills, &labels);
+        }
         if !overlay && self.lens.is_up() {
             let lens = self
                 .traveling_indicator(rect)
@@ -521,13 +556,8 @@ impl Widget for Md3NavigationBar {
             md3_design::color::Argb::TRANSPARENT,
             0.0,
         ));
-        self.core.paint(
-            &self.geometry(rect),
-            clip.intersect(rect),
-            theme,
-            self.metrics,
-            out,
-        );
+        self.core
+            .paint(&self.geometry(rect), clip.intersect(rect), theme, out);
     }
 
     fn render_text(
@@ -541,12 +571,40 @@ impl Widget for Md3NavigationBar {
             &self.geometry(rect),
             clip.intersect(rect),
             theme,
-            self.metrics,
             theme.scheme().secondary,
             self.sizes().icon_size,
             self.label_style(),
             out,
         );
+    }
+
+    // With glass or the lens the ordered paint already placed the badges.
+    fn render_overlay(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<GpuPrimitiveInstance>,
+    ) {
+        if !self.requires_ordered_paint() {
+            let (geos, inner) = (self.geometry(rect), clip.intersect(rect));
+            self.core
+                .paint_badges(&geos, inner, theme, self.metrics, out);
+        }
+    }
+
+    fn render_overlay_text(
+        &self,
+        rect: LayoutRect,
+        clip: LayoutRect,
+        theme: &ThemeManager,
+        out: &mut Vec<TextDrawCommand>,
+    ) {
+        if !self.requires_ordered_paint() {
+            let (geos, inner) = (self.geometry(rect), clip.intersect(rect));
+            self.core
+                .paint_badge_text(&geos, inner, theme, self.metrics, out);
+        }
     }
 
     fn handle_event(&mut self, event: &DomEvent, rect: LayoutRect) -> EventResponse {

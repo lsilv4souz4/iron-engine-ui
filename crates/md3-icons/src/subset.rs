@@ -571,4 +571,385 @@ mod tests {
             .collect();
         assert!(build_cmap(&spread).is_err());
     }
+
+    fn words(words: &[u16]) -> Vec<u8> {
+        words.iter().flat_map(|w| w.to_be_bytes()).collect()
+    }
+
+    /// A `cmap` with the given (platform, encoding, subtable) records.
+    fn cmap(subtables: &[(u16, u16, Vec<u8>)]) -> Vec<u8> {
+        let count = u16::try_from(subtables.len()).unwrap();
+        let mut out = words(&[0, count]);
+        let mut offset = 4 + 8 * count;
+        for (platform, encoding, sub) in subtables {
+            out.extend(words(&[*platform, *encoding, 0, offset]));
+            offset += u16::try_from(sub.len()).unwrap();
+        }
+        for (_, _, sub) in subtables {
+            out.extend(sub);
+        }
+        out
+    }
+
+    /// Format 12: 'A'..='E' from glyph 20, U+1F600 is glyph 40 and U+1F700
+    /// points past the last possible glyph.
+    fn groups() -> Vec<u8> {
+        words(&[
+            12, 0, 0, 52, 0, 0, 0, 3, //
+            0, 0x41, 0, 0x45, 0, 20, //
+            1, 0xF600, 1, 0xF600, 0, 40, //
+            1, 0xF700, 1, 0xF700, 1, 0,
+        ])
+    }
+
+    /// Format 4: '0'..='1' by delta from glyph 2; 'A'..='C' through the glyph
+    /// list 5, 0, 7 plus 10.
+    fn segments() -> Vec<u8> {
+        words(&[
+            4, 46, 0, 6, 4, 1, 2, //
+            0x31, 0x43, 0xFFFF, 0, // last of each segment
+            0x30, 0x41, 0xFFFF, // first
+            0xFFD2, 10, 1, // delta
+            0, 4, 0, // offset into the list
+            5, 0, 7,
+        ])
+    }
+
+    /// Format 4 with only 'A', as glyph `glyph`.
+    fn only_a(glyph: u16) -> Vec<u8> {
+        let delta = glyph.wrapping_sub(0x41);
+        words(&[
+            4, 32, 0, 4, 4, 1, 0, 0x41, 0xFFFF, 0, 0x41, 0xFFFF, delta, 1, 0, 0,
+        ])
+    }
+
+    type Tables = BTreeMap<[u8; 4], Vec<u8>>;
+
+    /// A font of four glyphs: `.notdef` (4 bytes), a composite of glyph 3
+    /// (18 bytes), one without outline and a simple one (6 bytes).
+    fn tables(long_loca: bool) -> Tables {
+        let mut head = vec![0; 54];
+        head[51] = u8::from(long_loca);
+        let mut hhea = vec![0; 36];
+        hhea[35] = 2;
+        let mut glyf = words(&[0, 1]);
+        glyf.extend(words(&[0xFFFF, 0, 0, 0, 0, 0x0001, 3, 0, 0]));
+        glyf.extend(words(&[1, 2, 3]));
+        let loca = if long_loca {
+            words(&[0, 0, 0, 4, 0, 22, 0, 22, 0, 28])
+        } else {
+            words(&[0, 2, 11, 11, 14])
+        };
+        BTreeMap::from([
+            (*b"head", head),
+            (*b"hhea", hhea),
+            (*b"maxp", words(&[0, 0, 4])),
+            (*b"glyf", glyf),
+            (*b"loca", loca),
+            (*b"hmtx", words(&[500, 0xFFF6, 600, 20, 30, 0xFFD8])),
+            (*b"cmap", cmap(&[(3, 1, only_a(1))])),
+        ])
+    }
+
+    fn with_cmap(cmap: Vec<u8>) -> Vec<u8> {
+        let mut tables = tables(false);
+        tables.insert(*b"cmap", cmap);
+        write_sfnt(&tables).unwrap()
+    }
+
+    #[test]
+    fn numbers_are_read_big_endian_at_their_offset() {
+        let data = [0x12, 0x34, 0xFF, 0xFE, 0x56];
+        assert_eq!(u16_at(&data, 1), Ok(0x34FF));
+        assert_eq!(i16_at(&data, 2), Ok(-2));
+        assert_eq!(u32_at(&data, 1), Ok(0x34FF_FE56));
+        for offset in [4, 5, usize::MAX] {
+            assert!(u16_at(&data, offset).is_err(), "{offset}");
+        }
+        assert!(u32_at(&data, 2).is_err());
+    }
+
+    #[test]
+    fn numbers_are_written_big_endian_at_their_offset() {
+        let mut data = [9; 7];
+        put16(&mut data, 1, 0x1234).unwrap();
+        put32(&mut data, 3, 0x5678_9ABC).unwrap();
+        assert_eq!(data, [9, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC]);
+        assert!(put16(&mut data, 6, 0).is_err());
+        assert!(put32(&mut data, 4, 0).is_err());
+        assert_eq!(data[6], 0xBC, "a refused write changes nothing");
+    }
+
+    #[test]
+    fn a_font_is_read_through_its_table_directory() {
+        let data = write_sfnt(&tables(false)).unwrap();
+        let font = SfntFont::parse(&data).unwrap();
+        assert_eq!(font.num_glyphs(), 4);
+        assert_eq!(font.data(), data);
+        assert_eq!(font.table(b"maxp"), Some(&[0, 0, 0, 0, 0, 4][..]));
+        assert_eq!(font.table(b"post"), None);
+        assert_eq!(
+            font.table_tags(),
+            [b"cmap", b"glyf", b"head", b"hhea", b"hmtx", b"loca", b"maxp"].map(|t| *t)
+        );
+        // The older Apple signature is accepted too.
+        let mut apple = data.clone();
+        apple[..4].copy_from_slice(b"true");
+        assert!(SfntFont::parse(&apple).is_ok());
+    }
+
+    #[test]
+    fn a_font_that_cannot_be_read_says_why() {
+        let good = write_sfnt(&tables(false)).unwrap();
+        let mut odd = good.clone();
+        odd[3] = 7;
+        assert!(matches!(
+            SfntFont::parse(&odd),
+            Err(SubsetError::Malformed(_))
+        ));
+        assert_eq!(
+            SfntFont::parse(b"OTTO").err().map(|e| e.to_string()),
+            Some("unsupported font: CFF (OTTO)".to_owned())
+        );
+        // A table that runs past the end of the file.
+        assert_eq!(
+            SfntFont::parse(&good[..good.len() - 4])
+                .err()
+                .map(|e| e.to_string()),
+            Some("malformed font: table outside the file".to_owned())
+        );
+        for tag in tables(false).keys() {
+            let mut fewer = tables(false);
+            fewer.remove(tag);
+            let data = write_sfnt(&fewer).unwrap();
+            assert!(SfntFont::parse(&data).is_err(), "{tag:?}");
+        }
+        let mut unmeasured = tables(false);
+        unmeasured.insert(*b"hhea", vec![0; 36]);
+        assert!(SfntFont::parse(&write_sfnt(&unmeasured).unwrap()).is_err());
+    }
+
+    #[test]
+    fn a_segment_table_maps_by_delta_or_through_its_glyph_list() {
+        let data = with_cmap(cmap(&[(3, 1, segments())]));
+        let font = SfntFont::parse(&data).unwrap();
+        for (c, glyph) in [
+            ('0', 2),
+            ('1', 3),
+            ('A', 15),
+            ('B', 0),
+            ('C', 17),
+            // Before, between and after the segments, and past 16 bits.
+            ('/', 0),
+            ('2', 0),
+            ('@', 0),
+            ('D', 0),
+            ('\u{1F600}', 0),
+        ] {
+            assert_eq!(font.glyph_id(c), Ok(glyph), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn a_group_table_maps_codepoints_past_16_bits() {
+        let data = with_cmap(cmap(&[(3, 10, groups())]));
+        let font = SfntFont::parse(&data).unwrap();
+        for (c, glyph) in [
+            ('@', 0),
+            ('A', 20),
+            ('C', 22),
+            ('E', 24),
+            ('F', 0),
+            ('\u{1F600}', 40),
+            ('\u{1F601}', 0),
+            ('\u{1F700}', 0),
+        ] {
+            assert_eq!(font.glyph_id(c), Ok(glyph), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn the_most_complete_character_table_wins_in_any_order() {
+        let glyph_a = |records: &[(u16, u16, Vec<u8>)]| {
+            let data = with_cmap(cmap(records));
+            SfntFont::parse(&data).unwrap().glyph_id('A')
+        };
+        // 1: old Unicode; 2: 16 bits; 3: all of Unicode.
+        for (weak, strong) in [
+            ((0, 0, only_a(7)), (3, 1, only_a(9))),
+            ((0, 0, only_a(7)), (0, 3, only_a(9))),
+            ((3, 1, only_a(7)), (3, 10, groups())),
+            ((0, 3, only_a(7)), (0, 4, groups())),
+            ((0, 3, only_a(7)), (0, 6, groups())),
+        ] {
+            let want = if strong.2 == groups() { 20 } else { 9 };
+            let records = [weak, strong];
+            assert_eq!(glyph_a(&records), Ok(want));
+            let [weak, strong] = records;
+            assert_eq!(glyph_a(&[strong, weak]), Ok(want));
+        }
+        // Between equals, the first one.
+        assert_eq!(glyph_a(&[(0, 3, only_a(7)), (3, 1, only_a(9))]), Ok(7));
+        // A Macintosh table alone cannot be used.
+        assert!(matches!(
+            glyph_a(&[(1, 0, only_a(7))]),
+            Err(SubsetError::Unsupported(_))
+        ));
+    }
+
+    #[test]
+    fn a_glyph_is_found_by_short_or_long_offsets() {
+        for long in [false, true] {
+            let tables = tables(long);
+            let data = write_sfnt(&tables).unwrap();
+            let font = SfntFont::parse(&data).unwrap();
+            let glyf = &tables[b"glyf"];
+            assert_eq!(font.glyph_bytes(0), Ok(&glyf[..4]), "long: {long}");
+            assert_eq!(font.glyph_bytes(1), Ok(&glyf[4..22]), "long: {long}");
+            assert_eq!(font.glyph_bytes(2), Ok(&[][..]), "long: {long}");
+            assert_eq!(font.glyph_bytes(3), Ok(&glyf[22..28]), "long: {long}");
+            assert_eq!(
+                font.glyph_bytes(4),
+                Err(SubsetError::Malformed("glyph id out of range"))
+            );
+        }
+    }
+
+    #[test]
+    fn the_last_advance_is_shared_by_the_glyphs_after_it() {
+        let data = write_sfnt(&tables(false)).unwrap();
+        let font = SfntFont::parse(&data).unwrap();
+        let metrics: Vec<_> = (0..4).map(|g| font.h_metrics(g).unwrap()).collect();
+        assert_eq!(metrics, [(500, -10), (600, 20), (600, 30), (600, -40)]);
+    }
+
+    #[test]
+    fn the_components_of_a_glyph_are_found_past_arguments_of_any_size() {
+        let mut glyph = words(&[0xFFFF, 0, 0, 0, 0]);
+        // Word arguments; byte arguments and one scale; words and two
+        // scales; bytes and a matrix; the last one, plain.
+        glyph.extend(words(&[0x0021, 1, 0, 0]));
+        glyph.extend(words(&[0x0028, 2, 0, 0]));
+        glyph.extend(words(&[0x0061, 3, 0, 0, 0, 0]));
+        glyph.extend(words(&[0x00A0, 4, 0, 0, 0, 0, 0]));
+        glyph.extend(words(&[0x0000, 5, 0]));
+        assert_eq!(component_offsets(&glyph), Ok(vec![12, 20, 28, 40, 54]));
+        // Cut before the last component.
+        assert!(component_offsets(&glyph[..52]).is_err());
+    }
+
+    #[test]
+    fn a_glyph_drawn_by_itself_has_no_components() {
+        for contours in [0, 1, 300] {
+            let glyph = words(&[contours, 0, 0, 0, 0, 0x0001, 3, 0, 0]);
+            assert_eq!(component_offsets(&glyph), Ok(vec![]), "{contours}");
+        }
+        assert_eq!(component_offsets(&[]), Ok(vec![]));
+    }
+
+    #[test]
+    fn the_character_table_is_written_in_both_formats() {
+        let map = [(0x41, 1), (0x42, 2), (0x45, 7), (0x1_F600, 8)];
+        let want = words(&[
+            0, 2, 3, 1, 0, 20, 3, 10, 0, 60, //
+            4, 40, 0, 6, 4, 1, 2, // three segments
+            0x42, 0x45, 0xFFFF, 0, //
+            0x41, 0x45, 0xFFFF, //
+            0xFFC0, 0xFFC2, 1, //
+            0, 0, 0, //
+            12, 0, 0, 52, 0, 0, 0, 3, // three groups
+            0, 0x41, 0, 0x42, 0, 1, //
+            0, 0x45, 0, 0x45, 0, 7, //
+            1, 0xF600, 1, 0xF600, 0, 8,
+        ]);
+        assert_eq!(build_cmap(&map), Ok(want));
+    }
+
+    #[test]
+    fn the_search_fields_follow_the_number_of_segments() {
+        // Every other codepoint, so each one is a segment.
+        let fields = |count: u16| {
+            let map: Vec<_> = (0..count).map(|i| (u32::from(2 * i), 1)).collect();
+            let cmap = build_cmap(&map).unwrap();
+            [26, 28, 30, 32].map(|at| u16_at(&cmap, at).unwrap())
+        };
+        // Twice the segments, the largest power of two in it, its log, the rest.
+        assert_eq!(fields(0), [2, 2, 0, 0]);
+        assert_eq!(fields(1), [4, 4, 1, 0]);
+        assert_eq!(fields(3), [8, 8, 2, 0]);
+        assert_eq!(fields(6), [14, 8, 2, 6]);
+    }
+
+    #[test]
+    fn the_last_16_bit_codepoint_is_left_to_the_closing_segment() {
+        let cmap = build_cmap(&[(0xFFFF, 3)]).unwrap();
+        assert_eq!(u16_at(&cmap, 26), Ok(2), "one segment");
+        let data = with_cmap(cmap);
+        let font = SfntFont::parse(&data).unwrap();
+        assert_eq!(font.glyph_id('\u{FFFF}'), Ok(3));
+    }
+
+    #[test]
+    fn a_checksum_adds_big_endian_words_and_pads_the_last() {
+        assert_eq!(checksum(&[0, 0, 1, 2, 3]), 0x0300_0102);
+        assert_eq!(checksum(&[0xFF; 8]), 0xFFFF_FFFE);
+        assert_eq!(checksum(&[]), 0);
+    }
+
+    #[test]
+    fn a_font_file_lists_its_tables_aligned_to_four_bytes() {
+        let tables = BTreeMap::from([
+            (*b"aaaa", vec![1, 2, 3, 4, 5]),
+            (*b"bbbb", vec![6]),
+            (*b"cccc", vec![7, 8, 9, 10]),
+        ]);
+        let mut want = words(&[1, 0, 3, 32, 1, 16]);
+        for (tag, sum, offset, len) in [
+            (b"aaaa", 0x0602_0304_u32, 60, 5),
+            (b"bbbb", 0x0600_0000, 68, 1),
+            (b"cccc", 0x0708_090A, 72, 4),
+        ] {
+            want.extend(tag);
+            want.extend(sum.to_be_bytes());
+            want.extend(words(&[0, offset, 0, len]));
+        }
+        want.extend([1, 2, 3, 4, 5, 0, 0, 0, 6, 0, 0, 0, 7, 8, 9, 10]);
+        assert_eq!(write_sfnt(&tables), Ok(want));
+    }
+
+    #[test]
+    fn a_subset_keeps_components_and_renumbers_them() {
+        let mut full = tables(false);
+        full.insert(*b"post", vec![7; 40]);
+        full.insert(*b"OS/2", vec![9; 70]);
+        full.insert(*b"name", vec![1, 2, 3]);
+        full.insert(*b"GSUB", vec![4]);
+        let data = write_sfnt(&full).unwrap();
+        let sub = subset_font(&data, &['A', 'z', 'A', 'z', 'b']).unwrap();
+        assert_eq!(sub.missing, ['b', 'z']);
+        assert_eq!(sub.glyphs, 3, ".notdef, the composite and its component");
+
+        let font = SfntFont::parse(&sub.font).unwrap();
+        assert_eq!(font.num_glyphs(), 3);
+        assert_eq!(font.glyph_id('A'), Ok(1));
+        // Glyph 3 of the full font is glyph 2 here.
+        let composite = font.glyph_bytes(1).unwrap();
+        assert_eq!(u16_at(composite, 12), Ok(2));
+        assert_eq!(
+            font.glyph_bytes(2).unwrap(),
+            [0, 1, 0, 2, 0, 3, 0, 0],
+            "the simple glyph, padded"
+        );
+        let metrics: Vec<_> = (0..3).map(|g| font.h_metrics(g).unwrap()).collect();
+        assert_eq!(metrics, [(500, -10), (600, 20), (600, -40)]);
+
+        // No glyph names; first and last codepoint; notices as they were.
+        let post = font.table(b"post").unwrap();
+        assert_eq!((post.len(), u32_at(post, 0)), (32, Ok(0x0003_0000)));
+        let os2 = font.table(b"OS/2").unwrap();
+        assert_eq!(os2[62..], [9, 9, 0, 0x41, 0, 0x41, 9, 9]);
+        assert_eq!(font.table(b"name"), Some(&[1, 2, 3][..]));
+        assert_eq!(font.table(b"GSUB"), None);
+        assert_eq!(checksum(&sub.font), 0xB1B0_AFBA);
+    }
 }

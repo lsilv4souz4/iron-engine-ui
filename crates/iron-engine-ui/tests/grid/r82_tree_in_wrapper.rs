@@ -129,4 +129,5 @@ fn r82_tree_in_an_app_panel_takes_the_click() {
         .filter(|f| f.kind == "layout_boxes_not_delivered")
         .collect();
     assert_eq!(mine.len(), 1, "{faults:?}");
+    assert!(mine.iter().all(|f| !f.message.contains("  ")), "{mine:?}");
 }

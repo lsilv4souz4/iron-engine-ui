@@ -119,7 +119,7 @@ const FAKE_ELF: &[u8] = b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0";
 #[test]
 fn aapt2_converts_the_module_and_reads_its_badging() {
     let Some(sdk) = sdk() else {
-        println!("Android SDK build-tools (aapt2) not found: test skipped");
+        eprintln!("SKIPPED (no Android SDK build-tools): aapt2 was not found");
         return;
     };
     let icon =
@@ -161,7 +161,7 @@ fn aapt2_converts_the_module_and_reads_its_badging() {
 #[test]
 fn aapt2_reads_the_gallery_module_and_an_attached_emulator_installs_it() {
     let Some(sdk) = sdk() else {
-        println!("Android SDK build-tools (aapt2) not found: test skipped");
+        eprintln!("SKIPPED (no Android SDK build-tools): aapt2 was not found");
         return;
     };
     let target = std::env::var_os("CARGO_TARGET_DIR")
@@ -195,8 +195,8 @@ fn aapt2_reads_the_gallery_module_and_an_attached_emulator_installs_it() {
         }
     }
     if found.is_empty() {
-        println!(
-            "no libiron_gallery_lib.so built under {}: gallery part skipped",
+        eprintln!(
+            "SKIPPED (gallery not built): no libiron_gallery_lib.so under {}",
             target.display()
         );
         return;
@@ -214,7 +214,7 @@ fn aapt2_reads_the_gallery_module_and_an_attached_emulator_installs_it() {
 
 fn install_on_attached_emulator(sdk: &Sdk, dir: &Path, binary: &Path, abis: &[AndroidAbi]) {
     let Ok(out) = Command::new(&sdk.adb).arg("devices").output() else {
-        println!("adb not found: install skipped");
+        eprintln!("SKIPPED (no adb): the package was not installed");
         return;
     };
     let devices = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -225,11 +225,13 @@ fn install_on_attached_emulator(sdk: &Sdk, dir: &Path, binary: &Path, abis: &[An
         .collect();
     println!("--- adb devices ---\n{devices}");
     if attached.is_empty() {
-        println!("no emulator or device attached: install skipped (none is started by this test)");
+        eprintln!("SKIPPED (no Android device): the package was not installed and this test starts no emulator");
         return;
     }
     if !abis.contains(&AndroidAbi::X86_64) {
-        println!("no x86_64 library for the emulator: install skipped");
+        eprintln!(
+            "SKIPPED (no x86_64 gallery library): the package was not installed on the emulator"
+        );
         return;
     }
     let java = std::env::var_os("JAVA_HOME")
@@ -242,7 +244,7 @@ fn install_on_attached_emulator(sdk: &Sdk, dir: &Path, binary: &Path, abis: &[An
         .or_else(|| std::env::var_os("HOME"))
         .map(|h| PathBuf::from(h).join(".android").join("debug.keystore"));
     let (Some(keystore), true) = (keystore.filter(|k| k.is_file()), java.is_file()) else {
-        println!("no debug keystore or JDK: install skipped");
+        eprintln!("SKIPPED (no debug keystore or JDK): the package was not signed or installed");
         return;
     };
     let aligned = dir.join("aligned.apk");

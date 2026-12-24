@@ -127,8 +127,9 @@ impl Md3SearchBar {
                 self.list.handle_event(event, list_rect);
                 EventResponse::Handled
             }
-            DomEventKind::Wheel { delta_y, .. } if in_area => {
-                let next = (self.scroll + delta_y).clamp(0.0, self.max_scroll(area));
+            DomEventKind::Wheel { .. } if in_area => {
+                let (_, down) = event.kind.wheel_travel().unwrap_or_default();
+                let next = (self.scroll + down).clamp(0.0, self.max_scroll(area));
                 if (next - self.scroll).abs() > f32::EPSILON {
                     self.scroll = next;
                     EventResponse::Consumed

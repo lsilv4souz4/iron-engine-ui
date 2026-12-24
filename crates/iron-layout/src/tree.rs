@@ -711,7 +711,14 @@ impl LayoutTree {
             return Ok(());
         }
         node.unrounded = layout;
-        // Rounding must visit this node, so every ancestor up to it.
+        self.mark_unrounded(id)
+    }
+
+    /// Rounding must visit this node, so every ancestor up to it. The walk
+    /// stops at a marked ancestor, whose own are marked too: true of a new
+    /// node, marked from the start, because the parent it joins is marked
+    /// when it does.
+    fn mark_unrounded(&mut self, id: NodeId) -> Result<(), LayoutError> {
         let mut current = Some(id);
         while let Some(node_id) = current {
             let node = self.node_mut(node_id)?;
@@ -950,6 +957,12 @@ impl LayoutTree {
         Ok(())
     }
 
+    /// [`Self::forget_layout`] for `id` alone.
+    pub(crate) fn forget_own_layout(&mut self, id: NodeId) -> Result<(), LayoutError> {
+        self.node_mut(id)?.cache.forget_layout();
+        Ok(())
+    }
+
     /// Turns the cache off: every question is computed. For tests that
     /// need the answer of the algorithm alone, to compare the cached one
     /// with. Slow on deep trees (each pass repeats the passes below it).
@@ -1091,6 +1104,7 @@ impl LayoutTree {
         let node = self.node_mut(id)?;
         node.contents_inside = contents_inside;
         node.children = list;
+        self.mark_unrounded(id)?;
         self.mark_dirty(id)
     }
 
@@ -1135,6 +1149,7 @@ impl LayoutTree {
         let at = index.min(node.children.len());
         node.children.insert(at, child);
         node.contents_inside |= contents;
+        self.mark_unrounded(id)?;
         self.mark_dirty(id)
     }
 

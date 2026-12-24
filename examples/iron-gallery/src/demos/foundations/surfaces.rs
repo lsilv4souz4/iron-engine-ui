@@ -5,6 +5,7 @@ use crate::i18n::{is_pt, tr};
 use crate::page::Page;
 use crate::template::{section, Playground};
 use iron_engine_ui::core::test_tag::TestTagExt;
+use iron_engine_ui::css::Overflow;
 use iron_engine_ui::design::app_style::{BorderRole, FillRole, StyleOverride};
 use iron_engine_ui::design::color::{contrast_ratio, readable_foreground, Argb, Oklch};
 use iron_engine_ui::design::{ColorRole, VisualProfile};
@@ -497,7 +498,8 @@ fn glass_stage(glass: impl Widget + 'static, background: MotionController) -> Fl
     stage.style = stage
         .style
         .with_width(CssValue::Percent(100.0))
-        .with_height(CssValue::Dp(300.0));
+        .with_height(CssValue::Dp(300.0))
+        .with_overflow(Overflow::Hidden);
     stage.style.flex_shrink = 0.0;
     stage.add_child(backdrop);
     stage.add_child(glass);
@@ -516,6 +518,14 @@ fn floating(top: f32, left: f32, width: CssValue, height: f32) -> FlexDivStyle {
         .with_width(width)
         .with_height(CssValue::Dp(height))
         .with_padding(0.0, 20.0, 0.0, 20.0)
+}
+
+/// A floating surface at 48 dp from the start, `width` dp wide or what a
+/// narrow stage has left of it.
+fn floating_up_to(top: f32, width: f32, height: f32) -> FlexDivStyle {
+    let mut style = floating(top, 48.0, CssValue::Dp(width), height);
+    style.max_width = CssValue::Percent(80.0);
+    style
 }
 
 /// One button that opens into a row of them, each with its own piece of glass.
@@ -618,7 +628,7 @@ fn lens_controls(background: MotionController) -> impl Widget {
         FlexContainer::new(
             FlexDivStyle::col()
                 .with_width(CssValue::Percent(100.0))
-                .with_gap(8.0),
+                .with_gap(12.0),
         )
         .with_child(Md3Slider::new(tr("Volume"), 0.0, 1.0, 0.45).with_test_tag("glass.lens.volume"))
         .with_child(Md3RangeSlider::new(
@@ -649,9 +659,7 @@ fn glass_lab(background: MotionController) -> FlexContainer {
         Md3Text::new(tr("Move the sliders below")),
     )
     .with_interactive(true)
-    .with_layout_style(
-        floating(76.0, 48.0, CssValue::Dp(360.0), 148.0).with_align_items(AlignItems::Center),
-    );
+    .with_layout_style(floating_up_to(76.0, 360.0, 148.0).with_align_items(AlignItems::Center));
     lens.material_mut().corner_radius = 40.0;
     let lens = StateObserver::new(lens, |_| {}).with_layout_input(
         move || tuning.get(),
@@ -698,19 +706,35 @@ pub fn build_glass_demo() -> Box<dyn Widget> {
             .with_on_click(move || dim.set(!dim.get())),
     );
 
-    // Regular: a bar with text, lighting up where it is pressed.
+    // Regular: a bar with text, lighting up where it is pressed. The text
+    // takes what the button leaves and wraps there.
+    let mut bar_text =
+        FlexContainer::col().with_child(Md3Text::new(tr("Glass bar: touch to light up")));
+    bar_text.style = bar_text
+        .style
+        .with_flex_grow(1.0)
+        .with_flex_basis(CssValue::Dp(0.0));
+    bar_text.style.min_width = CssValue::Dp(0.0);
     let mut bar = Md3Material::glass(
         GlassVariant::Regular,
         FlexContainer::new(
             FlexDivStyle::space_between()
                 .with_width(CssValue::Percent(100.0))
-                .with_height(CssValue::Percent(100.0)),
+                .with_align_items(AlignItems::Center),
         )
-        .with_child(Md3Text::new(tr("Glass bar: touch to light up")))
+        .with_child(bar_text)
         .with_child(Md3Button::new(tr("Action"), ButtonVariant::Text)),
     )
     .with_interactive(true)
-    .with_layout_style(floating(24.0, 24.0, CssValue::Percent(80.0), 64.0));
+    .with_layout_style({
+        // As tall as the text it holds, from the height of a bar.
+        let mut style = floating(24.0, 24.0, CssValue::Percent(80.0), 64.0)
+            .with_align_items(AlignItems::Center)
+            .with_padding(8.0, 20.0, 8.0, 20.0);
+        style.height = CssValue::Auto;
+        style.min_height = CssValue::Dp(64.0);
+        style
+    });
     bar.material_mut().corner_radius = 32.0;
 
     // Clear: media controls over the picture, optional dimming layer.
@@ -724,7 +748,7 @@ pub fn build_glass_demo() -> Box<dyn Widget> {
         .with_child(Md3Text::new(tr("Play · 01:24 / 03:10"))),
     )
     .with_interactive(true)
-    .with_layout_style(floating(120.0, 48.0, CssValue::Dp(320.0), 56.0));
+    .with_layout_style(floating_up_to(120.0, 320.0, 56.0));
     controls_pill.material_mut().corner_radius = 28.0;
     let read = dimming;
     let clear = StateObserver::new(controls_pill, |_| {})
@@ -741,7 +765,7 @@ pub fn build_glass_demo() -> Box<dyn Widget> {
             .with_child(ink("Supporting text", ColorRole::VibrantSecondary))
             .with_child(ink("Quiet detail", ColorRole::VibrantTertiary)),
     )
-    .with_layout_style(floating(48.0, 48.0, CssValue::Dp(320.0), 120.0));
+    .with_layout_style(floating_up_to(48.0, 320.0, 120.0));
     inks.material_mut().corner_radius = 24.0;
     let vibrant = FlexContainer::col()
         .with_child(
@@ -756,7 +780,7 @@ pub fn build_glass_demo() -> Box<dyn Widget> {
         ));
 
     Box::new(
-        FlexContainer::col()
+        crate::template::column(crate::template::GAP_PAGE)
             .with_child(Md3Text::new(tr(
                 "Dynamic glass: blur, lens at the edges, edge light from the top left and adaptation to the backdrop so the text stays legible (minimum contrast of 4.5:1). Use it only on the navigation layer, never on content, and do not mix the variants on the same screen. Reduced transparency makes the glass opaque; high contrast makes it opaque with an outline. To see glass bars, menus and sheets, turn on Settings › Glass on components.",
             )))

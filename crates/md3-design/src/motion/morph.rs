@@ -88,7 +88,7 @@ impl MorphPathEngine {
             return String::new();
         }
 
-        // Ponto 1: (4, 9), Ponto 2: (7, 13), Ponto 3: (14, 5)
+        // Point 1: (4, 9), Point 2: (7, 13), Point 3: (14, 5)
         if p <= 0.4 {
             let t = p / 0.4;
             let x = 4.0 + (7.0 - 4.0) * t;

@@ -276,7 +276,7 @@ impl Md3InlineAlert {
         self.has_actions = !self.actions.is_empty();
         if self.has_actions {
             let mut row = FlexContainer::row();
-            row.style = FlexDivStyle::row().with_gap(sizes.action_gap);
+            row.style = action_row_style(sizes.action_gap);
             for action in std::mem::take(&mut self.actions) {
                 row.add_child_box(action);
             }
@@ -331,7 +331,7 @@ impl Md3InlineAlert {
                 .last_mut()
                 .and_then(|c| c.downcast_mut::<FlexContainer>())
             {
-                row.style = FlexDivStyle::row().with_gap(sizes.action_gap);
+                row.style = action_row_style(sizes.action_gap);
             }
         }
     }
@@ -343,6 +343,13 @@ impl Md3InlineAlert {
             .with_padding_all(sizes.padding)
             .with_gap(sizes.gap)
     }
+}
+
+/// Row of the actions: what does not fit beside the first goes below it.
+fn action_row_style(gap: f32) -> FlexDivStyle {
+    let mut style = FlexDivStyle::row().with_gap(gap);
+    style.wrap = iron_engine_core::layout::FlexWrap::Wrap;
+    style
 }
 
 impl Widget for Md3InlineAlert {

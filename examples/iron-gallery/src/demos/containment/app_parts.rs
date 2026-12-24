@@ -83,6 +83,17 @@ fn status_bar() -> Md3StatusBar {
         .with_separators(true)
 }
 
+/// The bar at the narrowest width that shows every item: on a phone the reader
+/// slides it sideways.
+fn status_bar_strip() -> impl Widget {
+    const EVERY_ITEM_DP: f32 = 420.0;
+    let mut strip = FlexContainer::col();
+    strip.style.width = CssValue::Percent(100.0);
+    strip.style.min_width = CssValue::Dp(EVERY_ITEM_DP);
+    strip.add_child(status_bar());
+    crate::demos::common::wide_control(strip)
+}
+
 /// One column with the five components of the page.
 pub fn build_app_parts_demo() -> Box<dyn Widget> {
     let mut col = page();
@@ -93,7 +104,7 @@ pub fn build_app_parts_demo() -> Box<dyn Widget> {
     col.add_child(section(tr("Name/value list"), "", description_list()));
     col.add_child(section(tr("Shortcut keys"), "", keycaps()));
     col.add_child(section(tr("Copy button"), "", copy_buttons()));
-    col.add_child(section(tr("Status bar"), "", status_bar()));
+    col.add_child(section(tr("Status bar"), "", status_bar_strip()));
     Box::new(col)
 }
 

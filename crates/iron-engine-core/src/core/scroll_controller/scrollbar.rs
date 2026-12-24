@@ -419,7 +419,9 @@ impl ScrollbarInteraction {
 }
 
 /// Paints the scrollbars of `controller` over the viewport `track` (in
-/// order: vertical, then horizontal), clipped by `clip ∩ track`.
+/// order: vertical, then horizontal), clipped by `clip ∩ track`. Nothing is
+/// drawn when that is empty: a container out of sight stays one whose old
+/// paint can be moved without visiting it.
 pub fn paint_scrollbars(
     controller: &ScrollController,
     track: LayoutRect,
@@ -433,6 +435,9 @@ pub fn paint_scrollbars(
         return;
     }
     let clip = clip.intersect(track);
+    if clip.is_empty() {
+        return;
+    }
     let scheme = theme.scheme();
     let fade = |color: Argb| {
         let alpha = (f32::from(color.a()) * interaction.opacity.clamp(0.0, 1.0)).round() as u8;

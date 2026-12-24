@@ -3,7 +3,7 @@
 //! `compose` decides what to draw.
 #![allow(unsafe_code)]
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::time::Duration;
 
 use iron_engine_core::text::atlas::{GlyphAtlas, COLOR_PAGE_SIZE, DEFAULT_ATLAS_MAX_SIZE};
@@ -79,9 +79,10 @@ pub(crate) struct Page {
     pub height: u32,
 }
 
-/// A texture that is drawn to, copied and sampled (scene, layers, blur).
+/// A texture that is drawn to, copied and sampled (scene, layers, blur). Only
+/// [`Gpu::draw_reading`] samples it, which notes that it is an input.
 pub(crate) struct Surface {
-    pub page: Page,
+    page: Page,
     target: ID3D11RenderTargetView,
 }
 
@@ -137,6 +138,9 @@ pub struct Gpu {
     /// What `uniforms` holds, to skip equal writes.
     written: Vec<f32>,
     instances: Instances,
+    /// The surfaces bound as inputs (t0 and t1), by the address of their
+    /// target view; zero for none.
+    reading: Cell<[usize; 2]>,
     pub(crate) mask: Option<Page>,
     pub(crate) color: Option<Page>,
     /// Geometry and app textures kept between frames.
@@ -145,6 +149,7 @@ pub struct Gpu {
     pub(crate) atlas: GlyphAtlas,
     pub(crate) runs: GlyphRuns,
     adapter: Adapter,
+    driver: String,
 }
 
 impl std::fmt::Debug for Gpu {
@@ -242,7 +247,7 @@ impl Drop for Target {
 /// `D3D11CreateDevice`, from the system's copy of the library. Looked up
 /// instead of linked: a linked library is loaded by every program that only
 /// contains this renderer.
-fn create_device_function() -> Result<PFN_D3D11_CREATE_DEVICE, Error> {
+pub(crate) fn create_device_function() -> Result<PFN_D3D11_CREATE_DEVICE, Error> {
     // SAFETY: the library is the system's and is never unloaded, and the
     // exported function has the signature of the type.
     unsafe {
@@ -271,10 +276,40 @@ fn describe(adapter: &IDXGIAdapter) -> Adapter {
     }
 }
 
+/// The version of the card's driver, as Windows shows it (`32.0.15.6094`);
+/// empty when the system does not say.
+fn driver_version(adapter: &IDXGIAdapter) -> String {
+    // SAFETY: a COM call on a live adapter; the identifier outlives it.
+    unsafe { adapter.CheckInterfaceSupport(&IDXGIDevice::IID) }
+        .map(version_text)
+        .unwrap_or_default()
+}
+
+/// The four 16-bit numbers of a driver version, highest first.
+fn version_text(version: i64) -> String {
+    let part = |shift: u32| (version >> shift) & 0xffff;
+    format!("{}.{}.{}.{}", part(48), part(32), part(16), part(0))
+}
+
+/// A device, its context and its card.
+pub(crate) type Opened = (ID3D11Device, ID3D11DeviceContext1, IDXGIAdapter);
+
+/// The default card, with the threads that suit it.
+pub(crate) fn open_card(more: D3D11_CREATE_DEVICE_FLAG) -> Result<Opened, Error> {
+    // The driver keeps to the thread that draws: its own threads cost more
+    // than they save in an interface (3.5 MB and a quarter of the CPU
+    // time of a two-window app).
+    let alone = D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
+    let opened = open_device(more | alone)?;
+    if describe(&opened.2).software {
+        // Windows' own renderer draws with those threads.
+        return open_device(more);
+    }
+    Ok(opened)
+}
+
 /// The default card, used by one thread at a time.
-fn open_device(
-    more: D3D11_CREATE_DEVICE_FLAG,
-) -> Result<(ID3D11Device, ID3D11DeviceContext1, IDXGIAdapter), Error> {
+fn open_device(more: D3D11_CREATE_DEVICE_FLAG) -> Result<Opened, Error> {
     let create = create_device_function()?.ok_or("no D3D11CreateDevice")?;
     let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_SINGLETHREADED | more;
     let levels = [D3D_FEATURE_LEVEL_11_0];
@@ -314,18 +349,14 @@ impl Gpu {
     /// Opens the default card and makes every pipeline. Loads `d3d11.dll`.
     /// May run on another thread than the one that draws later.
     pub fn new() -> Result<Self, Error> {
-        // The driver keeps to the thread that draws: its own threads cost more
-        // than they save in an interface (3.5 MB and a quarter of the CPU
-        // time of a two-window app).
-        let alone = D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
-        let mut opened = open_device(alone)?;
-        if describe(&opened.2).software {
-            // Windows' own renderer draws with those threads.
-            opened = open_device(D3D11_CREATE_DEVICE_FLAG::default())?;
-        }
-        let (device, context, adapter) = opened;
+        Self::on(open_card(D3D11_CREATE_DEVICE_FLAG::default())?)
+    }
+
+    /// Makes what every window shares on an open device.
+    pub(crate) fn on((device, context, adapter): Opened) -> Result<Self, Error> {
         // SAFETY: a COM call on a live adapter.
         let factory: IDXGIFactory2 = unsafe { adapter.GetParent()? };
+        let driver = driver_version(&adapter);
         let adapter = describe(&adapter);
         let pipelines = Pipelines::new(&device)?;
 
@@ -409,6 +440,7 @@ impl Gpu {
             uniforms: uniforms.ok_or("no uniform buffer")?,
             written: Vec::new(),
             instances: Instances::new(),
+            reading: Cell::default(),
             mask: None,
             color: None,
             kept: Kept::default(),
@@ -416,12 +448,19 @@ impl Gpu {
             atlas,
             runs: GlyphRuns::new(),
             adapter,
+            driver,
         })
     }
 
     /// The card in use.
     pub fn adapter(&self) -> &Adapter {
         &self.adapter
+    }
+
+    /// The version of the card's driver, such as `32.0.15.6094`; empty when
+    /// the system does not say.
+    pub fn driver_version(&self) -> &str {
+        &self.driver
     }
 
     /// A flip-model swapchain on `window` (an `HWND`), drawn as sRGB, with at
@@ -614,6 +653,7 @@ impl Gpu {
 
     /// Draws go to `output` from here on, blended or replacing.
     pub(crate) fn bind(&self, output: Output<'_>, blended: bool) {
+        self.stop_reading(output.view);
         let viewport = D3D11_VIEWPORT {
             Width: output.size[0] as f32,
             Height: output.size[1] as f32,
@@ -702,6 +742,30 @@ impl Gpu {
         // pointer passed outlives the call.
         unsafe { self.context.Draw(vertices, 0) };
         Ok(())
+    }
+
+    /// Draws a triangle that covers the output and reads `sources` (t0 and t1).
+    /// They stay bound until [`bind`](Self::bind) draws to one of them.
+    pub(crate) fn draw_reading(
+        &self,
+        pipeline: Rare,
+        sources: [Option<&Surface>; 2],
+    ) -> Result<(), Error> {
+        let views = sources.map(|s| Some(s?.page.view.clone()));
+        self.set_textures(0, &views, false);
+        self.reading
+            .set(sources.map(|s| s.map_or(0, |s| s.target.as_raw() as usize)));
+        self.draw_generated(pipeline, 3)
+    }
+
+    /// Lets go of the inputs when `output` is one of them: a texture is not
+    /// read and drawn to at once. Every draw sets the inputs it needs.
+    fn stop_reading(&self, output: &ID3D11RenderTargetView) {
+        if self.reading.get().contains(&(output.as_raw() as usize)) {
+            // SAFETY: a COM call on live interfaces; the slice outlives it.
+            unsafe { self.context.PSSetShaderResources(0, Some(&[None, None])) };
+            self.reading.set([0; 2]);
+        }
     }
 
     /// Draws `count` quads whose instances start at byte `offset`.
@@ -1056,6 +1120,12 @@ impl Surface {
         [self.page.width, self.page.height]
     }
 
+    /// The surface as an input that stays bound.
+    #[cfg(test)]
+    pub(crate) fn view(&self) -> ID3D11ShaderResourceView {
+        self.page.view.clone()
+    }
+
     /// The whole surface as the output of a pass.
     pub fn output(&self) -> Output<'_> {
         let [width, height] = self.size();
@@ -1336,11 +1406,35 @@ mod tests {
     use crate::{Content, Frame, Layer};
     use iron_engine_core::scene::instance::GpuPrimitiveInstance;
 
+    #[test]
+    fn a_driver_version_reads_as_windows_shows_it() {
+        assert_eq!(version_text(0x0020_0000_000F_17CE), "32.0.15.6094");
+        let Ok(gpu) = Gpu::new() else { return };
+        if gpu.adapter().software {
+            return;
+        }
+        let parts: Vec<_> = gpu.driver_version().split('.').collect();
+        assert_eq!(parts.len(), 4, "{parts:?}");
+        assert!(parts.iter().all(|p| p.parse::<u16>().is_ok()), "{parts:?}");
+    }
+
     /// Light is kept above white in extended range, with white at the level of
     /// the display; a capture shows the interface as in standard range.
+    /// A machine without Direct3D 11 fails the test; only
+    /// `IRON_ALLOW_NO_GPU=1` lets it be skipped, with a printed reason.
     #[test]
     fn extended_range_keeps_what_is_brighter_than_white() {
-        let Ok(mut gpu) = Gpu::new() else { return };
+        let mut gpu = match Gpu::new() {
+            Ok(gpu) => gpu,
+            Err(reason) => {
+                assert!(
+                    std::env::var_os("IRON_ALLOW_NO_GPU").is_some(),
+                    "no GPU: {reason}"
+                );
+                eprintln!("SKIPPED (no GPU): {reason}");
+                return;
+            }
+        };
         let quad = |x: f32, color: [f32; 4]| GpuPrimitiveInstance {
             bounds: [x, 0.0, 8.0, 8.0],
             bg_color: color,

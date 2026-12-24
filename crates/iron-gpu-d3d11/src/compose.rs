@@ -313,8 +313,7 @@ impl Gpu {
                 Some(white) => self.bind_scaled(window, white),
                 None => self.bind(window, false),
             }
-            self.set_textures(0, &[Some(scene.page.view.clone())], false);
-            self.draw_generated(Rare::Present, 3)?;
+            self.draw_reading(Rare::Present, [Some(scene), None])?;
         }
         scratch.scene = scene;
         scratch.trim();
@@ -492,13 +491,12 @@ impl Gpu {
         self.set_uniforms(uniforms)?;
         // The output first: a texture still bound as output reads as nothing.
         self.bind(output, false);
-        self.set_textures(0, &sources.map(|s| Some(s.page.view.clone())), false);
         let pipeline = match shader {
             Shader::Material => Rare::Material,
             Shader::Blur => Rare::MaterialBlur,
             Shader::Group => Rare::Group,
         };
-        self.draw_generated(pipeline, 3)
+        self.draw_reading(pipeline, sources.map(Some))
     }
 
     /// Blurs the scene under the material and draws it back inside its shape.

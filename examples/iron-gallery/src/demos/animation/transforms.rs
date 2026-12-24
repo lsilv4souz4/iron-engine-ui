@@ -77,7 +77,7 @@ pub fn build_transform_demo() -> Box<dyn Widget> {
             vec![Box::new(Md3Text::new(text)) as Box<dyn Widget>]
         },
     );
-    let page = FlexContainer::col().with_child(Md3Text::new(tr("Translation, scale, rotation and group opacity. Interrupt the spring, use Tab and keep typing.")))
+    let page = crate::template::column(crate::template::GAP_PAGE).with_child(Md3Text::new(tr("Translation, scale, rotation and group opacity. Interrupt the spring, use Tab and keep typing.")))
         .with_child(section(tr("Controls"), "", controls))
         .with_child(section(tr("Components in motion"), "", stage))
         .with_child(section(tr("State"), "", status));

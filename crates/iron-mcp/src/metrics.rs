@@ -610,6 +610,26 @@ impl McpServer {
                         seconds(telemetry.milestone(stage)),
                     )
                 }));
+            // A device that could not be opened leaves another in its place:
+            // which one draws is not what was asked for.
+            if let Some(gpu) = telemetry.gpu() {
+                set.metrics.push(
+                    Metric::new(
+                        "iron.gpu.device",
+                        "{device}",
+                        MetricKind::UpDownCounter,
+                        "The graphics API and the adapter in use",
+                    )
+                    .point(
+                        [
+                            ("iron.gpu.api", gpu.backend.into()),
+                            ("iron.gpu.adapter", gpu.adapter.into()),
+                            ("iron.gpu.driver", gpu.driver.into()),
+                        ],
+                        Some(1.0),
+                    ),
+                );
+            }
             if let Some(pipelines) = telemetry.pipeline_summary() {
                 set.metrics.push(
                     Metric::new(

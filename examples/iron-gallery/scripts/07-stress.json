@@ -1,5 +1,6 @@
 {
   "name": "Typing while the demo is rebuilt every frame (stress)",
+  "allow_faults": ["focused_subtree_rebuilt"],
   "page": "inputs",
   "steps": [
     { "tool": "focus", "arguments": { "tag": "fields.outlined.name" } },

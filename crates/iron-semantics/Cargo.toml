@@ -18,8 +18,8 @@ workspace = true
 inspector = []
 
 [dependencies]
-iron-thread-store = { version = "0.6.0", path = "../iron-thread-store" }
-md3-design = { version = "0.6.0", path = "../md3-design" }
+iron-thread-store = { version = "0.6.1", path = "../iron-thread-store" }
+md3-design = { version = "0.6.1", path = "../md3-design" }
 unicode-segmentation = "1.13.3"
 
 # Wasm tests (tools/test-wasm.sh): the unit tests run on Node through

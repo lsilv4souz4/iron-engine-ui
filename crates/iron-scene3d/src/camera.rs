@@ -72,7 +72,11 @@ const FALLBACK_FAR: f32 = 500.0;
 
 /// `point` when every component is finite, otherwise `fallback`.
 fn finite_point(point: Vec3, fallback: Vec3) -> Vec3 {
-    if point.is_finite() { point } else { fallback }
+    if point.is_finite() {
+        point
+    } else {
+        fallback
+    }
 }
 
 /// `(near, far)` when they form a valid clip range (`near` above zero,

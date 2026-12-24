@@ -4,6 +4,7 @@
 //! `iron_components::widgets::diff_view` path.
 
 use super::*;
+use iron_engine_core::core::interaction::TOUCH_TARGET_DP;
 
 /// State shared by the view, its row provider and the row widgets.
 #[derive(Debug)]
@@ -233,12 +234,46 @@ impl Model {
         Self::row_height_in(&self.metrics)
     }
 
-    /// Row height under `metrics`.
-    pub(super) fn row_height_in(metrics: &UiMetrics) -> f32 {
+    /// Height of a row of text under `metrics`.
+    fn row_height_in(metrics: &UiMetrics) -> f32 {
         metrics
             .text_height(metrics.components().diff.row)
             .max(metrics.font_size(CODE_PT) as f32)
             .ceil()
+    }
+
+    /// Height of `row`: a fold is pressed, so it is never lower than a
+    /// pointer target; the rows of text keep the line height.
+    pub(super) fn height_of(&self, row: Row) -> f32 {
+        match row {
+            Row::Fold { .. } => self.row_height().max(FOLD_MIN_HEIGHT_DP),
+            _ => self.row_height(),
+        }
+    }
+
+    /// How far above and below the fold at `index` a finger still opens it: up
+    /// to half a touch target from its center, over the row next to it, and
+    /// half of that row when there is a fold past it too. Zero for other rows.
+    pub(super) fn fold_reach(&self, index: usize) -> (f32, f32) {
+        let height_at = |i: usize| self.rows.get(i).map(|row| self.height_of(*row));
+        let is_fold = |i: usize| matches!(self.rows.get(i), Some(Row::Fold { .. }));
+        if !is_fold(index) {
+            return (0.0, 0.0);
+        }
+        let own = height_at(index).unwrap_or_default();
+        let most = (TOUCH_TARGET_DP - own).max(0.0) * 0.5;
+        let over = |next: Option<usize>, past: Option<usize>| {
+            let Some(next) = next.filter(|i| !is_fold(*i)) else {
+                return 0.0;
+            };
+            let row = height_at(next).unwrap_or_default();
+            let shared = past.is_some_and(is_fold);
+            most.min(if shared { row * 0.5 } else { row })
+        };
+        (
+            over(index.checked_sub(1), index.checked_sub(2)),
+            over(index.checked_add(1), index.checked_add(2)),
+        )
     }
 
     /// Column widths for the current font and line numbers.

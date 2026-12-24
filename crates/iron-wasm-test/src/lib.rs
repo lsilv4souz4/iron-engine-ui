@@ -54,10 +54,7 @@ fn wasm_bindgen_test_attr() -> TokenStream {
     let mut out = TokenStream::new();
     out.extend([
         TokenTree::Punct(Punct::new('#', Spacing::Alone)),
-        TokenTree::Group(Group::new(
-            Delimiter::Bracket,
-            path.into_iter().collect(),
-        )),
+        TokenTree::Group(Group::new(Delimiter::Bracket, path.into_iter().collect())),
     ]);
     out
 }
@@ -161,9 +158,8 @@ pub fn gpu_test(attr: TokenStream, item: TokenStream) -> TokenStream {
     native.extend([TokenTree::Group(Group::new(Delimiter::Brace, block))]);
 
     // wasm32: #[wasm_bindgen_test] async fn name() -> R body
-    let mut web = parse(
-        "#[cfg(target_arch = \"wasm32\")] #[::wasm_bindgen_test::wasm_bindgen_test]",
-    );
+    let mut web =
+        parse("#[cfg(target_arch = \"wasm32\")] #[::wasm_bindgen_test::wasm_bindgen_test]");
     // A test that already carries its own wasm-only `ignore` keeps that one.
     let has_ignore = attrs.iter().any(|t| t.to_string().contains("ignore"));
     if !cfg!(feature = "gpu") && !has_ignore {

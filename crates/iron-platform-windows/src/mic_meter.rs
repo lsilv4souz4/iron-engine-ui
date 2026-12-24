@@ -219,7 +219,7 @@ mod tests {
             MicMeter::open_endpoint(eRender, AUDCLNT_STREAMFLAGS_LOOPBACK).map(|m| ("loopback", m))
         });
         let Some((source, mut meter)) = meter else {
-            println!("no capture endpoint or unreadable mix format");
+            eprintln!("SKIPPED (no audio endpoint): there is no capture endpoint or its format is unreadable");
             return;
         };
         println!("reading {source}");

@@ -1106,7 +1106,7 @@ impl WinitApp {
                         }
                     }
 
-                    // Atalho global de cancelamento (Escape)
+                    // Global cancel shortcut (Escape)
                     if key_event.logical_key
                         == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape)
                     {
@@ -1280,12 +1280,12 @@ impl WinitApp {
                 };
                 // Pipelines of an executor created (or rebuilt) for this frame.
                 if let Some(t) = &self.telemetry {
-                    let context = if drawn.had_executor {
-                        "rebuild"
-                    } else {
-                        "ordered"
-                    };
-                    for timing in self.surface.take_creation_timings() {
+                    let timings = self.surface.take_creation_timings();
+                    let context = super::telemetry::executor_context(
+                        drawn.had_executor,
+                        timings.iter().map(|t| t.name),
+                    );
+                    for timing in timings {
                         t.pipeline_created(
                             timing.name,
                             context,

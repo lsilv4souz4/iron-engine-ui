@@ -2,6 +2,9 @@
 //! and never decode more pixels than the limits allow.
 #![no_main]
 
+#[path = "../keep.rs"]
+mod keep;
+
 use iron_engine_core::image::{decode_jpeg, DecodeLimits};
 use libfuzzer_sys::fuzz_target;
 
@@ -12,6 +15,7 @@ const LIMITS: DecodeLimits = DecodeLimits {
 };
 
 fuzz_target!(|data: &[u8]| {
+    keep::keep("jpeg_decode", data);
     if let Ok(img) = decode_jpeg(data, &LIMITS) {
         assert_eq!(
             img.pixels.len(),

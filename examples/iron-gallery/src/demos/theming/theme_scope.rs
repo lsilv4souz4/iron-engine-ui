@@ -77,9 +77,9 @@ fn override_of(seed: usize, dark: usize, density: usize) -> ThemeOverride {
 fn sample(title: &str) -> Md3Card {
     let mut style = FlexDivStyle::col()
         .with_padding_all(16.0)
-        // 16 dp between the rows of controls, so each keeps its 48 dp
-        // touch area (12 dp left the 32 dp chips crowded).
-        .with_gap(16.0)
+        // 20 dp between the rows of controls, so each keeps its 48 dp touch
+        // area in the compact scope too (32 dp buttons over 24 dp chips).
+        .with_gap(20.0)
         .with_width(CssValue::Dp(300.0));
     style.max_width = CssValue::Percent(100.0);
     let mut card = Md3Card::new(CardVariant::Filled)
@@ -193,16 +193,16 @@ fn side_by_side_section() -> FlexContainer {
     let mut row = wrap_row(16.0);
     row.style.align_items = Some(AlignItems::FlexStart);
     row.add_child(sample(tr("Gallery theme")));
-    row.add_child(ThemeScope::new(
+    row.add_child(crate::demos::common::within_line(ThemeScope::new(
         ThemeOverride::dark().with_seed(Argb::from_rgb(0x00, 0x6A, 0x60)),
         sample(tr("Dark, teal")),
-    ));
-    row.add_child(ThemeScope::new(
+    )));
+    row.add_child(crate::demos::common::within_line(ThemeScope::new(
         ThemeOverride::new()
             .with_seed(Argb::from_rgb(0xC2, 0x5E, 0x00))
             .with_density(UiDensity::Compact),
         sample(tr("Orange, compact")),
-    ));
+    )));
     section(
         tr("Three themes on the same screen"),
         tr("The first card follows the gallery; the other two are each inside a ThemeScope."),

@@ -3,7 +3,7 @@
 use super::*;
 
 impl Md3DataGrid {
-    // ------------------------------------------------------------ estrutura
+    // ------------------------------------------------------------ structure
 
     pub(super) fn rebuild(&mut self) {
         // The editor lives in `content`, rebuilt below.
@@ -766,7 +766,7 @@ impl Md3DataGrid {
         self.sync_body(false);
     }
 
-    // ------------------------------------------------------ rolagem lateral
+    // ------------------------------------------------------ sideways scroll
 
     pub(super) fn clamp_scroll(&mut self) {
         let max = self.max_scroll_x();

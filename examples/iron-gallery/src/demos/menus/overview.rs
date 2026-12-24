@@ -13,7 +13,7 @@ use crate::template::{column, section, Playground, GAP_SECTION};
 use iron_engine_ui::core::widget::Widget;
 use iron_engine_ui::prelude::Signal;
 
-const COMPONENTES: [&str; 3] = ["Menu bar and tiers", "Command palette", "Action menu"];
+const COMPONENTS: [&str; 3] = ["Menu bar and tiers", "Command palette", "Action menu"];
 
 const CODIGOS: [&str; 3] = [
     "let bar = Md3MenuBar::new(sample_menus()).with_on_action(|_| {});",
@@ -32,7 +32,7 @@ pub fn build_menus_playground() -> Box<dyn Widget> {
             _ => menus_r9_demo(),
         },
     )
-    .select(tr("Component"), &COMPONENTES.map(tr), which)
+    .select(tr("Component"), &COMPONENTS.map(tr), which)
     .code(move || {
         let index = which.try_get().unwrap_or(0).min(CODIGOS.len() - 1);
         CODIGOS[index].to_string()

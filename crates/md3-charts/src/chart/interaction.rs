@@ -24,7 +24,7 @@ impl Md3Chart {
         Some((LayoutRect::new(x, y, w, h), text))
     }
 
-    // -------------------------------------------------------------- dados
+    // --------------------------------------------------------------- data
 
     /// Point closest to `(x, y)` (dp) for the pointer.
     pub fn hit(&self, rect: LayoutRect, x: f32, y: f32) -> Option<(usize, usize)> {
@@ -296,7 +296,7 @@ impl Md3Chart {
         }
     }
 
-    // ------------------------------------------------------------ teclado
+    // ----------------------------------------------------------- keyboard
 
     pub(super) fn move_active(&mut self, step: isize) -> bool {
         let rows = if self.kind == ChartKind::Scatter {
@@ -410,7 +410,7 @@ impl Md3Chart {
         }
     }
 
-    // ------------------------------------------------------- acessibilidade
+    // -------------------------------------------------------- accessibility
 
     pub(super) fn table_rows_window(&self) -> std::ops::Range<usize> {
         let rows = self.rows();

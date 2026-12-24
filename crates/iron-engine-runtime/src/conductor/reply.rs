@@ -327,4 +327,69 @@ mod tests {
         let (_tx, rx) = Reply::<u8>::channel();
         assert_eq!(rx.recv_timeout(Duration::ZERO), Err(ReplyError::Timeout));
     }
+
+    #[test]
+    #[cfg_attr(target_arch = "wasm32", ignore = "wasm32 cannot block")]
+    fn a_reply_can_be_waited_for_again_after_a_timeout() {
+        let (tx, reply) = Reply::channel();
+        let wait = Duration::from_millis(20);
+        let started = crate::conductor::clock_now();
+        assert_eq!(reply.wait_timeout(wait), Err(ReplyError::Timeout));
+        assert!(
+            crate::conductor::clock_now() - started >= wait,
+            "it did wait"
+        );
+        assert_eq!(reply.try_take(), None, "still waiting");
+        tx.send(6_u8);
+        // Already here: no wait is needed.
+        assert_eq!(reply.wait_timeout(Duration::ZERO), Ok(6));
+        assert_eq!(reply.wait_timeout(wait), Err(ReplyError::Taken));
+        assert_eq!(reply.try_take(), Some(Err(ReplyError::Taken)));
+    }
+
+    #[test]
+    #[cfg_attr(target_arch = "wasm32", ignore = "wasm32 cannot block")]
+    fn a_wait_ends_when_the_sender_goes_away() {
+        let (tx, reply) = Reply::<u8>::channel();
+        assert_eq!(
+            reply.wait_timeout(Duration::from_millis(1)),
+            Err(ReplyError::Timeout)
+        );
+        drop(tx);
+        assert_eq!(
+            reply.wait_timeout(Duration::from_secs(5)),
+            Err(ReplyError::Dropped)
+        );
+    }
+
+    /// The answer wakes a wait that is already blocked, long before its
+    /// deadline.
+    #[test]
+    #[cfg_attr(target_arch = "wasm32", ignore = "wasm32 has no threads")]
+    fn an_answer_wakes_a_blocked_wait() {
+        let (tx, reply) = Reply::channel();
+        let sender = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            tx.send(8_u8);
+        });
+        let started = crate::conductor::clock_now();
+        assert_eq!(reply.wait_timeout(Duration::from_secs(40)), Ok(8));
+        assert!(crate::conductor::clock_now() - started < Duration::from_secs(20));
+        assert!(sender.join().is_ok());
+    }
+
+    #[test]
+    #[cfg_attr(target_arch = "wasm32", ignore = "wasm32 cannot block")]
+    fn a_virtual_wait_keeps_the_reply_too() {
+        let clock = VirtualClock::new();
+        let _guard = clock.enter();
+        let (tx, reply) = Reply::channel();
+        assert_eq!(reply.wait_timeout(Duration::ZERO), Err(ReplyError::Timeout));
+        tx.send(4_u8);
+        assert_eq!(reply.wait_timeout(Duration::from_secs(9)), Ok(4));
+        assert_eq!(
+            reply.wait_timeout(Duration::from_secs(9)),
+            Err(ReplyError::Taken)
+        );
+    }
 }

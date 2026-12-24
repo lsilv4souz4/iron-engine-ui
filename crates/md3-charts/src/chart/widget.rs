@@ -651,8 +651,9 @@ impl Md3Chart {
                     EventResponse::Ignored
                 }
             }
-            DomEventKind::Wheel { delta_y, .. } => {
-                if !(event.modifiers.ctrl && self.kind.zoomable()) || *delta_y == 0.0 {
+            DomEventKind::Wheel { .. } => {
+                let (_, down) = event.kind.wheel_travel().unwrap_or_default();
+                if !(event.modifiers.ctrl && self.kind.zoomable()) || down == 0.0 {
                     return EventResponse::Ignored;
                 }
                 let geo = self.geo(rect);
@@ -663,7 +664,8 @@ impl Md3Chart {
                     self.pointer
                 };
                 let anchor = (xs.invert(px), ys.invert(py));
-                let factor = if *delta_y < 0.0 {
+                // Up goes nearer.
+                let factor = if down < 0.0 {
                     ZOOM_STEP
                 } else {
                     1.0 / ZOOM_STEP

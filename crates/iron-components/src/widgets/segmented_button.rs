@@ -38,6 +38,9 @@ use super::rtl_support::{mirror_radii, mirror_rect, mirror_x, spec_radii};
 type SelectionCallback = Rc<dyn Fn(&[usize])>;
 
 const ICON: u32 = 18;
+/// Side padding left in a segment narrower than its label wants, in dp: the
+/// label takes the rest before it is cut.
+const SQUEEZED_PADDING: f32 = 4.0;
 /// Minimum number of segments accepted by the segmented button.
 pub const SEGMENTED_BUTTON_MIN_SEGMENTS: usize = 2;
 /// Maximum number of segments accepted by the segmented button.
@@ -699,18 +702,26 @@ impl Widget for Md3SegmentedButton {
             let selected = self.selected.get(i).copied().unwrap_or(false);
             let (_, content, _) = self.colors(s, &theme.state_layers(), selected);
             let content = self.segment_mix(theme, i, seg.height).content(content);
+            let padding = self
+                .metrics
+                .components()
+                .segmented
+                .padding
+                .min(SQUEEZED_PADDING);
+            let available = (seg.width - padding * 2.0).max(0.0);
+            let with_icon = ICON as f32 + self.metrics.components().segmented.icon_gap;
+            // Without room for both, the label stays whole and the icon goes:
+            // the fill still tells the selected segment.
             let icon = if selected {
                 Some(Md3IconPaths::CHECK)
             } else {
                 segment.icon
-            };
-            let available =
-                (seg.width - self.metrics.components().segmented.padding * 2.0).max(0.0);
-            let icon_space = if icon.is_some() {
-                ICON as f32 + self.metrics.components().segmented.icon_gap
-            } else {
-                0.0
-            };
+            }
+            .filter(|_| {
+                segment.label.is_empty()
+                    || styled_text_width(&segment.label, &style) + with_icon <= available
+            });
+            let icon_space = if icon.is_some() { with_icon } else { 0.0 };
             let label = iron_engine_core::text::layout::ellipsize_weighted(
                 &segment.label,
                 style.size,
@@ -719,14 +730,7 @@ impl Widget for Md3SegmentedButton {
             );
             let label_w = styled_text_width(&label, &style);
             let content_w = icon_space + label_w;
-            let start = seg.x
-                + ((seg.width - content_w) * 0.5).max(
-                    self.metrics
-                        .components()
-                        .segmented
-                        .padding
-                        .min(seg.width * 0.5),
-                );
+            let start = seg.x + ((seg.width - content_w) * 0.5).max(padding.min(seg.width * 0.5));
             let clip_seg = clip.intersect(seg);
             // In RTL the icon follows the label (it stays at the start side).
             let content_box = LayoutRect::new(start, seg.y, content_w, seg.height);

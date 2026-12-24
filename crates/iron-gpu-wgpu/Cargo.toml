@@ -26,12 +26,12 @@ wgpu = ["dep:wgpu"]
 vulkan = ["wgpu", "wgpu?/vulkan"]
 
 [dependencies]
-iron-thread-store = { version = "0.6.0", path = "../iron-thread-store" }
-iron-engine-core = { version = "0.6.0", path = "../iron-engine-core", features = ["gpu-pod"] }
-md3-design = { version = "0.6.0", path = "../md3-design" }
-iron-platform = { version = "0.6.0", path = "../iron-platform" }
-iron-platform-detect = { version = "0.6.0", path = "../iron-platform-detect" }
-md3-icons = { version = "0.6.0", path = "../md3-icons", default-features = false }
+iron-thread-store = { version = "0.6.1", path = "../iron-thread-store" }
+iron-engine-core = { version = "0.6.1", path = "../iron-engine-core", features = ["gpu-pod"] }
+md3-design = { version = "0.6.1", path = "../md3-design" }
+iron-platform = { version = "0.6.1", path = "../iron-platform" }
+iron-platform-detect = { version = "0.6.1", path = "../iron-platform-detect" }
+md3-icons = { version = "0.6.1", path = "../md3-icons", default-features = false }
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"], optional = true }
 bytemuck = { version = "1.25.2", features = ["derive"] }
 

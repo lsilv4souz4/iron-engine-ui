@@ -352,15 +352,22 @@ impl Crumbs {
 
     /// Slot rectangles in trail order. In RTL the trail runs
     /// from the right edge (first item at the right, current page at the left).
+    /// A trail still wider than `rect` once collapsed takes the excess from
+    /// the current page, whose label then ends in an ellipsis.
     fn slot_rects(&self, rect: LayoutRect, plan: &Plan) -> Vec<LayoutRect> {
         let style = self.style();
         let gap = self.gap_width(&style);
         let rtl = self.rtl;
+        let excess = (self.span(plan, &style) - rect.width).max(0.0);
+        let current = Stop::Item(self.items.len().saturating_sub(1));
         let mut x = if rtl { rect.x + rect.width } else { rect.x };
         plan.slots
             .iter()
             .map(|s| {
-                let w = self.slot_width(*s, &style);
+                let mut w = self.slot_width(*s, &style);
+                if *s == current {
+                    w = (w - excess).max(w.min(self.touch()));
+                }
                 if rtl {
                     x -= w;
                     let r = LayoutRect::new(x, rect.y, w, rect.height);
@@ -734,6 +741,18 @@ impl Widget for Crumbs {
                         .0
                         .content;
                     let mut x = r.x + self.metrics.components().breadcrumb.link_padding;
+                    let label = if r.width + 0.5 < self.slot_width(stop, &style) {
+                        let taken =
+                            self.slot_width(stop, &style) - styled_text_width(&item.label, &style);
+                        iron_engine_core::text::layout::ellipsize_weighted(
+                            &item.label,
+                            style.size,
+                            style.weight,
+                            r.width - taken,
+                        )
+                    } else {
+                        item.label.clone()
+                    };
                     if let Some(icon) = item.icon {
                         // RTL: the icon sits at the right of the label.
                         let icon_x = if self.rtl {
@@ -755,14 +774,7 @@ impl Widget for Crumbs {
                             x += ICON as f32 + self.metrics.components().breadcrumb.icon_gap;
                         }
                     }
-                    out.push(styled_label_command(
-                        &item.label,
-                        x,
-                        r,
-                        &style,
-                        color,
-                        stop_clip,
-                    ));
+                    out.push(styled_label_command(&label, x, r, &style, color, stop_clip));
                 }
                 Stop::Overflow => {
                     let w = styled_text_width(OVERFLOW_TEXT, &style);

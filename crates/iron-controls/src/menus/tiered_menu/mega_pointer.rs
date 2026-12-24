@@ -98,7 +98,7 @@ impl Md3MegaMenu {
             return None;
         }
         let max = self.max_scroll(&g);
-        let next = (self.scroll + delta_y).clamp(0.0, max);
+        let next = (self.scroll - delta_y).clamp(0.0, max);
         let changed = next != self.scroll;
         self.scroll = next;
         Some(changed)

@@ -24,6 +24,6 @@ workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-iron-thread-store = { version = "0.6.0", path = "../iron-thread-store" }
-iron-engine-runtime = { version = "0.6.0", path = "../iron-engine-runtime" }
-iron-engine-ui = { version = "0.6.0", path = "../iron-engine-ui", features = ["declarative"] }
+iron-thread-store = { version = "0.6.1", path = "../iron-thread-store" }
+iron-engine-runtime = { version = "0.6.1", path = "../iron-engine-runtime" }
+iron-engine-ui = { version = "0.6.1", path = "../iron-engine-ui", features = ["declarative"] }

@@ -1069,7 +1069,7 @@ fn edge_rows(
     let dxdy = (p1.0 - p0.0) / (p1.1 - p0.1);
     let mut x = p0.0 + (ytop - p0.1) * dxdy;
     // `ytop`, `ybot`, `xa` and `xb` are ≥ 0 (inside the canvas): floor and ceiling
-    // por truncamento.
+    // by truncation.
     let yi0 = floor_pos(ytop);
     let yi1 = ceil_pos(ybot);
     for y in yi0..yi1 {

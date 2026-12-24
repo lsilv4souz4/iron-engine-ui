@@ -195,7 +195,7 @@ pub fn render_diagnostics_demo() -> Box<dyn Widget> {
     col.add_child(section(tr("Counters"), "", stats));
 
     let cjk = Signal::new(String::from(tr("(no ideographs yet)")));
-    let mut controls = crate::demos::common::wrap_row(0.0);
+    let mut controls = crate::demos::common::wrap_row(8.0);
     let one = cjk;
     controls.add_child(
         Md3Button::new(tr("Generate 1200 ideographs"), ButtonVariant::Filled).with_on_click(
@@ -265,7 +265,7 @@ pub fn render_diagnostics_demo() -> Box<dyn Widget> {
     flat.add_child(fixed_line(Computed::new(move || {
         flat_damage_text(frame.get().flat_damage)
     })));
-    let mut buttons = FlexContainer::row();
+    let mut buttons = crate::demos::common::wrap_row(8.0);
     let force = diag.flat_damage;
     buttons.add_child(
         Md3Button::new(tr("On"), ButtonVariant::Tonal).with_on_click(move || force.set(Some(true))),
@@ -294,6 +294,31 @@ pub fn render_diagnostics_demo() -> Box<dyn Widget> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::demos::common::test_frame::{button_id, Frame};
+
+    /// A filled button and an outlined one do not share an edge, on one line
+    /// or on two.
+    #[test]
+    fn neighbouring_buttons_stand_apart() {
+        let mut root = render_diagnostics_demo();
+        let mut f = Frame::default();
+        f.draw(&mut root);
+        for (a, b) in [
+            ("Generate 1200 ideographs", "Run 40 sets"),
+            ("On", "Off"),
+            ("Off", "App default"),
+        ] {
+            let rect = |label| {
+                button_id(root.as_ref(), tr(label))
+                    .and_then(|id| f.boxes.get(&id).copied())
+                    .unwrap_or_default()
+            };
+            let (a, b) = (rect(a), rect(b));
+            assert!(a.width > 0.0 && b.width > 0.0);
+            let gap = (b.x - (a.x + a.width)).max(b.y - (a.y + a.height));
+            assert!(gap >= 8.0, "{a:?} {b:?}");
+        }
+    }
 
     #[test]
     fn cjk_sets_are_distinct_ideographs() {

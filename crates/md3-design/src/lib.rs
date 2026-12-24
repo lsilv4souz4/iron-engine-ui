@@ -82,9 +82,9 @@ pub use glass::{GlassTuning, GlassTunings, GlassVariant};
 pub use metrics::{TypeRole, TypeStyle, UiDensity, UiMetrics, UiMetricsError};
 pub use presets::ThemePreset;
 pub use profile::{
-    ComponentAnatomy, Facet, FieldLabelMode, FocusEdge, HeldHandle, MaterialFacet, MeasuresFacet, MotionFacet,
-    ProfileKind, ProfileSources, ShapeFacet, SurfaceFacet, SwitchThumb, TypographyFacet,
-    VisualProfile,
+    ComponentAnatomy, Facet, FieldLabelMode, FocusEdge, HeldHandle, MaterialFacet, MeasuresFacet,
+    MotionFacet, ProfileKind, ProfileSources, ShapeFacet, SurfaceFacet, SwitchThumb,
+    TypographyFacet, VisualProfile,
 };
 pub use profile_format::{ProfileFormatError, PROFILE_FORMAT_VERSION};
 pub use shape::{

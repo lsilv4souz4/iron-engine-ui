@@ -387,7 +387,7 @@ impl ChartData {
 }
 
 impl Md3Chart {
-    // -------------------------------------------------------------- textos
+    // --------------------------------------------------------------- texts
 
     /// Number formatted by the chart's format.
     pub fn format_value(&self, v: f64) -> String {
@@ -796,7 +796,7 @@ impl Md3Chart {
         self.view.unwrap_or_else(|| self.full_view())
     }
 
-    // ------------------------------------------------------------ geometria
+    // ------------------------------------------------------------- geometry
 
     pub(super) fn type_style(&self, role: TypeRole) -> iron_engine_core::core::metrics::TypeStyle {
         self.metrics.type_style(role)

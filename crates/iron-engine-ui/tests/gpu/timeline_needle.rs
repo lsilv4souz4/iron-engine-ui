@@ -287,7 +287,7 @@ fn imm08_needle_strategies() -> Res {
     print("layered", &layered);
     print("moved", &moved);
     if cfg!(debug_assertions) {
-        eprintln!("PERF skipped (debug)");
+        eprintln!("SKIPPED (debug build): the time budget needs --release");
         return Ok(());
     }
     let total = median_ms(&moved.cpu) + median_ms(&moved.gpu);

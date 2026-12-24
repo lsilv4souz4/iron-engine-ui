@@ -2324,21 +2324,23 @@ impl Md3CodeEditor {
                 }
             }
 
-            DomEventKind::Wheel { delta_y, .. } => {
-                let inside = rect.contains_point(event.client_x, event.client_y);
-                if inside {
-                    if *delta_y > 0.0 {
-                        let lines_to_scroll = (*delta_y / 20.0).round().max(1.0) as usize;
-                        let max_scroll = self.row_count().saturating_sub(max_visible);
-                        self.scroll_line_offset =
-                            (self.scroll_line_offset + lines_to_scroll).min(max_scroll);
-                    } else if *delta_y < 0.0 {
-                        let lines_to_scroll = (-delta_y / 20.0).round().max(1.0) as usize;
-                        self.scroll_line_offset =
-                            self.scroll_line_offset.saturating_sub(lines_to_scroll);
+            DomEventKind::Wheel { .. } => {
+                let (_, down) = event.kind.wheel_travel().unwrap_or_default();
+                if down != 0.0 && rect.contains_point(event.client_x, event.client_y) {
+                    let before = self.scroll_line_offset;
+                    let lines = (down.abs() / 20.0).round().max(1.0) as usize;
+                    let max_scroll = self.row_count().saturating_sub(max_visible);
+                    self.scroll_line_offset = if down > 0.0 {
+                        (before + lines).min(max_scroll)
+                    } else {
+                        before.saturating_sub(lines)
+                    };
+                    // At an edge the wheel goes on to the page.
+                    if self.scroll_line_offset != before {
+                        return EventResponse::Consumed;
                     }
-                    return EventResponse::Consumed;
                 }
+                return EventResponse::Ignored;
             }
 
             DomEventKind::Focus => {
@@ -2920,7 +2922,7 @@ mod tests {
     /// incremental highlighting). `cargo test -p iron-components --release --lib
     /// keystroke_cost_probe -- --ignored --nocapture`.
     #[test]
-    #[ignore]
+    #[ignore = "measurement: run with --release -- --ignored --nocapture"]
     fn keystroke_cost_probe() {
         use iron_text::syntax::Language;
         for n in [10_000usize, 100_000] {

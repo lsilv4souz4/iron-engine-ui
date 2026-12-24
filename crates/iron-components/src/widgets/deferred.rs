@@ -1653,19 +1653,25 @@ mod tests {
         assert!(mounts(&mut block));
     }
 
+    /// Waits for the clock of the system to read `until`. Only for tests that
+    /// wasm32 skips: without a host, its clock stands still.
+    fn clock_at_least(until: Duration) {
+        while Clock::current().now() < until {
+            std::hint::spin_loop();
+        }
+    }
+
     #[test]
     fn a_delay_counts_from_the_first_paint() {
-        let wait = Duration::from_secs(2);
+        let clock = iron_engine_runtime::conductor::VirtualClock::new();
+        let _time = clock.enter();
+        let wait = Duration::from_millis(60);
         let mut block = Md3Deferred::new(empty).with_trigger(DeferTrigger::After(wait));
         block.mount_watch.painted.set(true);
         assert!(!block.tick(0.016), "the delay has just started");
-        let since = block.mount_watch.since.expect("the first tick starts it");
-        // The clock only moves forward: the start is put back instead.
-        block.mount_watch.since = Some(since.saturating_sub(wait));
-        if since < wait {
-            // A clock younger than the delay cannot be put back that far.
-            return;
-        }
+        clock.advance(wait - Duration::from_millis(1));
+        assert!(!block.tick(0.016), "one millisecond to go");
+        clock.advance(Duration::from_millis(1));
         assert!(block.tick(0.016));
         assert!(mounts(&mut block));
     }
@@ -1808,10 +1814,7 @@ mod tests {
         );
         assert!(block.accessibility_node(LayoutRect::default()).is_none());
         let asked = block.asked_at.get().expect("asked");
-        if asked < DEFAULT_LOADING_DELAY {
-            return;
-        }
-        block.asked_at.set(Some(asked - DEFAULT_LOADING_DELAY));
+        clock_at_least(asked + DEFAULT_LOADING_DELAY);
         block.tick(0.016);
         assert_eq!(block.children().len(), 1, "the loading widget");
         let node = block

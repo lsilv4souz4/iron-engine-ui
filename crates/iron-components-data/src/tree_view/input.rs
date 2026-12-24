@@ -19,7 +19,9 @@ impl Md3TreeView {
             iron_engine_runtime::observe::record_fault(
                 "layout_boxes_not_delivered",
                 format!(
-                    "Md3TreeView {:?} got an event but never its layout box: its container                      does not forward `update_layout_boxes` (expose the child through                      `children_mut`, or forward the call). The rect of the event is used.",
+                    "Md3TreeView {:?} got an event but never its layout box: its container \
+                     does not forward `update_layout_boxes` (expose the child through \
+                     `children_mut`, or forward the call). The rect of the event is used.",
                     self.id
                 ),
             );

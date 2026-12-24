@@ -199,7 +199,7 @@ fn meter_spring_respects_reduced_motion() -> Result<(), String> {
         "assenta no alvo"
     );
 
-    // Movimento reduzido: o alvo vale de imediato e nada se move.
+    // Reduced motion: the target applies at once and nothing moves.
     let mut calm = Md3PasswordField::new("Senha");
     calm.set_reduced_motion(true);
     let r = std_layout(&mut calm, 320.0)?;

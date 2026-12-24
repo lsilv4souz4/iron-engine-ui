@@ -21,8 +21,8 @@
 //!   from the host for the lifetime of the app window.
 
 use iron_webview_core::{
-    Backend, BlockReason, NavigationDecision, PermissionKind, Placement, Sink, WebViewError,
-    WebViewEvent, WebViewPolicy,
+    Backend, BlockReason, NavigationDecision, PermissionKind, Placement, Sink, SinkTarget,
+    WebViewError, WebViewEvent, WebViewPolicy,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -78,13 +78,57 @@ struct Engine {
     pending: Vec<Cmd>,
     page: RECT,
     visible: bool,
-    closed: bool,
+}
+
+/// The only way from this backend to the app. It knows whether the view is
+/// closed, and from then on lets no event through: WebView2 answers its
+/// creation requests late, also for a window that no longer exists.
+struct Gate {
+    app: Sink,
+    closed: Cell<bool>,
+}
+
+impl Gate {
+    fn new(app: Sink) -> Rc<Self> {
+        Rc::new(Self {
+            app,
+            closed: Cell::new(false),
+        })
+    }
+
+    fn is_closed(&self) -> bool {
+        self.closed.get()
+    }
+
+    /// Closes the view for good. With `report`, the app gets `Closed` as the
+    /// last event; a second call does nothing.
+    fn close(&self, report: bool) {
+        if !self.closed.replace(true) && report {
+            self.app.emit(WebViewEvent::Closed);
+        }
+    }
+}
+
+impl SinkTarget for Gate {
+    fn emit(&self, event: WebViewEvent) {
+        if !self.is_closed() {
+            self.app.emit(event);
+        }
+    }
+
+    fn decide(&self, url: &str) -> NavigationDecision {
+        self.app.decide(url)
+    }
+
+    fn visit_policy(&self, f: &mut dyn FnMut(&WebViewPolicy)) -> bool {
+        self.app.with_policy(|policy| f(policy)).is_some()
+    }
 }
 
 /// Per host window: who to tell about size and destruction.
 struct HostEntry {
     engine: Weak<RefCell<Engine>>,
-    sink: Sink,
+    gate: Rc<Gate>,
     top_level: bool,
 }
 
@@ -99,8 +143,8 @@ pub(crate) struct WebView2Backend {
     /// The next `data:` navigation is the app's own HTML.
     expect_html: Rc<Cell<bool>>,
     top_level: bool,
-    /// Where refused navigations are reported.
-    sink: Sink,
+    /// Whether the view is closed; every event goes through it.
+    gate: Rc<Gate>,
 }
 
 fn os_error(context: &str, error: windows::core::Error) -> WebViewError {
@@ -183,7 +227,6 @@ extern "system" fn host_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
             if let Some(entry) = entry {
                 if let Some(engine) = entry.engine.upgrade() {
                     if let Ok(mut engine) = engine.try_borrow_mut() {
-                        engine.closed = true;
                         if let Some(controller) = engine.controller.take() {
                             // SAFETY: closing the controller of the window being destroyed.
                             let _ = unsafe { controller.Close() };
@@ -191,9 +234,7 @@ extern "system" fn host_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
                         engine.webview = None;
                     }
                 }
-                if entry.top_level {
-                    entry.sink.emit(WebViewEvent::Closed);
-                }
+                entry.gate.close(entry.top_level);
             }
         }
         _ => {}
@@ -331,6 +372,7 @@ impl WebView2Backend {
                 (hwnd, true)
             }
         };
+        let gate = Gate::new(sink);
         let engine = Rc::new(RefCell::new(Engine {
             visible: top_level,
             ..Engine::default()
@@ -347,7 +389,7 @@ impl WebView2Backend {
                 hwnd.0 as isize,
                 HostEntry {
                     engine: Rc::downgrade(&engine),
-                    sink: sink.clone(),
+                    gate: gate.clone(),
                     top_level,
                 },
             )
@@ -357,18 +399,20 @@ impl WebView2Backend {
             engine,
             expect_html: Rc::new(Cell::new(false)),
             top_level,
-            sink: sink.clone(),
+            gate,
         };
-        backend.start_environment(sink, policy.clone())?;
+        backend.start_environment(policy.clone())?;
         Ok(backend)
     }
 
     /// Asynchronous start: environment, then controller, then settings and
     /// event handlers. Commands issued meanwhile wait in `pending`.
-    fn start_environment(&self, sink: Sink, policy: WebViewPolicy) -> Result<(), WebViewError> {
+    fn start_environment(&self, policy: WebViewPolicy) -> Result<(), WebViewError> {
         let engine = Rc::downgrade(&self.engine);
         let hwnd = self.hwnd;
         let expect_html = self.expect_html.clone();
+        let gate = self.gate.clone();
+        let sink = Sink::new(gate.clone());
         let error_sink = sink.clone();
         let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(
             move |result, environment| {
@@ -385,7 +429,9 @@ impl WebView2Backend {
                         return Ok(());
                     }
                 };
-                create_controller(environment, hwnd, engine, sink, policy, expect_html);
+                if !gate.is_closed() {
+                    create_controller(environment, hwnd, engine, gate, policy, expect_html);
+                }
                 Ok(())
             },
         ));
@@ -412,16 +458,21 @@ impl WebView2Backend {
     }
 
     fn with_engine(&self, cmd: Cmd) {
+        if self.gate.is_closed() {
+            return;
+        }
         let Ok(mut engine) = self.engine.try_borrow_mut() else {
             return;
         };
-        if engine.closed {
-            return;
-        }
         match engine.webview.clone() {
             Some(webview) => {
                 drop(engine);
-                run(&webview, &self.expect_html, &self.sink, cmd);
+                run(
+                    &webview,
+                    &self.expect_html,
+                    &Sink::new(self.gate.clone()),
+                    cmd,
+                );
             }
             None => engine.pending.push(cmd),
         }
@@ -432,10 +483,11 @@ fn create_controller(
     environment: ICoreWebView2Environment,
     hwnd: HWND,
     engine: Weak<RefCell<Engine>>,
-    sink: Sink,
+    gate: Rc<Gate>,
     policy: WebViewPolicy,
     expect_html: Rc<Cell<bool>>,
 ) {
+    let sink = Sink::new(gate.clone());
     let handler_sink = sink.clone();
     let handler_policy = policy.clone();
     let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(
@@ -448,8 +500,8 @@ fn create_controller(
                 }
                 (Ok(()), None) => return Ok(()),
             };
-            let Some(engine) = engine.upgrade() else {
-                // The WebView was dropped while starting.
+            let Some(engine) = engine.upgrade().filter(|_| !gate.is_closed()) else {
+                // The view was closed or dropped while starting.
                 // SAFETY: closing the controller nobody owns any more.
                 let _ = unsafe { controller.Close() };
                 return Ok(());
@@ -967,8 +1019,9 @@ impl Backend for WebView2Backend {
     }
 
     fn close(&mut self) {
+        // The app asked for it: there is nothing to report.
+        self.gate.close(false);
         if let Ok(mut engine) = self.engine.try_borrow_mut() {
-            engine.closed = true;
             engine.webview = None;
             if let Some(controller) = engine.controller.take() {
                 // SAFETY: live controller, closed once.
@@ -1097,5 +1150,217 @@ mod robustness_tests {
             Ok("http://127.0.0.1:5000".to_owned()),
             |_| false
         ));
+    }
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct App {
+        events: RefCell<Vec<WebViewEvent>>,
+        policy: WebViewPolicy,
+    }
+
+    impl SinkTarget for App {
+        fn emit(&self, event: WebViewEvent) {
+            self.events.borrow_mut().push(event);
+        }
+        fn decide(&self, url: &str) -> NavigationDecision {
+            self.policy.decide_navigation(url)
+        }
+        fn visit_policy(&self, f: &mut dyn FnMut(&WebViewPolicy)) -> bool {
+            f(&self.policy);
+            true
+        }
+    }
+
+    fn late_error() -> WebViewEvent {
+        WebViewEvent::Error(WebViewError::Os("late".to_owned()))
+    }
+
+    #[test]
+    fn nothing_passes_after_closed() {
+        let app = Rc::new(App::default());
+        let gate = Gate::new(Sink::new(app.clone()));
+        let sink = Sink::new(gate.clone());
+        sink.emit(WebViewEvent::Ready);
+        gate.close(true);
+        sink.emit(late_error());
+        sink.emit(WebViewEvent::Ready);
+        gate.close(true);
+        assert!(gate.is_closed());
+        assert_eq!(
+            *app.events.borrow(),
+            [WebViewEvent::Ready, WebViewEvent::Closed]
+        );
+    }
+
+    #[test]
+    fn a_view_the_app_closed_reports_nothing_more() {
+        let app = Rc::new(App::default());
+        let gate = Gate::new(Sink::new(app.clone()));
+        gate.close(false);
+        Sink::new(gate.clone()).emit(late_error());
+        // The window of the closed view is destroyed afterwards.
+        gate.close(true);
+        assert!(app.events.borrow().is_empty());
+    }
+
+    #[test]
+    fn the_policy_of_the_app_is_read_through_the_gate() {
+        let app = Rc::new(App {
+            policy: WebViewPolicy::allow_only(["https://example.com"]),
+            ..App::default()
+        });
+        let sink = Sink::new(Gate::new(Sink::new(app)));
+        assert_eq!(
+            sink.decide("https://example.com/"),
+            NavigationDecision::Allow
+        );
+        assert_eq!(
+            sink.with_policy(|p| p.permission("https://example.com", PermissionKind::Camera)),
+            Some(false)
+        );
+    }
+}
+
+/// What the backend asks of the system for its windows and its profile. No
+/// page is loaded and no window reaches the screen.
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+    use iron_webview_core::PhysicalRect;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, SetWindowsHookExW, UnhookWindowsHookEx, CBT_CREATEWNDW, HCBT_CREATEWND,
+        WH_CBT, WINDOW_STYLE,
+    };
+
+    const TITLE: &str = "window that is only asked for";
+
+    iron_thread_store::thread_store! {
+        static ASKED: Cell<Option<u32>> = const { Cell::new(None) };
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentThreadId() -> u32;
+    }
+
+    /// Notes the style asked for the window called [`TITLE`] and refuses it
+    /// before it exists. Every other window is left alone.
+    unsafe extern "system" fn refuse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if u32::try_from(code) == Ok(HCBT_CREATEWND) {
+            // SAFETY: for this code the system passes a CBT_CREATEWNDW whose
+            // CREATESTRUCTW and title are alive during the call.
+            let (style, title) = unsafe {
+                let asked = &*(*(lparam.0 as *const CBT_CREATEWNDW)).lpcs;
+                let title = (!asked.lpszName.is_null()).then(|| asked.lpszName.to_string());
+                (asked.style, title)
+            };
+            if title.is_some_and(|t| t.is_ok_and(|t| t == TITLE)) {
+                ASKED.with(|a| a.set(Some(style.cast_unsigned())));
+                return LRESULT(1);
+            }
+        }
+        // SAFETY: the arguments this hook received, handed on as they came.
+        unsafe { CallNextHookEx(None, code, wparam, lparam) }
+    }
+
+    struct Nobody;
+
+    impl SinkTarget for Nobody {
+        fn emit(&self, _: WebViewEvent) {}
+        fn decide(&self, _: &str) -> NavigationDecision {
+            NavigationDecision::Allow
+        }
+        fn visit_policy(&self, _: &mut dyn FnMut(&WebViewPolicy)) -> bool {
+            false
+        }
+    }
+
+    /// A page in its own window opens as a normal window of the system: with
+    /// title bar and frame, visible at once, and not painting over the page.
+    #[test]
+    fn an_own_window_is_a_normal_visible_window() -> Result<(), String> {
+        // SAFETY: `refuse` is a valid hook procedure; the hook is of this
+        // thread only and is removed below.
+        let hook = unsafe { SetWindowsHookExW(WH_CBT, Some(refuse), None, GetCurrentThreadId()) }
+            .map_err(|e| e.to_string())?;
+        let created = WebView2Backend::create(
+            Sink::new(Rc::new(Nobody)),
+            &WebViewPolicy::default(),
+            Host::TopLevel {
+                title: TITLE.to_owned(),
+                width: 500,
+                height: 400,
+            },
+        );
+        // SAFETY: the hook set above, removed once.
+        unsafe { UnhookWindowsHookEx(hook) }.map_err(|e| e.to_string())?;
+        let style = match (ASKED.with(Cell::get), created) {
+            (Some(style), Err(WebViewError::Os(_))) => WINDOW_STYLE(style),
+            (asked, created) => {
+                return Err(format!(
+                    "asked for {asked:?}, created: {:?}",
+                    created.map(drop)
+                ))
+            }
+        };
+        for part in [WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_CLIPCHILDREN] {
+            assert!(style.contains(part), "{style:?} without {part:?}");
+        }
+        Ok(())
+    }
+
+    /// The page keeps its whole size inside the visible part, also when it is
+    /// scrolled out to the left and above.
+    #[test]
+    fn the_page_keeps_its_size_wherever_it_is_placed() {
+        let engine = Rc::new(RefCell::new(Engine::default()));
+        let mut backend = WebView2Backend {
+            // No window: only the rectangle of the page is looked at.
+            hwnd: HWND::default(),
+            engine: engine.clone(),
+            expect_html: Rc::new(Cell::new(false)),
+            top_level: false,
+            gate: Gate::new(Sink::new(Rc::new(Nobody))),
+        };
+        let at = |x, y, width, height| PhysicalRect {
+            x,
+            y,
+            width,
+            height,
+        };
+        backend.place(Placement {
+            clip: at(10, 20, 200, 100),
+            page: at(-5, -30, 300, 400),
+        });
+        assert_eq!(
+            engine.borrow().page,
+            RECT {
+                left: -5,
+                top: -30,
+                right: 295,
+                bottom: 370,
+            }
+        );
+    }
+
+    /// A profile name becomes a folder: letters, digits, `_` and `-` stay, the
+    /// rest goes, and at most 64 characters are kept.
+    #[test]
+    fn a_profile_name_keeps_only_what_a_folder_name_may_have() {
+        let name = |profile: &str| {
+            profile_name(&WebViewPolicy {
+                storage_profile: profile.to_owned(),
+                ..WebViewPolicy::default()
+            })
+        };
+        assert_eq!(name("Work_2-b"), "Work_2-b");
+        assert_eq!(name("..\\a/b:c d"), "abcd");
+        assert_eq!(name("../"), "default");
+        assert_eq!(name(&"x".repeat(70)), "x".repeat(64));
     }
 }

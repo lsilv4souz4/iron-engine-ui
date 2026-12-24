@@ -23,9 +23,3 @@ sha2 = "0.10"
 default = []
 geist = []
 roboto = []
-
-# Wasm tests (tools/test-wasm.sh): the unit tests run on Node through
-# wasm-bindgen-test; `iron-wasm-test` maps `#[test]` to its attribute.
-[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
-wasm-bindgen-test = "=0.3.79"
-iron-wasm-test = { path = "../iron-wasm-test" }

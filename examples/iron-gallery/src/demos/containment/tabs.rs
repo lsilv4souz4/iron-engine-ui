@@ -189,7 +189,9 @@ fn open_files() -> Vec<TabItem> {
 /// Compact tabs bound to a signal; closing removes the tab from the list.
 fn editor_tabs(status: Signal<String>) -> FlexContainer {
     let files = Signal::new(open_files());
-    let mut col = column(GAP_SECTION);
+    // 12 dp between the 36 dp tabs and the 40 dp button, so each keeps its
+    // 48 dp touch area.
+    let mut col = column(12.0);
     col.add_child(
         Md3Tabs::new(tr("Open files"), Vec::new(), TabsVariant::Primary)
             .with_density(TabsDensity::Compact)

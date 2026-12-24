@@ -8,7 +8,7 @@ use super::{
     Block, BlockKind, CellAlign, CodeLang, ColorRole, ContentPolicy, RichText, Span, SpanStyle,
 };
 
-// ---------------------------------------------------------------- entidades
+// ----------------------------------------------------------------- entities
 
 fn named_entity(name: &str) -> Option<char> {
     Some(match name {

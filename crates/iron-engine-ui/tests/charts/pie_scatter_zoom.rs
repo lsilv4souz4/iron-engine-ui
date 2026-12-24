@@ -178,7 +178,7 @@ fn ctrl_wheel_zooms_at_the_cursor_and_drag_pans() -> R {
     let plain = DomEvent::with_coords(
         DomEventKind::Wheel {
             delta_x: 0.0,
-            delta_y: -120.0,
+            delta_y: 120.0,
         },
         cx,
         cy,

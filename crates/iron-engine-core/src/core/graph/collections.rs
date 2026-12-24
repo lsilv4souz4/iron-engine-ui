@@ -633,12 +633,12 @@ impl<K, V> Drop for MapInner<K, V> {
 /// use iron_engine_core::core::graph::{Computed, MapSignal};
 ///
 /// let prices: MapSignal<&'static str, f64> = MapSignal::new();
-/// prices.insert("pão", 8.5);
+/// prices.insert("bread", 8.5);
 /// let p = prices.clone();
-/// let bread = Computed::new(move || p.get(&"pão").unwrap_or(0.0));
+/// let bread = Computed::new(move || p.get(&"bread").unwrap_or(0.0));
 /// assert_eq!(bread.get(), 8.5);
-/// prices.insert("leite", 6.0); // another key: `bread` is not recomputed
-/// prices.update(&"pão", |v| *v = 9.0);
+/// prices.insert("milk", 6.0); // another key: `bread` is not recomputed
+/// prices.update(&"bread", |v| *v = 9.0);
 /// assert_eq!(bread.get(), 9.0);
 /// ```
 pub struct MapSignal<K: 'static, V: 'static> {

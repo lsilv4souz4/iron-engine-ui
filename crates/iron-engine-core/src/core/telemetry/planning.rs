@@ -6,9 +6,9 @@ use super::{Area, FrameCause, Milestone, Severity, Store, SLOW_FRAME_MS};
 use crate::time::{Duration, Instant};
 
 /// Version of the rule set; bump when thresholds or ids change.
-pub(crate) const RULES_VERSION: u64 = 4;
+pub(crate) const RULES_VERSION: u64 = 5;
 
-// Rules version 4: GPU and wgpu-level thresholds; ESQUEMA.md
+// Since version 4: GPU and wgpu-level thresholds; ESQUEMA.md
 // justifies each one.
 /// Reactive cost p95 per page (ms): 5% of a 60 Hz frame.
 pub(crate) const REACTIVE_SHARE_MS: f64 = super::SLOW_FRAME_MS * 0.05;
@@ -135,7 +135,7 @@ fn cause_advice(cause: FrameCause) -> &'static str {
         FrameCause::Input => "input handling redoes too much layout or painting; limit invalidation to the changed widget",
         FrameCause::Resize => "resizing relays out everything; reuse text measurements and stable subtrees",
         FrameCause::Theme => "theme/scale/density changes repaint everything; acceptable if rare, otherwise reuse the atlas and measurements",
-        FrameCause::Job => "conductor jobs do too much work inside the frame; move processing out of the frame",
+        FrameCause::Job => "the frame a posted job woke (a page that opens, a signal the job wrote) redid too much layout, painting or upload; the job itself is not in this time. Limit what the job changes and build large content in parts; frames.slow has the work of each frame, gpu.pipelines.items a pipeline created in it",
         FrameCause::Animation => "animations drop frames; animate only paint properties and avoid relayout per tick",
         FrameCause::Other => "frames with no known cause (widget wake-up); check who requests redraws",
     }
@@ -268,7 +268,7 @@ fn gpu_rules(r: &mut Rules<'_>, s: &Store) {
                         p95,
                         if critical { UPLOAD_P95_CRITICAL_BYTES } else { UPLOAD_P95_WARN_BYTES },
                         format!(
-                            "On page '{id}' input/hover and rest frames uploaded {:.2} MiB per frame at p95 ({} frames). These frames should change little: reuse instance buffers, avoid re-uploading the atlas and limit the scene to what changed (damage).",
+                            "On page '{id}' input/hover and rest frames, its opening left out, uploaded {:.2} MiB per frame at p95 ({} frames). These frames should change little: reuse instance buffers, avoid re-uploading the atlas and limit the scene to what changed (damage).",
                             mib(p95),
                             render.upload_light.count
                         ),
@@ -402,7 +402,7 @@ fn gpu_rules(r: &mut Rules<'_>, s: &Store) {
             g.pipelines_total_ms,
             PIPELINE_TOTAL_WARN_MS,
             format!(
-                "The {} pipelines created in the session added up to {:.0} ms. See gpu.pipelines.items: the 'ordered' context ones are created on the first frame with effects.",
+                "The {} pipelines created in the session added up to {:.0} ms. See gpu.pipelines.items: the 'ordered' and 'first_use' ones are created on the first frame that needs them.",
                 g.pipelines_total, g.pipelines_total_ms
             ),
         );
@@ -559,11 +559,17 @@ pub(crate) fn findings(s: &Store, now: Instant) -> Vec<Finding> {
         } else {
             Severity::Info
         };
-        let worst = s
+        let slowest = s
             .slow
             .iter()
             .filter(|f| f.cause == cause)
-            .fold(0.0f64, |m, f| m.max(f.cpu_ms));
+            .max_by(|a, b| a.cpu_ms.total_cmp(&b.cpu_ms));
+        let worst = slowest.map_or(0.0, |f| f.cpu_ms);
+        let on_page = slowest
+            .and_then(|f| f.page)
+            .and_then(|p| s.pages.get(p))
+            .map(|p| format!(" on page '{}'", p.id))
+            .unwrap_or_default();
         r.push(
             &format!("perf.slow_frames.{}", cause.as_str()),
             severity,
@@ -573,7 +579,7 @@ pub(crate) fn findings(s: &Store, now: Instant) -> Vec<Finding> {
             share,
             0.05,
             format!(
-                "{slow} of {total} frames with cause '{}' went over {SLOW_FRAME_MS:.1} ms (worst {worst:.1} ms): {}.",
+                "{slow} of {total} frames with cause '{}' went over {SLOW_FRAME_MS:.1} ms (worst {worst:.1} ms{on_page}): {}.",
                 cause.as_str(),
                 cause_advice(cause)
             ),
@@ -607,7 +613,7 @@ pub(crate) fn findings(s: &Store, now: Instant) -> Vec<Finding> {
                 page.rest_frames_idle as f64,
                 0.0,
                 format!(
-                    "Page '{id}' drew {} rest frames (more than 1 s after the last interaction) that changed nothing on screen. Requested by: {owners}. Make those widgets' `tick` return false when nothing visible changes and use a timer (run_after) to wait for deadlines.",
+                    "Page '{id}' drew {} rest frames (more than 1 s after the last interaction or navigation) that changed nothing on screen. Requested by: {owners}. Make those widgets' `tick` return false when nothing visible changes and use a timer (run_after) to wait for deadlines.",
                     page.rest_frames_idle
                 ),
             );

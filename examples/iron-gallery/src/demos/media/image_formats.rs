@@ -46,6 +46,7 @@ pub const PAGE: Page = Page::new(
 
 fn captioned(caption: &str, image: Md3Image) -> FlexContainer {
     let mut col = column(6.0);
+    col.style.max_width = CssValue::Percent(100.0);
     col.add_child(crate::demos::common::wide(image).with_label(caption));
     col.add_child(muted(caption, TypeRole::LabelMedium));
     col

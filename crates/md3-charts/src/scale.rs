@@ -202,15 +202,15 @@ impl CategoryScale {
 pub enum TimeUnit {
     /// Seconds.
     Second,
-    /// Minutos.
+    /// Minutes.
     Minute,
-    /// Horas.
+    /// Hours.
     Hour,
-    /// Dias.
+    /// Days.
     Day,
-    /// Meses.
+    /// Months.
     Month,
-    /// Anos.
+    /// Years.
     Year,
 }
 

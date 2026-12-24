@@ -744,7 +744,7 @@ mod tests {
 
     #[test]
     fn applying_twice_restores_text() {
-        let comandos = [
+        let commands = [
             MarkdownCommand::Bold,
             MarkdownCommand::Italic,
             MarkdownCommand::Code,
@@ -752,7 +752,7 @@ mod tests {
             MarkdownCommand::BulletList,
             MarkdownCommand::NumberedList,
         ];
-        for cmd in comandos {
+        for cmd in commands {
             let original = "ola mundo";
             let (t1, r1) = apply_markdown_command(original, 0..4, cmd);
             let (t2, _) = apply_markdown_command(&t1, r1, cmd);

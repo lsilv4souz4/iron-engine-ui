@@ -113,7 +113,7 @@ impl ThreadStack {
     #[cfg(target_arch = "x86_64")]
     fn addresses(&self, thread: HANDLE) -> Result<Vec<u64>, &'static str> {
         use windows_sys::Win32::System::Diagnostics::Debug::{
-            GetThreadContext, RtlLookupFunctionEntry, RtlVirtualUnwind, CONTEXT,
+            GetThreadContext, ReadProcessMemory, RtlLookupFunctionEntry, RtlVirtualUnwind, CONTEXT,
             CONTEXT_FULL_AMD64, UNW_FLAG_NHANDLER,
         };
         use windows_sys::Win32::System::Threading::{ResumeThread, SuspendThread};
@@ -137,7 +137,8 @@ impl ThreadStack {
         // stop and the restart only the registers are read and the stack
         // copied: all of it, from its top (Rsp, checked to be inside the
         // stack) to its end, memory the thread has in use, and only when
-        // the buffer holds all of it.
+        // the buffer holds all of it. The system makes the copy: a page that
+        // cannot be read ends it with an error, not with the program.
         let (top, words, read) = unsafe {
             if SuspendThread(thread) == u32::MAX {
                 return Err("the thread could not be stopped");
@@ -146,17 +147,23 @@ impl ThreadStack {
             let top = context.Rsp as usize & !7;
             let inside = read && top < self.base && (self.base - top) / 8 <= copy.len();
             let words = if inside { (self.base - top) / 8 } else { 0 };
-            if words > 0 {
-                std::ptr::copy_nonoverlapping(top as *const u64, copy.as_mut_ptr(), words);
-            }
+            let copied = words > 0
+                && ReadProcessMemory(
+                    GetCurrentProcess(),
+                    top as *const c_void,
+                    copy.as_mut_ptr().cast(),
+                    words * 8,
+                    std::ptr::null_mut(),
+                ) != 0;
             ResumeThread(thread);
+            let words = if copied { words } else { 0 };
             (top as u64, words, read)
         };
         if !read {
             return Err("the registers of the thread could not be read");
         }
         if words == 0 {
-            return Err("the stack of the thread is too deep to copy");
+            return Err("the stack of the thread could not be copied");
         }
 
         // The thread runs again. The copy is walked as if it were the

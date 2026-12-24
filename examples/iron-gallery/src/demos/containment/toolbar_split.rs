@@ -120,8 +120,10 @@ pub fn toolbar_split_demo() -> Box<dyn Widget> {
         )
         .with_pane_labels(&[tr("Files"), tr("Code"), tr("Output")])
         .with_ratios(&[0.25, 0.5, 0.25])
-        .with_pane_limits(0, 120.0, 360.0)
-        .with_pane_limits(2, 120.0, f32::INFINITY),
+        // Together with the dividers they fit the narrowest phone.
+        .with_pane_limits(0, 72.0, 360.0)
+        .with_pane_limits(1, 64.0, f32::INFINITY)
+        .with_pane_limits(2, 76.0, f32::INFINITY),
     );
     col.add_child(section(
         tr("Split pane"),

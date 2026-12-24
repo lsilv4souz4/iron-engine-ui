@@ -1,7 +1,7 @@
 //! The same API where there is no Direct3D 11: nothing can be made.
 #![allow(missing_docs)] // Documented in `device.rs` and `compose.rs`.
 
-use crate::{Adapter, Error, Frame, Stats};
+use crate::{Adapter, DebugMessage, Error, Frame, Stats};
 use std::time::Duration;
 
 /// Never made on this system.
@@ -24,7 +24,16 @@ impl Gpu {
     pub fn new() -> Result<Self, Error> {
         Err(Error::Unsupported)
     }
+    pub fn with_debug_layer() -> Result<Option<Self>, Error> {
+        Err(Error::Unsupported)
+    }
+    pub fn take_debug_messages(&self) -> Result<Vec<DebugMessage>, Error> {
+        match *self {}
+    }
     pub fn adapter(&self) -> &Adapter {
+        match *self {}
+    }
+    pub fn driver_version(&self) -> &str {
         match *self {}
     }
     pub fn target(&self, _: isize, _: [u32; 2], _: u32) -> Result<Target, Error> {

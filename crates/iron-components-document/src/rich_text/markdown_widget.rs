@@ -1157,6 +1157,8 @@ impl Md3MarkdownEditor {
 
         let mut toolbar = FlexContainer::row();
         toolbar.style.gap_col = CssValue::Dp(12.0);
+        // Wrapped lines: the 40 dp button keeps its 48 dp touch area.
+        toolbar.style.gap_row = CssValue::Dp(4.0);
         toolbar.style.flex_shrink = 0.0;
         toolbar.style.wrap = iron_engine_core::layout::FlexWrap::Wrap;
         for group in toolbar_groups(strings) {
@@ -1782,6 +1784,49 @@ mod tests {
         }
     }
 
+    /// The tonal button is 40 dp high: on a wrapped line under the tools it
+    /// stands 4 dp away, so its touch area is whole under 48 dp icon buttons.
+    #[test]
+    fn a_wrapped_toolbar_leaves_room_for_the_touch_area() {
+        /// The toggle, then the bottoms of the tools (icon buttons, or text
+        /// buttons in a build without the symbol font).
+        fn toolbar(
+            w: &dyn Widget,
+            boxes: &LayoutBoxes,
+            toggle: &mut LayoutRect,
+            tools: &mut Vec<f32>,
+        ) {
+            let rect = boxes.get(&w.id()).copied().unwrap_or_default();
+            if let Some(button) = w.as_any().downcast_ref::<Md3Button>() {
+                if button.label() == UiStrings::of(Locale::EnUs).md_show_preview {
+                    *toggle = rect;
+                } else {
+                    tools.push(rect.y + rect.height);
+                }
+            } else if w.as_any().is::<Md3IconButton>() {
+                tools.push(rect.y + rect.height);
+            }
+            for child in w.children() {
+                toolbar(child.as_ref(), boxes, toggle, tools);
+            }
+        }
+        let mut narrow = FlexContainer::col().with_child(Md3MarkdownEditor::new("text"));
+        narrow.style.width = CssValue::Dp(420.0);
+        let mut root: Box<dyn Widget> = Box::new(narrow);
+        let mut window = Window::new();
+        window.frames(&mut root);
+        let (mut toggle, mut tools) = (LayoutRect::default(), Vec::new());
+        toolbar(root.as_ref(), &window.boxes, &mut toggle, &mut tools);
+        assert_eq!(toggle.height, 40.0);
+        let above = tools
+            .iter()
+            .copied()
+            .filter(|bottom| *bottom <= toggle.y)
+            .fold(f32::MIN, f32::max);
+        assert!(above > 0.0, "the toolbar wraps");
+        assert!(toggle.y - above >= 4.0, "{toggle:?} {above}");
+    }
+
     /// Editing a paragraph of a long document re-lays out a single block;
     /// the other children (tables, other spans) remain the same widgets.
     #[test]
@@ -2000,7 +2045,7 @@ mod tests {
         let wheel = DomEvent::with_coords(
             DomEventKind::Wheel {
                 delta_x: 0.0,
-                delta_y: 100.0,
+                delta_y: -100.0,
             },
             10.0,
             10.0,

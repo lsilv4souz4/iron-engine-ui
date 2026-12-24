@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)]
+
 use super::theme_export::{export_css, export_json, export_rust, ThemeSpec};
 use super::*;
 use crate::widgets::Md3Text;

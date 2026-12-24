@@ -225,7 +225,7 @@ fn menu_button_icons_draw_with_only_a_rounded_font() {
     // the bundled Outlined font on: the app this test models cannot exist in
     // that build. `cargo test -p iron-mcp` runs it as written.
     if MaterialSymbolStyle::Outlined.is_available() {
-        eprintln!("skipped: Outlined is bundled by workspace feature unification");
+        eprintln!("SKIPPED (Outlined font in the build): the test needs an app with only the Rounded font");
         return;
     }
     let build = |icons: bool| {

@@ -1,7 +1,4 @@
-#![cfg_attr(
-    any(not(feature = "ui"), target_arch = "wasm32"),
-    allow(missing_docs)
-)]
+#![cfg_attr(any(not(feature = "ui"), target_arch = "wasm32"), allow(missing_docs))]
 #![cfg(feature = "ui")]
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(

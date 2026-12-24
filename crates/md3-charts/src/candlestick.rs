@@ -20,7 +20,7 @@ use crate::scale::format_datetime_in;
 pub struct Candle {
     /// x of the period (UTC seconds on the time axis, or a number).
     pub x: f64,
-    /// Abertura.
+    /// Opening value.
     pub open: f64,
     /// High.
     pub high: f64,
@@ -77,7 +77,7 @@ impl Candle {
     }
 }
 
-/// Candlestick (ver [`Candlestick`]).
+/// Candlestick (see [`Candlestick`]).
 pub type Md3Candlestick = Md3Plot<Candlestick>;
 
 impl Candlestick {

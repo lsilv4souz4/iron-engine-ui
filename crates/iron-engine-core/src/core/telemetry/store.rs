@@ -75,6 +75,8 @@ pub(crate) struct Store {
     pub(super) awaiting: Vec<u64>,
     pub(super) move_awaiting: Option<Instant>,
     pub(super) last_input: Option<Instant>,
+    /// When the app last changed page: its opening is not rest.
+    pub(super) navigated: Option<Instant>,
     pub(crate) pages: Vec<PageStats>,
     pub(crate) current: Option<usize>,
     pub(super) page_entered: Option<Instant>,

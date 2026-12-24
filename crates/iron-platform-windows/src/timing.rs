@@ -104,6 +104,7 @@ mod tests {
     #[test]
     fn the_compositor_clock_is_plausible() {
         let Some(timing) = refresh_timing() else {
+            eprintln!("SKIPPED (no compositor): the session gives no refresh timing");
             return;
         };
         let hz = 1.0 / timing.interval.as_secs_f64();

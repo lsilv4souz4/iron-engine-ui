@@ -247,5 +247,8 @@ $table = $results | Format-Table -AutoSize | Out-String
 Write-Host $table.TrimEnd()
 
 $failed = @($results | Where-Object { $_.Status -eq 'FAIL' }).Count
+# What was built there is of use only to look into a failure.
+$built = Join-Path $env:TEMP 'iron-check-bindings'
+if ($failed -eq 0 -and (Test-Path $built)) { Remove-Item -Recurse -Force $built }
 if ($failed -gt 0) { exit 1 }
 exit 0

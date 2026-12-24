@@ -434,11 +434,12 @@ impl Md3Wheel {
                 }
                 EventResponse::Consumed
             }
-            DomEventKind::Wheel { delta_y, .. } => {
-                if *delta_y == 0.0 || self.len() == 0 {
+            DomEventKind::Wheel { .. } => {
+                let (_, down) = event.kind.wheel_travel().unwrap_or_default();
+                if down == 0.0 || self.len() == 0 {
                     return EventResponse::Ignored;
                 }
-                self.step_by(if *delta_y > 0.0 { 1 } else { -1 });
+                self.step_by(if down > 0.0 { 1 } else { -1 });
                 EventResponse::Consumed
             }
             DomEventKind::AccessibilitySetValue(text) => match text.trim().parse::<f64>() {
@@ -1804,14 +1805,14 @@ mod tests {
         w.handle_event(
             &DomEvent::new(DomEventKind::Wheel {
                 delta_x: 0.0,
-                delta_y: 120.0,
+                delta_y: -120.0,
             }),
             rect(),
         );
         w.handle_event(
             &DomEvent::new(DomEventKind::Wheel {
                 delta_x: 0.0,
-                delta_y: 3.0,
+                delta_y: -3.0,
             }),
             rect(),
         );
@@ -1819,7 +1820,7 @@ mod tests {
         w.handle_event(
             &DomEvent::new(DomEventKind::Wheel {
                 delta_x: 0.0,
-                delta_y: -1.0,
+                delta_y: 1.0,
             }),
             rect(),
         );

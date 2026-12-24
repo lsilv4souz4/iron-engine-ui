@@ -444,6 +444,7 @@ mod tests {
             // Node: no host installed a clock.
             let refused = Measurement::new(None, 2).err();
             assert!(refused.is_some_and(|why| why.contains("stands still")));
+            eprintln!("SKIPPED (no clock): the operations cannot be timed");
             return Ok(());
         }
         let mut all = Measurement::new(None, 2)?;

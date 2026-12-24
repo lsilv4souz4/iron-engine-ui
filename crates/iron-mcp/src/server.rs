@@ -1615,7 +1615,7 @@ impl McpServer {
         name: &str,
         args: &Json,
     ) -> Result<String, String> {
-        use iron_engine_core::inspector::{audit, audit_scene, AuditConfig, IdleReport, Snapshot};
+        use iron_engine_core::inspector::{audit_tree, AuditConfig, IdleReport, Snapshot};
         let json = args.get("format").and_then(Json::as_str) == Some("json");
         if name == "inspect_idle" {
             let action = args
@@ -1724,10 +1724,7 @@ impl McpServer {
             "inspect_audit" => {
                 // With the frame's colours, the contrast rules too.
                 let config = iron_engine_core::inspector::project_audit_config();
-                let report = match host.scene_samples() {
-                    Some(samples) => audit_scene(&snapshot, &samples, config),
-                    None => audit(&snapshot, config),
-                };
+                let report = audit_tree(tree, host.scene_samples().as_ref(), config);
                 // A gate for scripts: a finding this severe fails the call.
                 let gate = match args.get("fail_on").and_then(Json::as_str) {
                     None => None,
@@ -1776,7 +1773,7 @@ impl McpServer {
                     .iter()
                     .map(|n| format!("{}#{}", n.role, n.id))
                     .collect();
-                let report = audit(&snapshot, AuditConfig::default());
+                let report = audit_tree(tree, None, AuditConfig::default());
                 let mut out = format!(
                     "{}path: {}\n",
                     single_node_text(&snapshot, node.id),

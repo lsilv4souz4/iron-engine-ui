@@ -561,7 +561,7 @@ impl<'r> InlineParser<'r> {
         }
     }
 
-    // ---- elementos ----
+    // ---- elements -----
 
     fn spnl(&mut self) {
         let rest = self.rest();

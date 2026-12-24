@@ -60,7 +60,7 @@ impl Host {
     }
 }
 
-// ------------------------------------------------------------- achado 1
+// ------------------------------------------------------------ finding 1
 
 /// Every gesture on a menu button (open, close on the trigger, light dismiss
 /// outside, choosing an item) handles both halves of the click: a release
@@ -115,7 +115,7 @@ fn menu_button_handles_press_and_release_of_every_gesture() -> Result<(), String
     Ok(())
 }
 
-// ------------------------------------------------------------- achado 2
+// ------------------------------------------------------------ finding 2
 
 /// What the switch paints at `rect`.
 fn switch_paint(switch: &Md3Switch, rect: LayoutRect) -> Vec<GpuPrimitiveInstance> {
@@ -154,7 +154,7 @@ fn switch_settles_within_two_ticks_of_its_last_visible_change() {
     }
 }
 
-// ------------------------------------------------------------- achado 3
+// ------------------------------------------------------------ finding 3
 
 /// Opening a modal animates opacity and transform only: layout is solved on
 /// the first frame of the animation and reused on every other one.

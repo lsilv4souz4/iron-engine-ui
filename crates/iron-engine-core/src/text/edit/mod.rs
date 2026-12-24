@@ -193,7 +193,7 @@ pub fn grapheme_class(grapheme: &str) -> GraphemeClass {
 }
 
 // ----------------------------------------------------------------------------
-// Estado
+// State
 // ----------------------------------------------------------------------------
 
 /// L8: range of lines replaced since the last
@@ -471,7 +471,7 @@ impl TextEditState {
         self.filter.as_ref()
     }
 
-    // -- leitura --------------------------------------------------------------
+    // -- reading --------------------------------------------------------------
 
     /// Returns the lines of the text.
     pub fn lines(&self) -> &[String] {
@@ -626,7 +626,7 @@ impl TextEditState {
         self.has_selection().then(|| self.text_in(self.selection()))
     }
 
-    // -- escrita direta ---------------------------------------------------------
+    // -- direct writes ----------------------------------------------------------
 
     /// Replaces the whole text without going through the history or the filter (a value
     /// coming from outside, like a `Signal`). The cursor is clamped, the selection and the

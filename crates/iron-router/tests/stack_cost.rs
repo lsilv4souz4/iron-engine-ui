@@ -86,14 +86,22 @@ fn measure_pushes() {
 #[test]
 fn a_stack_has_a_ceiling() {
     let mut nav = Navigator::builder(Route::Cameras, ()).build();
-    let n = DEFAULT_STACK_LIMIT * 4;
+    let mut limit = DEFAULT_STACK_LIMIT;
+    if cfg!(miri) {
+        // The interpreter takes over ten minutes to fill the default stack.
+        limit = 16;
+        nav = Navigator::builder(Route::Cameras, ())
+            .stack_limit(limit)
+            .build();
+    }
+    let n = limit * 4;
     for i in 0..n {
         nav.push(Route::Camera {
             id: u32::try_from(i).unwrap(),
         });
     }
     let stack = nav.state().active_stack().unwrap();
-    assert_eq!(stack.entries().len(), DEFAULT_STACK_LIMIT);
+    assert_eq!(stack.entries().len(), limit);
     // The root stays, the oldest screens above it go, the newest stay.
     assert_eq!(stack.entries()[0].route(), &Route::Cameras);
     assert_eq!(
@@ -106,11 +114,11 @@ fn a_stack_has_a_ceiling() {
     assert_eq!(
         stack.entries()[1].route(),
         &Route::Camera {
-            id: u32::try_from(n - DEFAULT_STACK_LIMIT + 1).unwrap()
+            id: u32::try_from(n - limit + 1).unwrap()
         }
     );
     // Popping walks back down to the root without a gap.
-    for _ in 1..DEFAULT_STACK_LIMIT {
+    for _ in 1..limit {
         assert!(matches!(nav.pop(), iron_router::NavOutcome::Changed(_)));
     }
     assert!(nav.state().at_root());

@@ -123,7 +123,7 @@ impl Path2D {
             d -= TAU;
         }
         self.ellipse(cx, cy, rx, ry, rotation, t1, t1 + d, !sweep);
-        // Fecha exatamente no ponto pedido.
+        // Closes exactly at the point asked for.
         if let Some(last) = self.points.last_mut() {
             *last = (x, y);
         }

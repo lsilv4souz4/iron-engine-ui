@@ -63,7 +63,11 @@ impl std::error::Error for MeshError {}
 
 /// `value` when finite, otherwise zero: the size of a degenerate shape.
 fn finite_or_zero(value: f32) -> f32 {
-    if value.is_finite() { value } else { 0.0 }
+    if value.is_finite() {
+        value
+    } else {
+        0.0
+    }
 }
 
 impl Mesh {

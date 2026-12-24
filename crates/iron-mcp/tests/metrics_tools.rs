@@ -10,6 +10,7 @@ extern crate iron_wasm_test;
 use iron_components::security::SecurityProfile;
 use iron_engine_core::core::accessibility::{AccessibilityTree, SemanticAction};
 use iron_engine_core::core::diagnostics::FrameCounters;
+use iron_engine_core::core::telemetry::{TelemetryGpu, TelemetryRecorder};
 use iron_mcp::json::Json;
 use iron_mcp::server::McpCaptureError;
 use iron_mcp::{AppHooks, McpConfig, McpError, McpHost, McpServer};
@@ -34,6 +35,7 @@ fn alone() -> MutexGuard<'static, ()> {
 struct App {
     counters: FrameCounters,
     solves: u64,
+    telemetry: Option<TelemetryRecorder>,
 }
 
 impl App {
@@ -65,6 +67,9 @@ impl McpHost for App {
     }
     fn frame_counters(&self) -> Option<FrameCounters> {
         Some(self.counters)
+    }
+    fn telemetry_recorder(&self) -> Option<&TelemetryRecorder> {
+        self.telemetry.as_ref()
     }
 }
 
@@ -145,6 +150,11 @@ impl Client {
 
 /// The value of a metric's first point in the summary.
 fn value(summary: &str, name: &str) -> Option<f64> {
+    values(summary, name)?.first().copied()
+}
+
+/// The values of all the points of a metric in the summary.
+fn values(summary: &str, name: &str) -> Option<Vec<f64>> {
     Json::parse(summary)
         .ok()?
         .get("metrics")?
@@ -153,9 +163,9 @@ fn value(summary: &str, name: &str) -> Option<f64> {
         .find(|m| m.get("name").and_then(Json::as_str) == Some(name))?
         .get("points")?
         .as_array()?
-        .first()?
-        .get("value")?
-        .as_f64()
+        .iter()
+        .map(|point| point.get("value")?.as_f64())
+        .collect()
 }
 
 #[test]
@@ -166,13 +176,20 @@ fn value(summary: &str, name: &str) -> Option<f64> {
 fn the_metrics_tell_the_process_with_the_names_of_the_standard() -> Result<(), McpError> {
     let _alone = alone();
     let mut c = Client::new()?;
-    let (all, error) = c.call("read_metrics", &[]);
-    assert!(!error, "{all}");
-    for name in [
-        "process.cpu.time",
-        "process.memory.usage",
-        "iron.app.executable.size",
-    ] {
+    // The system counts the time in ticks of up to 16 ms, each given whole to
+    // the user or to the system: work until one is there.
+    let started = std::time::Instant::now();
+    let all = loop {
+        let (all, error) = c.call("read_metrics", &[]);
+        assert!(!error, "{all}");
+        let times = values(&all, "process.cpu.time").unwrap_or_default();
+        assert_eq!(times.len(), 2, "user and system: {all}");
+        if times.iter().sum::<f64>() > 0.0 {
+            break all;
+        }
+        assert!(started.elapsed().as_secs() < 10, "no time counted: {all}");
+    };
+    for name in ["process.memory.usage", "iron.app.executable.size"] {
         assert!(value(&all, name).is_some_and(|v| v > 0.0), "{name}: {all}");
     }
     assert!(
@@ -195,6 +212,27 @@ fn the_metrics_tell_the_process_with_the_names_of_the_standard() -> Result<(), M
     assert!(value(&some, "process.cpu.utilization").is_some(), "{some}");
     assert!(value(&some, "process.memory.usage").is_none());
     assert!(c.call("read_metrics", &[("filter", "no.such")]).1);
+    Ok(())
+}
+
+/// A host that cannot open the API asked for draws with another one.
+#[test]
+fn the_metrics_tell_which_graphics_api_draws() -> Result<(), McpError> {
+    let _alone = alone();
+    let mut c = Client::new()?;
+    let recorder = TelemetryRecorder::new("app", "1");
+    c.app.telemetry = Some(recorder.clone());
+    assert!(c.call("read_metrics", &[("filter", "iron.gpu.device")]).1);
+    recorder.set_gpu(TelemetryGpu {
+        adapter: "Card".to_owned(),
+        backend: "Direct3D 11".to_owned(),
+        ..TelemetryGpu::default()
+    });
+    let (text, error) = c.call("read_metrics", &[("filter", "iron.gpu.device")]);
+    assert!(
+        !error && text.contains("Direct3D 11") && text.contains("Card"),
+        "{text}"
+    );
     Ok(())
 }
 
@@ -412,7 +450,11 @@ fn a_diagnosis_says_what_it_could_not_measure_and_points_at_the_source() -> Resu
     iron_engine_runtime::observe::global().reset();
     let (said, error) = c.call("diagnose", &[]);
     assert!(!error, "{said}");
-    assert!(said.contains("recording is off"), "{said}");
+    // Only the observer is off: the findings about frames stay valid.
+    assert!(
+        said.contains("the observer's jank") && said.contains("recording is off"),
+        "{said}"
+    );
     c.call("compare_metrics", &[("action", "start")]);
     // A frame of 90 ms, and allocations in every frame.
     iron_engine_runtime::observe::global().frame(iron_engine_runtime::observe::FrameRecord {

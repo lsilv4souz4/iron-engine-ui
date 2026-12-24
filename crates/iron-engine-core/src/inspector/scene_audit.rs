@@ -6,8 +6,13 @@
 //! rules to the tree's report:
 //!
 //! - `low-contrast-text` (1.4.3): text below 4.5:1, or 3:1 when large;
-//! - `low-contrast-nontext` (1.4.11): a border, focus ring or icon below 3:1
-//!   against what is next to it.
+//! - `low-contrast-nontext` (1.4.11): a border that identifies a control, a
+//!   focus ring or an icon below 3:1 against what is next to it.
+//!
+//! [`audit_tree`] reads the tree itself and tells the border of a container,
+//! which is decoration, from one a control needs. [`audit_scene`] has only a
+//! snapshot, which does not say where the focus is inside a composite, and
+//! judges every border.
 //!
 //! A sample over a disabled node is not judged (both criteria exempt
 //! inactive controls).
@@ -18,12 +23,14 @@
 //! the fill underneath the picture would report a contrast nobody sees.
 //! [`SceneSamples::with_unread_areas`] records those areas.
 
-use super::audit::{audit, AuditConfig, AuditReport, Finding, Rule};
+use super::audit::{audit_with, AuditConfig, AuditReport, Finding, Rule};
 use super::contrast::{
-    background_at, check_contrast, contrast_ratio, estimate_text_rect, text_sample_point,
-    PaintedRect, TextSample,
+    background_at, check_contrast, contrast_ratio, estimate_text_rect, minimum_ratio,
+    text_sample_point, PaintedRect, TextSample,
 };
-use super::snapshot::{Rect, Snapshot};
+use super::snapshot::{NodeView, Rect, Snapshot};
+use super::tree_facts::TreeFacts;
+use crate::core::accessibility::AccessibilityTree;
 use crate::core::widget::TextDrawCommand;
 use crate::layout::LayoutRect;
 use crate::scene::instance::GpuPrimitiveInstance;
@@ -115,13 +122,19 @@ impl SceneSamples {
         }
         for t in texts.iter().flat_map(|layer| layer.iter()) {
             let clip = rect_of(t.clip_bounds);
+            // An empty path reserves the place of an icon and draws nothing.
+            let empty = |path: Option<&str>| path.is_some_and(|p| p.trim().is_empty());
+            if t.material_symbol.is_none() && empty(t.vector_data()) {
+                continue;
+            }
             let icon =
                 t.material_symbol.is_some() || t.icon_path.is_some() || t.owned_icon_path.is_some();
             if icon {
                 let side = t.size_pt as f32;
+                // An icon command carries the top of its box, not a baseline.
                 let rect = Rect {
                     x: t.x,
-                    y: t.baseline_y - side,
+                    y: t.baseline_y,
                     width: side,
                     height: side,
                 };
@@ -215,24 +228,238 @@ fn shows(rect: &Rect, clip: &Rect) -> bool {
 /// Minimum contrast of a non-text mark (WCAG 2.2, 1.4.11).
 pub const NONTEXT_MIN_RATIO: f32 = 3.0;
 
-/// The background next to `mark`: under an icon's centre, and just outside
-/// the left edge of a border (what the border separates the control from).
-fn mark_background(mark: &MarkSample, samples: &SceneSamples) -> [f32; 3] {
+/// The contrast of `mark` with what is next to it: just outside the left edge
+/// of a border (what the border separates the control from), and under most of
+/// an icon. The icon is read at its centre and in its four quarters and the
+/// middle value counts, since a badge over a corner may reach the centre.
+fn mark_ratio(mark: &MarkSample, samples: &SceneSamples) -> f32 {
     let r = mark.rect;
-    let (x, y) = match mark.kind {
-        MarkKind::Icon => (r.x + r.width * 0.5, r.y + r.height * 0.5),
-        MarkKind::Border => (r.x - 1.0, r.y + r.height * 0.5),
+    let at = |x: f32, y: f32| {
+        let under = background_at(
+            r.x + r.width * x,
+            r.y + r.height * y,
+            samples.base,
+            &samples.painted,
+        );
+        contrast_ratio(mark.color, under)
     };
-    background_at(x, y, samples.base, &samples.painted)
+    match mark.kind {
+        MarkKind::Icon => {
+            let mut ratios = [
+                at(0.5, 0.5),
+                at(0.25, 0.25),
+                at(0.75, 0.25),
+                at(0.25, 0.75),
+                at(0.75, 0.75),
+            ];
+            ratios.sort_by(f32::total_cmp);
+            let [_, _, middle, _, _] = ratios;
+            middle
+        }
+        MarkKind::Border => {
+            let (x, y) = (r.x - 1.0, r.y + r.height * 0.5);
+            contrast_ratio(
+                mark.color,
+                background_at(x, y, samples.base, &samples.painted),
+            )
+        }
+    }
 }
 
-/// The tree rules of [`audit`] plus the contrast rules over `samples`.
+/// How far a focus ring may lie from the box of its node, on each side, in dp.
+const RING_REACH: f32 = 8.0;
+
+/// Whether `mark` runs along the edges of `bounds`.
+fn follows(mark: &Rect, bounds: &Rect) -> bool {
+    let near = |a: f32, b: f32| (a - b).abs() <= RING_REACH + 0.5;
+    near(mark.x, bounds.x)
+        && near(mark.y, bounds.y)
+        && near(mark.x + mark.width, bounds.x + bounds.width)
+        && near(mark.y + mark.height, bounds.y + bounds.height)
+}
+
+/// Which edges (left, top, right, bottom) of `mark` lie on those of `bounds`.
+fn near_edges(mark: &Rect, bounds: &Rect) -> [bool; 4] {
+    let on = |a: f32, b: f32| (a - b).abs() <= 1.0;
+    [
+        on(mark.x, bounds.x),
+        on(mark.y, bounds.y),
+        on(mark.x + mark.width, bounds.x + bounds.width),
+        on(mark.y + mark.height, bounds.y + bounds.height),
+    ]
+}
+
+/// Whether `mark` is the focus ring: the last border painted along the box of
+/// the focused node or, when a focused composite names an item, along or
+/// inside the box of that item (the ring may follow only its indicator). The
+/// ring is painted over the control, so an earlier border there is the
+/// control's own. After a pointer press no ring is painted.
+fn is_focus_ring(
+    mark: &MarkSample,
+    snapshot: &Snapshot,
+    facts: &TreeFacts,
+    samples: &SceneSamples,
+) -> bool {
+    if !crate::core::interaction::focus_visible() {
+        return false;
+    }
+    snapshot
+        .nodes
+        .iter()
+        .filter(|n| n.focused && !n.hidden)
+        .any(|n| {
+            let item = facts.current_item.get(&n.id);
+            let item = item
+                .and_then(|id| snapshot.find(*id))
+                .map(|i| facts.whole(i));
+            let whole = facts.whole(n);
+            let around = |m: &Rect| match &item {
+                Some(item) => item.encloses(m) || follows(m, item) || follows(m, &whole),
+                None => follows(m, &whole),
+            };
+            samples
+                .marks
+                .iter()
+                .rev()
+                .find(|m| m.kind == MarkKind::Border && around(&m.rect))
+                == Some(mark)
+        })
+}
+
+/// Whether a text or an icon inside `area` reads well enough to say what is
+/// there.
+fn identified_inside(area: &Rect, samples: &SceneSamples) -> bool {
+    let text = samples.texts.iter().any(|t| {
+        let (x, y) = text_sample_point(&t.rect);
+        !t.text.trim().is_empty()
+            && area.contains(x, y)
+            && contrast_ratio(t.color, background_at(x, y, samples.base, &samples.painted)) + 1e-3
+                >= minimum_ratio(t.size_pt, t.weight)
+    });
+    text || samples.marks.iter().any(|m| {
+        m.kind == MarkKind::Icon
+            && shows(&m.rect, area)
+            && mark_ratio(m, samples) + 1e-3 >= NONTEXT_MIN_RATIO
+    })
+}
+
+/// Whether the border `mark` is needed to see a control or its focus. The
+/// edge of a container is decoration, and a button whose text or icon reads
+/// well is identified without its outline. A field, a switch and a slider are
+/// their edge, but not the edge of a block of content inside them; a check box
+/// or a radio button is, unless its content is inside the border.
+fn border_is_needed(
+    mark: &MarkSample,
+    snapshot: &Snapshot,
+    facts: &TreeFacts,
+    samples: &SceneSamples,
+) -> bool {
+    if is_focus_ring(mark, snapshot, facts, samples) {
+        return true;
+    }
+    let is_edge = |n: &NodeView| {
+        matches!(
+            n.role.as_str(),
+            "TextField" | "ComboBox" | "SpinButton" | "Switch" | "Slider"
+        )
+    };
+    let size = |r: Rect| r.width * r.height;
+    let owner = snapshot
+        .nodes
+        .iter()
+        .filter(|n| !n.hidden && !n.orphan && !n.offscreen)
+        .filter(|n| n.activatable || is_edge(n))
+        .map(|n| (n, facts.whole(n)))
+        .filter(|(_, whole)| whole.encloses(&mark.rect))
+        .min_by(|a, b| size(a.1).total_cmp(&size(b.1)));
+    match owner {
+        None => false,
+        Some((n, _)) if n.disabled => false,
+        Some((n, whole)) if is_edge(n) => {
+            let around_a_block = || {
+                snapshot
+                    .nodes
+                    .iter()
+                    .filter(|b| !b.hidden && !b.activatable && !is_edge(b))
+                    .filter(|b| near_edges(&mark.rect, &facts.whole(b)) == [true; 4])
+                    .any(|b| snapshot.path(b.id).iter().any(|a| a.id == n.id))
+            };
+            // The field's own outline runs along its box, or, over a note or
+            // under a label that are also the field, along three of its edges.
+            let [left, top, right, bottom] = near_edges(&mark.rect, &whole);
+            (left && right && (top || bottom)) || !around_a_block()
+        }
+        Some((n, whole)) => {
+            let box_beside_label = matches!(
+                n.role.as_str(),
+                "CheckBox" | "RadioButton" | "MenuItemCheckBox" | "MenuItemRadio"
+            );
+            let area = if box_beside_label { mark.rect } else { whole };
+            !identified_inside(&area, samples)
+        }
+    }
+}
+
+/// Whether `text`, drawn at the point, is decoration: signs without a letter
+/// or a digit (a colour swatch made of blocks, a bullet) drawn by a node hidden
+/// from assistive technology. Hidden words are still read on the screen, signs
+/// in the exposed tree are announced, and the sign of a control (the plus of a
+/// labelled button) is what tells it apart on the screen: all are judged as
+/// text.
+fn is_decoration(text: &str, x: f32, y: f32, snapshot: &Snapshot, facts: &TreeFacts) -> bool {
+    if text.chars().any(char::is_alphanumeric) {
+        return false;
+    }
+    let under = snapshot
+        .nodes
+        .iter()
+        .filter(|n| !n.orphan && n.bounds.contains(x, y))
+        .max_by_key(|n| n.depth);
+    let Some(drawn_by) = under.filter(|n| n.hidden) else {
+        return false;
+    };
+    // A page takes the focus to scroll, and is no control for that.
+    let control = |n: &NodeView| {
+        !n.hidden && (n.activatable || (n.focusable && !facts.scroll.contains_key(&n.id)))
+    };
+    !snapshot.path(drawn_by.id).into_iter().any(control)
+}
+
+/// All the rules over the tree of a frame, with the contrast rules when
+/// `samples` has what the frame painted. The tree tells what a [`Snapshot`]
+/// leaves out: what scrolls and how far, which nodes are parts of one
+/// component, where the focus is inside a composite, and how large a node cut
+/// by its viewport is.
+pub fn audit_tree(
+    tree: &AccessibilityTree,
+    samples: Option<&SceneSamples>,
+    config: AuditConfig,
+) -> AuditReport {
+    let snapshot = Snapshot::capture(tree);
+    let facts = TreeFacts::of(tree);
+    match samples {
+        Some(samples) => audit_scene_with(&snapshot, &facts, samples, config),
+        None => audit_with(&snapshot, &facts, config),
+    }
+}
+
+/// The tree rules of [`audit`](super::audit()) plus the contrast rules over
+/// `samples`. With the tree at hand, [`audit_tree`] judges more precisely.
 pub fn audit_scene(
     snapshot: &Snapshot,
     samples: &SceneSamples,
     config: AuditConfig,
 ) -> AuditReport {
-    let mut report = audit(snapshot, config);
+    audit_scene_with(snapshot, &TreeFacts::default(), samples, config)
+}
+
+fn audit_scene_with(
+    snapshot: &Snapshot,
+    facts: &TreeFacts,
+    samples: &SceneSamples,
+    config: AuditConfig,
+) -> AuditReport {
+    let mut report = audit_with(snapshot, facts, config);
     let node_at = |r: &Rect| {
         snapshot
             .pick(r.x + r.width * 0.5, r.y + r.height * 0.5)
@@ -240,7 +467,7 @@ pub fn audit_scene(
     };
     for issue in check_contrast(&samples.texts, &samples.painted, samples.base) {
         let (x, y) = text_sample_point(&issue.sample.rect);
-        if samples.unread_at(x, y) {
+        if samples.unread_at(x, y) || is_decoration(&issue.sample.text, x, y, snapshot, facts) {
             continue;
         }
         let at = node_at(&issue.sample.rect);
@@ -271,8 +498,13 @@ pub fn audit_scene(
         ) {
             continue;
         }
-        let ratio = contrast_ratio(mark.color, mark_background(mark, samples));
-        if ratio + 1e-3 < NONTEXT_MIN_RATIO {
+        let ratio = mark_ratio(mark, samples);
+        let judged = || {
+            !facts.known
+                || mark.kind == MarkKind::Icon
+                || border_is_needed(mark, snapshot, facts, samples)
+        };
+        if ratio + 1e-3 < NONTEXT_MIN_RATIO && judged() {
             let what = match mark.kind {
                 MarkKind::Border => "border or focus ring",
                 MarkKind::Icon => "icon",
@@ -294,8 +526,9 @@ pub fn audit_scene(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::accessibility::{AccessibilityRole, AccessibilityTree, AccessibleNode};
+    use crate::core::accessibility::{AccessibilityRole, AccessibleNode};
     use crate::core::widget::WidgetId;
+    use crate::inspector::audit;
     use crate::layout::LayoutRect;
 
     /// Linear grey with the given relative luminance.
@@ -441,7 +674,7 @@ mod tests {
             notch_data: [0.0, 0.0, 1.0, 0.0],
             ..Default::default()
         };
-        let mut icon = TextDrawCommand::text("", 4.0, 30.0, 24, [1.0; 4], [0.0, 0.0, 100.0, 40.0]);
+        let mut icon = TextDrawCommand::text("", 4.0, 8.0, 24, [1.0; 4], [0.0, 0.0, 100.0, 40.0]);
         icon.material_symbol = Some(('x', md3_icons::MaterialSymbolStyle::Outlined));
         let label = TextDrawCommand::text("Ok", 40.0, 30.0, 14, [1.0; 4], [0.0, 0.0, 100.0, 40.0]);
         let s = SceneSamples::from_scene([&[fill], &[]], [&[icon, label], &[]], [1.0; 3]);
@@ -600,5 +833,282 @@ mod u9_tests {
         assert_eq!(severity(strict, 2), Some(Severity::Error));
         assert_eq!(severity(AuditConfig::default(), 3), None);
         assert_eq!(severity(strict, 3), None);
+    }
+}
+
+#[cfg(test)]
+mod border_tests {
+    use super::*;
+    use crate::core::accessibility::{AccessibilityRole, AccessibleNode};
+    use crate::core::widget::WidgetId;
+
+    const BOX: [f32; 4] = [20.0, 20.0, 200.0, 56.0];
+    /// Luminance of a border at 1.5:1 with the white page.
+    const PALE: f32 = 0.65;
+
+    fn grey(l: f32) -> [f32; 4] {
+        [l, l, l, 1.0]
+    }
+
+    /// An icon is measured where it is drawn: its command carries the top of
+    /// its box. One icon height above, a white icon on a dark button was
+    /// measured against the white page.
+    #[test]
+    fn an_icon_is_measured_against_its_own_button() {
+        let fails = |fill: f32| {
+            let button = GpuPrimitiveInstance {
+                bounds: [20.0, 20.0, 40.0, 40.0],
+                bg_color: grey(fill),
+                ..Default::default()
+            };
+            let clip = [0.0, 0.0, 200.0, 200.0];
+            let mut icon = TextDrawCommand::text("", 28.0, 28.0, 24, [1.0; 4], clip);
+            icon.material_symbol = Some(('x', md3_icons::MaterialSymbolStyle::Outlined));
+            let s = SceneSamples::from_scene([&[button], &[]], [&[icon], &[]], [1.0; 3]);
+            assert_eq!(s.marks.first().map(|m| m.rect.y), Some(28.0));
+            let nothing = Snapshot::capture(&AccessibilityTree::new());
+            audit_scene(&nothing, &s, AuditConfig::default()).has(Rule::LowContrastNonText)
+        };
+        assert!(!fails(0.0), "white on black");
+        assert!(fails(1.0), "white on white");
+    }
+
+    fn border(r: [f32; 4], l: f32) -> MarkSample {
+        MarkSample {
+            rect: rect_of(r),
+            color: grey(l),
+            kind: MarkKind::Border,
+        }
+    }
+
+    fn control(id: u64, role: AccessibilityRole, r: [f32; 4]) -> AccessibleNode {
+        AccessibleNode::new(WidgetId(id), role, LayoutRect::new(r[0], r[1], r[2], r[3]))
+            .with_label(format!("n{id}"))
+    }
+
+    /// Whether a white page with `nodes`, `marks` and a text of luminance
+    /// `text` inside [`BOX`] fails the non-text rule.
+    fn fails(nodes: Vec<AccessibleNode>, marks: Vec<MarkSample>, text: Option<f32>) -> bool {
+        let mut tree = AccessibilityTree::new();
+        let page = control(1, AccessibilityRole::Window, [0.0, 0.0, 400.0, 300.0]);
+        tree.insert_node(page, None);
+        for n in nodes {
+            tree.insert_node(n, Some(WidgetId(1)));
+        }
+        let texts = text.map(|l| TextSample {
+            text: "Label".into(),
+            rect: estimate_text_rect("Label", 60.0, 52.0, 14),
+            size_pt: 14,
+            weight: 400,
+            color: grey(l),
+        });
+        let samples = SceneSamples {
+            base: [1.0; 3],
+            texts: texts.into_iter().collect(),
+            marks,
+            ..SceneSamples::default()
+        };
+        audit_tree(&tree, Some(&samples), AuditConfig::default()).has(Rule::LowContrastNonText)
+    }
+
+    /// A pale border fails only where the control cannot be told without it.
+    #[test]
+    fn only_a_border_a_control_needs_is_judged() {
+        let pale = || vec![border(BOX, PALE)];
+        let one = |role| vec![control(2, role, BOX)];
+        // A card, alone and with a button in it.
+        assert!(!fails(one(AccessibilityRole::Group), pale(), None));
+        let inner = control(3, AccessibilityRole::Button, [30.0, 24.0, 90.0, 48.0]);
+        let card = control(2, AccessibilityRole::Group, BOX);
+        assert!(!fails(vec![card, inner], pale(), Some(0.0)));
+        // A button: its label is enough, when it reads.
+        let button = || one(AccessibilityRole::Button);
+        assert!(!fails(button(), pale(), Some(0.0)));
+        assert!(fails(button(), pale(), None));
+        assert!(fails(button(), pale(), Some(0.5)));
+        let off = control(2, AccessibilityRole::Button, BOX).with_disabled(true);
+        assert!(!fails(vec![off], pale(), None));
+        // A field is its edge.
+        let field = one(AccessibilityRole::TextField);
+        assert!(fails(field, pale(), Some(0.0)));
+        // A check box beside its label, and one that holds its label.
+        let check = || one(AccessibilityRole::CheckBox);
+        let small = vec![border([24.0, 39.0, 18.0, 18.0], PALE)];
+        assert!(fails(check(), small, Some(0.0)));
+        assert!(!fails(check(), pale(), Some(0.0)));
+    }
+
+    /// The outline of a block of text inside an editor is not the edge of the
+    /// editor, whose own outline is.
+    #[test]
+    fn a_block_inside_a_field_is_not_its_edge() {
+        let judged = |mark: [f32; 4], block: bool| {
+            let mut tree = AccessibilityTree::new();
+            let page = control(1, AccessibilityRole::Window, [0.0, 0.0, 400.0, 300.0]);
+            tree.insert_node(page, None);
+            let editor = control(2, AccessibilityRole::TextField, [20.0, 20.0, 300.0, 200.0]);
+            tree.insert_node(editor, Some(WidgetId(1)));
+            if block {
+                let quote = control(3, AccessibilityRole::StaticText, [40.0, 60.0, 200.0, 60.0]);
+                tree.insert_node(quote, Some(WidgetId(2)));
+            }
+            let samples = SceneSamples {
+                base: [1.0; 3],
+                marks: vec![border(mark, PALE)],
+                ..SceneSamples::default()
+            };
+            audit_tree(&tree, Some(&samples), AuditConfig::default()).has(Rule::LowContrastNonText)
+        };
+        assert!(!judged([40.0, 60.0, 200.0, 60.0], true));
+        assert!(judged([40.0, 60.0, 200.0, 60.0], false));
+        assert!(judged([20.0, 20.0, 300.0, 200.0], true));
+        assert!(judged([36.0, 56.0, 208.0, 68.0], true), "around the block");
+    }
+
+    /// The outline of a field whose box includes the note under it, with its
+    /// text inside: the outline is the field's own.
+    #[test]
+    fn the_outline_over_a_note_is_the_edge_of_the_field() {
+        let judged = |text: [f32; 4]| {
+            let mut tree = AccessibilityTree::new();
+            let page = control(1, AccessibilityRole::Window, [0.0, 0.0, 400.0, 300.0]);
+            tree.insert_node(page, None);
+            let field = control(2, AccessibilityRole::TextField, [20.0, 20.0, 200.0, 80.0]);
+            tree.insert_node(field, Some(WidgetId(1)));
+            let value = control(3, AccessibilityRole::StaticText, text);
+            tree.insert_node(value, Some(WidgetId(2)));
+            let samples = SceneSamples {
+                base: [1.0; 3],
+                marks: vec![border([20.0, 20.0, 200.0, 56.0], PALE)],
+                ..SceneSamples::default()
+            };
+            audit_tree(&tree, Some(&samples), AuditConfig::default()).has(Rule::LowContrastNonText)
+        };
+        assert!(judged([24.0, 24.0, 192.0, 48.0]));
+        assert!(judged([20.0, 20.0, 200.0, 56.0]));
+    }
+
+    /// A badge over a corner of an icon, reaching its centre, is not what the
+    /// icon is drawn on; a fill under all of it is.
+    #[test]
+    fn a_badge_over_a_corner_is_not_the_background_of_an_icon() {
+        let weak = |badge: [f32; 4]| {
+            let icon = MarkSample {
+                rect: rect_of([20.0, 20.0, 24.0, 24.0]),
+                color: grey(0.05),
+                kind: MarkKind::Icon,
+            };
+            let fill = PaintedRect {
+                rect: rect_of(badge),
+                clip: rect_of([0.0, 0.0, 400.0, 300.0]),
+                color: grey(0.1),
+            };
+            let samples = SceneSamples {
+                base: [1.0; 3],
+                marks: vec![icon],
+                painted: vec![fill],
+                ..SceneSamples::default()
+            };
+            let nothing = Snapshot::capture(&AccessibilityTree::new());
+            audit_scene(&nothing, &samples, AuditConfig::default()).has(Rule::LowContrastNonText)
+        };
+        assert!(!weak([31.0, 17.0, 34.0, 16.0]));
+        assert!(weak([16.0, 16.0, 32.0, 32.0]));
+        assert!(weak([22.0, 22.0, 20.0, 20.0]), "a disc under the icon");
+    }
+
+    /// An empty path keeps the place of an icon and paints nothing.
+    #[test]
+    fn an_empty_icon_is_not_a_mark() {
+        let clip = [0.0, 0.0, 100.0, 100.0];
+        let marks = |path: &'static str| {
+            let mut icon = TextDrawCommand::text("", 4.0, 8.0, 24, [1.0; 4], clip);
+            icon.icon_path = Some(path);
+            let s = SceneSamples::from_scene([&[], &[]], [&[icon], &[]], [1.0; 3]);
+            (s.marks.len(), s.texts.len())
+        };
+        assert_eq!(marks(""), (0, 0));
+        assert_eq!(marks("M0 0h24v24z"), (1, 0));
+    }
+
+    /// Only signs without letters, in a node hidden from assistive
+    /// technology, are decoration.
+    #[test]
+    fn a_hidden_swatch_is_not_text() {
+        let within = |parent: AccessibleNode, text: &str, hidden: bool| {
+            let mut tree = AccessibilityTree::new();
+            tree.insert_node(parent, None);
+            let label = control(2, AccessibilityRole::StaticText, BOX).with_hidden(hidden);
+            tree.insert_node(label, Some(WidgetId(1)));
+            let samples = SceneSamples {
+                base: [1.0; 3],
+                texts: vec![TextSample {
+                    text: text.into(),
+                    rect: estimate_text_rect(text, 60.0, 52.0, 14),
+                    size_pt: 14,
+                    weight: 400,
+                    color: grey(PALE),
+                }],
+                ..SceneSamples::default()
+            };
+            audit_tree(&tree, Some(&samples), AuditConfig::default()).has(Rule::LowContrastText)
+        };
+        let page = || control(1, AccessibilityRole::Window, [0.0, 0.0, 400.0, 300.0]);
+        let judged = |text: &str, hidden: bool| within(page(), text, hidden);
+        // The sign of a labelled button is all that shows of what it does.
+        let button = || control(1, AccessibilityRole::Button, [20.0, 20.0, 300.0, 56.0]);
+        assert!(within(button(), "+", true));
+        assert!(!within(button().with_hidden(true), "+", true));
+        let mut scrolls = page().with_focusable(true);
+        assert!(within(scrolls.clone(), "+", true));
+        scrolls.scroll = Some(Default::default());
+        assert!(!within(scrolls, "+", true), "focusable only to scroll");
+        assert!(!judged("\u{25a0}\u{25a0}", true));
+        assert!(judged("\u{25a0}\u{25a0}", false), "announced as text");
+        assert!(judged("Blue", true), "still read on the screen");
+    }
+
+    /// The focus ring is always judged, whatever the control says of itself.
+    #[test]
+    fn a_weak_focus_ring_is_a_finding() {
+        const RING: [f32; 4] = [17.0, 17.0, 206.0, 62.0];
+        let focused = || {
+            let n = control(2, AccessibilityRole::Button, BOX).with_focusable(true);
+            vec![n.with_focused(true)]
+        };
+        let (strong, faint, label) = (0.2, 0.9, Some(0.0));
+        // Its own strong outline does not stand for the ring.
+        let weak_ring = vec![border(BOX, strong), border(RING, faint)];
+        assert!(fails(focused(), weak_ring, label));
+        let good_ring = vec![border(BOX, PALE), border(RING, strong)];
+        assert!(!fails(focused(), good_ring, label));
+        // A composite keeps the focus and names the item with the ring.
+        let mut tabs = control(2, AccessibilityRole::TabList, [20.0, 20.0, 380.0, 56.0]);
+        tabs = tabs.with_focusable(true).with_focused(true);
+        tabs.active_descendant = Some(WidgetId(3));
+        let tab = control(3, AccessibilityRole::Tab, BOX);
+        let ring = vec![border(BOX, faint)];
+        let nodes = vec![tabs, tab];
+        assert!(fails(nodes.clone(), ring, label));
+        // Drawn on the indicator inside the item, or around the composite.
+        let inside = vec![border([40.0, 28.0, 56.0, 32.0], faint)];
+        assert!(fails(nodes.clone(), inside, label));
+        let around = vec![border([20.0, 20.0, 380.0, 56.0], faint)];
+        assert!(fails(nodes, around, label));
+    }
+
+    /// A press focuses a button without a ring: its own pale outline is not
+    /// taken for one.
+    #[test]
+    fn a_pressed_button_has_no_ring_to_judge() {
+        let mut manager = crate::core::interaction::InteractionManager::new();
+        let fails_when = |manager: &mut crate::core::interaction::InteractionManager, ring| {
+            manager.set_focus_visible(ring);
+            let n = control(2, AccessibilityRole::Button, BOX).with_focusable(true);
+            let marks = vec![border(BOX, PALE)];
+            fails(vec![n.with_focused(true)], marks, Some(0.0))
+        };
+        assert!(!fails_when(&mut manager, false));
+        assert!(fails_when(&mut manager, true));
     }
 }

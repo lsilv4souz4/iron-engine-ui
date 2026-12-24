@@ -78,7 +78,7 @@ pub(crate) fn traits(window: Option<NativeWindowHandle>) -> PlatformResult<Trait
     };
     let collection = collection
         .ok_or_else(|| PlatformError::Failed("preferences: no traitCollection".to_owned()))?;
-    // SAFETY: propriedades `NSInteger` e `NSString` da `UITraitCollection`.
+    // SAFETY: `NSInteger` and `NSString` properties of `UITraitCollection`.
     let (style, contrast, category) = unsafe {
         let style: isize = msg_send![&collection, userInterfaceStyle];
         let contrast: isize = msg_send![&collection, accessibilityContrast];
